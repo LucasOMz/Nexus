@@ -38,6 +38,7 @@ function equipamentoDeAtivo(ativo, pendente) {
     x: ativo.x ?? 0,
     z: ativo.z ?? 0,
     rotation: ativo.rotacao ?? 0,
+    scale: ativo.escala ?? 1,
     pendente,
     ativo,
   });
@@ -96,6 +97,7 @@ export class StoreNexus extends Store {
         x: metros(eq.x),
         z: metros(eq.z),
         rotacao: metros(((eq.rotation % 360) + 360) % 360) % 360,
+        escala: metros(eq.scale),
       }])),
     };
   }

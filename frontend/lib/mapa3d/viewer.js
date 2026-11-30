@@ -529,7 +529,8 @@ export class Viewer extends Emitter {
     const model = this.compactEquipment && item.type !== 'printer'
       ? this._buildMapPin(item)
       : buildModel(item.type, { compact: this.compactEquipment });
-    model.scale.setScalar(item.scale || 1);
+    const scale = item.scale || 1;
+    model.scale.setScalar(scale);
     model.traverse((o) => {
       if (o.isMesh) {
         o.userData.equipmentId = item.id;
@@ -550,7 +551,7 @@ export class Viewer extends Emitter {
     ring.position.y = -(item.elevation || 0) + 0.025;
     const box = new THREE.Box3().setFromObject(model);
     const size = box.getSize(new THREE.Vector3());
-    const baseScale = Math.max(1.1, Math.max(size.x, size.z) * 1.35);
+    const baseScale = Math.max(1.1 * scale, Math.max(size.x, size.z) * 1.35);
     ring.scale.setScalar(baseScale);
     ring.visible = false;
     group.add(ring);
@@ -576,11 +577,16 @@ export class Viewer extends Emitter {
     rec.item = item;
     rec.group.position.set(item.x, item.elevation || 0, item.z);
     rec.group.rotation.y = deg2rad(item.rotation || 0);
-    rec.model.scale.setScalar(item.scale || 1);
+    const scale = item.scale || 1;
+    if (rec.model.scale.x !== scale) {
+      rec.baseScale *= scale / rec.model.scale.x;
+      rec.model.scale.setScalar(scale);
+      rec.ring.scale.setScalar(rec.baseScale);
+    }
     rec.ring.position.y = -(item.elevation || 0) + 0.025;
 
     // recria o rótulo (nome/status/setor podem ter mudado)
-    if (rec.label && !this.compactEquipment) {
+    if (rec.label) {
       const oldLabel = rec.label;
       const label = this.makeLabel(item, rec.model);
       rec.group.add(label);

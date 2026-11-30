@@ -120,6 +120,7 @@ class PosicaoEntrada(BaseModel):
     x: Coordenada
     z: Coordenada
     rotacao: float = Field(default=0, ge=-360, le=360)
+    escala: float | None = Field(default=None, ge=0.3, le=3)
 
 
 class EstadoEntrada(BaseModel):
@@ -168,6 +169,10 @@ def _aplicar_posicao(ativo: Ativo, dados: PosicaoEntrada | None) -> None:
     ativo.mapa_x = dados.x if dados else None
     ativo.mapa_z = dados.z if dados else None
     ativo.mapa_rotacao = dados.rotacao if dados else None
+    if dados is None:
+        ativo.mapa_escala = None
+    elif dados.escala is not None:
+        ativo.mapa_escala = dados.escala
 
 
 @router.get("/{planta_id}")
@@ -370,6 +375,7 @@ def ativos_do_mapa(
             item["x"] = a.mapa_x
             item["z"] = a.mapa_z
             item["rotacao"] = a.mapa_rotacao or 0
+            item["escala"] = a.mapa_escala if a.mapa_escala is not None else 1.0
             posicionados.append(item)
         else:
             pendentes.append(item)

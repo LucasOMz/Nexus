@@ -1033,5 +1033,6 @@ CREATE INDEX IF NOT EXISTS ix_mapas_projeto_planta_id ON mapas_projeto (planta_i
 ALTER TABLE ativos ADD COLUMN IF NOT EXISTS mapa_x FLOAT;
 ALTER TABLE ativos ADD COLUMN IF NOT EXISTS mapa_z FLOAT;
 ALTER TABLE ativos ADD COLUMN IF NOT EXISTS mapa_rotacao FLOAT;
+ALTER TABLE ativos ADD COLUMN IF NOT EXISTS mapa_escala FLOAT;
 
 COMMIT;

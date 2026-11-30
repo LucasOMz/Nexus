@@ -306,13 +306,14 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
   }
 
   async function alternarEdicao() {
+    const modoEdicao = vista3d && obterViewer()?.mode === "3d" ? "3d" : "top";
     editando = !editando;
     vista3d = editando;
     editar.setAttribute("aria-pressed", String(editando));
     editar.lastChild.textContent = editando ? "Concluir edição" : "Editar mapa";
     paredeSelecionada = null;
     if (editando) {
-      await abrirCena("top");
+      await abrirCena(modoEdicao);
     } else {
       const v = obterViewer();
       if (v) {
@@ -511,7 +512,9 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
         ["Local", a.localizacao], ["Setor", departamento ? null : a.departamento],
         ["IP", editando ? eq.ip : null], ["Série", editando ? a.numero_serie : null],
         ["Posição", eq.pendente ? "Sem posição" : editando
-          ? `X ${formatar(eq.x, 2)} · Z ${formatar(eq.z, 2)} m · ${formatar(eq.rotation, 0)}°` : "No mapa"]]),
+          ? `X ${formatar(eq.x, 2)} · Z ${formatar(eq.z, 2)} m` : "No mapa"],
+        ["Modelo 3D", editando && !eq.pendente
+          ? `${formatar(eq.scale * 100)}% · ${formatar(eq.rotation, 1)}°` : null]]),
       ...(resumo ? [resumo] : []),
       el("div", { class: "mapa-ficha-acoes" },
         editando && cenaPronta ? botao(eq.pendente ? "Posicionar" : "Mover no mapa", () => {
@@ -522,10 +525,11 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
           aviso.textContent = `Clique no piso para posicionar ${eq.name}.`;
         }, { classe: "mapa-button-primary" }) : null,
         editando ? botao("Coordenadas", () => configurarPosicao(eq)) : null,
+        editando && !eq.pendente ? botao("Escala e rotação", () => configurarModelo(eq)) : null,
         mostrarImpressora
           ? botao("Abrir monitoramento", () => abrirMonitoramentoImpressora(eq.id, eq.name, signal), { classe: "mapa-button-primary", icone: "printerMonitor" }) : null,
         editando && !eq.pendente ? botao("Retirar do mapa", () => {
-          store.updateEquipment(eq.id, { pendente: true });
+          store.updateEquipment(eq.id, { pendente: true, scale: 1, rotation: 0 });
           aba = "pendentes";
           ativoSelecionado = eq.id;
           atualizar();
@@ -555,16 +559,40 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
   function configurarPosicao(eq) {
     const x = numero(Number(eq.x.toFixed(3)), -500, 500, "any");
     const z = numero(Number(eq.z.toFixed(3)), -500, 500, "any");
-    const rotacao = numero(eq.rotation, -360, 360, "any");
     abrirDialogo({
       title: `Posição de ${eq.name}`,
-      body: el("div", { class: "mapa-dialogo-grid" }, campo("X (m)", x), campo("Z (m)", z), campo("Rotação (°)", rotacao)),
+      body: el("div", { class: "mapa-dialogo-grid" }, campo("X (m)", x), campo("Z (m)", z)),
       actions: [{ label: "Cancelar" }, { label: "Aplicar", variant: "filled", onClick: close => {
-        if (![x, z, rotacao].every(input => input.reportValidity())) return;
+        if (![x, z].every(input => input.reportValidity())) return;
         aba = "mapa";
-        store.updateEquipment(eq.id, { x: x.valueAsNumber, z: z.valueAsNumber, rotation: rotacao.valueAsNumber, pendente: false });
+        store.updateEquipment(eq.id, { x: x.valueAsNumber, z: z.valueAsNumber, pendente: false });
         close();
         selecionar(eq);
+      } }],
+    });
+  }
+
+  function configurarModelo(eq) {
+    const escala = numero(Number((eq.scale * 100).toFixed(1)), 30, 300, "any");
+    const rotacao = numero(eq.rotation, -360, 360, "any");
+    const normalizarAngulo = graus => ((graus % 360) + 360) % 360;
+    const girar = delta => { rotacao.value = normalizarAngulo((rotacao.valueAsNumber || 0) + delta); };
+
+    abrirDialogo({
+      title: `Escala e rotação · ${eq.name}`,
+      body: el("div", { class: "mapa-form" },
+        el("p", { class: "muted" }, "100% é o tamanho original. A rotação gira o equipamento no piso."),
+        el("div", { class: "mapa-dialogo-grid" },
+          el("div", {}, campo("Escala do modelo (%)", escala),
+            el("div", { class: "mapa-modelo-atalhos", role: "group", "aria-label": "Tamanhos predefinidos" },
+              ...[50, 75, 100].map(valor => botao(`${valor}%`, () => { escala.value = valor; })))),
+          el("div", {}, campo("Rotação (°)", rotacao),
+            el("div", { class: "mapa-modelo-atalhos", role: "group", "aria-label": "Girar equipamento" },
+              botao("−90°", () => girar(-90)), botao("+90°", () => girar(90)))))),
+      actions: [{ label: "Cancelar" }, { label: "Aplicar", variant: "filled", onClick: close => {
+        if (![escala, rotacao].every(input => input.reportValidity())) return;
+        store.updateEquipment(eq.id, { scale: escala.valueAsNumber / 100, rotation: normalizarAngulo(rotacao.valueAsNumber) });
+        close();
       } }],
     });
   }

@@ -5,16 +5,14 @@
 **O projeto** (planta baixa, escala, paredes) e **um por planta** — muda quando
 alguem reforma o predio, nao quando troca um computador.
 
-**A posicao** e **por ativo** e muda toda semana — chega notebook, sai
-impressora, o tecnico arrasta.
+**A posição, a rotação e a escala do modelo** são **por ativo**.
 
 Guardar as duas coisas no mesmo lugar obrigaria a rescrever o projeto inteiro
-para mover uma cadeira. Separadas, arrastar um ativo e um `UPDATE` de tres
-colunas.
+para mover um equipamento. Com os dados separados, basta atualizar o ativo.
 
 ## Por que a posicao fica no `Ativo` e nao numa tabela propria
 
-`mapa_x`, `mapa_z` e `mapa_rotacao` sao nulos para quem ainda nao foi
+`mapa_x`, `mapa_z`, `mapa_rotacao` e `mapa_escala` são nulos para quem ainda não foi
 posicionado. Uma tabela a mais custaria um `JOIN` em toda listagem de ativos —
 e o mapa le exatamente os mesmos ativos da tela normal.
 """

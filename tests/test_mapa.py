@@ -6,7 +6,7 @@
    paralela.
 2. **Quem nao foi posicionado aparece na lista de pendentes** — senao um ativo
    novo nunca chega ao mapa e ninguem percebe.
-3. **Posicionar grava as tres colunas** e remover zera.
+3. **A posição, a rotação e a escala são gravadas por equipamento** e remover zera.
 4. **O mapa e da planta** — nao vaza ativo de outra unidade.
 """
 from __future__ import annotations
@@ -112,7 +112,36 @@ class TestAtivosNoMapa:
         assert len(corpo["posicionados"]) == 1
         assert corpo["posicionados"][0]["x"] == 3.5
         assert corpo["posicionados"][0]["rotacao"] == 90
+        assert corpo["posicionados"][0]["escala"] == 1
         assert len(corpo["pendentes"]) == 2
+
+    def test_salva_escala_e_rotacao_independentes_por_equipamento(self, client, auth_headers):
+        from tests.conftest import TestingSession
+
+        with TestingSession() as db:
+            _planta_com_ativos(db)
+            computador = db.query(Ativo.id).filter_by(dominio=Dominio.TI).first().id
+            impressora = db.query(Ativo.id).filter_by(dominio=Dominio.IMPRESSORA).one().id
+
+        estado = "/api/v1/mapas/1/estado"
+        posicao = f"/api/v1/mapas/ativos/{computador}/posicao"
+        posicoes = {
+            str(computador): {"x": 1, "z": 2, "rotacao": 90, "escala": 0.5},
+            str(impressora): {"x": 3, "z": 4, "rotacao": 270, "escala": 0.75},
+        }
+        r = client.put(estado, headers=auth_headers, json={"posicoes": posicoes})
+        assert r.status_code == 200, r.text
+
+        for invalida in (0.29, 3.01):
+            r = client.patch(posicao, headers=auth_headers, json={"x": 8, "z": 9, "escala": invalida})
+            assert r.status_code == 422
+
+        r = client.patch(posicao, headers=auth_headers, json={"x": 5, "z": 6, "rotacao": 90})
+        assert r.status_code == 200, r.text
+        posicoes[str(computador)].update(x=5, z=6)
+        r = client.get("/api/v1/mapas/1/ativos", headers=auth_headers)
+        assert {str(a["id"]): {campo: a[campo] for campo in ("x", "z", "rotacao", "escala")}
+                for a in r.json()["posicionados"]} == posicoes
 
     def test_remover_volta_para_pendentes(self, client, auth_headers):
         from app.database import get_db
@@ -123,14 +152,17 @@ class TestAtivosNoMapa:
         ativo_id = sessao.query(Ativo).first().id
         sessao.close()
 
-        client.patch(f"/api/v1/mapas/ativos/{ativo_id}/posicao",
-                     headers=auth_headers, json={"x": 1, "z": 1, "rotacao": 0})
-        r = client.delete(f"/api/v1/mapas/ativos/{ativo_id}/posicao",
-                          headers=auth_headers)
+        posicao = f"/api/v1/mapas/ativos/{ativo_id}/posicao"
+        client.patch(posicao, headers=auth_headers, json={"x": 1, "z": 1, "rotacao": 90, "escala": 0.5})
+        r = client.delete(posicao, headers=auth_headers)
         assert r.status_code == 200
 
         corpo = client.get("/api/v1/mapas/1/ativos", headers=auth_headers).json()
         assert len(corpo["pendentes"]) == 3
+        r = client.patch(posicao, headers=auth_headers, json={"x": 2, "z": 2})
+        assert r.status_code == 200, r.text
+        ativo = client.get("/api/v1/mapas/1/ativos", headers=auth_headers).json()["posicionados"][0]
+        assert (ativo["escala"], ativo["rotacao"]) == (1, 0)
 
     def test_ativo_sumido_da_404(self, client, auth_headers):
         r = client.patch("/api/v1/mapas/ativos/9999/posicao",

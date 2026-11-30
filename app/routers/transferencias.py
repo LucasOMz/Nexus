@@ -281,7 +281,7 @@ def aprovar(
 
         origem = t.planta_origem_id
         ativo.planta_id = t.planta_destino_id
-        ativo.mapa_x = ativo.mapa_z = ativo.mapa_rotacao = None
+        ativo.mapa_x = ativo.mapa_z = ativo.mapa_rotacao = ativo.mapa_escala = None
         t.status = "aprovada"
         t.aprovado_admin_por = user
         t.aprovado_admin_em = agora
