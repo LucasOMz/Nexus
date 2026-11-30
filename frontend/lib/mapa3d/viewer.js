@@ -226,6 +226,7 @@ export class Viewer extends Emitter {
     this.canvas.addEventListener('pointerdown', (e) => this._onPointerDown(e), options);
     this.canvas.addEventListener('pointermove', (e) => this._onPointerMove(e), options);
     this.canvas.addEventListener('pointerup', (e) => this._onPointerUp(e), options);
+    this.canvas.addEventListener('pointercancel', (e) => this._onPointerUp(e), options);
     this.canvas.addEventListener('pointerleave', () => this._onPointerLeave(), options);
     this.canvas.addEventListener('dblclick', () => {
       if (this.tool === 'wall') this.finishWall();
@@ -1268,14 +1269,18 @@ export class Viewer extends Emitter {
       disposeMaterials(child);
       this.ghostGroup.remove(child);
     }
+    this._ghost = null;
   }
 
   _buildGhost(typeId) {
     this._clearGhost();
     if (!typeId) return;
     const type = getType(typeId);
+    const item = this.store.findEquipment(this.placementId);
     const group = new THREE.Group();
     const model = buildModel(typeId);
+    const scale = item?.scale ?? 1;
+    model.scale.setScalar(scale);
     model.traverse((o) => {
       if (o.isMesh) {
         const cloned = o.material.clone();
@@ -1291,9 +1296,10 @@ export class Viewer extends Emitter {
     group.add(model);
     const ring = createSelectionRing(ACCENT);
     ring.position.y = 0.02;
-    ring.scale.setScalar(1.5);
+    ring.scale.setScalar(1.5 * scale);
     group.add(ring);
-    group.position.y = type.elevation || 0;
+    group.position.y = item?.elevation ?? (type.elevation || 0);
+    group.rotation.y = deg2rad(item?.rotation ?? 0);
     group.visible = false;
     this.ghostGroup.add(group);
     this._ghost = group;
@@ -1305,8 +1311,7 @@ export class Viewer extends Emitter {
     const type = getType(this.placementType);
     const position = {
       type: this.placementType,
-      x: this._snap(p.x),
-      z: this._snap(p.z),
+      ...this._equipmentPosition(p.x, p.z),
       elevation: type.elevation || 0,
       rotation: 0,
       sector: '',
@@ -1622,9 +1627,14 @@ export class Viewer extends Emitter {
     return Math.round(v / (s.snapSize || 0.25)) * (s.snapSize || 0.25);
   }
 
+  _equipmentPosition(x, z) {
+    const coordenada = valor => Math.round(this._snap(valor) * 1000) / 1000;
+    return { x: coordenada(x), z: coordenada(z) };
+  }
+
   _emitPointer(p) {
     if (!p) return;
-    if (this._lastCoord.x !== null && Math.abs(this._lastCoord.x - p.x) < 0.005 && Math.abs(this._lastCoord.z - p.z) < 0.005) return;
+    if (this._lastCoord.x !== null && Math.abs(this._lastCoord.x - p.x) < 0.001 && Math.abs(this._lastCoord.z - p.z) < 0.001) return;
     this._lastCoord = { x: p.x, z: p.z };
     this.emit('pointer', { x: p.x, z: p.z });
   }
@@ -1655,8 +1665,6 @@ export class Viewer extends Emitter {
           id: rec.item.id,
           offsetX: p.x - rec.item.x,
           offsetZ: p.z - rec.item.z,
-          startX: rec.item.x,
-          startZ: rec.item.z,
           moved: false,
         };
         this.orbit.enabled = false;
@@ -1674,34 +1682,34 @@ export class Viewer extends Emitter {
   }
 
   _onPointerMove(e) {
-    if (this.mode === 'walk' || this.mode === 'top') {
-      // ainda emite coordenadas no modo planta
-    }
     if (this.mode === 'walk') return;
 
     const p = this._floorPointFromEvent(e);
-    if (p) this._emitPointer(p);
-
     if (this.drag) {
       if (!p) return;
       const rec = this.items.get(this.drag.id);
       if (!rec) return;
-      const nx = this._snap(p.x - this.drag.offsetX);
-      const nz = this._snap(p.z - this.drag.offsetZ);
-      rec.group.position.x = nx;
-      rec.group.position.z = nz;
-      if (Math.abs(nx - this.drag.startX) > 0.01 || Math.abs(nz - this.drag.startZ) > 0.01) this.drag.moved = true;
+      if (!this.drag.moved && Math.hypot(e.clientX - this.down.x, e.clientY - this.down.y) < 2) return;
+      this.drag.moved = true;
+      const { x, z } = this._equipmentPosition(p.x - this.drag.offsetX, p.z - this.drag.offsetZ);
+      rec.group.position.x = x;
+      rec.group.position.z = z;
       this.canvas.classList.add('grabbing');
-      this.emit('drag:move', { id: this.drag.id, x: nx, z: nz });
+      this._emitPointer({ x, z });
+      this.emit('drag:move', { id: this.drag.id, x, z });
       return;
     }
 
     if (this.tool === 'add' && this._ghost && p) {
-      this._ghost.position.x = this._snap(p.x);
-      this._ghost.position.z = this._snap(p.z);
+      const { x, z } = this._equipmentPosition(p.x, p.z);
+      this._ghost.position.x = x;
+      this._ghost.position.z = z;
       this._ghost.visible = true;
+      this._emitPointer({ x, z });
       return;
     }
+
+    if (p) this._emitPointer(p);
 
     if (this.tool === 'wall' && this.wallDraft) {
       this._drawWallDraft(p);
@@ -1737,30 +1745,31 @@ export class Viewer extends Emitter {
     if (this.mode === 'walk') return;
     const down = this.down;
     this.down = null;
+    const cancelado = e.type === 'pointercancel';
     const moved = down ? Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5 : false;
 
     if (this.drag) {
       const rec = this.items.get(this.drag.id);
-      const wasMoved = this.drag.moved;
-      const pos = rec ? { x: rec.item.x, z: rec.item.z } : null;
-      // posição visual atual
-      const nx = rec ? rec.group.position.x : 0;
-      const nz = rec ? rec.group.position.z : 0;
+      const foiMovido = this.drag.moved;
       this.drag = null;
       this.orbit.enabled = this.mode === '3d';
       this.orbitTop.enabled = this.mode === 'top';
       this.canvas.classList.remove('grabbing');
-      if (rec && wasMoved && Math.max(Math.abs(nx), Math.abs(nz)) <= 500) {
-        this.store.updateEquipment(rec.item.id, { x: nx, z: nz }, { coalesceKey: `move:${rec.item.id}` });
-      } else if (rec && wasMoved) {
-        rec.group.position.x = pos.x;
-        rec.group.position.z = pos.z;
-        this.emit('error', { message: 'Escolha um ponto dentro dos limites do mapa.' });
+      if (rec && foiMovido) {
+        const { x, z } = rec.group.position;
+        const foraDoMapa = Math.max(Math.abs(x), Math.abs(z)) > 500;
+        if (cancelado || foraDoMapa) {
+          rec.group.position.x = rec.item.x;
+          rec.group.position.z = rec.item.z;
+          if (!cancelado) this.emit('error', { message: 'Escolha um ponto dentro dos limites do mapa.' });
+        } else {
+          this.store.updateEquipment(rec.item.id, { x, z }, { coalesceKey: `move:${rec.item.id}` });
+        }
       }
       return;
     }
 
-    if (moved || !down) return;
+    if (cancelado || moved || !down) return;
     const p = this._floorPointFromEvent(e);
     if (!p) return;
 
@@ -1873,7 +1882,7 @@ export class Viewer extends Emitter {
         rec.ring.scale.set(s, s, s);
       }
     }
-    if (this._ghost?.visible) {
+    if (this._ghost?.visible && this.placementId == null) {
       this._ghost.rotation.y = Math.sin(t * 0.9) * 0.02;
     }
 

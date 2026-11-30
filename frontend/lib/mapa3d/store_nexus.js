@@ -79,6 +79,7 @@ export class StoreNexus extends Store {
       ...dados.pendentes.map(ativo => equipamentoDeAtivo(ativo, true)),
     ];
     this.project.settings.showGrid = true;
+    this.project.settings.snap = false;
     this.salvo = this._estadoParaSalvar();
   }
 

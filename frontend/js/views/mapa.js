@@ -252,9 +252,9 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
   const calibrar = botao("Calibrar escala", () => ativarFerramenta(v => v.startCalibration()), { icone: "counter" });
   const desfazer = botao("Desfazer", () => store.undo());
   const refazer = botao("Refazer", () => store.redo());
-  const encaixe = el("input", { type: "checkbox", checked: "", onchange: () => store.setSettings({ snap: encaixe.checked }) });
+  const encaixe = el("input", { type: "checkbox", onchange: () => store.setSettings({ snap: encaixe.checked }) });
   const acoesEdicao = el("div", { class: "mapa-edicao" }, plantaBaixa, desenhar, calibrar, desfazer, refazer,
-    el("label", { class: "mapa-encaixe" }, encaixe, "Encaixe 25 cm"));
+    el("label", { class: "mapa-encaixe" }, encaixe, "Encaixe na grade (25 cm)"));
   acoesEdicao.hidden = true;
   const barra = el("div", { class: "mapa-barra" },
     el("div", { class: "mapa-barra-grupo" }, camadas, medir, limparMedidas), acoesEdicao);
@@ -460,6 +460,7 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
     acoesEdicao.hidden = !editando;
     desfazer.disabled = !historico.canUndo;
     refazer.disabled = !historico.canRedo;
+    encaixe.checked = store.project.settings.snap;
     modos.hidden = !cenaPronta;
     medir.disabled = !cenaPronta;
     enquadrar.hidden = !cenaPronta;
@@ -521,7 +522,7 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
         ["Local", a.localizacao], ["Setor", departamento ? null : a.departamento],
         ["IP", editando ? eq.ip : null], ["Série", editando ? a.numero_serie : null],
         ["Posição", eq.pendente ? "Sem posição" : editando
-          ? `X ${formatar(eq.x, 2)} · Z ${formatar(eq.z, 2)} m` : "No mapa"],
+          ? `X ${formatar(eq.x, 3)} · Z ${formatar(eq.z, 3)} m` : "No mapa"],
         ["Modelo 3D", editando && !eq.pendente
           ? `${formatar(eq.scale * 100)}% · ${formatar(eq.rotation, 1)}°` : null]]),
       ...(resumo ? [resumo] : []),
@@ -750,7 +751,7 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
         aviso.textContent = `Distância medida · ${formatar(distance, 2)} m`;
         limparMedidas.hidden = false;
       }),
-      v.on("pointer", ({ x, z }) => { coordenada.textContent = `X ${formatar(x, 2)}  Z ${formatar(z, 2)} m`; }),
+      v.on("pointer", ({ x, z }) => { coordenada.textContent = `X ${formatar(x, 3)}  Z ${formatar(z, 3)} m`; }),
       v.on("error", ({ message }) => { aviso.textContent = message; }),
     );
     atualizar();
