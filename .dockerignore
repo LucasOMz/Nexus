@@ -10,6 +10,12 @@ __pycache__
 tls/
 ldap-ca/
 .pytest_cache
+.ruff_cache/
+.tmp/
+.vendor/
+media/
+backups/
+logs/
 .coverage
 htmlcov
 tests
