@@ -151,6 +151,7 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
   let limite = passoLista;
   let ativoSelecionado = null;
   let paredeSelecionada = null;
+  let ajusteModelo = null;
   let cenaPronta = false;
   let leituraSelecao = null;
   const desinscrever = [];
@@ -287,7 +288,10 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
   }, { signal });
   signal.addEventListener("abort", () => desinscrever.forEach(off => off()), { once: true });
   desinscrever.push(
-    store.on("change", () => atualizar()),
+    store.on("change", () => {
+      fecharAjusteModelo();
+      atualizar();
+    }),
     store.on("history", atualizarFerramentas),
     store.on("plan:change", () => atualizar()),
     store.on("save:state", data => {
@@ -483,6 +487,7 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
   function renderFicha() {
     const eq = store.findEquipment(ativoSelecionado);
     const wall = store.findWall(paredeSelecionada);
+    if (ajusteModelo && (!editando || eq?.id !== ajusteModelo.id || eq.pendente)) fecharAjusteModelo();
     const mostrarImpressora = podeMonitorar && !editando && eq?.ativo.dominio === "impressora";
     if (!mostrarImpressora) leituraSelecao = null;
     verDetalhes.hidden = !eq || editando;
@@ -506,8 +511,12 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
     }
     const a = eq.ativo;
     const resumo = mostrarImpressora ? resumoDaImpressora(eq) : null;
+    const ajustarModelo = editando && !eq.pendente
+      ? botao("Escala e rotação", () => alternarAjusteModelo(eq), { classe: "mapa-ajustar-modelo", icone: "sliders" }) : null;
+    ajustarModelo?.setAttribute("aria-expanded", String(!!ajusteModelo));
     ficha.replaceChildren(el("div", { class: "mapa-ficha-titulo" }, el("h3", {}, eq.name), fechar),
       el("div", { class: "mapa-ficha-tags" }, papelTipo(a.dominio), el("span", { class: "mapa-tag" }, statusAtivo[a.status] || a.status)),
+      ajusteModelo ? controlesModelo(eq, ajusteModelo) : null,
       pares([["Modelo", [a.marca, a.modelo].filter(Boolean).join(" ")], ["Hostname", a.hostname],
         ["Local", a.localizacao], ["Setor", departamento ? null : a.departamento],
         ["IP", editando ? eq.ip : null], ["Série", editando ? a.numero_serie : null],
@@ -525,7 +534,7 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
           aviso.textContent = `Clique no piso para posicionar ${eq.name}.`;
         }, { classe: "mapa-button-primary" }) : null,
         editando ? botao("Coordenadas", () => configurarPosicao(eq)) : null,
-        editando && !eq.pendente ? botao("Escala e rotação", () => configurarModelo(eq)) : null,
+        ajustarModelo,
         mostrarImpressora
           ? botao("Abrir monitoramento", () => abrirMonitoramentoImpressora(eq.id, eq.name, signal), { classe: "mapa-button-primary", icone: "printerMonitor" }) : null,
         editando && !eq.pendente ? botao("Retirar do mapa", () => {
@@ -572,29 +581,63 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
     });
   }
 
-  function configurarModelo(eq) {
-    const escala = numero(Number((eq.scale * 100).toFixed(1)), 30, 300, "any");
-    const rotacao = numero(eq.rotation, -360, 360, "any");
-    const normalizarAngulo = graus => ((graus % 360) + 360) % 360;
-    const girar = delta => { rotacao.value = normalizarAngulo((rotacao.valueAsNumber || 0) + delta); };
+  function fecharAjusteModelo() {
+    if (!ajusteModelo) return;
+    const eq = store.findEquipment(ajusteModelo.id);
+    if (eq && !eq.pendente) obterViewer()?.previewItemTransform(eq.id, eq);
+    ajusteModelo = null;
+  }
 
-    abrirDialogo({
-      title: `Escala e rotação · ${eq.name}`,
-      body: el("div", { class: "mapa-form" },
-        el("p", { class: "muted" }, "100% é o tamanho original. A rotação gira o equipamento no piso."),
-        el("div", { class: "mapa-dialogo-grid" },
-          el("div", {}, campo("Escala do modelo (%)", escala),
-            el("div", { class: "mapa-modelo-atalhos", role: "group", "aria-label": "Tamanhos predefinidos" },
-              ...[50, 75, 100].map(valor => botao(`${valor}%`, () => { escala.value = valor; })))),
-          el("div", {}, campo("Rotação (°)", rotacao),
-            el("div", { class: "mapa-modelo-atalhos", role: "group", "aria-label": "Girar equipamento" },
-              botao("−90°", () => girar(-90)), botao("+90°", () => girar(90)))))),
-      actions: [{ label: "Cancelar" }, { label: "Aplicar", variant: "filled", onClick: close => {
-        if (![escala, rotacao].every(input => input.reportValidity())) return;
-        store.updateEquipment(eq.id, { scale: escala.valueAsNumber / 100, rotation: normalizarAngulo(rotacao.valueAsNumber) });
-        close();
-      } }],
-    });
+  function alternarAjusteModelo(eq) {
+    if (ajusteModelo) fecharAjusteModelo();
+    else ajusteModelo = { id: eq.id, scale: eq.scale, rotation: eq.rotation };
+    renderFicha();
+    ficha.querySelector(ajusteModelo ? ".mapa-modelo input" : ".mapa-ajustar-modelo")?.focus();
+  }
+
+  function controlesModelo(eq, ajuste) {
+    const normalizarAngulo = graus => (graus < 0 ? graus + 360 : graus) % 360;
+    const previa = () => obterViewer()?.previewItemTransform(eq.id, ajuste);
+    return el("div", { class: "mapa-modelo", role: "group", "aria-label": "Escala e rotação" },
+      controleDeslizante("Escala", "%", ajuste.scale * 100, 30, 300, valor => {
+        ajuste.scale = Math.round(valor * 10) / 1000;
+        previa();
+      }),
+      controleDeslizante("Rotação", "°", normalizarAngulo(ajuste.rotation), 0, 360, valor => {
+        ajuste.rotation = valor;
+        previa();
+      }),
+      el("div", { class: "mapa-modelo-acoes" },
+        botao("Cancelar", () => alternarAjusteModelo(eq), { classe: "mapa-button-quiet" }),
+        botao("Aplicar", () => {
+          const rotation = ajuste.rotation === eq.rotation ? eq.rotation : normalizarAngulo(ajuste.rotation);
+          if (ajuste.scale === eq.scale && rotation === eq.rotation) {
+            alternarAjusteModelo(eq);
+            return;
+          }
+          ajusteModelo = null;
+          store.updateEquipment(eq.id, { scale: ajuste.scale, rotation });
+          ficha.querySelector(".mapa-ajustar-modelo")?.focus();
+        }, { classe: "mapa-button-primary" })));
+  }
+
+  function controleDeslizante(rotulo, unidade, valor, min, max, mudar) {
+    const texto = numero => `${formatar(numero)}${unidade}`;
+    const valorAtual = el("span", { class: "mapa-modelo-valor", "aria-hidden": "true" });
+    const input = el("input", { type: "range", min, max, step: "0.1", value: valor, oninput: () => {
+      atualizarValor();
+      mudar(input.valueAsNumber);
+    } });
+    function atualizarValor() {
+      const atual = texto(input.valueAsNumber);
+      valorAtual.textContent = atual;
+      input.setAttribute("aria-valuetext", atual);
+    }
+    atualizarValor();
+    return el("label", { class: "mapa-modelo-controle" },
+      el("span", { class: "mapa-modelo-faixa" }, rotulo, valorAtual), input,
+      el("span", { class: "mapa-modelo-faixa mapa-modelo-limites", "aria-hidden": "true" },
+        el("span", {}, texto(min)), el("span", {}, texto(max))));
   }
 
   function configurarParede(wall) {

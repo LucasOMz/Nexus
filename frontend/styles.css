@@ -5766,7 +5766,14 @@ body:has(.barra-opcoes-admin) #view { padding-bottom: 120px; }
 .mapa-opcoes-plantas { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 6px; }
 .mapa-form { display: grid; gap: 10px; }
 .mapa-dialogo-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 10px; }
-.mapa-modelo-atalhos { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.mapa-modelo { display: grid; gap: 10px; margin-top: 10px; padding: 12px; border: 1px solid var(--mapa-borda); border-radius: 10px; background: var(--mapa-suave); }
+.mapa-modelo-controle { display: grid; font-size: .8rem; }
+.mapa-modelo-faixa { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-weight: 650; }
+.mapa-modelo-valor { color: var(--mapa-primario); font-variant-numeric: tabular-nums; }
+.mapa-modelo-controle input[type="range"] { width: 100%; min-width: 0; min-height: 28px; margin: 0; padding: 0; accent-color: var(--mapa-primario); cursor: pointer; }
+.mapa-modelo-controle input[type="range"]:focus-visible { outline: 2px solid var(--mapa-primario); outline-offset: 2px; border-radius: 5px; }
+.mapa-modelo-limites { color: var(--mapa-secundario); font-size: .72rem; font-weight: 400; }
+.mapa-modelo-acoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .mapa-campo { display: grid; gap: 4px; font-size: .8rem; min-width: 0; }
 .mapa-campo input { width: 100%; min-width: 0; padding: 7px; font: inherit; }
 .mapa-erro { margin: 0; color: var(--md-sys-color-error); }

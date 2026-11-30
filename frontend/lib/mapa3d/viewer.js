@@ -576,13 +576,7 @@ export class Viewer extends Emitter {
     }
     rec.item = item;
     rec.group.position.set(item.x, item.elevation || 0, item.z);
-    rec.group.rotation.y = deg2rad(item.rotation || 0);
-    const scale = item.scale || 1;
-    if (rec.model.scale.x !== scale) {
-      rec.baseScale *= scale / rec.model.scale.x;
-      rec.model.scale.setScalar(scale);
-      rec.ring.scale.setScalar(rec.baseScale);
-    }
+    this.previewItemTransform(item.id, item);
     rec.ring.position.y = -(item.elevation || 0) + 0.025;
 
     // recria o rótulo (nome/status/setor podem ter mudado)
@@ -600,6 +594,21 @@ export class Viewer extends Emitter {
 
     const category = categoryOf(item.type);
     rec.ring.material.color.set(item.mapColor || category.color);
+  }
+
+  previewItemTransform(id, { scale = 1, rotation = 0 }) {
+    const rec = this.items.get(id);
+    if (!rec) return;
+    rec.group.rotation.y = deg2rad(rotation);
+    if (rec.model.scale.x === scale) return;
+    const proporcao = scale / rec.model.scale.x;
+    rec.baseScale *= proporcao;
+    rec.model.scale.setScalar(scale);
+    rec.ring.scale.setScalar(rec.baseScale);
+    if (rec.label) {
+      const margem = rec.label.userData.margemVertical;
+      rec.label.position.y = margem + (rec.label.position.y - margem) * proporcao;
+    }
   }
 
   _buildMapPin(item) {
@@ -751,7 +760,8 @@ export class Viewer extends Emitter {
     }
     const below = !!type.labelBelow;
     const baseWorld = below ? Math.min(bottom, 0) : Math.max(top, 0);
-    sprite.position.set(0, below ? baseWorld - 0.75 : baseWorld + 0.82, 0);
+    sprite.userData.margemVertical = below ? -0.75 : 0.82;
+    sprite.position.set(0, baseWorld + sprite.userData.margemVertical, 0);
     sprite.visible = false;
     return sprite;
   }
