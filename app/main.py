@@ -9,10 +9,13 @@ Responsabilidades:
 from __future__ import annotations
 
 import logging
+import re
+from base64 import b64encode
 from contextlib import asynccontextmanager
+from hashlib import sha256
 from pathlib import Path
 
-from fastapi import Depends, FastAPI, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -79,6 +82,8 @@ from app.services import notificacoes_agendador
 from app.services.audit_service import AuditoriaIndisponivel
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
+TOUR_URL = "/tour-novidades.html"
+TOUR_ARQUIVO = FRONTEND_DIR.parent / "Apresentação" / "index.html"
 
 # ---------------------------------------------------------------------------
 # Logging JSON (observabilidade — seção 7 da especificação).
@@ -143,18 +148,20 @@ app.add_middleware(
 @app.middleware("http")
 async def security_headers(request, call_next):
     response = await call_next(request)
-    response.headers["X-Frame-Options"] = "DENY"
+    caminho = request.url.path
+    eh_tour = caminho == TOUR_URL and "Content-Security-Policy" in response.headers
+    response.headers["X-Frame-Options"] = "SAMEORIGIN" if eh_tour else "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     # CSP: sem scripts inline e sem recursos de terceiros (PWA offline-first).
-    response.headers["Content-Security-Policy"] = (
-        "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
-        "img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; "
-        "worker-src 'self'; manifest-src 'self'"
-    )
+    if not eh_tour:
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; "
+            "worker-src 'self'; manifest-src 'self'"
+        )
     # Frontend sempre revalidado: evita o navegador ficar preso em uma versão
     # antiga do app.js/styles.css (o service worker versionado cuida do offline).
-    caminho = request.url.path
     if caminho == "/" or caminho.endswith((".html", ".js", ".css", ".json")):
         response.headers["Cache-Control"] = "no-cache, must-revalidate"
     return response
@@ -250,6 +257,21 @@ async def tratar_erro_interno(request: Request, exc: Exception) -> JSONResponse:
 # ---------------------------------------------------------------------------
 # Health check.
 # ---------------------------------------------------------------------------
+@app.get(TOUR_URL, include_in_schema=False)
+def apresentar_tour() -> Response:
+    if not TOUR_ARQUIVO.is_file():
+        raise HTTPException(404, "Apresentação indisponível.")
+    html = TOUR_ARQUIVO.read_bytes().replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+    scripts = re.findall(rb"<script>(.*?)</script>", html, re.DOTALL)
+    hashes = " ".join(f"'sha256-{b64encode(sha256(s).digest()).decode()}'" for s in scripts) or "'none'"
+    politica = (
+        f"default-src 'none'; script-src {hashes}; "
+        "style-src 'unsafe-inline'; img-src data: blob:; "
+        "frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+    )
+    return Response(html, media_type="text/html", headers={"Content-Security-Policy": politica})
+
+
 @app.get("/health")
 def health() -> JSONResponse:
     db_ok = True

@@ -512,7 +512,7 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
         ["IP", editando ? eq.ip : null], ["Série", editando ? a.numero_serie : null],
         ["Posição", eq.pendente ? "Sem posição" : editando
           ? `X ${formatar(eq.x, 2)} · Z ${formatar(eq.z, 2)} m · ${formatar(eq.rotation, 0)}°` : "No mapa"]]),
-      resumo,
+      ...(resumo ? [resumo] : []),
       el("div", { class: "mapa-ficha-acoes" },
         editando && cenaPronta ? botao(eq.pendente ? "Posicionar" : "Mover no mapa", () => {
           ativarFerramenta(v => {

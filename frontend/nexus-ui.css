@@ -421,3 +421,59 @@ dialog.coleta-agente-lote { width: min(590px, calc(100% - 24px)); max-height: 86
   .admin-layout { display: block; }
   .admin-destinos, .admin-busca, .admin-caminho { display: none; }
 }
+.inicio-tour {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-block: 16px 20px;
+  padding: 16px;
+  border-color: var(--md-sys-color-outline-variant);
+}
+.inicio-tour > div { flex: 1 1 220px; }
+.inicio-tour h2, .tour-janela-topo h2 { margin: 0; font-size: 1.08rem; }
+.inicio-tour p { margin: 4px 0 0; font-size: .86rem; }
+.inicio-tour-icone {
+  display: grid;
+  flex: 0 0 45px;
+  width: 45px;
+  height: 45px;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--md-sys-color-primary-container);
+  color: var(--md-sys-color-on-primary-container);
+}
+.tour-convite, .tour-janela {
+  max-width: none;
+  color: var(--md-sys-color-on-surface);
+  background: var(--md-sys-color-surface);
+  border: 1px solid var(--md-sys-color-outline-variant);
+}
+.tour-convite::backdrop, .tour-janela::backdrop { background: #0b1714ad; }
+.tour-convite {
+  width: min(480px, calc(100% - 24px));
+  max-height: calc(100dvh - 24px);
+  border-radius: 18px;
+  padding: clamp(16px, 4vw, 24px);
+}
+.tour-convite h2 { margin: 12px 0 6px; }
+.tour-convite p { margin: 0; }
+.tour-convite-acoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.tour-janela {
+  width: min(1260px, calc(100% - 20px));
+  height: calc(100dvh - 20px);
+  max-height: none;
+  border-radius: 16px;
+  padding: 0;
+  overflow: hidden;
+}
+.tour-janela[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+.tour-janela-topo {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--md-sys-color-outline-variant);
+}
+.tour-apresentacao { display: block; width: 100%; height: 100%; border: 0; background: #102a22; }

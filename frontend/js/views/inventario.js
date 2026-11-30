@@ -7,6 +7,7 @@ import { api } from "../api.js";
 import { ctx } from "../context.js";
 import { APP_VERSION } from "../version.js";
 import { el, icon, skeleton } from "../ui.js";
+import { abrirTourNovidades, cartaoTourNovidades } from "./tour_novidades.js";
 
 const DESCRICAO_INVENTARIO = {
   ti: "Notebooks, monitores, switches, celulares e periféricos",
@@ -71,6 +72,7 @@ export function renderSelecao(root) {
   }
 
   const bar = el("div", { class: "row", style: "margin-top:34px;gap:12px" },
+    el("button", { class: "btn text", type: "button", onclick: abrirTourNovidades }, "Tour e Novidades"),
     el("button", { class: "btn text", onclick: () => { state.setTheme(state.theme === "dark" ? "light" : "dark"); ctx.rerender(); },
       html: icon(state.theme === "dark" ? "sun" : "moon", 18) + (state.theme === "dark" ? " Tema claro" : " Tema escuro") }),
     el("button", { class: "btn outlined", onclick: () => { state.logout(); location.reload(); }, html: icon("logout", 18) + " Sair" }),
@@ -170,6 +172,7 @@ export function renderHome(root) {
         el("p", { class: "page-sub" }, "Acompanhe o inventário e acesse os módulos do Nexus.")),
       state.podeModulo("ativos") ? el("button", { class: "btn filled", onclick: () => ctx.navigate("ativos") }, "Ver ativos") : null),
     resumo,
+    cartaoTourNovidades(),
     rapidos.length ? el("section", { class: "inicio-atalhos" }, el("h2", { class: "section-title" }, "Acessos rápidos"),
       el("div", { class: "inicio-atalhos-grade" }, ...rapidos.map(t =>
         el("button", { class: "card inicio-atalho", type: "button", onclick: () => ctx.navigate(t.path) },

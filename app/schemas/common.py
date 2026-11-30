@@ -205,6 +205,7 @@ class UsuarioOut(DatasComFuso):
     planta_sigla: str | None = None
     ativo: bool
     chat_ia_ativo: bool = True
+    tour_inicial_pendente: bool = False
     # 'local' (senha no sistema, inclui o root) ou 'ad' (autentica no AD).
     origem: str = "local"
     # Usuario de logon no AD (sAMAccountName). Separado do e-mail porque

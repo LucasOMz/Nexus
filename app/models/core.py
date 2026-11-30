@@ -208,6 +208,11 @@ class Usuario(BaseModel, Base):
     mfa_obrigatorio: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     mfa_recadastro_pendente: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     primeiro_acesso_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    tour_inicial_visto_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+    @property
+    def tour_inicial_pendente(self) -> bool:
+        return self.tour_inicial_visto_em is None
 
     # --- presença e expulsão --------------------------------------------
     #

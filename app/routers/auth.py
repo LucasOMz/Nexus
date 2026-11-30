@@ -18,7 +18,7 @@ from uuid import uuid4
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request, status
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel, ConfigDict
-from sqlalchemy import func, or_
+from sqlalchemy import func, or_, update
 from sqlalchemy.orm import Session
 
 from app.config import settings
@@ -242,6 +242,17 @@ def login(
     token = emitir_credencial_de_etapa(db, user, acao, mensagem) if acao is not None else emitir_sessao(db, user)
     db.commit()
     return token
+
+
+@router.put("/tour-inicial", status_code=204)
+def registrar_tour_inicial(db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)) -> None:
+    db.execute(
+        update(Usuario).where(
+            Usuario.id == user.id,
+            Usuario.tour_inicial_visto_em.is_(None),
+        ).values(tour_inicial_visto_em=datetime.now(timezone.utc)),
+    )
+    db.commit()
 
 
 TEMAS_VALIDOS = {"light", "dark"}

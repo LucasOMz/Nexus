@@ -168,6 +168,7 @@ def test_primeiro_acesso_so_libera_sessao_depois_do_mfa(client, monkeypatch):
     assert proxima["refresh_token"] is None
     h_mfa = {"Authorization": f"Bearer {proxima['access_token']}"}
     assert client.get("/api/v1/auth/me", headers=h_mfa).status_code == 401
+    assert client.put("/api/v1/auth/tour-inicial", headers=h_mfa).status_code == 401
     assert trocar(client, proxima["access_token"], nova, "outra-senha-2026").status_code == 401
     assert client.post("/api/v1/auth/refresh", json={"refresh_token": proxima["access_token"]}).status_code == 401
 
@@ -177,13 +178,19 @@ def test_primeiro_acesso_so_libera_sessao_depois_do_mfa(client, monkeypatch):
     assert ativacao.status_code == 200, ativacao.text
     sessao = ativacao.json()["sessao"]
     h_final = {"Authorization": f"Bearer {sessao['access_token']}"}
-    assert client.get("/api/v1/auth/me", headers=h_final).status_code == 200
+    assert sessao["user"]["tour_inicial_pendente"] is True
+    assert client.get("/api/v1/auth/me", headers=h_final).json()["tour_inicial_pendente"] is True
+    assert client.put("/api/v1/auth/tour-inicial", headers=h_final).status_code == 204
+    assert client.put("/api/v1/auth/tour-inicial", headers=h_final).status_code == 204
+    assert client.get("/api/v1/auth/me", headers=h_final).json()["tour_inicial_pendente"] is False
     assert client.get("/api/v1/auth/me", headers=h_mfa).status_code == 401
     assert client.post("/api/v1/auth/refresh", json={"refresh_token": sessao["refresh_token"]}).status_code == 200
     assert entrar(client, u.email, nova).status_code == 401
-    assert client.post("/api/v1/auth/login", data={
+    novo_login = client.post("/api/v1/auth/login", data={
         "username": u.email, "password": nova, "codigo": codigo,
-    }).status_code == 200
+    })
+    assert novo_login.status_code == 200
+    assert novo_login.json()["user"]["tour_inicial_pendente"] is False
     troca_mfa = client.post("/api/v1/mfa/desativar", json={"codigo": codigo}, headers=h_final)
     assert troca_mfa.status_code == 200
     reconfiguracao = troca_mfa.json()["sessao"]

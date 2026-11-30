@@ -79,6 +79,7 @@ CREATE TABLE usuarios (
     departamento_id INTEGER REFERENCES departamentos(id),
     ativo           BOOLEAN NOT NULL DEFAULT TRUE,
     chat_ia_ativo   BOOLEAN NOT NULL DEFAULT TRUE,
+    tour_inicial_visto_em TIMESTAMPTZ,
     deleted_at      TIMESTAMPTZ,
     created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()

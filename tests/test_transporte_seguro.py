@@ -20,6 +20,19 @@ def test_http_serve_frontend_e_api_em_producao(client, monkeypatch):
     assert client.get("/api/v1/ativos", follow_redirects=False).status_code == 401
 
 
+def test_apresentacao_embutida_usa_csp_isolada(client):
+    resposta = client.get("/tour-novidades.html")
+    assert resposta.status_code == 200
+    assert resposta.headers["x-frame-options"] == "SAMEORIGIN"
+    politica = resposta.headers["content-security-policy"]
+    assert "script-src 'sha256-" in politica
+    assert "frame-ancestors 'self'" in politica
+    assert "default-src 'none'" in politica
+    assert "Patrimônio de TI" in resposta.text
+    assert client.get("/").headers["x-frame-options"] == "DENY"
+    assert client.put("/api/v1/auth/tour-inicial").status_code == 401
+
+
 @pytest.mark.parametrize("inseguro", [
     {"ldap_tls": False}, {"ldap_ignorar_certificado": True},
     {"ldap_servidor": "ldap://dc01.empresa.test"}, {"ldap_porta": None},

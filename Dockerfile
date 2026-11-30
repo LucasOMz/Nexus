@@ -58,6 +58,7 @@ RUN if [ "$SNMP" = "1" ]; then \
 # Código da aplicação.
 COPY app ./app
 COPY frontend ./frontend
+COPY ["Apresentação/index.html", "/app/Apresentação/index.html"]
 COPY alembic ./alembic
 COPY alembic.ini .
 

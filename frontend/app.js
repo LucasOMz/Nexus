@@ -16,6 +16,7 @@ import { abrirBusca, ligarAtalhoDeBusca } from "./js/views/busca.js";
 import { APP_VERSION } from "./js/version.js";
 import { renderLogin } from "./js/views/login.js";
 import { renderSelecao, renderHome } from "./js/views/inventario.js";
+import { mostrarConviteDoTour } from "./js/views/tour_novidades.js";
 import { renderAtivos } from "./js/views/ativos.js";
 import { renderImpressao } from "./js/views/impressao.js";
 import { renderCalendario } from "./js/views/calendario.js";
@@ -886,6 +887,7 @@ function boot() {
       router.go("selecao");
     }
     router.start();
+    mostrarConviteDoTour();
   });
 
   if (navigator.onLine) replayOfflineQueue();
