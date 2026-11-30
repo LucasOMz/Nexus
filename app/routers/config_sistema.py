@@ -373,9 +373,9 @@ def testar(request: Request, db: Session = Depends(get_db), user: Usuario = Depe
 def testar_login(
     body: TesteLogin, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(require_admin)
 ) -> dict:
-    """Testa as credenciais de um usuário e a participação no grupo de acesso."""
+    """Testa as credenciais de um usuário e lista seus grupos no diretório."""
     cfg = obter_config(db)
-    resultado = autenticar(cfg, body.usuario, body.senha)
+    resultado = autenticar(cfg, body.usuario, body.senha, consultar_grupos=True)
     audit(db, user, "testar_login_ldap", "configuracao", cfg.id,
           ip=request.client.host if request.client else None,
           diff={"usuario": body.usuario, "ok": resultado.ok, "grupo": cfg.ldap_grupo_acesso})

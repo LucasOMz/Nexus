@@ -4,20 +4,19 @@ Fluxo (o recomendado para AD):
 
 1. Bind com a **conta de serviço** (somente leitura).
 2. Busca o usuário na Base DN usando `ldap_filtro_usuario`.
-3. Faz um **segundo bind com o DN do usuário e a senha digitada** — é isso que
-   valida a senha de verdade.
-4. Confere se o usuário pertence ao **grupo de acesso** configurado
-   (ex.: `YM_ESTOQUE_TI`). Suporta grupos **aninhados** (regra de correspondência
-   do AD) e também correspondência por CN, para o admin poder digitar só o nome.
+3. Valida a senha com um bind no DN do usuário, reutilizando a conexão.
+4. A consulta de grupos fica disponível para diagnóstico na Administração.
 
 A senha do usuário nunca é armazenada em lugar nenhum.
 """
 from __future__ import annotations
 
+import logging
 import ssl
 from dataclasses import dataclass, field
+from time import monotonic
 
-from ldap3 import SUBTREE, Connection, Server, Tls
+from ldap3 import NONE, SUBTREE, Connection, Server, Tls
 from ldap3.core.exceptions import LDAPException
 from ldap3.utils.conv import escape_filter_chars
 
@@ -27,6 +26,7 @@ from app.models.core import ConfiguracaoSistema
 
 # Regra de correspondência do AD para grupos aninhados (LDAP_MATCHING_RULE_IN_CHAIN).
 _MATCHING_RULE_CHAIN = "1.2.840.113556.1.4.1941"
+log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -71,6 +71,7 @@ def _server(cfg: ConfiguracaoSistema) -> Server:
         port=cfg.ldap_porta,
         use_ssl=cfg.ldap_tls,
         tls=tls,
+        get_info=NONE,
         connect_timeout=8,
     )
 
@@ -194,9 +195,10 @@ def _grupo_confere(grupos: list[str], alvo: str) -> bool:
 
 
 def autenticar(
-    cfg: ConfiguracaoSistema, usuario: str, senha: str, *, email_alternativo: str | None = None,
+    cfg: ConfiguracaoSistema, usuario: str, senha: str, *,
+    email_alternativo: str | None = None, consultar_grupos: bool = False,
 ) -> ResultadoLDAP:
-    """Autentica um usuário no AD e verifica o grupo de acesso."""
+    """Autentica um usuário no AD e, quando solicitado, lista seus grupos."""
     if not cfg.ldap_ativo:
         return ResultadoLDAP(False, "Autenticação LDAP está desativada.")
     if not cfg.ldap_servidor or not cfg.ldap_base_dn:
@@ -205,13 +207,18 @@ def autenticar(
         return ResultadoLDAP(False, "Informe usuário e senha.")
 
     conn = None
+    inicio = monotonic()
+    conta_de_servico = busca = None
     try:
         conn = _conectar(cfg)
         if not conn.bind():
             return ResultadoLDAP(False, f"Falha na conta de serviço: {_descricao_erro(conn)}")
+        conta_de_servico = monotonic()
 
         # 1) Localiza o usuário.
-        atributos = ["distinguishedName", "sAMAccountName", "userPrincipalName", "mail", "displayName", "cn", "memberOf"]
+        atributos = ["distinguishedName", "sAMAccountName", "userPrincipalName", "mail", "displayName", "cn"]
+        if consultar_grupos:
+            atributos.append("memberOf")
 
         def buscar(identificador: str) -> list:
             filtro = cfg.ldap_filtro_usuario.replace("{usuario}", escape_filter_chars(identificador))
@@ -238,23 +245,11 @@ def autenticar(
         nome = _atributo(entrada, "displayName") or _atributo(entrada, "cn") or login
         email = _atributo(entrada, "mail") or _atributo(entrada, "userPrincipalName") or f"{login}@local"
 
-        # 2) Grupos (antes de reusar a conexão para o bind do usuário).
-        grupos = _grupos_do_usuario(conn, cfg, entrada, dn_usuario)
-        conn.unbind()
-        conn = None
-
-        # 3) Valida a senha com um bind usando o DN do próprio usuário.
-        conn_user = Connection(
-            _server(cfg), user=dn_usuario, password=senha, auto_bind=False, auto_referrals=False, receive_timeout=15,
-        )
-        try:
-            if not conn_user.bind():
-                return ResultadoLDAP(False, "Usuário ou senha inválidos.")
-        finally:
-            try:
-                conn_user.unbind()
-            except Exception:  # noqa: BLE001
-                pass
+        # Se o administrador pediu o diagnóstico, consulta os grupos com a conta de leitura.
+        grupos = _grupos_do_usuario(conn, cfg, entrada, dn_usuario) if consultar_grupos else []
+        busca = monotonic()
+        if not conn.rebind(user=dn_usuario, password=senha, read_server_info=False):
+            return ResultadoLDAP(False, "Usuário ou senha inválidos.")
 
         # 4) O AD só confirma QUEM é a pessoa. Quem pode entrar, e com qual
         #    perfil, é decidido no cadastro do sistema — não por grupo do AD.
@@ -267,6 +262,15 @@ def autenticar(
     except OSError as exc:
         return ResultadoLDAP(False, f"Não foi possível conectar ao servidor LDAP ({exc})")
     finally:
+        fim = monotonic()
+        if fim - inicio >= 2:
+            log.warning(
+                "Autenticação LDAP lenta. Conexão e bind da conta de serviço: %.2fs, "
+                "busca no diretório: %.2fs, bind do usuário: %.2fs.",
+                (conta_de_servico or fim) - inicio,
+                (busca or fim) - conta_de_servico if conta_de_servico is not None else 0,
+                fim - busca if busca is not None else 0,
+            )
         if conn is not None:
             try:
                 conn.unbind()

@@ -53,6 +53,12 @@ def ativa(db: Session, sid: str, usuario_id: int, *, setup: bool) -> bool:
     return db.scalar(q) is not None
 
 
+def consumir_desafio_mfa(db: Session, sid: str, usuario_id: int) -> bool:
+    return db.execute(delete(SessaoUsuario).where(
+        *_filtro_ativo(sid, usuario_id, datetime.now(timezone.utc)),
+        SessaoUsuario.refresh_hash.is_(None),
+    )).rowcount == 1
+
 def _atividade_recente(db: Session, agora: datetime):
     return (
         SessaoUsuario.refresh_hash.is_not(None)

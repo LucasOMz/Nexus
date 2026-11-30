@@ -134,24 +134,31 @@ def test_binds_usam_o_transporte_salvo_e_desabilitam_referencias(monkeypatch, tm
     monkeypatch.setattr(settings, "ldap_ca_file", str(caminho_ca))
     entrada = Mock(entry_dn="CN=Usuário,DC=empresa,DC=test")
     servico = Mock(entries=[entrada])
-    usuario = Mock()
-    connection = Mock(side_effect=[servico, usuario])
+    connection = Mock(return_value=servico)
     monkeypatch.setattr(ldap_service, "Connection", connection)
     monkeypatch.setattr(ldap_service, "_atributo", lambda *_: None)
-    monkeypatch.setattr(ldap_service, "_grupos_do_usuario", lambda *_: [])
+    grupos = Mock(return_value=["CN=Grupo,DC=empresa,DC=test"])
+    monkeypatch.setattr(ldap_service, "_grupos_do_usuario", grupos)
     cfg = configuracao_ldap(ldap_tls=tls, ldap_porta=porta, ldap_permitir_sem_tls=not tls)
     assert ldap_service.autenticar(cfg, "teste", "credencial-simulada").ok
-    assert connection.call_count == 2
-    for chamada in connection.call_args_list:
-        servidor = chamada.args[0]
-        assert servidor.ssl is tls
-        assert servidor.port == porta
-        if tls:
-            assert servidor.tls.validate == ssl.CERT_REQUIRED
-            assert servidor.tls.ca_certs_file == str(caminho_ca)
-        else:
-            assert servidor.tls is None
-        assert chamada.kwargs["auto_referrals"] is False
+    assert connection.call_count == 1
+    servidor = connection.call_args.args[0]
+    assert servidor.ssl is tls
+    assert servidor.port == porta
+    if tls:
+        assert servidor.tls.validate == ssl.CERT_REQUIRED
+        assert servidor.tls.ca_certs_file == str(caminho_ca)
+    else:
+        assert servidor.tls is None
+    assert connection.call_args.kwargs["auto_referrals"] is False
+    servico.bind.assert_called_once()
+    servico.rebind.assert_called_once_with(
+        user=entrada.entry_dn, password="credencial-simulada", read_server_info=False,
+    )
+    assert "memberOf" not in servico.search.call_args.kwargs["attributes"]
+    grupos.assert_not_called()
+    assert ldap_service.autenticar(cfg, "teste", "credencial-simulada", consultar_grupos=True).grupos
+    grupos.assert_called_once()
 
 
 @pytest.mark.parametrize("sam", ["20110030", "outra-conta"])
@@ -160,7 +167,7 @@ def test_ldap_so_aceita_upn_alternativo_da_conta_vinculada(monkeypatch, sam):
     entrada = Mock(entry_dn="CN=Colaborador,DC=empresa,DC=test")
     servico = Mock(entries=[entrada])
     servico.search.side_effect = lambda base, filtro, **kwargs: filtro == f"(userPrincipalName={email})"
-    connection = Mock(side_effect=[servico, Mock()])
+    connection = Mock(return_value=servico)
     monkeypatch.setattr(ldap_service, "Connection", connection)
     monkeypatch.setattr(ldap_service, "_atributo",
                         lambda _, nome: {"sAMAccountName": sam, "userPrincipalName": email}.get(nome))
@@ -170,4 +177,5 @@ def test_ldap_so_aceita_upn_alternativo_da_conta_vinculada(monkeypatch, sam):
     resultado = ldap_service.autenticar(cfg, "20110030", "credencial-simulada", email_alternativo=email)
 
     assert resultado.ok is (sam == "20110030")
-    assert connection.call_count == (2 if resultado.ok else 1)
+    assert connection.call_count == 1
+    assert servico.rebind.call_count == int(resultado.ok)

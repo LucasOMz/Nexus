@@ -9,11 +9,19 @@ O AD também serve para **buscar o nome** da pessoa na tela de cadastro.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+from unittest.mock import Mock
+
 import pytest
 
+from app.core import cripto
 from app.core.rate_limit import login_limiter, scan_limiter
+from app.core.security import decode_token
+from app.models.core import Usuario
+from app.models.sessao import SessaoUsuario
+from app.services import plataforma
 from app.services.ldap_service import ResultadoLDAP
-from tests.conftest import marcar_primeiro_acesso_concluido
+from tests.conftest import TestingSession, marcar_primeiro_acesso_concluido
 
 
 @pytest.fixture(autouse=True)
@@ -150,6 +158,51 @@ class TestADNaoLiberaAcesso:
         r = client.post("/api/v1/auth/login",
                         data={"username": "joao.silva", "password": "errada"})
         assert r.status_code == 401
+
+    @pytest.mark.parametrize("cenario", ["sucesso", "redefinido", "expirado", "vinculo_alterado", "ad_desativado"])
+    def test_mfa_do_ad_confirma_sem_reautenticar(self, client, ad_ligado, monkeypatch, cenario):
+        from app.routers import auth
+
+        criado = _criar_usuario(client, ad_ligado, login_ad="joao.silva").json()
+        segredo = plataforma.gerar_segredo()
+        with TestingSession() as db:
+            user = db.get(Usuario, criado["id"])
+            user.mfa_ativo = True
+            user.mfa_segredo = cripto.cifrar(segredo)
+            db.commit()
+        validar_ad = Mock(return_value=ResultadoLDAP(True, "Autenticado.", nome="Nome atualizado no AD"))
+        monkeypatch.setattr(auth, "autenticar", validar_ad)
+        r = client.post("/api/v1/auth/login", data={"username": "joao.silva", "password": "senha-de-rede"})
+        assert r.status_code == 401 and r.json()["detail"] == "mfa_necessario"
+        desafio = r.headers["X-Nexus-Desafio-MFA"]
+        assert "access_token" not in r.json()
+        assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {desafio}"}).status_code == 401
+        if cenario == "redefinido":
+            assert client.post(f"/api/v1/usuarios/{criado['id']}/mfa/redefinir", headers=ad_ligado).status_code == 204
+        elif cenario == "expirado":
+            with TestingSession() as db:
+                db.get(SessaoUsuario, decode_token(desafio)["sid"]).expira_em = datetime.now(timezone.utc) - timedelta(seconds=1)
+                db.commit()
+        elif cenario == "vinculo_alterado":
+            assert client.put(f"/api/v1/usuarios/{criado['id']}", headers=ad_ligado,
+                              json={"login_ad": "outro.usuario"}).status_code == 200
+        elif cenario == "ad_desativado":
+            assert client.put("/api/v1/admin/config", headers=ad_ligado, json={"ldap_ativo": False}).status_code == 200
+
+        endpoint = "/api/v1/auth/login/mfa"
+        codigo = plataforma.gerar_codigo(segredo)
+        if cenario == "sucesso":
+            invalido = client.post(endpoint, json={"desafio": desafio, "codigo": "invalido"})
+            assert invalido.status_code == 401 and invalido.json()["detail"] != "desafio_mfa_invalido"
+        resposta = client.post(endpoint, json={"desafio": desafio, "codigo": codigo})
+        if cenario == "sucesso":
+            assert resposta.status_code == 200, resposta.text
+            assert resposta.json()["user"]["nome"] == "Nome atualizado no AD"
+            sessao = resposta.json()["access_token"]
+            assert client.get("/api/v1/auth/me", headers={"Authorization": f"Bearer {sessao}"}).status_code == 200
+            resposta = client.post(endpoint, json={"desafio": desafio, "codigo": codigo})
+        assert resposta.status_code == 401 and resposta.json()["detail"] == "desafio_mfa_invalido"
+        validar_ad.assert_called_once()
 
     def test_usuario_cadastrado_entra_com_senha_de_rede(self, client, ad_ligado, monkeypatch):
         """O fluxo pedido: cadastro feito pelo admin, login com a senha de rede."""

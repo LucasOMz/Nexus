@@ -19,6 +19,7 @@ from app.config import settings
 _BCRYPT_MAX_BYTES = 72
 
 SETUP_TTL = timedelta(minutes=10)
+LOGIN_MFA_TTL = timedelta(minutes=3)
 
 
 def _prepare(password: str) -> bytes:
@@ -42,6 +43,7 @@ def verify_password(password: str, hashed: str) -> bool:
 def _create_token(
     sub: str, papel: str, token_type: str, expires_delta: timedelta, email: str | None = None,
     *, etapa: str | None = None, mfa_verificado: bool = False, sessao_id: str | None = None,
+    nome_ad: str | None = None, login_ad: str | None = None,
 ) -> str:
     now = datetime.now(timezone.utc)
     payload: dict[str, Any] = {
@@ -57,6 +59,10 @@ def _create_token(
         payload["email"] = email
     if etapa is not None:
         payload["etapa"] = etapa
+    if nome_ad:
+        payload["nome_ad"] = nome_ad
+    if login_ad is not None:
+        payload["login_ad"] = login_ad
     if mfa_verificado:
         payload["mfa_verificado"] = True
     if sessao_id is not None:
@@ -87,6 +93,14 @@ def create_refresh_token(
 
 def create_setup_token(user_id: int, papel: str, email: str, etapa: str, sessao_id: str) -> str:
     return _create_token(str(user_id), papel, "setup", SETUP_TTL, email, etapa=etapa, sessao_id=sessao_id)
+
+
+def create_login_mfa_token(
+    user_id: int, papel: str, email: str, sid: str, *, nome_ad: str | None, login_ad: str | None,
+) -> str:
+    return _create_token(
+        str(user_id), papel, "login_mfa", LOGIN_MFA_TTL, email, sessao_id=sid, nome_ad=nome_ad, login_ad=login_ad,
+    )
 
 
 def decode_token(token: str) -> dict[str, Any] | None:

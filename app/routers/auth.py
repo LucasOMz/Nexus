@@ -26,12 +26,15 @@ from app.core import cripto
 from app.core.deps import get_current_user, oauth2_scheme, usuario_para_troca_de_senha
 from app.core.primeiro_acesso import (
     Etapa,
+    credencial_revogada,
     etapa_pendente,
 )
 from app.core.rate_limit import login_limiter
 from app.core.security import (
+    LOGIN_MFA_TTL,
     SETUP_TTL,
     create_access_token,
+    create_login_mfa_token,
     create_refresh_token,
     create_setup_token,
     decode_token,
@@ -40,9 +43,9 @@ from app.core.security import (
 )
 from app.core.segredos_instalacao import SENHAS_ADMIN_PADRAO_ANTIGAS
 from app.database import get_db
-from app.models.core import Usuario
+from app.models.core import ConfiguracaoSistema, Usuario
 from app.models.enums import PapelUsuario
-from app.schemas.auth import PoliticaSessao, RefreshRequest, Token, TrocaSenhaIn
+from app.schemas.auth import ConfirmacaoLoginMFA, PoliticaSessao, RefreshRequest, Token, TrocaSenhaIn
 from app.schemas.common import UsuarioOut
 from app.services import sessoes
 from app.services.audit_service import audit
@@ -52,19 +55,18 @@ from app.services.ldap_service import autenticar
 router = APIRouter(prefix="/auth", tags=["auth"])
 
 _ERRO_GENERICO = "Usuário ou senha inválidos"
+_DESAFIO_INVALIDO = "desafio_mfa_invalido"
 
 
-def _sincronizar_nome_do_ad(user: Usuario, resultado) -> bool:
+def _sincronizar_nome_do_ad(user: Usuario, nome: str | None) -> None:
     """Mantém o nome em dia com o diretório.
 
     O AD é a fonte da verdade sobre COMO a pessoa se chama; o sistema é a fonte
     sobre O QUE ela pode fazer. Por isso daqui só sai atualização de nome —
     nunca papel, nunca criação de conta.
     """
-    if resultado.nome and user.nome != resultado.nome:
-        user.nome = resultado.nome
-        return True
-    return False
+    if nome and user.nome != nome:
+        user.nome = nome
 
 
 def _par_de_tokens(user: Usuario, sid: str) -> Token:
@@ -95,6 +97,32 @@ def emitir_credencial_de_etapa(db: Session, user: Usuario, etapa: Etapa, mensage
     )
 
 
+def _validar_limite_login(client_ip: str) -> None:
+    if not login_limiter.is_allowed(client_ip):
+        raise HTTPException(status_code=429, detail="Muitas tentativas. Aguarde um instante.",
+                            headers={"Retry-After": str(login_limiter.window_seconds)})
+
+
+def _validar_manutencao(db: Session, user: Usuario) -> None:
+    from app.services import manutencao
+
+    if user.papel != PapelUsuario.ADMIN and manutencao.esta_ativa(db):
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=manutencao.mensagem(db),
+            headers={"Retry-After": "60"},
+        )
+
+
+def _conferir_mfa(db: Session, user: Usuario, codigo: str) -> None:
+    from app.routers.mfa import consumir_recuperacao
+    from app.services import plataforma
+
+    if not plataforma.conferir_codigo(cripto.decifrar(user.mfa_segredo) or "", codigo):
+        if not consumir_recuperacao(db, user, codigo):
+            raise HTTPException(status_code=401, detail="Codigo de verificacao invalido.")
+
+
 @router.post("/login", response_model=Token)
 def login(
     request: Request,
@@ -110,9 +138,7 @@ def login(
     (`sAMAccountName`), conforme o filtro configurado.
     """
     client_ip = request.client.host if request.client else "unknown"
-    if not login_limiter.is_allowed(client_ip):
-        raise HTTPException(status_code=429, detail="Muitas tentativas. Aguarde um instante.",
-                            headers={"Retry-After": str(login_limiter.window_seconds)})
+    _validar_limite_login(client_ip)
     codigo = codigo_form or codigo
 
     identificador = (form.username or "").strip()
@@ -131,7 +157,8 @@ def login(
     )
     cfg = obter_config(db)
     revogacao_antes = user.forcar_logout_em if user is not None else None
-    resultado_ad = None
+    login_ad_antes = user.login_ad if user is not None else None
+    nome_ad = None
 
     if user is not None and user.origem == "local":
         # Conta local (inclui o root/admin): senha do sistema, sem AD.
@@ -161,7 +188,7 @@ def login(
                         detail="Seu usuário de rede ainda não tem acesso a este sistema. "
                                "Peça ao administrador para cadastrá-lo.",
                     )
-                resultado_ad = resultado
+                nome_ad = resultado.nome
         # Compatibilidade: conta que existe localmente e não é do AD.
         if not autenticado and user is not None and user.origem != "ad":
             if verify_password(form.password, user.senha_hash):
@@ -173,32 +200,11 @@ def login(
     # A redefinição do MFA revoga sessões sob o mesmo bloqueio. Caso uma
     # revogação tenha ocorrido durante a autenticação, recomece o login.
     db.refresh(user, with_for_update={"of": Usuario})
-    if user.deleted_at is not None or user.forcar_logout_em != revogacao_antes:
+    if user.deleted_at is not None or user.forcar_logout_em != revogacao_antes or user.login_ad != login_ad_antes:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_ERRO_GENERICO)
     if not user.ativo:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Usuário inativo")
-    if resultado_ad is not None:
-        _sincronizar_nome_do_ad(user, resultado_ad)
-
-    # --- modo manutenção --------------------------------------------------
-    #
-    # A checagem vem DEPOIS da senha: quem não acertou a senha recebe o erro
-    # genérico e não descobre, pela mensagem de manutenção, que o usuário
-    # existe.
-    #
-    # O administrador entra mesmo com o modo ligado — é ele que vai desligar.
-    # 503 e não 403: o frontend mostra a tela de manutenção com o texto
-    # escrito pelo administrador, em vez de um "acesso negado" seco.
-    papel_do_login = getattr(user.papel, "value", user.papel)
-    if papel_do_login != "admin":
-        from app.services import manutencao as _manutencao
-
-        if _manutencao.esta_ativa(db):
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail=_manutencao.mensagem(db),
-                headers={"Retry-After": "60"},
-            )
+    _validar_manutencao(db, user)
 
     # --- Primeiro acesso e segunda etapa ---------------------------------
     # A ordem importa. Trocar a senha vem ANTES do MFA: enquanto a senha for a
@@ -212,24 +218,20 @@ def login(
         mensagem = "Sua senha foi definida pelo administrador. Escolha uma senha sua para continuar."
 
     elif user.mfa_ativo:
-        # MFA ja cadastrado: agora sim exige o codigo, sem emitir token util.
-        from app.routers.mfa import consumir_recuperacao
-        from app.services import plataforma as _plataforma
-
         if not codigo:
-            # Fica DEPOIS de a senha ser conferida: pedir o codigo antes
-            # revelaria quais contas tem MFA, sem ninguem ter provado nada.
+            sid = uuid4().hex
+            desafio = create_login_mfa_token(
+                user.id, user.papel.value, user.email, sid, nome_ad=nome_ad, login_ad=user.login_ad,
+            )
+            sessoes.registrar(db, sid, user.id, LOGIN_MFA_TTL)
+            db.commit()
             raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED, detail="mfa_necessario"
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="mfa_necessario",
+                headers={"X-Nexus-Desafio-MFA": desafio, "Cache-Control": "no-store"},
             )
 
-        if not _plataforma.conferir_codigo(cripto.decifrar(user.mfa_segredo) or "", codigo):
-            # Nao sendo TOTP, pode ser um codigo de recuperacao (uso unico).
-            if not consumir_recuperacao(db, user, codigo):
-                raise HTTPException(
-                    status_code=status.HTTP_401_UNAUTHORIZED,
-                    detail="Codigo de verificacao invalido.",
-                )
+        _conferir_mfa(db, user, codigo)
 
     elif acao == "cadastrar_mfa":
         mensagem = (
@@ -238,8 +240,43 @@ def login(
             else "Bem-vindo! Antes de usar o sistema, cadastre a verificação em duas etapas com o aplicativo autenticador."
         )
 
+    _sincronizar_nome_do_ad(user, nome_ad)
     audit(db, user, "login", "usuario", user.id, ip=client_ip)
     token = emitir_credencial_de_etapa(db, user, acao, mensagem) if acao is not None else emitir_sessao(db, user)
+    db.commit()
+    return token
+
+
+@router.post("/login/mfa", response_model=Token)
+def confirmar_login_mfa(body: ConfirmacaoLoginMFA, request: Request, db: Session = Depends(get_db)) -> Token:
+    client_ip = request.client.host if request.client else "unknown"
+    _validar_limite_login(client_ip)
+    payload = decode_token(body.desafio)
+    if not payload or payload.get("type") != "login_mfa":
+        raise HTTPException(status_code=401, detail=_DESAFIO_INVALIDO)
+
+    sid = payload["sid"]
+    _validar_limite_login(f"mfa:{sid}")
+    user = db.get(Usuario, int(payload["sub"]), with_for_update={"of": Usuario})
+    if (
+        user is None or user.deleted_at is not None or not user.ativo or user.email != payload["email"]
+        or user.login_ad != payload.get("login_ad")
+        or credencial_revogada(user, payload.get("iat")) or not user.mfa_ativo or etapa_pendente(user) is not None
+    ):
+        raise HTTPException(status_code=401, detail=_DESAFIO_INVALIDO)
+    if user.origem == "ad":
+        cfg = db.get(ConfiguracaoSistema, 1)
+        if cfg is None or not cfg.ldap_ativo:
+            raise HTTPException(status_code=401, detail=_DESAFIO_INVALIDO)
+    if not sessoes.consumir_desafio_mfa(db, sid, user.id):
+        raise HTTPException(status_code=401, detail=_DESAFIO_INVALIDO)
+
+    _validar_manutencao(db, user)
+    # Um código incorreto reverte o consumo do desafio junto com a transação.
+    _conferir_mfa(db, user, body.codigo)
+    _sincronizar_nome_do_ad(user, payload.get("nome_ad"))
+    audit(db, user, "login", "usuario", user.id, ip=client_ip)
+    token = emitir_sessao(db, user)
     db.commit()
     return token
 

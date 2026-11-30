@@ -23,9 +23,8 @@ export function renderLogin(root, avisoInicial) {
   document.title = "Entrar — Nexus";
   root.innerHTML = "";
 
-  // Credenciais guardadas entre as etapas: a segunda precisa reenviar a senha,
-  // e pedir para digitar tudo de novo a cada tentativa seria hostil.
   const credenciais = { identificador: "", senha: "" };
+  let desafioMfa = "";
 
   const miolo = el("div");
   const card = el("div", { class: "login-card card elevated" },
@@ -75,6 +74,12 @@ export function renderLogin(root, avisoInicial) {
       autocomplete: "one-time-code", maxlength: "10",
       style: "font-size:22px;letter-spacing:6px;text-align:center", required: "" });
     const botao = el("button", { class: "btn filled", type: "submit", style: "width:100%" }, "Confirmar");
+    const voltar = el("button", { class: "btn text", style: "width:100%;margin-top:6px", type: "button",
+      onclick: () => {
+        desafioMfa = "";
+        credenciais.senha = "";
+        mostrarSenha("Entre novamente para reiniciar.");
+      } }, "Voltar");
 
     const form = el("form", {},
       el("p", { class: "muted", style: "margin:0 0 12px" },
@@ -87,18 +92,16 @@ export function renderLogin(root, avisoInicial) {
     );
     form.addEventListener("submit", async (ev) => {
       ev.preventDefault();
-      botao.disabled = true;
+      codigo.value = codigo.value.trim();
+      if (!codigo.reportValidity()) return;
+      botao.disabled = voltar.disabled = true;
       botao.textContent = "Verificando…";
-      await tentar(codigo.value.trim());
-      botao.disabled = false;
+      await tentar(codigo.value);
+      botao.disabled = voltar.disabled = false;
       botao.textContent = "Confirmar";
     });
 
-    miolo.append(
-      form,
-      el("button", { class: "btn text", style: "width:100%;margin-top:6px", type: "button",
-        onclick: () => mostrarSenha("Entre novamente para reiniciar.") }, "Voltar"),
-    );
+    miolo.append(form, voltar);
     setTimeout(() => codigo.focus(), 60);
   }
 
@@ -159,11 +162,13 @@ export function renderLogin(root, avisoInicial) {
   // -------------------------------------------------------------------------
   async function tentar(codigo) {
     try {
-      const body = new URLSearchParams({ username: credenciais.identificador, password: credenciais.senha });
-      if (codigo) body.set("codigo", codigo);
-      const res = await fetch("/api/v1/auth/login", {
+      const confirmar = Boolean(codigo && desafioMfa);
+      const body = confirmar ? JSON.stringify({ desafio: desafioMfa, codigo })
+        : new URLSearchParams({ username: credenciais.identificador, password: credenciais.senha });
+      if (codigo && !confirmar) body.set("codigo", codigo);
+      const res = await fetch(confirmar ? "/api/v1/auth/login/mfa" : "/api/v1/auth/login", {
         method: "POST",
-        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        headers: { "Content-Type": confirmar ? "application/json" : "application/x-www-form-urlencoded" },
         body,
       });
       const data = await res.json().catch(() => ({}));
@@ -171,14 +176,23 @@ export function renderLogin(root, avisoInicial) {
       // O servidor avisa que falta o código — sinal próprio, distinto de
       // "senha errada". Sem essa distinção a tela não saberia qual mostrar.
       if (res.status === 401 && data.detail === "mfa_necessario") {
+        desafioMfa = res.headers.get("X-Nexus-Desafio-MFA") || "";
+        if (desafioMfa) credenciais.senha = "";
         mostrarCodigo();
+        return;
+      }
+      if (confirmar && res.status === 401 && data.detail === "desafio_mfa_invalido") {
+        desafioMfa = "";
+        mostrarSenha("Esta confirmação expirou ou já foi usada. Digite sua senha para tentar novamente.");
         return;
       }
       if (!res.ok) throw erroDeResposta(res.status, data);
 
+      desafioMfa = "";
       state.setAuth(data);
 
       if (data.acao_requerida === "trocar_senha") { mostrarTrocaSenha(); return; }
+      credenciais.senha = "";
       if (data.acao_requerida === "cadastrar_mfa") { irParaCadastroDoMfa(); return; }
       entrarNoSistema();
     } catch (err) {

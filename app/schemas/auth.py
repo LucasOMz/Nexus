@@ -29,6 +29,10 @@ class RefreshRequest(BaseModel):
     refresh_token: str
 
 
+class ConfirmacaoLoginMFA(BaseModel):
+    desafio: str = Field(max_length=4096)
+    codigo: str = Field(max_length=64)
+
 class PoliticaSessao(BaseModel):
     model_config = ConfigDict(extra="forbid")
     inatividade_minutos: int = Field(strict=True, ge=1, le=1440)
