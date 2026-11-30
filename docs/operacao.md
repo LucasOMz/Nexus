@@ -74,7 +74,8 @@ estoque-qr/
 ├── alembic/               # migrações (env.py ligado aos modelos)
 ├── tests/                 # pytest
 ├── schema.sql             # DDL PostgreSQL 16 (ENUM nativo, MACADDR, triggers)
-├── raspberry_print_agent.py
+├── scripts/
+│   └── raspberry_print_agent.py
 ├── docker-compose.yml
 ├── Dockerfile
 └── requirements.txt
@@ -319,7 +320,8 @@ python -c "import secrets; print(secrets.token_urlsafe(32))"
 ```
 
 Configure o valor gerado como `RPI_PRINT_TOKEN` no ambiente do agente.
-Por padrão, `python raspberry_print_agent.py` escuta em `127.0.0.1:9100`.
+Na raiz do projeto, rode `python scripts/raspberry_print_agent.py`. Por
+padrão, o agente escuta em `127.0.0.1:9100`.
 Para acessar de outro host, publique HTTPS por um proxy reverso no Raspberry
 ou configure `RPI_PRINT_HOST`, `RPI_PRINT_TLS_CERT` e `RPI_PRINT_TLS_KEY` para
 o agente servir HTTPS diretamente.
@@ -362,7 +364,7 @@ After=network.target
 
 [Service]
 EnvironmentFile=/etc/nexus-print-agent.env
-ExecStart=/usr/bin/python3 /opt/estoque/raspberry_print_agent.py
+ExecStart=/usr/bin/python3 /opt/estoque/scripts/raspberry_print_agent.py
 Restart=always
 User=pi
 
@@ -371,6 +373,9 @@ WantedBy=multi-user.target
 ```
 
 Restrinja o arquivo de ambiente ao administrador do Raspberry.
+Se o serviço já estiver instalado com o caminho antigo, atualize o
+`ExecStart`, rode `sudo systemctl daemon-reload` e reinicie
+`raspberry-print.service`.
 
 ---
 

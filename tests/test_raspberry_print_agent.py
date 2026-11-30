@@ -7,9 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-import raspberry_print_agent as agent
 from app.config import settings
 from app.services import print_service
+from scripts import raspberry_print_agent as agent
 
 ORIGEM = "https://impressao.exemplo.test:9100"
 TOKEN = "credencial-de-teste-nao-usar-em-producao"

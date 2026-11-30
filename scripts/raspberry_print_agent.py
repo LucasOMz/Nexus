@@ -8,10 +8,10 @@ ao CUPS (`lp`). Suporta:
     térmicas sem driver CUPS (ex.: Zebra/TSC em rede).
 
 Execução:
-  RPI_PRINT_TOKEN=<segredo> python raspberry_print_agent.py  # 127.0.0.1:9100
+  RPI_PRINT_TOKEN=<segredo> python scripts/raspberry_print_agent.py  # 127.0.0.1:9100
 
-systemd (exemplo de unit em README.md):
-  ExecStart=/usr/bin/python3 /opt/estoque/raspberry_print_agent.py
+systemd (exemplo de unit em docs/operacao.md):
+  ExecStart=/usr/bin/python3 /opt/estoque/scripts/raspberry_print_agent.py
 """
 from __future__ import annotations
 
