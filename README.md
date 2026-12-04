@@ -1,235 +1,96 @@
+<img src="frontend/icons/logo-256.png" alt="" width="72" height="72">
+
 # Nexus
 
-**Controle de patrimônio de TI e impressoras.**
+**Inventário e gestão de patrimônio de TI.** O Nexus reúne computadores, impressoras, softwares e contratos por planta e departamento. Na ficha de um notebook, a equipe pode consultar a configuração coletada pelo agente, identificar o responsável e abrir o termo de entrega assinado.
 
-Sabe quando alguém pergunta *"quantos notebooks nós temos?"* e ninguém sabe
-responder com certeza? O Nexus existe para isso não acontecer.
+[Recursos](#recursos) · [Instalação](#instalação) · [Primeiro acesso](#primeiro-acesso) · [Documentação](#documentação)
 
-Ele registra **o que a empresa tem**, **onde está**, **quem está usando** e
-**quanto custa** — e mantém isso atualizado sem depender da memória de
-ninguém.
+## Conheça o sistema
 
----
+![Visão geral da planta fictícia Aurora, com seis ativos, distribuição por departamento e pendências](docs/imagens/inicio.webp)
 
-## O que ele resolve
+<details>
+<summary>Ver o notebook NB-0248 na planta baixa</summary>
 
-| A pergunta | A resposta no Nexus |
-|---|---|
-| Quantos equipamentos temos e onde estão? | Lista completa, por local, setor e responsável |
-| Quem está com este notebook? | Histórico de empréstimo, com data e devolução |
-| Quanto vale o nosso parque? | Valor de compra, depreciação e valor atual |
-| Quanto gastamos por mês? | Separa o que foi **comprado** do que é **alugado** |
-| Temos licença para todo esse software? | Cruza o instalado com o comprado |
-| Quais garantias estão vencendo? | Alerta de 90, 60 e 30 dias |
-| Quem apagou este equipamento do sistema? | Auditoria — todo registro tem autor e data |
+![Mapa da unidade Aurora com o notebook da Engenharia selecionado e sua ficha ao lado](docs/imagens/planta-baixa.webp)
 
----
+</details>
 
-## Os três inventários
+<details>
+<summary>Ver uma impressora com alerta de toner</summary>
 
-O sistema separa o que é de naturezas diferentes, porque somar coisas
-diferentes produz número sem sentido:
+![Monitor com duas impressoras online e a IMP-0015 selecionada, com 12% de toner preto](docs/imagens/monitor-impressoras.webp)
 
-**🖥️ TI** — notebooks, desktops, monitores, periféricos.
+</details>
 
-**🖨️ Impressoras** — equipamentos, suprimentos, contador de páginas.
+**Experimente o percurso de um notebook.** A apresentação acompanha a leitura da etiqueta QR, a consulta da ficha e a entrega ao colaborador. Com o repositório no computador, abra `Apresentação/index.html` no navegador. Dentro do Nexus, o mesmo percurso está em **Início → Tour e Novidades**. [Arquivo da apresentação](Apresentação/index.html)
 
-**💿 Software e licenças** — o que está instalado contra o que foi comprado.
-É o módulo que responde *"estamos em risco numa auditoria?"*
+| Para quem | Um exemplo de uso |
+| --- | --- |
+| Técnicos e almoxarifado | Ler a etiqueta de um notebook, conferir o número de série e registrar um empréstimo com data de devolução. |
+| Gestores | Localizar os computadores do departamento na planta baixa ou no Mapa 3D e consultar os custos por forma de aquisição. |
+| Administração de TI | Definir o acesso de cada usuário, configurar AD e SMTP, personalizar termos de entrega e gerenciar backups. |
+| Auditoria | Conferir quem registrou uma movimentação, quando ocorreu e quais ativos foram envolvidos. |
 
----
+O acesso a telas e dados depende das permissões e do escopo de cada conta.
 
-## O dia a dia
+## Recursos
 
-### Chegar e registrar
+| Área | O que você encontra |
+| --- | --- |
+| **Ativos e inventário físico** | Ficha por patrimônio, hostname ou série. Etiquetas QR em folha ou impressora térmica, contagem física, divergências, transferências e certificado de descarte. |
+| **Agente Windows** | Coleta de hardware e software. Na ficha do ativo, usuários autorizados podem solicitar nova coleta, testar a comunicação e consultar o serviço. A coleta em lote mostra progresso e falhas. |
+| **Impressoras e consumíveis** | Monitoramento por SNMP, comunicação com a impressora, níveis de toner por cor, peças e contadores. Também é possível abrir o monitor pela planta baixa. |
+| **Entrega e manutenção** | Atribuição de responsável, termo de entrega baseado em PDF, checklist por link enviado por e-mail, empréstimos e histórico de manutenção. |
+| **Software e licenças** | Instalações por equipamento, versões e comparação com as licenças adquiridas. Chaves de licença ficam cifradas e sua revelação exige permissão. |
+| **Financeiro e contratos** | Valor de compra, depreciação, garantias, custos de locação e assinaturas. Os relatórios permitem acompanhar essas despesas por unidade e contrato. |
+| **Organização do trabalho** | Quadro Kanban, calendário e avisos para acompanhar atividades e prazos. |
+| **Administração e segurança** | Usuários, permissões, MFA, tempo de inatividade, auditoria, backups e integrações. |
 
-Cada equipamento recebe um **QR Code** que vai colado nele. A partir daí,
-basta ler com o celular para abrir a ficha — sem procurar patrimônio na lista.
+### Consultas com o assistente
 
-O QR pode ser **impresso em impressora térmica**, comum em almoxarifado, ou em
-folha comum.
+Uma pergunta como *“Quais computadores do TI em TAT têm o Chrome na versão 120.0.1?”* combina departamento, planta, software e versão. O assistente consulta os dados disponíveis para a conta, permite exportar o resultado em CSV e mantém o histórico conforme o prazo definido pela administração.
 
-### Movimentar, emprestar, manter
+Em **Administração → Sistema → Agente de IA**, escolha o provedor, teste a conexão e selecione o modelo. Para usar Ollama, o endereço informado deve ser acessível a partir do contêiner da API. Nessa tela também é possível desativar o chat e definir a retenção. O acesso individual é ajustado no cadastro do usuário.
 
-Três coisas que acontecem toda semana e que o sistema registra:
+## Instalação
 
-- **Movimentação** — entrou, saiu, mudou de lugar
-- **Empréstimo** — quem levou, quando devolve (com aviso de atraso)
-- **Manutenção** — o que quebrou, o que foi feito, quanto custou
+A implantação usa **Docker com contêineres Linux**. A stack inclui a aplicação web, PostgreSQL e Redis. Para usar o sistema, basta um navegador.
 
-### Conferir
+### Pelo Portainer
 
-A **contagem** é o inventário físico: o sistema gera a lista, você percorre os
-locais conferindo item por item, e as divergências ficam registradas.
+1. No host Docker, prepare a pasta de backups. Para uma instalação nova usando o caminho do modelo, execute:
 
-### Dar baixa
+   ```bash
+   sudo install -d -o 10001 -g 10001 -m 0750 /srv/nexus/backups
+   ```
 
-Quando um equipamento sai de vez, ele precisa de destino — venda, sucata,
-doação ou perda. O sistema emite um **certificado de descarte** com o motivo,
-o responsável e o destinatário.
+2. Em **Stacks → Add stack → Repository**, informe o repositório e a referência que deseja implantar. Use `docker-compose.yml` como **Compose path**.
+3. Configure as variáveis da stack com base no [modelo para Portainer](.env.stack). Defina uma senha exclusiva para `POSTGRES_PASSWORD`, o e-mail inicial em `SEED_ADMIN_EMAIL` e `NEXUS_BACKUP_DIR=/srv/nexus/backups`. A porta padrão é `4545`; para escolher outra, ajuste `API_PORT`.
+4. Faça o deploy e abra `http://IP-DO-SERVIDOR:4545`. Para verificar a API, acesse `/health` no mesmo endereço.
 
----
+### Pelo Docker Compose
 
-## O que a gestão vê
-
-### Financeiro
-
-```
-Comprado (patrimônio)      Locado (serviço)      Software (assinatura)
-R$ 60.000                  R$ 8.500/mês          R$ 1.665/mês
-```
-
-**As três naturezas nunca são somadas.** Equipamento alugado não é patrimônio
-da empresa — não deprecia e não entra no valor. Somar tudo daria um "valor do
-parque" que não corresponde a nada.
-
-### Relatórios
-
-Gráficos de composição, distribuição por setor, garantias vencendo e a
-evolução dos custos.
-
-Os **filtros valem para o relatório inteiro** — período, unidade, forma de
-aquisição e contrato. Não existe gráfico filtrado ao lado de gráfico sem
-filtro: os números pareceriam certos e não seriam.
-
-### Assistente do Nexus
-
-O botão redondo no canto inferior direito abre o assistente. Pergunte onde
-encontrar um recurso para receber instruções e links para as telas permitidas.
-O chat também consulta fichas de computadores e impressoras, níveis via SNMP,
-consumíveis, indicadores e contagens em linguagem natural. A API do Nexus
-executa as consultas de leitura dentro da planta, dos módulos e dos inventários
-permitidos para a conta. O saldo de consumíveis é consolidado na visão de todas
-as plantas. O histórico salva perguntas e respostas no Nexus,
-vinculadas à sua conta e ao escopo da consulta. Abra o ícone de histórico para
-retomar uma conversa. Cada resposta oferece **Exportar CSV**, que inclui a
-pergunta, a resposta e os dados exibidos, incluindo a lista de equipamentos
-quando ela estiver aberta.
-
-Para conectar o Ollama, abra **Administração → Integrações → Ollama**. Informe
-o endereço na rede interna (por exemplo, `http://192.168.7.50:11434`), clique
-em **Testar conexão**, selecione um modelo com suporte a ferramentas (como
-`qwen3:32b`) e salve. A API usa a configuração salva na próxima pergunta.
-
-Em instalações que gerenciam a conexão pelo Docker, estas variáveis continuam
-disponíveis como configuração inicial. A configuração salva na tela tem prioridade.
-
-Em **Administração → Integrações → Ollama**, a seção **Acesso e retenção do
-histórico** permite desligar o assistente para todas as contas e definir o
-prazo em dias. Com 30 dias, o Nexus exclui mensagens com mais de 30 dias e
-uma conversa desaparece quando a última mensagem expira. Deixe o campo vazio
-para manter o histórico sem expiração. Para controlar o acesso individual,
-edite a conta em **Administração → Usuários & Permissões** e ajuste a opção
-**Assistente do Nexus**.
-
-```dotenv
-NEXUS_OLLAMA_URL=http://IP_DO_PC_COM_OLLAMA:11434
-NEXUS_OLLAMA_MODELO=qwen3:32b
-NEXUS_OLLAMA_TIMEOUT=180
-```
-
-Se o Ollama estiver em outro computador, configure `OLLAMA_HOST` para escutar na
-interface de rede e restrinja a porta 11434 no firewall ao servidor do Nexus.
-O endereço precisa ser alcançável a partir do contêiner da API.
-A [documentação de configuração do Ollama](https://docs.ollama.com/faq)
-mostra como ajustar a interface de escuta.
-
-A primeira pergunta pode demorar enquanto o Ollama carrega o modelo. O
-prazo da API é configurável até 300 segundos.
-
-### Contratos de locação
-
-O custo mensal é **do contrato**, e o valor por equipamento é calculado
-dividindo pelos ativos vivos. Devolver um equipamento não reduz a fatura — o
-custo dos que ficam sobe, e o sistema mostra isso atualizado.
-
-Quando o contrato vence, aparece no sino. Se houver opção de compra, o
-equipamento passa de locado para comprado sem perder o histórico.
-
----
-
-## Segurança
-
-**Cada pessoa vê o que precisa.** Um técnico pode ter acesso a Ativos e
-Manutenções sem ver o Financeiro. As permissões são configuradas usuário por
-usuário.
-
-**Nada é apagado de verdade.** Uma exclusão fica registrada com autor e data,
-e o registro original é preservado.
-
-**A auditoria verifica o histórico.** Cada lançamento é encadeado ao
-anterior na mesma transação da operação. A verificação indica o primeiro
-ponto de falha na sequência ou no conteúdo.
-
-**Chaves de licença são tratadas como senha.** Ficam cifradas, aparecem
-mascaradas na tela, e revelar uma exige permissão própria — com registro de
-quem revelou e quando.
-
-**Verificação em duas etapas** disponível, com aplicativo autenticador.
-
----
-
-## Quem usa o quê
-
-| Perfil | O que faz |
-|---|---|
-| **Almoxarifado / TI** | Cadastra, movimenta, empresta, abre manutenção, imprime etiquetas |
-| **Gestão** | Acompanha custos, contratos, garantias e relatórios |
-| **Administrador** | Cria usuários, define permissões, configura o sistema |
-| **Auditoria** | Consulta o histórico sem poder alterar nada |
-
----
-
-## Como começar
-
-**Instalação com Docker** (o único caminho suportado):
-
-A API usa o UID/GID `10001:10001`. Prepare a pasta de backups e, em uma
-instalação já existente, siga o [ajuste dos volumes](docs/operacao.md#preparar-os-volumes-da-api).
+Na raiz de uma cópia local do repositório, use o [modelo da stack](.env.stack) como base para o seu `.env`, configure as variáveis descritas acima e prepare a pasta de backups no host. Depois execute:
 
 ```bash
 docker compose up -d --build
+docker compose ps
 ```
 
-Abra `http://IP-DO-SERVIDOR:4545`. A variável `API_PORT` define a porta no
-host. Use o e-mail definido em `SEED_ADMIN_EMAIL`. Se
-`SEED_ADMIN_PASSWORD` estiver vazia, a senha temporária é gerada e guardada
-em `/app/segredos/seed_admin_password.txt`, no volume de segredos. No primeiro
-acesso, troque a senha e cadastre a verificação em duas etapas.
+Em uma instalação existente, preserve os volumes, os segredos e as credenciais já em uso. Consulte o [guia de volumes da API](docs/operacao.md#preparar-os-volumes-da-api) antes de alterar caminhos ou permissões.
 
-> Os antigos `run.bat`, `run.ps1`, `run.sh` e `run-servidor.ps1` foram
-> **removidos**. Existiam para rodar a aplicação direto no Windows, e
-> divergiam do container — instalavam dependências que a imagem não tinha, e
-> o resultado era "funciona na máquina de quem desenvolve, falha no servidor".
-> Uma forma de rodar é mais fácil de manter que duas.
+## Primeiro acesso
 
-**Primeiros passos depois de entrar:**
+1. Entre com o e-mail de `SEED_ADMIN_EMAIL`. Se deixou `SEED_ADMIN_PASSWORD` vazia na primeira instalação, a senha temporária fica em `/app/segredos/seed_admin_password.txt` no contêiner da API.
+2. Troque a senha temporária e conclua o cadastro da verificação em duas etapas quando solicitado.
+3. Cadastre **plantas e departamentos**, crie os usuários e defina o escopo de acesso.
+4. Cadastre ou importe um equipamento. Imprima a etiqueta QR e faça uma leitura para conferir se ela abre a ficha correta.
 
-1. Cadastre as **unidades** e os **setores** da empresa
-2. Crie os **usuários** e defina o que cada um pode ver
-3. Importe ou cadastre os equipamentos
-4. Imprima as **etiquetas** e cole nos equipamentos
-5. Faça a primeira **contagem** para conferir
+## Documentação
 
----
-
-## Onde encontrar mais
-
-| Assunto | Onde |
-|---|---|
-| Instalação, Docker, servidor, impressão, backup | [docs/operacao.md](docs/operacao.md) |
-| Como o módulo de software funciona | [docs/software.md](docs/software.md) |
-| Como a locação funciona | [docs/locacao.md](docs/locacao.md) |
-
----
-
-## Requisitos
-
-**Para usar:** um navegador. Funciona no computador e no celular, e pode ser
-instalado como aplicativo.
-
-**Para instalar:** Windows, Linux ou Docker. Python 3.11 ou superior.
-Impressora térmica é opcional — as etiquetas também saem em folha comum.
-
----
-
+- [Operação e implantação](docs/operacao.md) — volumes, impressão térmica, etiquetas, backup e restauração.
+- [Software e licenças](docs/software.md) — cadastro, instalações e comparação com o licenciamento.
+- [Contratos de locação](docs/locacao.md) — cálculo mensal, devolução e opção de compra.
+- [Stack de produção](docker-compose.yml) · [Stack de testes](docker-compose.test.yml) — serviços e configurações de cada ambiente.
