@@ -18,6 +18,8 @@ mensagem clara quando a biblioteca não está instalada.
 """
 from __future__ import annotations
 
+import re
+import unicodedata
 from datetime import datetime, timezone
 from typing import Any
 
@@ -106,17 +108,17 @@ def percentual_suprimento(nivel: int | None, capacidade: int | None) -> float | 
     return round(max(0.0, min(100.0, nivel / capacidade * 100)), 1)
 
 
-def classificar_suprimento(pct: float | None) -> str:
+def classificar_suprimento(pct: float | None, limite: int = 25) -> str:
     """Faixa do suprimento — o que dispara (ou não) o alerta."""
     if pct is None:
         return "desconhecido"
     if pct <= 0:
         return "vazio"
+    if pct > limite:
+        return "ok"
     if pct <= 10:
         return "critico"
-    if pct <= 25:
-        return "atencao"
-    return "ok"
+    return "atencao"
 
 
 def mapear(respostas: dict[str, Any]) -> dict[str, Any]:
@@ -199,7 +201,30 @@ def extrair_suprimentos(pares: list[tuple[str, Any]]) -> list[dict]:
     return saida
 
 
-def alertas_de_suprimento(suprimentos: list[dict]) -> list[dict]:
+def categoria_suprimento(item: dict) -> str:
+    tipo = item.get("tipo")
+    nome = unicodedata.normalize("NFKD", item.get("descricao") or "")
+    nome = "".join(c for c in nome.lower() if not unicodedata.combining(c))
+    if tipo in (4, 8, 14) or re.search(r"\b(waste|residuos?|residual|coletor[ae]?|descarte)\b", nome):
+        return "residuos"
+    if tipo in (5, 6):
+        return "tinta"
+    if tipo in (3, 21):
+        return "toner"
+    if tipo in (None, 1, 2) and not re.search(
+        r"\b(drum|cilindro|fuser|fusor[ae]?|transfer|transferencia|developer|revelador|maintenance|manutencao|ink|tinta|ribbon|fita)\b", nome,
+    ):
+        cor = r"(cyan|ciano|magenta|yellow|amarelo|black|preto)"
+        if re.search(r"\btonn?ers?\b", nome) or re.fullmatch(cor, nome.strip()) or (
+            re.search(r"\b(cartridge|cartucho)\b", nome) and re.search(rf"\b{cor}\b", nome)
+        ):
+            return "toner"
+    return "peca"
+
+
+def alertas_de_suprimento(
+    suprimentos: list[dict], limite: int = 25, alertar_pecas: bool = True,
+) -> list[dict]:
     """Quais suprimentos merecem aviso — e com que urgência.
 
     Só alerta o que é acionável: 'vazio' e 'critico' pedem compra; 'atencao'
@@ -208,19 +233,32 @@ def alertas_de_suprimento(suprimentos: list[dict]) -> list[dict]:
     ordem = {"vazio": 0, "critico": 1, "atencao": 2}
     alertas = []
     for s in suprimentos:
+        categoria = categoria_suprimento(s)
+        s["categoria"] = categoria
+        if categoria == "residuos" and s.get("nivel") == NIVEL_VAZIO:
+            # Na Printer-MIB, -1 não informa o espaço livre do receptáculo.
+            s["percentual"] = None
+        s["situacao"] = classificar_suprimento(s.get("percentual"), limite)
+        if categoria == "peca" and not alertar_pecas and s["situacao"] in ordem:
+            s["situacao"] = "sem_alerta"
         if s["situacao"] not in ordem:
             continue
+        percentual = s["percentual"]
+        if categoria == "residuos":
+            mensagem = ("Coletor de resíduos cheio — providencie a troca."
+                        if percentual <= 0 else f"Coletor de resíduos com {percentual}% de espaço livre.")
+        elif categoria == "peca":
+            mensagem = f"Peça com {percentual}% de vida útil restante."
+        else:
+            mensagem = f"{'Toner' if categoria == 'toner' else 'Tinta'} com {percentual}% restante."
         alertas.append({
             "indice": s.get("indice"),
+            "categoria": categoria,
             "descricao": s.get("descricao") or f"Suprimento {s.get('indice')}",
             "percentual": s["percentual"],
             "situacao": s["situacao"],
             "gravidade": {"vazio": "alta", "critico": "alta", "atencao": "media"}[s["situacao"]],
-            "mensagem": {
-                "vazio": "Suprimento vazio — troca imediata.",
-                "critico": f"Suprimento em {s['percentual']}% — providenciar troca.",
-                "atencao": f"Suprimento em {s['percentual']}% — acompanhar.",
-            }[s["situacao"]],
+            "mensagem": mensagem,
         })
     return sorted(alertas, key=lambda a: ordem[a["situacao"]])
 

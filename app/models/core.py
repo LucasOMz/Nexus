@@ -282,7 +282,7 @@ class Transferencia(CreatedAtModel, Base):
     solicitado_por_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), nullable=False)
     solicitado_por: Mapped[Usuario | None] = relationship(foreign_keys=[solicitado_por_id])
 
-    # aguardando_destino | aguardando_admin | aprovada | recusada | cancelada
+    # aguardando_destino | aguardando_admin | aprovada | transferida_direta | recusada | cancelada
     status: Mapped[str] = mapped_column(String(30), default="aguardando_destino", nullable=False, index=True)
 
     aprovado_destino_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
@@ -828,6 +828,8 @@ class ConfiguracaoSistema(BaseModel, Base):
     ia_modelo_externo: Mapped[str | None] = mapped_column(String(250))
     ia_token_externo: Mapped[str | None] = mapped_column(Text)
     sessao_inatividade_minutos: Mapped[int | None] = mapped_column(Integer)
+    impressoras_alerta_percentual: Mapped[int | None] = mapped_column(Integer)
+    impressoras_alertar_pecas: Mapped[bool | None] = mapped_column(Boolean)
 
     # --- Autenticação LDAP/AD ---
     ldap_ativo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)

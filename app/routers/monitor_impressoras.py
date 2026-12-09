@@ -13,21 +13,60 @@ from __future__ import annotations
 import logging
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.deps import get_current_user, require_module, require_write
+from app.core.deps import get_current_user, require_admin, require_module, require_write
 from app.core.permissoes import pode_inventario, pode_modulo
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
-from app.models.core import Ativo, Usuario
+from app.models.core import Ativo, ConfiguracaoSistema, Usuario
 from app.models.enums import Dominio
 from app.models.impressora import AtivoImpressora, LeituraContador
 from app.services import snmp_service
 from app.services.audit_service import audit
+from app.services.config_service import obter_config
 
 log = logging.getLogger("app.monitor.impressoras")
 
 router = APIRouter(prefix="/monitor/impressoras", tags=["impressoras"])
+
+
+class PoliticaAlertas(BaseModel):
+    percentual: int = Field(ge=0, le=100, strict=True)
+    alertar_pecas: bool
+
+
+def _politica_alertas(cfg: ConfiguracaoSistema | None) -> PoliticaAlertas:
+    percentual = cfg.impressoras_alerta_percentual if cfg else None
+    pecas = cfg.impressoras_alertar_pecas if cfg else None
+    return PoliticaAlertas(percentual=25 if percentual is None else percentual,
+                           alertar_pecas=True if pecas is None else pecas)
+
+
+@router.get("/configuracao-alertas")
+def ler_configuracao_alertas(
+    db: Session = Depends(get_db), _: Usuario = Depends(require_admin),
+) -> PoliticaAlertas:
+    return _politica_alertas(db.get(ConfiguracaoSistema, 1))
+
+
+@router.put("/configuracao-alertas")
+def salvar_configuracao_alertas(
+    body: PoliticaAlertas, request: Request,
+    db: Session = Depends(get_db), user: Usuario = Depends(require_admin),
+) -> PoliticaAlertas:
+    cfg = obter_config(db)
+    db.refresh(cfg, with_for_update=True)
+    antes = _politica_alertas(cfg)
+    if antes != body:
+        cfg.impressoras_alerta_percentual = body.percentual
+        cfg.impressoras_alertar_pecas = body.alertar_pecas
+        audit(db, user, "impressoras_alertas_configurados", "configuracao", cfg.id,
+              ip=request.client.host if request.client else None,
+              diff={"antes": antes.model_dump(), "depois": body.model_dump()})
+        db.commit()
+    return body
 
 
 def _impressoras(
@@ -303,12 +342,13 @@ def alertas_de_suprimento(
         raise HTTPException(400, "Sem IP ou hostname cadastrado para esta impressora.")
 
     linha = _linha(db, ativo, ficha)
+    politica = _politica_alertas(db.get(ConfiguracaoSistema, 1))
     db.rollback()
     # Varredura completa: sem isso só o primeiro cartucho seria lido.
     suprimentos = _varrer_suprimentos(endereco, comunidade)
     _estimar_suprimentos(suprimentos, linha)
     return {"ativo_id": ativo_id, "endereco": endereco, "suprimentos": suprimentos,
-            "alertas": snmp_service.alertas_de_suprimento(suprimentos)}
+            "alertas": snmp_service.alertas_de_suprimento(suprimentos, politica.percentual, politica.alertar_pecas)}
 
 
 def _estimar_suprimentos(suprimentos: list[dict], linha: dict) -> None:
@@ -340,6 +380,7 @@ def situacao_da_impressora(
     ficha = db.get(AtivoImpressora, ativo_id)
     linha = _linha(db, ativo, ficha)
     endereco = linha["endereco"]
+    politica = _politica_alertas(db.get(ConfiguracaoSistema, 1))
     db.rollback()
     suprimentos = []
     comunicacao = "sem_endereco"
@@ -355,7 +396,8 @@ def situacao_da_impressora(
             comunicacao = "online" if respondeu else "sem_resposta"
     _estimar_suprimentos(suprimentos, linha)
     return {**linha, "comunicacao": comunicacao, "verificado_em": snmp_service.carimbo(),
-            "suprimentos": suprimentos, "alertas": snmp_service.alertas_de_suprimento(suprimentos)}
+            "suprimentos": suprimentos,
+            "alertas": snmp_service.alertas_de_suprimento(suprimentos, politica.percentual, politica.alertar_pecas)}
 
 
 def _varrer_suprimentos(endereco: str, comunidade: str) -> list[dict]:

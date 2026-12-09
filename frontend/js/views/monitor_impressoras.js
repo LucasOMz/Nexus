@@ -77,6 +77,9 @@ export async function renderMonitor(root) {
               onclick: () => coletarTodas(caixa),
               html: icon("download", 18) + " Coletar de todas" })
           : null,
+        state.isAdmin ? el("button", { class: "btn outline", type: "button",
+          title: "Configurar alertas", "aria-label": "Configurar alertas",
+          onclick: () => configurarAlertas(caixa), html: icon("settings", 18) }) : null,
       ),
     ),
   );
@@ -86,6 +89,39 @@ export async function renderMonitor(root) {
 
   await carregar(caixa);
   if (caixa.isConnected) ligarAtualizacao(caixa);
+}
+
+async function configurarAlertas(caixa) {
+  const rota = "/monitor/impressoras/configuracao-alertas";
+  let atual;
+  try { atual = await api.get(rota); }
+  catch (e) { mostrarErro(e, "carregar a configuração de alertas"); return; }
+  if (!caixa.isConnected) return;
+  const limite = el("input", { type: "number", min: "0", max: "100", step: "1", required: true,
+    id: "mon-limite-alerta", value: atual.percentual });
+  const pecas = el("input", { type: "checkbox" });
+  pecas.checked = atual.alertar_pecas;
+  const salvar = el("button", { class: "btn filled", type: "button", onclick: async () => {
+    if (!limite.reportValidity()) return;
+    salvar.disabled = true;
+    try {
+      await api.put(rota, { percentual: limite.valueAsNumber, alertar_pecas: pecas.checked });
+      janela.close();
+      toast("Configuração de alertas salva");
+      if (caixa.dataset.lendo) caixa.dataset.relerAoTerminar = "true";
+      else if (caixa.isConnected) await relerSuprimentos(caixa);
+    } catch (e) { mostrarErro(e, "salvar a configuração de alertas"); }
+    finally { salvar.disabled = false; }
+  } }, "Salvar");
+  const janela = dialog({
+    title: "Alertas de impressoras",
+    body: el("div", {},
+      el("div", { class: "field" }, el("label", { for: "mon-limite-alerta" }, "Limite do alerta (%)"), limite),
+      el("label", { class: "row", style: "gap:8px" }, pecas, "Alertar por vida útil baixa de peças"),
+      el("p", { class: "muted" }, "O monitor alerta quando o nível chega ao limite ou fica abaixo dele. "
+        + "Para coletores de resíduos, o percentual indica o espaço livre. A configuração vale para todas as plantas.")),
+    actions: [{ label: "Cancelar" }, { elemento: salvar }],
+  });
 }
 
 /** Cancela o temporizador e o observador de visibilidade da tela anterior. */
@@ -318,6 +354,10 @@ async function relerSuprimentos(caixa) {
     }
   } finally {
     delete caixa.dataset.lendo;
+    if (caixa.dataset.relerAoTerminar) {
+      delete caixa.dataset.relerAoTerminar;
+      void relerSuprimentos(caixa);
+    }
   }
 
   async function ler() {
@@ -338,12 +378,18 @@ async function relerSuprimentos(caixa) {
     const estado = caixa.querySelector(`[data-monitor-estado="${alvo.dataset.suprimentos}"]`);
     if (estado) {
       const suprimentos = r.value?.suprimentos || [];
-      const alerta = suprimentos.some(s => ["atencao", "critico", "vazio"].includes(s.situacao));
+      const alertas = r.value?.alertas || [];
+      const alertaSuprimento = alertas.some(a => a.categoria !== "peca");
+      const alertaPeca = alertas.some(a => a.categoria === "peca");
+      const alerta = alertaSuprimento || alertaPeca;
       const comunicacao = r.value?.comunicacao;
-      estado.textContent = r.status === "rejected" ? "Leitura indisponível" : alerta ? "Alerta de suprimento"
+      estado.textContent = r.status === "rejected" ? "Leitura indisponível"
+        : alertaSuprimento && alertaPeca ? "Alertas de suprimentos e peças"
+        : alertaSuprimento ? "Alerta de suprimento" : alertaPeca ? "Alerta de peça"
         : comunicacao === "online" ? "Online" : comunicacao === "sem_resposta" ? "Sem resposta"
           : suprimentos.length ? "Suprimentos lidos" : "Sem leitura de suprimentos";
       estado.classList.toggle("aviso", alerta);
+      estado.title = alertas.map(a => `${a.descricao} · ${a.mensagem}`).join("\n");
       estado.classList.toggle("ok", comunicacao === "online" && !alerta);
       if (["online", "sem_resposta"].includes(comunicacao)) estado.dataset.online = String(comunicacao === "online");
       else delete estado.dataset.online;
@@ -365,9 +411,9 @@ async function relerSuprimentos(caixa) {
         "A impressora não informou suprimentos (marcas usam OIDs próprios)."));
       return;
     }
-    const { toners, pecas } = separarSuprimentos(sup);
-    alvo.append(...toners.map(barraSuprimento));
-    if (!toners.length) alvo.append(el("span", { class: "muted mon-carregando" }, "Sem leitura de toner."));
+    const { suprimentos, pecas } = separarSuprimentos(sup);
+    alvo.append(...suprimentos.map(barraSuprimento));
+    if (!suprimentos.length) alvo.append(el("span", { class: "muted mon-carregando" }, "Sem leitura de suprimentos."));
     if (pecas.length) {
       const detalhes = grupoPecas(pecas, pecas.map(barraSuprimento));
       detalhes.open = Boolean(pecasAbertas);
@@ -386,24 +432,11 @@ function corDoSuprimento(descricao) {
   return descricao.match(/\b(cyan|ciano|magenta|yellow|amarelo|black|preto)\b/)?.[0];
 }
 
-function ehToner(s) {
-  // Printer-MIB (RFC 3805): toner(3), tonerCartridge(21), other(1) e unknown(2).
-  if (s.tipo === 3 || s.tipo === 21) return true;
-  if (s.tipo > 2) return false;
-
-  const descricao = normalizarBusca(s.descricao || "");
-  const nomeDePeca = /\b(waste|used|residuos?|residual|coletor|descarte|drum|cilindro|fuser|fusor|fusora|transfer|transferencia|developer|revelador|maintenance|manutencao|ink|tinta|ribbon|fita)\b/;
-  if (nomeDePeca.test(descricao)) return false;
-  if (/\btonn?ers?\b/.test(descricao)) return true;
-  const cor = corDoSuprimento(descricao);
-  return Boolean(cor && (descricao === cor || /\b(cartridge|cartucho)\b/.test(descricao)));
-}
-
-function separarSuprimentos(suprimentos) {
-  const toners = [];
+function separarSuprimentos(itens) {
+  const suprimentos = [];
   const pecas = [];
-  for (const item of suprimentos) (ehToner(item) ? toners : pecas).push(item);
-  return { toners, pecas };
+  for (const item of itens) (item.categoria === "peca" ? pecas : suprimentos).push(item);
+  return { suprimentos, pecas };
 }
 
 function grupoPecas(pecas, linhas, avisos = null) {
@@ -430,13 +463,13 @@ export function barraSuprimento(s) {
     : ["critico", "vazio"].includes(s.situacao) ? "erro" : "info";
 
   const descricao = normalizarBusca(s.descricao || "");
-  const cor = corDoSuprimento(descricao);
+  const cor = s.categoria === "residuos" ? null : corDoSuprimento(descricao);
   return el("div", { class: "mon-sup", style: cor ? `--monitor-toner: ${coresToner[cor]}` : null },
     el("div", { class: "mon-sup-topo" },
       el("span", { class: "mon-sup-nome", title: s.descricao || "" },
         s.descricao || `Suprimento ${s.indice}`),
       el("span", { class: `mon-sup-pct ${tom}` },
-        pct != null ? `${Math.round(pct)}%` : "—")),
+        pct != null ? `${Math.round(pct)}%${s.categoria === "residuos" ? " livre" : ""}` : "—")),
     el("div", { class: "progresso mon-sup-barra" },
       pct != null
         ? el("div", { class: `progresso-barra ${tom}`, style: `width:${Math.max(0, Math.min(100, pct))}%` })
@@ -510,24 +543,21 @@ export const comunicacaoImpressora = {
 };
 
 function mostrarMonitoramento(corpo, p) {
-  const { toners, pecas } = separarSuprimentos(p.suprimentos);
-  const alertasToner = [];
+  const { suprimentos, pecas } = separarSuprimentos(p.suprimentos);
+  const alertasSuprimentos = [];
   const alertasPecas = [];
   for (const alerta of p.alertas) {
-    const deToner = toners.some(s => alerta.indice != null
-      ? s.indice === alerta.indice
-      : (s.descricao || `Suprimento ${s.indice}`) === alerta.descricao);
-    (deToner ? alertasToner : alertasPecas).push([alerta.descricao, alerta.mensagem]);
+    (alerta.categoria === "peca" ? alertasPecas : alertasSuprimentos).push([alerta.descricao, alerta.mensagem]);
   }
   const linha = s => el("div", {}, barraSuprimento(s), s.estimativa?.aplicavel
     ? el("small", { class: "muted" }, `≈ ${s.estimativa.dias_restantes} dia(s) a ${inteiro(s.estimativa.paginas_por_dia)} págs/dia`)
     : null);
   corpo.append(el("div", { class: "mon-secao" },
-    el("h3", { class: "mon-secao-titulo" }, "Toners"),
-    alertasToner.length ? secao("Alertas de toner", alertasToner) : null,
-    toners.length ? el("div", { class: "mon-suprimentos" }, ...toners.map(linha))
+    el("h3", { class: "mon-secao-titulo" }, "Suprimentos"),
+    alertasSuprimentos.length ? secao("Alertas de suprimentos", alertasSuprimentos) : null,
+    suprimentos.length ? el("div", { class: "mon-suprimentos" }, ...suprimentos.map(linha))
       : el("p", { class: "muted" }, p.comunicacao === "online"
-        ? "A impressora não informou os níveis de toner."
+        ? "A impressora não informou os níveis de suprimentos."
         : "Níveis indisponíveis nesta consulta."),
     pecas.length || alertasPecas.length ? grupoPecas(pecas, pecas.map(linha),
       alertasPecas.length ? secao("Alertas de peças", alertasPecas) : null) : null));

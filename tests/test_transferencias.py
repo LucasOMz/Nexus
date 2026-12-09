@@ -91,6 +91,25 @@ class TestFluxoDeDuplaAprovacao:
         assert r.json()["status"] == "aguardando_admin"
         assert r.json()["aprovado_destino_por"] == "Tec destino@teste.com"
 
+    def test_admin_transfere_diretamente_com_historico(self, client, auth_headers):
+        a, b, _, _, ativo = self._cenario(client, auth_headers)
+        r = _solicitar(client, auth_headers, a, ativo["id"], b, exigir_aprovacao="false")
+        assert r.status_code == 201, r.text
+        transferencia = r.json()
+        assert transferencia["status"] == "transferida_direta"
+        assert transferencia["aprovado_destino_por"] is None
+        assert transferencia["aprovado_admin_por"] is None
+        assert client.get(f"/api/v1/ativos/{ativo['id']}", headers=auth_headers).json()["planta_id"] == b
+        historico = client.get("/api/v1/admin/auditoria", headers=auth_headers,
+                               params={"entidade": "transferencia", "entidade_id": transferencia["id"]}).json()["itens"]
+        assert [linha["acao"] for linha in historico] == ["transferencia_direta"]
+
+    def test_tecnico_nao_pode_pular_aprovacao_pela_api(self, client, auth_headers):
+        a, b, ha, _, ativo = self._cenario(client, auth_headers)
+        r = _solicitar(client, ha, a, ativo["id"], b, exigir_aprovacao="false")
+        assert r.status_code == 403, r.text
+        assert client.get(f"/api/v1/ativos/{ativo['id']}", headers=auth_headers).json()["planta_id"] == a
+
     def test_aprovacao_do_admin_muda_a_planta_do_ativo(self, client, auth_headers):
         a, b, ha, hb, ativo = self._cenario(client, auth_headers)
         posicionado = client.patch(

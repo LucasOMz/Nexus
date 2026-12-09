@@ -144,6 +144,37 @@ def test_situacao_da_impressora(client, auth_headers, monkeypatch, respondeu, ni
         assert db.query(LeituraContador).filter_by(ativo_id=ativo_id).count() == 0
 
 
+def test_configuracao_alertas_muda_o_monitor(client, auth_headers, monkeypatch):
+    with TestingSession() as db:
+        ativo = Ativo(planta_id=1, dominio="impressora", tipo_item="ativo", status="em_uso",
+                      patrimonio="IMP-ALERTA", numero_serie="SERIE-ALERTA")
+        db.add(ativo)
+        db.flush()
+        ativo_id = ativo.id
+        db.add(AtivoImpressora(ativo_id=ativo_id, hostname="impressora-teste"))
+        db.commit()
+
+    def monitorar(_endereco):
+        return [
+            {"tipo": 21, "descricao": "Toner preto", "percentual": 35},
+            {"tipo": 4, "descricao": "Coletor de resíduos", "percentual": 0},
+            {"tipo": 15, "descricao": "Fusor", "percentual": 8},
+        ], True
+
+    monkeypatch.setattr(snmp_service, "monitorar_suprimentos", monitorar)
+    rota = "/api/v1/monitor/impressoras"
+    assert client.get(f"{rota}/configuracao-alertas", headers=auth_headers).json() == {
+        "percentual": 25, "alertar_pecas": True,
+    }
+    dados = client.get(f"{rota}/{ativo_id}/situacao", headers=auth_headers).json()
+    assert [a["categoria"] for a in dados["alertas"]] == ["residuos", "peca"]
+    politica = {"percentual": 35, "alertar_pecas": False}
+    assert client.put(f"{rota}/configuracao-alertas", headers=auth_headers, json=politica).json() == politica
+    dados = client.get(f"{rota}/{ativo_id}/situacao", headers=auth_headers).json()
+    assert [a["categoria"] for a in dados["alertas"]] == ["residuos", "toner"]
+    assert dados["suprimentos"][2]["percentual"] == 8
+
+
 @pytest.mark.parametrize("erro", [None, "tempo esgotado"])
 def test_monitoramento_confirma_comunicacao_quando_tabela_esta_vazia(monkeypatch, erro):
     transporte = pytest.importorskip("pysnmp.hlapi.v3arch.asyncio")

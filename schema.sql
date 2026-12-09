@@ -459,6 +459,8 @@ CREATE TABLE configuracoes (
     ia_modelo_externo       VARCHAR(250),
     ia_token_externo        TEXT,
     sessao_inatividade_minutos INTEGER,
+    impressoras_alerta_percentual INTEGER,
+    impressoras_alertar_pecas BOOLEAN,
     ldap_ativo               BOOLEAN NOT NULL DEFAULT FALSE,
     ldap_servidor            VARCHAR(300),
     ldap_porta               INTEGER NOT NULL DEFAULT 636,

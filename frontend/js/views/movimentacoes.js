@@ -22,6 +22,7 @@ const STATUS_CLASSE = {
   aguardando_destino: "aviso",
   aguardando_admin: "aviso",
   aprovada: "ok",
+  transferida_direta: "ok",
   recusada: "",
   cancelada: "",
 };
@@ -48,6 +49,9 @@ async function abrirTransferencia(ativo, recarregar) {
   const campoDetalhe = el("div", { class: "field hidden" },
     el("label", {}, "Qual o motivo? *"), detalhe);
   const obs = el("textarea", { rows: "3", placeholder: "Observações (opcional)" });
+  const aprovacoes = state.isAdmin ? el("input", { type: "checkbox" }) : null;
+  if (aprovacoes) aprovacoes.checked = true;
+  const instrucao = el("p", { class: "muted" });
 
   motivo.addEventListener("change", () => {
     campoDetalhe.classList.toggle("hidden", motivo.value !== "outro");
@@ -64,17 +68,33 @@ async function abrirTransferencia(ativo, recarregar) {
       dados.append("ativo_id", ativo.id);
       dados.append("planta_destino_id", destino.value);
       dados.append("motivo", motivo.value);
+      if (aprovacoes) dados.append("exigir_aprovacao", String(aprovacoes.checked));
       if (detalhe.value.trim()) dados.append("motivo_detalhe", detalhe.value.trim());
       if (obs.value.trim()) dados.append("observacoes", obs.value.trim());
       try {
-        await api.postForm("/transferencias", dados);
-        toast("Transferência solicitada — aguardando aprovação de quem recebe");
+        botao.disabled = true;
+        const resultado = await api.postForm("/transferencias", dados);
+        toast(resultado.status === "transferida_direta"
+          ? "Equipamento transferido para a planta de destino"
+          : "Transferência solicitada — aguardando aprovação de quem recebe");
+        janela.close();
         recarregar();
-      } catch (e) { mostrarErro(e, "solicitar a transferência"); }
+      } catch (e) { mostrarErro(e, "transferir o equipamento"); }
+      finally { botao.disabled = false; }
     },
   }, "Solicitar transferência");
 
-  dialog({
+  function atualizarFluxo() {
+    const direta = aprovacoes && !aprovacoes.checked;
+    botao.textContent = direta ? "Transferir agora" : "Solicitar transferência";
+    instrucao.textContent = direta
+      ? "O equipamento muda de planta ao confirmar. A transferência fica registrada no histórico."
+      : "O equipamento muda de planta após a aprovação da planta de destino e do administrador.";
+  }
+  aprovacoes?.addEventListener("change", atualizarFluxo);
+  atualizarFluxo();
+
+  const janela = dialog({
     title: `Transferir ${ativo.patrimonio}`,
     body: el("div", {},
       el("div", { class: "field" },
@@ -85,9 +105,8 @@ async function abrirTransferencia(ativo, recarregar) {
       el("div", { class: "field" }, el("label", {}, "Motivo *"), motivo),
       campoDetalhe,
       el("div", { class: "field" }, el("label", {}, "Observações"), obs),
-      el("p", { class: "muted", style: "font-size:12.5px;margin:6px 0 0" },
-        "O pedido vai para aprovação dos técnicos da planta de destino e, depois, "
-        + "para o administrador. O equipamento só muda de planta após as duas aprovações."),
+      aprovacoes ? el("label", { class: "row", style: "gap:8px" }, aprovacoes, "Exigir aprovações") : null,
+      instrucao,
     ),
     actions: [
       { label: "Cancelar", variant: "text" },
@@ -166,11 +185,11 @@ function cartaoTransferencia(t, recarregar) {
         el("div", { class: "muted", style: "font-size:12.5px" },
           `${t.planta_origem} → ${t.planta_destino} · ${t.motivo_rotulo}`
           + (t.motivo_detalhe ? ` (${t.motivo_detalhe})` : "")
-          + ` · pedido por ${t.solicitado_por || "—"} · ${fmtDate(t.criado_em, true)}`),
+          + ` · ${t.status === "transferida_direta" ? "transferido por" : "pedido por"} ${t.solicitado_por || "—"} · ${fmtDate(t.criado_em, true)}`),
       ),
       el("span", { class: `badge ${STATUS_CLASSE[t.status] || ""}` }, t.status_rotulo),
     ),
-    el("div", { class: "transferencia-trilha" },
+    t.status === "transferida_direta" ? null : el("div", { class: "transferencia-trilha" },
       el("span", { class: `passo ${t.aprovado_destino_em ? "feito" : "atual"}` },
         `1. Quem recebe${t.aprovado_destino_por ? ` — ${t.aprovado_destino_por}` : ""}`),
       el("span", { class: `passo ${t.aprovado_admin_em ? "feito" : t.status === "aguardando_admin" ? "atual" : ""}` },

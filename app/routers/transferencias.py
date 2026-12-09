@@ -36,6 +36,7 @@ STATUS_ROTULO = {
     "aguardando_destino": "Aguardando aprovação de quem recebe",
     "aguardando_admin": "Aguardando aprovação do administrador",
     "aprovada": "Aprovada",
+    "transferida_direta": "Transferida sem aprovação",
     "recusada": "Recusada",
     "cancelada": "Cancelada",
 }
@@ -100,6 +101,11 @@ def _pode_aprovar_destino(t: Transferencia, user: Usuario) -> bool:
     if _papel(user) == "admin":
         return True
     return user.planta_id == t.planta_destino_id
+
+
+def _mover_ativo(ativo: Ativo, planta_id: int) -> None:
+    ativo.planta_id = planta_id
+    ativo.mapa_x = ativo.mapa_z = ativo.mapa_rotacao = ativo.mapa_escala = None
 
 
 @router.get("/motivos")
@@ -193,6 +199,7 @@ def solicitar(
     motivo: str = Form(...),
     motivo_detalhe: str | None = Form(default=None),
     observacoes: str | None = Form(default=None),
+    exigir_aprovacao: bool = Form(default=True),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
 ) -> dict:
@@ -202,7 +209,10 @@ def solicitar(
     if motivo == "outro" and not (motivo_detalhe or "").strip():
         raise HTTPException(400, "Descreva o motivo da transferência.")
 
-    ativo = db.get(Ativo, ativo_id)
+    if not exigir_aprovacao and _papel(user) != "admin":
+        raise HTTPException(403, "Somente administradores podem transferir sem aprovação.")
+
+    ativo = db.get(Ativo, ativo_id, populate_existing=True, with_for_update={"of": Ativo})
     if ativo is None or ativo.deleted_at is not None:
         raise HTTPException(404, "Ativo não encontrado")
     if _papel(user) != "admin" and ativo.planta_id != user.planta_id:
@@ -237,14 +247,21 @@ def solicitar(
         motivo_detalhe=(motivo_detalhe or "").strip() or None,
         observacoes=(observacoes or "").strip() or None,
         solicitado_por_id=user.id,
-        status="aguardando_destino",
+        status="aguardando_destino" if exigir_aprovacao else "transferida_direta",
     )
     db.add(t)
     db.flush()
 
-    audit(db, user, "transferencia_solicitada", "transferencia", t.id,
-          ip=request.client.host if request.client else None,
-          diff={"ativo": ativo.patrimonio, "destino": destino.sigla, "motivo": motivo})
+    ip = request.client.host if request.client else None
+    if exigir_aprovacao:
+        audit(db, user, "transferencia_solicitada", "transferencia", t.id, ip=ip,
+              diff={"ativo": ativo.patrimonio, "destino": destino.sigla, "motivo": motivo})
+    else:
+        _mover_ativo(ativo, destino.id)
+        audit(db, user, "transferencia_direta", "transferencia", t.id, ip=ip,
+              diff={"ativo": ativo.patrimonio, "ativo_id": ativo.id, "de": t.planta_origem_id,
+                    "para": destino.id, "motivo": motivo, "motivo_detalhe": t.motivo_detalhe,
+                    "exigir_aprovacao": False})
     db.commit()
     return _serializar(_carregar(db, t.id))
 
@@ -280,8 +297,7 @@ def aprovar(
             raise HTTPException(404, "O ativo desta transferência não existe mais.")
 
         origem = t.planta_origem_id
-        ativo.planta_id = t.planta_destino_id
-        ativo.mapa_x = ativo.mapa_z = ativo.mapa_rotacao = ativo.mapa_escala = None
+        _mover_ativo(ativo, t.planta_destino_id)
         t.status = "aprovada"
         t.aprovado_admin_por = user
         t.aprovado_admin_em = agora
