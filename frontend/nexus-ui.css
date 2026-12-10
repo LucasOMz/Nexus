@@ -116,6 +116,8 @@ table.data td, table.data th { padding: 11px 14px; }
 .acesso-lote-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 2px 8px; }
 .usuario-grupos-acesso { margin-bottom: 14px; }
 .usuario-grupos-acesso p { margin: 6px 0 0; }
+.usuario-grupos-editor > details { margin: 8px 0; }
+.usuario-grupos-editor > .btn { margin-top: 8px; }
 .inicio-departamentos ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 11px; }
 .inicio-departamentos li { display: grid; grid-template-columns: minmax(86px, 1fr) minmax(50px, 2fr) minmax(25px, auto); align-items: center; gap: 10px; font-size: .88rem; }
 .inicio-departamentos li > span:first-child { overflow-wrap: anywhere; }

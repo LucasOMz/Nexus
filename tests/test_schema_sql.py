@@ -116,6 +116,7 @@ class TestColunas:
     @pytest.mark.parametrize("tabela", [
         "softwares", "licencas", "softwares_instalados",
         "atribuicoes_licenca", "contratos", "grupos_acesso", "usuarios_grupos_acesso", "ajustes_acesso_usuario",
+        "credenciais_integracao", "chamados_integracao",
     ])
     def test_as_colunas_batem(self, tabela):
         """Só as tabelas que nasceram nesta leva.

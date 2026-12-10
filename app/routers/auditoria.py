@@ -52,6 +52,9 @@ ROTULO_ACAO = {
     "alterar_grupo_acesso": "Alterou",
     "arquivar_grupo_acesso": "Arquivou",
     "ajustar_acesso_usuario": "Ajustou o acesso de",
+    "gerar_credencial_integracao": "Criou credencial de integração",
+    "revogar_credencial_integracao": "Revogou credencial de integração",
+    "vincular_chamado_integracao": "Vinculou chamado ao",
 }
 
 ROTULO_ENTIDADE = {
@@ -69,6 +72,7 @@ ROTULO_ENTIDADE = {
     "movimentacao": "Movimentação",
     "manutencao": "Manutenção",
     "grupo_acesso": "Grupo de acesso",
+    "integracao": "Integração",
 }
 
 

@@ -1061,4 +1061,27 @@ CREATE TABLE IF NOT EXISTS ajustes_acesso_usuario (
     ajustes JSON NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS credenciais_integracao (
+    id SERIAL PRIMARY KEY,
+    nome VARCHAR(100) NOT NULL,
+    segredo_hash VARCHAR(64) NOT NULL UNIQUE,
+    prefixo VARCHAR(16) NOT NULL,
+    permissoes JSON NOT NULL,
+    expira_em TIMESTAMPTZ NOT NULL,
+    revogado_em TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE TABLE IF NOT EXISTS chamados_integracao (
+    id SERIAL PRIMARY KEY,
+    ativo_id INTEGER NOT NULL REFERENCES ativos(id) ON DELETE CASCADE,
+    referencia VARCHAR(100) NOT NULL,
+    titulo VARCHAR(200),
+    situacao VARCHAR(60),
+    url VARCHAR(2048),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    CONSTRAINT uq_chamado_integracao_ativo_ref UNIQUE (ativo_id, referencia)
+);
+
 COMMIT;

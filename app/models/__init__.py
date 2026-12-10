@@ -49,6 +49,7 @@ from app.models.enums import (
 )
 from app.models.historico_inventario import HistoricoInventario
 from app.models.impressora import AtivoImpressora, LeituraContador, SuprimentoImpressora
+from app.models.integracao import ChamadoIntegracao, CredencialIntegracao
 from app.models.kanban import (
     Atividade,
     AtividadeItem,
@@ -74,6 +75,8 @@ from app.models.ti import AtivoTI
 from app.models.usuario_ativo import UsuarioDoAtivo
 
 __all__ = [
+    "ChamadoIntegracao",
+    "CredencialIntegracao",
     "AjusteAcessoUsuario",
     "GrupoAcesso",
     "UsuarioGrupoAcesso",

@@ -54,6 +54,7 @@ from app.routers import (
     grupos_acesso,
     ia,
     importacao_ativos,
+    integracao,
     kanban,
     lgpd,
     manutencao_admin,
@@ -299,6 +300,7 @@ API = "/api/v1"
 # `require_module` protege o módulo inteiro; o frontend respeita as mesmas chaves.
 app.include_router(auth.router, prefix=API)
 app.include_router(grupos_acesso.router, prefix=API)
+app.include_router(integracao.router, prefix=API)
 app.include_router(cadastros.router, prefix=API)
 app.include_router(dashboard.router, prefix=API)
 app.include_router(painel_gestor.router, prefix=API)

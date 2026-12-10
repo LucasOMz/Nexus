@@ -207,34 +207,48 @@ export async function renderGruposAcesso(root) {
   }
 }
 
-export async function abrirAcessoUsuario(usuario) {
+export async function renderAcessoUsuario(usuario, alvo, aoSalvar = () => renderAcessoUsuario(usuario, alvo)) {
   const rota = ROTA + "/usuarios/" + usuario.id;
+  alvo.replaceChildren(skeleton(2));
   try {
     const [grupos, plantas, acesso, catalogo] = await Promise.all([
       api.get(ROTA + "/grupos"), api.get("/plantas/opcoes"), api.get(rota), carregarCatalogo(),
     ]);
+    if (!alvo.isConnected) return;
     const editor = editorRegras(plantas, acesso.ajustes, catalogo, usuario);
     const escolhas = grupos.map(g => ({ g, caixa: el("input", { type: "checkbox", checked: acesso.grupos.includes(g.id) }) }));
     const gruposLista = el("div", { class: "acesso-grupos-lista" },
       ...escolhas.map(({ g, caixa }) => caixaComRotulo(caixa, g.nome)));
-    const corpo = el("div", {},
-      el("h3", {}, "Grupos de acesso"),
+    const revisarAcesso = el("button", { type: "button", class: "btn outline", onclick: async () => {
+      const proposta = { grupos: escolhas.filter(o => o.caixa.checked).map(o => o.g.id), ajustes: editor.ler() };
+      revisarAcesso.disabled = true;
+      try {
+        const previa = await enviarAcesso("POST", rota + "/previa", proposta);
+        if (!alvo.isConnected) return;
+        revisar("Revisar acesso de " + usuario.nome,
+          el("div", {}, mudancas(previa.alteracoes, catalogo),
+            el("details", {}, el("summary", {}, "Acesso efetivo após salvar"), efetivo(previa.efetivo, catalogo))),
+          () => enviarAcesso("PUT", rota, proposta), () => { toast("Acesso atualizado"); aoSalvar(); });
+      } catch (e) { mostrarErro(e, "prever permissões"); }
+      finally { revisarAcesso.disabled = false; }
+    } }, "Revisar e salvar grupos");
+    alvo.replaceChildren(
       escolhas.length ? gruposLista : el("p", { class: "muted" }, "Cadastre grupos na seção Grupos de acesso."),
       escolhas.length ? el("p", { class: "muted" }, "Se dois grupos discordarem, o bloqueio prevalece. Use um ajuste individual para abrir uma exceção.") : null,
       el("details", {}, el("summary", {}, "Ajustes individuais"),
         el("p", { class: "muted" }, "Herdar mantém as regras dos grupos e do perfil. Permitir e Bloquear prevalecem para esta conta."), editor.elemento),
       el("details", {}, el("summary", {}, "Acesso efetivo atual"), efetivo(acesso.efetivo, catalogo)),
+      revisarAcesso,
     );
-    const janela = dialog({ title: "Acesso de " + usuario.nome, wide: true, body: corpo,
-      actions: [{ label: "Fechar" }, { label: "Revisar impacto", variant: "filled", onClick: async () => {
-        const proposta = { grupos: escolhas.filter(o => o.caixa.checked).map(o => o.g.id), ajustes: editor.ler() };
-        try {
-          const previa = await enviarAcesso("POST", rota + "/previa", proposta);
-          revisar("Revisar acesso de " + usuario.nome,
-            el("div", {}, mudancas(previa.alteracoes, catalogo),
-              el("details", {}, el("summary", {}, "Acesso efetivo após salvar"), efetivo(previa.efetivo, catalogo))),
-            () => enviarAcesso("PUT", rota, proposta), () => { janela.close(); toast("Acesso atualizado"); });
-        } catch (e) { mostrarErro(e, "prever permissões"); }
-      } }] });
-  } catch (e) { mostrarErro(e, "carregar acesso"); }
+  } catch (e) {
+    alvo.replaceChildren(el("p", { class: "text-error", role: "alert" }, e.message),
+      el("button", { type: "button", class: "btn outline", onclick: () => renderAcessoUsuario(usuario, alvo, aoSalvar) }, "Tentar novamente"));
+  }
+}
+
+export function abrirAcessoUsuario(usuario) {
+  const corpo = el("div");
+  const janela = dialog({ title: "Grupos de acesso de " + usuario.nome, wide: true, body: corpo,
+    actions: [{ label: "Fechar" }] });
+  void renderAcessoUsuario(usuario, corpo, janela.close);
 }

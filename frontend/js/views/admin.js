@@ -23,7 +23,8 @@ import { renderSessao } from "./admin_sessao.js";
 import { renderManutencao } from "./admin_manutencao.js";
 import { renderAgente } from "./admin_agente.js";
 import { renderPlantas } from "./admin_plantas.js";
-import { abrirAcessoUsuario, renderGruposAcesso } from "./admin_grupos_acesso.js";
+import { abrirAcessoUsuario, renderAcessoUsuario, renderGruposAcesso } from "./admin_grupos_acesso.js";
+import { renderApiIntegracao } from "./admin_integracao.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -217,12 +218,10 @@ function abrirUsuario(usuario, lookups) {
   });
 
   if (isEdit) form.prepend(secaoMfaUsuario(u));
+  const grupos = isEdit && u.papel !== "admin" ? el("div", { class: "usuario-grupos-editor" }) : null;
   if (isEdit) form.prepend(el("section", { class: "card usuario-grupos-acesso" },
-    el("div", { class: "row between" }, el("strong", {}, "Grupos de acesso"),
-      u.papel === "admin" ? null : el("button", { class: "btn outline", type: "button",
-        onclick: () => abrirAcessoUsuario(u) }, "Atribuir grupos")),
-    el("p", { class: "muted" }, u.papel === "admin" ? "O perfil Administrador tem acesso global."
-      : "Vincule grupos e confira o acesso efetivo. Os campos abaixo definem as permissões diretas do perfil.")));
+    el("strong", {}, "Grupos de acesso"), grupos || el("p", { class: "muted" },
+      "O perfil Administrador tem acesso global. A atribuição de grupos está disponível para os demais perfis.")));
 
   dialog({
     title: isEdit ? `Editar usuário: ${u.nome}` : "Novo usuário",
@@ -281,6 +280,7 @@ function abrirUsuario(usuario, lookups) {
       } },
     ],
   });
+  if (grupos) void renderAcessoUsuario(u, grupos);
 }
 
 function secaoMfaUsuario(usuario) {
@@ -654,6 +654,9 @@ const SECOES_ADMIN = [
     ["checklist", "Checklist de empréstimo", "contagens", "Defina os itens de conferência na retirada e na devolução.", renderChecklist, "inventário vistoria"],
     ["fotos", "Banco de Fotos", "image", "Gerencie as imagens usadas nas fichas dos equipamentos.", abaFotos, "imagem galeria mídia anexo"],
   ] },
+  { chave: "integracoes", rotulo: "Integrações", icone: "integracoes", opcoes: [
+    ["api-integracao", "API de integração", "integracoes", "Gerencie tokens para sistemas de chamados em todas as plantas.", renderApiIntegracao, "api token chamados credencial integração"],
+  ] },
   { chave: "auditoria", rotulo: "Auditoria", icone: "contagens", opcoes: [
     ["auditoria", "Logs de auditoria", "contagens", "Consulte a trilha de alterações do sistema.", renderAuditoria, "histórico trilha quem fez rastro"],
   ] },
@@ -720,8 +723,7 @@ export async function renderAdmin(root) {
 
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const abaAnterior = params.get("aba");
-  const abaPedida = abaAnterior === "ollama" || (!abaAnterior && params.get("secao") === "integracoes")
-    ? "agente-ia" : abaAnterior;
+  const abaPedida = abaAnterior === "ollama" ? "agente-ia" : abaAnterior;
   const secao = SECOES_ADMIN.find(s => s.opcoes.some(([chave]) => chave === abaPedida))
     || SECOES_ADMIN.find(s => s.chave === params.get("secao")) || SECOES_ADMIN[0];
   const opcao = secao.opcoes.find(([chave]) => chave === abaPedida)

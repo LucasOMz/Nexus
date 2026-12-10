@@ -571,6 +571,26 @@ function atribuir(ativo, lookups, fecharFicha) {
   api.get(base + "/atribuicao-ad").then(dados => { ad.hidden = !dados.disponivel; }).catch(() => {});
 }
 
+function chamadosVinculados(ativoId) {
+  const lista = el("div");
+  const secao = el("details", { class: "card" }, el("summary", {}, "Chamados vinculados"), lista);
+  secao.addEventListener("toggle", async () => {
+    if (!secao.open || lista.childElementCount) return;
+    lista.replaceChildren(skeleton(2));
+    try {
+      const chamados = await api.get(`/ativos/${ativoId}/chamados-integracao`);
+      if (!secao.isConnected) return;
+      lista.replaceChildren(...(chamados.length ? chamados.map(c => el("div", { class: "list-row" },
+        el("div", { class: "list-main" }, c.url
+          ? el("a", { href: c.url, target: "_blank", rel: "noopener noreferrer" }, c.referencia)
+          : el("strong", {}, c.referencia),
+        el("div", { class: "list-sub" }, [c.titulo, c.situacao].filter(Boolean).join(" · ")))))
+        : [el("p", { class: "muted" }, "Nenhum chamado vinculado.")]));
+    } catch (e) { lista.replaceChildren(el("p", { role: "alert" }, e.message)); }
+  });
+  return secao;
+}
+
 function openDetail(ativo, lookups) {
   const isTI = ativo.dominio === "ti";
   const ext = isTI ? ativo.ti : ativo.impressora;
@@ -618,6 +638,7 @@ function openDetail(ativo, lookups) {
       el("div", { style: "margin:6px 0 10px", html: statusBadge(ativo.status) }),
       ...identificacao.map(linhaInfo),
       isTI && state.perms.pode_acoes_agente ? botaoAcoesAgente(ativo.id, ativo.patrimonio || ativo.numero_serie) : null,
+      chamadosVinculados(ativo.id),
       ...info.map(linhaInfo),
     ),
     actions: [
