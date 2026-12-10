@@ -145,11 +145,10 @@ async function configurarAlertas(caixa) {
       usuario,
       caixa: el("input", { type: "checkbox", checked: politica.destinatarios.includes(usuario.id) }),
     }));
-    const listaDestinatarios = el("div", {
-      style: "display:grid;gap:4px;max-height:180px;overflow-y:auto;padding:4px",
-    }, ...destinatarios.map(({ usuario, caixa }) =>
-      el("label", { class: "row", style: "gap:8px;padding:4px" }, caixa, usuario.nome)));
-    grupo.append(el("fieldset", { class: "field", style: "min-width:0" },
+    const listaDestinatarios = el("div", { class: "mon-destinatarios-lista" },
+      ...destinatarios.map(({ usuario, caixa }) =>
+        el("label", { class: "mon-destinatario" }, caixa, el("span", {}, usuario.nome))));
+    grupo.append(el("fieldset", { class: "mon-destinatarios" },
       el("legend", {}, "Destinatários de e-mail"),
       destinatarios.length ? listaDestinatarios : el("p", { class: "muted" }, "Nenhum usuário disponível."),
       el("p", { class: "muted" }, "Sem destinatários marcados, o aviso fica na tela. E-mails seguem SMTP e preferências de notificação. "

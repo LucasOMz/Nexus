@@ -2344,6 +2344,34 @@ body:has(.barra-opcoes-admin) #view { padding-bottom: 120px; }
 .mon-sub { font-size: 12.5px; }
 
 .mon-suprimentos { display: flex; flex-direction: column; gap: 6px; }
+.mon-destinatarios { min-width: 0; margin: 8px 0 12px; padding: 0; border: 0; }
+.mon-destinatarios legend { padding: 0; margin-bottom: 6px; font-size: 13px; font-weight: 600; }
+.mon-destinatarios-lista {
+  max-height: 176px;
+  overflow-y: auto;
+  padding: 3px 4px;
+  border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: var(--shape-xs);
+}
+.mon-destinatario {
+  display: grid;
+  grid-template-columns: 16px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+  padding: 3px 6px;
+  cursor: pointer;
+  border-radius: var(--shape-xs);
+}
+.mon-destinatario:hover { background: var(--md-sys-color-surface-container); }
+.mon-destinatario input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--md-sys-color-primary);
+}
+.mon-destinatario span { font-size: 13px; overflow-wrap: anywhere; }
+.mon-destinatarios p { margin: 6px 0 0; font-size: 12px; }
 
 .mon-carregando { font-size: 12.5px; font-style: italic; }
 
