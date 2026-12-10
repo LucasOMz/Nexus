@@ -28,6 +28,8 @@ def resolver_planta_id(user: Usuario, request: Request | None = None) -> int | N
     * `None` → todas as plantas (administrador na visão consolidada).
     * `int`  → somente aquela planta.
     """
+    if hasattr(user, "_planta_acesso"):
+        return user._planta_acesso
     if user.papel == PapelUsuario.ADMIN and request is not None:
         bruto = (request.headers.get("X-Planta-Id") or "").strip()
         if bruto.lower() in TODAS:

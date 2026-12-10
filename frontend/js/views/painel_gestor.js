@@ -3,6 +3,7 @@ import { ctx } from "../context.js";
 import { state } from "../state.js";
 import { confirmSheet, dialog, el, fmtDate, fmtMoney, icon, mostrarErro, skeleton, toast } from "../ui.js";
 import { abrirDetalhes } from "./ativo_detalhes.js";
+import { precisaListaDelegada } from "./ativos_delegados.js";
 
 const ROTA = "/painel-gestor";
 const numero = new Intl.NumberFormat("pt-BR");
@@ -125,7 +126,7 @@ export async function renderPainelGestor(root) {
         ctx.rerender();
       })
       : el("div", { class: "gestor-planta-fixa" }, el("span", { class: "muted" }, "Planta"),
-        el("strong", {}, state.user?.planta_sigla || "—"));
+        el("strong", {}, state.escopoAcesso?.nome || state.user?.planta_sigla || "—"));
     filtrosVisuais.replaceChildren(planta,
       campo("departamento", "Departamento", [{ id: "", nome: "Todos" }, ...ativos],
         filtros.departamento_id, valor => atualizarFiltro("departamento_id", valor ? Number(valor) : null)),
@@ -283,7 +284,7 @@ export async function renderPainelGestor(root) {
       const chips = el("div", { class: "row gestor-chips" },
         el("span", { class: "chip" }, state.isAdmin
           ? (plantas.find(p => p.id === state.plantaAtiva)?.nome || "Todas as plantas")
-          : (state.user?.planta_sigla || "—")),
+          : (state.escopoAcesso?.nome || state.user?.planta_sigla || "—")),
         ...[opcoes.departamentos.find(x => x.id === filtros.departamento_id)?.nome,
           opcoes.categorias.find(x => x.id === filtros.categoria_id)?.nome,
           filtros.dominio === "ti" ? "TI" : filtros.dominio === "impressora" ? "Impressoras" : null]
@@ -350,5 +351,9 @@ function tabela(secao, linhas) {
     el("tbody", {}, ...linhas.map(item => el("tr", {},
       ...colunas.map(([campo]) => el("td", {}, formato(campo, item))),
       ficha ? el("td", {}, el("button", { class: "btn text", type: "button",
-        onclick: () => abrirDetalhes({ ...item, id: item.ativo_id }) }, "Abrir ficha")) : null)))));
+        onclick: () => {
+          if (precisaListaDelegada()) {
+            location.hash = `#/ativos?destaque=${item.ativo_id}`;
+          } else abrirDetalhes({ ...item, id: item.ativo_id });
+        } }, "Abrir ficha")) : null)))));
 }

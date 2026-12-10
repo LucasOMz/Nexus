@@ -23,6 +23,7 @@ import { renderSessao } from "./admin_sessao.js";
 import { renderManutencao } from "./admin_manutencao.js";
 import { renderAgente } from "./admin_agente.js";
 import { renderPlantas } from "./admin_plantas.js";
+import { abrirAcessoUsuario, renderGruposAcesso } from "./admin_grupos_acesso.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -216,6 +217,8 @@ function abrirUsuario(usuario, lookups) {
   });
 
   if (isEdit) form.prepend(secaoMfaUsuario(u));
+  if (isEdit && u.papel !== "admin") form.prepend(el("div", { class: "row" },
+    el("button", { class: "btn outline", type: "button", onclick: () => abrirAcessoUsuario(u) }, "Grupos e ajustes individuais")));
 
   dialog({
     title: isEdit ? `Editar usuário: ${u.nome}` : "Novo usuário",
@@ -633,6 +636,7 @@ async function abaFotos(root) {
 const SECOES_ADMIN = [
   { chave: "usuarios", rotulo: "Usuários e permissões", icone: "cadastros", opcoes: [
     ["usuarios", "Usuários e permissões", "cadastros", "Contas, perfis, permissões e verificação em duas etapas.", abaUsuarios, "pessoas acesso login papel senha mfa"],
+    ["grupos-acesso", "Grupos de acesso", "cadastros", "Regras reutilizáveis com escopo por planta.", renderGruposAcesso, "grupo perfil delegar acesso efetivo"],
   ] },
   { chave: "plantas", rotulo: "Plantas", icone: "plantas", opcoes: [
     ["plantas", "Plantas", "plantas", "Unidades e localidades dos equipamentos.", renderPlantas, "localidades unidade filial cnpj site"],

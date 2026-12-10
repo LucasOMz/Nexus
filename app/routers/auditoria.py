@@ -48,6 +48,10 @@ ROTULO_ACAO = {
     "provisionar": "Criou usuário (AD)",
     "testar_ldap": "Testou LDAP",
     "testar_login_ldap": "Testou login LDAP",
+    "criar_grupo_acesso": "Criou",
+    "alterar_grupo_acesso": "Alterou",
+    "arquivar_grupo_acesso": "Arquivou",
+    "ajustar_acesso_usuario": "Ajustou o acesso de",
 }
 
 ROTULO_ENTIDADE = {
@@ -64,6 +68,7 @@ ROTULO_ENTIDADE = {
     "produto": "Produto",
     "movimentacao": "Movimentação",
     "manutencao": "Manutenção",
+    "grupo_acesso": "Grupo de acesso",
 }
 
 
@@ -147,6 +152,7 @@ def listar(
     itens = []
     for log in linhas:
         dono = usuarios.get(log.usuario_id) if log.usuario_id else None
+        alvo = usuarios.get(log.entidade_id) if log.acao == "ajustar_acesso_usuario" else None
         itens.append(
             LogOut(
                 id=log.id,
@@ -159,7 +165,7 @@ def listar(
                 entidade=log.entidade,
                 entidade_rotulo=ROTULO_ENTIDADE.get(log.entidade, log.entidade),
                 entidade_id=log.entidade_id,
-                referencia=_referencia(db, log.entidade, log.entidade_id),
+                referencia=alvo.nome if alvo else _referencia(db, log.entidade, log.entidade_id),
                 ip=log.ip,
                 diff=log.diff,
             )

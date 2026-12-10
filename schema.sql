@@ -1037,4 +1037,28 @@ ALTER TABLE ativos ADD COLUMN IF NOT EXISTS mapa_z FLOAT;
 ALTER TABLE ativos ADD COLUMN IF NOT EXISTS mapa_rotacao FLOAT;
 ALTER TABLE ativos ADD COLUMN IF NOT EXISTS mapa_escala FLOAT;
 
+-- Grupos de acesso e ajustes individuais por planta.
+CREATE TABLE IF NOT EXISTS grupos_acesso (
+    id SERIAL PRIMARY KEY,
+    nome VARCHAR(120) NOT NULL,
+    descricao TEXT,
+    regras JSON NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deleted_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS usuarios_grupos_acesso (
+    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    grupo_id INTEGER NOT NULL REFERENCES grupos_acesso(id) ON DELETE CASCADE,
+    PRIMARY KEY (usuario_id, grupo_id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_usuarios_grupos_acesso_grupo_id ON usuarios_grupos_acesso (grupo_id);
+
+CREATE TABLE IF NOT EXISTS ajustes_acesso_usuario (
+    usuario_id INTEGER PRIMARY KEY REFERENCES usuarios(id) ON DELETE CASCADE,
+    ajustes JSON NOT NULL
+);
+
 COMMIT;

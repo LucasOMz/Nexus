@@ -47,6 +47,7 @@ export const state = {
   /** Persiste tokens e usuário após login/refresh. */
   setAuth({ access_token, refresh_token, user, acao_requerida }) {
     const novaSessao = Boolean(refresh_token) && this.sessaoId !== identificarSessao(access_token);
+    if (novaSessao || this.user?.id !== user?.id) this.definirPlantasAcesso([]);
     this.access = access_token;
     this.refresh = refresh_token || null;
     this.user = user;
@@ -197,6 +198,7 @@ export const state = {
     this.refresh = null;
     this.user = null;
     this.acaoRequerida = null;
+    this.definirPlantasAcesso([]);
     if (limparCompartilhada) {
       localStorage.removeItem(LS.atividade);
       localStorage.removeItem(LS.access);
@@ -210,29 +212,42 @@ export const state = {
   // Permissões (vêm do backend em `permissoes_efetivas`)
   // ------------------------------------------------------------------
   get perms() {
-    return this.user?.permissoes_efetivas || { inventarios: ["ti", "impressora"], modulos: [], pode_escrever: false, pode_excluir: false };
+    const base = this.user?.permissoes_efetivas || { inventarios: ["ti", "impressora"], modulos: [], pode_escrever: false, pode_excluir: false };
+    const escopo = this.escopoAcesso;
+    if (!escopo) return base;
+    return { ...base, modulos: escopo.modulos, ...(this.acessoDelegado
+      ? { pode_escrever: escopo.editar_ativos, pode_excluir: false, permissoes_extra: [], pode_acoes_agente: false }
+      : {}) };
+  },
+
+  get plantasAcesso() { return this._plantasAcesso || []; },
+  get escopoAcesso() { return this.plantasAcesso.find(planta => planta.id === this.plantaAtiva); },
+  get acessoDelegado() { return !this.isAdmin && this.plantaAtiva !== this.plantaId; },
+  definirPlantasAcesso(plantas) {
+    this._plantasAcesso = plantas;
+    if (!plantas.some(planta => planta.id === this._plantaDelegada)) this._plantaDelegada = null;
   },
   get isAuthed() { return Boolean(this.access); },
   get isAdmin() { return this.user?.papel === "admin"; },
   /**
    * Planta que a tela está mostrando agora.
    *
-   * ## Por que além de plantaId
-   *
-   * plantaId é o que a pessoa **é** — vem do cadastro e não muda.
-   * plantaAtiva é o que ela **quer ver** — o administrador escolhe no topo.
-   *
-   * São coisas diferentes: o admin continua admin (pode tudo) mesmo quando
-   * está olhando só uma planta. E o usuário comum não escolhe nada — vê a
-   * dele, sempre.
+   * Usa a planta do cadastro por padrão. A administração pode escolher uma
+   * planta ou consolidar todas. O acesso delegado permite escolher entre as
+   * plantas concedidas pelo servidor.
    */
   get plantaAtiva() {
+    if (!this.isAdmin) return this._plantaDelegada ?? this.plantaId;
     const escolhida = this._plantaAtiva;
     if (escolhida !== undefined) return escolhida || null;
     return this.user?.planta_id ?? null;
   },
 
   set plantaAtiva(valor) {
+    if (!this.isAdmin) {
+      this._plantaDelegada = this.plantasAcesso.some(planta => planta.id === Number(valor)) ? Number(valor) : null;
+      return;
+    }
     this._plantaAtiva = valor === null || valor === undefined ? null : Number(valor);
     try {
       localStorage.setItem("nexus.planta.ativa", this._plantaAtiva ?? "");

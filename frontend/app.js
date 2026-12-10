@@ -125,22 +125,11 @@ function buildShell() {
 /**
  * Seletor da planta que a tela está mostrando.
  *
- * ## Por que só o administrador vê
- *
- * Usuário comum tem planta fixa no cadastro — o servidor já escopa. Para ele
- * um seletor seria um botão que não faz nada.
- *
- * O administrador não tem planta: `planta_id` nulo significa "todas". Sem
- * escolher, tudo o que ele cria nasce sem planta e aparece em todas as
- * plantas — que é o problema que este controle resolve.
- *
- * ## "Todas" não é o mesmo que "nenhuma"
- *
- * É uma visão consolidada legítima, e continua disponível. O que muda é que
- * agora dá para trabalhar dentro de uma planta específica.
+ * Administradores podem consolidar todas as plantas. No acesso delegado,
+ * o seletor carrega as plantas autorizadas para a conta.
  */
 function seletorDePlanta() {
-  if (!state.isAdmin) return state.user?.planta_sigla
+  if (!state.isAdmin && state.plantasAcesso.length < 2 && !state.plantasAcesso.some(p => p.id !== state.plantaId)) return state.user?.planta_sigla
     ? el("span", { class: "nexus-planta-fixa", title: "Planta da sua conta" }, state.user.planta_sigla)
     : null;
 
@@ -157,12 +146,13 @@ function seletorDePlanta() {
       else location.reload();
     },
   },
-    el("option", { value: "" }, "Todas as plantas"),
+    state.isAdmin ? el("option", { value: "" }, "Todas as plantas") : null,
   );
 
   // As plantas vêm do servidor. Falha em silêncio: sem a lista, o seletor
   // fica só com "Todas", que é o comportamento anterior.
-  api.get("/plantas/opcoes").then((lista) => {
+  const opcoes = state.isAdmin ? api.get("/plantas/opcoes") : Promise.resolve(state.plantasAcesso);
+  opcoes.then((lista) => {
     const atual = state.plantaAtiva;
     for (const p of lista || []) {
       caixa.append(el("option", { value: String(p.id) }, p.nome || p.sigla || String(p.id)));
@@ -235,7 +225,7 @@ function seletorDePlanta() {
 async function atualizarChat() {
   if (!shellBuilt) return;
   const consulta = ++consultaChat;
-  const dados = await api.get("/ia/disponibilidade").catch(() => null);
+  const dados = state.acessoDelegado ? null : await api.get("/ia/disponibilidade").catch(() => null);
   if (!shellBuilt || consulta !== consultaChat) return;
   if (!dados?.disponivel) {
     chatIa?.elemento.remove();
@@ -874,8 +864,12 @@ function boot() {
   router.onChange = () => {};
 
   // Atualiza permissões a partir do servidor (podem ter mudado).
-  api.get("/auth/me").then((me) => {
+  api.get("/auth/me").then(async (me) => {
     if (state.isAuthed) state.setUser(me);
+    if (state.isAuthed && !state.isAdmin) {
+      const acesso = await api.get("/acessos/me");
+      if (state.user?.id === me.id) state.definirPlantasAcesso(acesso.plantas);
+    }
   }).catch(() => {
     // A API sinaliza a expiração. Falhas temporárias não apagam a sessão local.
   }).finally(() => {

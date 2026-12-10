@@ -25,8 +25,8 @@ from app.database import get_db
 from app.models.core import Ativo, ConfiguracaoSistema, Movimentacao, Termo, Usuario
 from app.models.enums import Dominio, FormaAquisicao, StatusAtivo, TipoMov
 from app.models.impressora import AtivoImpressora, LeituraContador, SuprimentoImpressora
-from app.models.ti import AtivoTI
 from app.models.termo_entrega import EntregaTermo
+from app.models.ti import AtivoTI
 from app.routers.dashboard import dashboard_stats
 from app.schemas.ativos import (
     AtivoCreate,
@@ -54,6 +54,20 @@ router = APIRouter(
 )
 
 _SORT_FIELDS = {"patrimonio", "modelo", "marca", "status", "created_at", "data_garantia"}
+_CAMPOS_DELEGADOS = {"patrimonio", "modelo", "marca", "observacoes"}
+
+
+def _fora_da_planta_base(user: Usuario) -> bool:
+    return getattr(user, "_planta_acesso", user.planta_id) != user.planta_id
+
+
+def _ativo_visivel(ativo: Ativo, user: Usuario):
+    if not _fora_da_planta_base(user):
+        return ativo
+    return AtivoOut.model_validate(ativo).model_copy(update=dict.fromkeys((
+        "valor", "valor_residual", "contrato_id", "ultimo_usuario", "ultimo_usuario_em",
+        "emprestado_para_id", "emprestado_para_nome", "numero_chamado", "qr_payload", "ti", "impressora",
+    )))
 
 
 def _ip(request: Request) -> str | None:
@@ -172,6 +186,8 @@ def list_ativos(
     if forma_aquisicao is not None:
         q = q.filter(Ativo.forma_aquisicao == forma_aquisicao)
     if contrato_id is not None:
+        if _fora_da_planta_base(user):
+            raise HTTPException(403, "O filtro de contrato não está disponível no acesso delegado.")
         q = q.filter(Ativo.contrato_id == contrato_id)
     if search:
         q = _filtrar_busca_ativos(q, search)
@@ -185,6 +201,7 @@ def list_ativos(
     q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora))
     result = paginate(q, page, size)
     _marcar_termos_assinados(db, result["items"])
+    result["items"] = [_ativo_visivel(ativo, user) for ativo in result["items"]]
     return Page[AtivoOut](**result)
 
 
@@ -211,17 +228,19 @@ def stats_compat(
 def get_ativo(
     ativo_id: int,
     db: Session = Depends(get_db),
-    _: Usuario = Depends(get_current_user),
+    user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     q = db.query(Ativo).filter(Ativo.id == ativo_id, Ativo.deleted_at.is_(None))
     q = aplicar_filtro(q, Ativo, planta_id)
+    if hasattr(user, "_planta_acesso"):
+        q = q.filter(Ativo.dominio.in_(permissoes_efetivas(user)["inventarios"]))
     q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora))
     obj = q.first()
     if obj is None:
         raise HTTPException(404, "Ativo não encontrado")
     _marcar_termos_assinados(db, [obj])
-    return obj
+    return _ativo_visivel(obj, user)
 
 
 @router.post("", response_model=AtivoOut, status_code=201)
@@ -308,6 +327,8 @@ def update_ativo(
     user: Usuario = Depends(require_write), planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     ativo = _get_ativo(db, ativo_id, planta_id)
+    if hasattr(user, "_planta_acesso") and not pode_inventario(user, ativo.dominio.value):
+        raise HTTPException(404, "Ativo não encontrado")
 
     # O inventário define qual extensão 1:1 existe (ativos_ti / ativos_impressora),
     # então não pode ser trocado depois de criado. O formulário reenvia esses
@@ -320,6 +341,8 @@ def update_ativo(
         )
 
     data = body.model_dump(exclude_unset=True, exclude={"ti", "impressora", "dominio", "tipo_item"})
+    if getattr(user, "_edicao_acesso_limitada", False) and (data.keys() - _CAMPOS_DELEGADOS or body.ti or body.impressora):
+        raise HTTPException(403, "O acesso delegado permite editar patrimônio, modelo, marca e observações.")
 
     # --- "Emprestado" não se define aqui --------------------------------
     #
@@ -349,7 +372,7 @@ def update_ativo(
     audit(db, user, "update", "ativo", ativo.id, ip=_ip(request), diff=data)
     db.commit()
     db.refresh(ativo)
-    return ativo
+    return _ativo_visivel(ativo, user)
 
 
 @router.delete("/{ativo_id}", status_code=204)

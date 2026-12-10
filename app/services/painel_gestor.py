@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import case, func, null, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.permissoes import pode_inventario, pode_modulo
+from app.core.permissoes import eh_admin, pode_inventario, pode_modulo
 from app.models.agente import TokenAgente
 from app.models.contrato import Contrato
 from app.models.core import Ativo, Categoria, Departamento, Movimentacao, Planta, Termo, Usuario
@@ -39,6 +39,7 @@ class PainelGestor:
         self.agora = agora or agora_utc()
         self.hoje = self.agora.astimezone(ZoneInfo("America/Sao_Paulo")).date()
         self.financeiro = pode_modulo(usuario, "financeiro")
+        self.planta_delegada = not eh_admin(usuario) and planta_id != usuario.planta_id
         dominios = [d for d in Dominio if pode_inventario(usuario, d.value)]
         self.ativos = (
             select(Ativo.id.label("ativo_id"), Ativo.planta_id, Ativo.dominio, Ativo.status,
@@ -131,7 +132,8 @@ class PainelGestor:
             consulta = (consulta.join(Termo, Termo.id == termo_id)
                         .join(EntregaTermo, EntregaTermo.id == entrega_id)
                         .where(EntregaTermo.estado.in_(("enviado", "aguardando_agente")))
-                        .add_columns(EntregaTermo.colaborador, EntregaTermo.created_at.label("enviado_em"),
+                        .add_columns((null() if self.planta_delegada else EntregaTermo.colaborador).label("colaborador"),
+                                     EntregaTermo.created_at.label("enviado_em"),
                                      EntregaTermo.expira_em.label("vencimento"), EntregaTermo.estado))
         elif secao == "garantias":
             consulta = consulta.where(

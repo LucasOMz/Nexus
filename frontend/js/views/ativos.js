@@ -15,6 +15,7 @@ import { abrirColetaAgenteLote } from "./coleta_agente_lote.js";
 import { loadLookups, optionsOf } from "../lookups.js";
 import { renderLabelSVG, renderAvisos } from "../label.js";
 import { importarAtivos } from "./importar_ativos.js";
+import { precisaListaDelegada, renderAtivosDelegados } from "./ativos_delegados.js";
 
 // Itens por página. 25 é o padrão; 50 ajuda quando a lista é longa.
 const TAMANHOS_PAGINA = [25, 50];
@@ -974,6 +975,7 @@ async function renderList(root, lookups) {
 }
 
 export async function renderAtivos(root) {
+  if (precisaListaDelegada()) return renderAtivosDelegados(root);
   ctx.setTitle("Ativos");
   ctx.setFab(null);
   limparSelecao();

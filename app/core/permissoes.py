@@ -86,6 +86,9 @@ def permissoes_padrao(papel: str) -> dict[str, Any]:
 
 def permissoes_efetivas(usuario: Any) -> dict[str, Any]:
     """Combina o padrão do papel com as customizações do usuário."""
+    escopo = getattr(usuario, "_permissoes_acesso", None)
+    if escopo is not None:
+        return escopo
     papel = _papel(usuario)
     base = permissoes_padrao(papel)
     custom = getattr(usuario, "permissoes", None) or {}

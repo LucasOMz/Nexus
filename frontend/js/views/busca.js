@@ -251,7 +251,15 @@ export function abrirBusca() {
 
     const meu = ++geracao;
     try {
-      const dados = await api.get(`/busca?q=${encodeURIComponent(termo)}`);
+      let dados = null;
+      if (!state.acessoDelegado && (!state.escopoAcesso || state.podeModulo("ativos"))) {
+        dados = await api.get(`/busca?q=${encodeURIComponent(termo)}`);
+      } else if (state.podeModulo("ativos")) {
+        const ativos = await api.get("/ativos", { dominio: state.dominio, search: termo, size: 8 });
+        const itens = ativos.items.map(a => ({ titulo: a.patrimonio || a.numero_serie,
+          detalhe: a.modelo || a.hostname, rota: `#/ativos?destaque=${a.id}` }));
+        dados = { total: ativos.total, grupos: itens.length ? [{ nome: "Ativos", itens }] : [] };
+      }
       if (meu !== geracao) return;   // chegou atrasada: descarta
       pintar(dados, termo);
     } catch (e) {

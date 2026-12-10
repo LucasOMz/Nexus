@@ -1,4 +1,5 @@
 """Exporta todos os modelos e a Base para o SQLAlchemy."""
+from app.models.acesso import AjusteAcessoUsuario, GrupoAcesso, UsuarioGrupoAcesso
 from app.models.agente import CodigoInstalacao, EquipamentoPendente, TokenAgente
 from app.models.base import Base, BaseModel, CreatedAtModel, sa_enum
 from app.models.chat_ia import ChatInventarioMensagem
@@ -62,17 +63,20 @@ from app.models.notificacao import (
     TemplateNotificacao,
 )
 from app.models.sessao import SessaoUsuario
-from app.models.termo_entrega import EntregaTermo, ModeloTermoEntrega
 from app.models.software import (
     AtribuicaoLicenca,
     Licenca,
     Software,
     SoftwareInstalado,
 )
+from app.models.termo_entrega import EntregaTermo, ModeloTermoEntrega
 from app.models.ti import AtivoTI
 from app.models.usuario_ativo import UsuarioDoAtivo
 
 __all__ = [
+    "AjusteAcessoUsuario",
+    "GrupoAcesso",
+    "UsuarioGrupoAcesso",
     "Anexo",
     "Ativo",
     "AtivoImpressora",

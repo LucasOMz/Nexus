@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.orm import Session
 
@@ -21,6 +21,7 @@ from app.database import get_db
 from app.models.core import Usuario
 from app.models.enums import PapelUsuario
 from app.services import sessoes
+from app.services.grupos_acesso import aplicar_requisicao
 
 # tokenUrl é usado apenas pelo Swagger UI ("Authorize").
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)
@@ -114,9 +115,12 @@ def _exigir_usuario(db: Session, token: str | None, etapa: Etapa | None = None) 
 
 
 def get_current_user(
+    request: Request,
     token: str | None = Depends(oauth2_scheme), db: Session = Depends(get_db),
 ) -> Usuario:
-    return _exigir_usuario(db, token)
+    user = _exigir_usuario(db, token)
+    aplicar_requisicao(db, user, request)
+    return user
 
 
 def usuario_para_troca_de_senha(
