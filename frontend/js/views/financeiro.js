@@ -10,7 +10,7 @@
 import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
-import { el, icon, fmtMoney, fmtMoneyCurto, skeleton, mostrarErro } from "../ui.js";
+import { el, fmtMoney, skeleton } from "../ui.js";
 
 const ABAS = [
   ["resumo", "Resumo do parque"],
@@ -20,6 +20,7 @@ const ABAS = [
 ];
 
 let aba = "resumo";
+const formatoQuantidade = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
 
 export async function renderFinanceiro(root) {
   ctx.setTitle("Financeiro");
@@ -52,30 +53,14 @@ export async function renderFinanceiro(root) {
   }
 }
 
-/**
- * Um número do resumo.
- *
- * ## Por que o valor é encurtado
- *
- * O card é um RESUMO e a fonte é de 24 px: `R$ 19.376.250,00` não cabe na
- * largura da coluna e vazava para fora da caixa. A partir de um milhão o
- * valor aparece compacto (`R$ 19,4 mi`) e o **exato fica no `title`** — quem
- * precisa da casa decimal passa o mouse, quem lê o painel vê o número.
- *
- * O corte é em 1 milhão de propósito: abaixo disso o valor cheio cabe, e
- * encurtar `R$ 8.500,00` para `R$ 8,5 mil` só perderia precisão sem ganhar
- * espaço nenhum.
- */
-function numero(valor, rotulo, tom = "") {
-  const numerico = typeof valor === "number";
-  const exato = numerico ? dinheiro(valor) : String(valor);
-  const curto = numerico && Math.abs(valor) >= 1e6 ? fmtMoneyCurto(valor) : exato;
-  return el("div", {
-    class: `numero ${tom}`,
-    title: curto !== exato ? exato : null,
-  },
-    el("span", { class: "numero-valor" }, curto),
+function numero(texto, rotulo, tom = "") {
+  return el("div", { class: `numero ${tom}` },
+    el("span", { class: "numero-valor" }, texto),
     el("span", { class: "numero-rotulo" }, rotulo));
+}
+
+function quantidade(valor, rotulo, tom) {
+  return numero(formatoQuantidade.format(valor ?? 0), rotulo, tom);
 }
 
 function dinheiro(v) {
@@ -95,7 +80,7 @@ async function telaResumo(caixa) {
   // bloco e não devolver a chave.
   const sw = r.software || {};
 
-  caixa.append(
+  caixa.append(...[
     el("p", { class: "muted", style: "font-size:12.5px;margin:0 0 12px" },
       "Comprado e locado têm naturezas diferentes: um é patrimônio que perde "
       + "valor, o outro é serviço pago todo mês. Por isso os números vêm "
@@ -108,7 +93,7 @@ async function telaResumo(caixa) {
           "Nenhum equipamento comprado. Todo o parque é locado — não há "
           + "patrimônio a depreciar.")
       : el("div", { class: "resumo-numeros" },
-          numero(comp.ativos ?? 0, "Ativos"),
+          quantidade(comp.ativos, "Ativos"),
           numero(dinheiro(comp.valor_aquisicao), "Valor de compra"),
           numero(dinheiro(comp.valor_atual), "Valor hoje", "ok"),
           numero(dinheiro(comp.valor_depreciado), "Já depreciado", "aviso"),
@@ -124,7 +109,7 @@ async function telaResumo(caixa) {
       ? el("div", {},
           el("h3", { style: "margin:26px 0 10px" }, "Locado (serviço)"),
           el("div", { class: "resumo-numeros" },
-            numero(loc.ativos ?? 0, "Ativos"),
+            quantidade(loc.ativos, "Ativos"),
             numero(dinheiro(loc.custo_mensal), "Custo mensal"),
             numero(dinheiro(loc.custo_12_meses), "Próximos 12 meses", "aviso"),
             numero(dinheiro(loc.custo_acumulado), "Pago até hoje"),
@@ -148,12 +133,12 @@ async function telaResumo(caixa) {
       ? el("div", {},
           el("h3", { style: "margin:26px 0 10px" }, "Software (assinatura)"),
           el("div", { class: "resumo-numeros" },
-            numero(sw.titulos ?? 0, "Títulos"),
-            numero(sw.seats ?? 0, "Seats"),
+            quantidade(sw.titulos, "Títulos"),
+            quantidade(sw.seats, "Seats"),
             numero(dinheiro(sw.custo_mensal), "Custo mensal"),
             numero(dinheiro(sw.custo_anual), "Próximos 12 meses", "aviso"),
             (sw.vencendo || []).length > 0
-              ? numero((sw.vencendo || []).length, "A vencer (60 dias)", "erro")
+              ? quantidade(sw.vencendo.length, "A vencer (60 dias)", "erro")
               : null,
           ),
           // A frase vem do BACKEND, não daqui: assim quem consumir a API por
@@ -183,16 +168,16 @@ async function telaResumo(caixa) {
     // --- Garantias (só fazem sentido no comprado) ------------------------
     el("h3", { style: "margin:26px 0 10px" }, "Garantias por situação"),
     el("div", { class: "resumo-numeros" },
-      numero(g.vigente ?? 0, "Vigentes", "ok"),
-      numero(g.atencao ?? 0, "Atenção (90 dias)"),
-      numero(g.vencendo ?? 0, "Vencendo (30 dias)", (g.vencendo ?? 0) > 0 ? "erro" : ""),
-      numero(g.vencida ?? 0, "Vencidas"),
-      numero(g.nao_informada ?? 0, "Sem data"),
+      quantidade(g.vigente, "Vigentes", "ok"),
+      quantidade(g.atencao, "Atenção (90 dias)"),
+      quantidade(g.vencendo, "Vencendo (30 dias)", (g.vencendo ?? 0) > 0 ? "erro" : ""),
+      quantidade(g.vencida, "Vencidas"),
+      quantidade(g.nao_informada, "Sem data"),
     ),
     el("p", { class: "muted", style: "font-size:12.5px;margin-top:10px" },
       "A depreciação é linear: 20% ao ano para TI, 10% para impressoras. "
       + "Só se aplica ao que é comprado."),
-  );
+  ].filter(Boolean));
 }
 
 async function telaGarantias(caixa) {
