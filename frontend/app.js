@@ -253,7 +253,8 @@ function updateBadge() {
   const b = document.getElementById("inv-badge");
   if (!b) return;
   b.querySelector("svg").outerHTML = icon(state.dominio === "ti" ? "ativos" : "print", 18);
-  b.querySelector("span").textContent = state.dominioLabel;
+  b.querySelector(".inv-rotulo-longo").textContent = state.dominioLabel;
+  b.querySelector(".inv-rotulo-curto").textContent = state.dominio === "ti" ? "TI" : "Impressoras";
   b.setAttribute("aria-label", state.inventariosPermitidos().length > 1
     ? `Trocar de inventário. Atual: ${state.dominioLabel}` : state.dominioLabel);
 }
@@ -457,8 +458,10 @@ function seletorInventario() {
     type: "button",
     class: "inv-badge",
     id: "inv-badge",
-    html: iconeDe(atual) + `<span>${state.dominioLabel}</span>`,
-  });
+    html: iconeDe(atual),
+  }, el("span", { class: "inv-rotulo" },
+    el("span", { class: "inv-rotulo-longo" }, state.dominioLabel),
+    el("span", { class: "inv-rotulo-curto" })));
 
   // Com um inventário só não há escolha a oferecer.
   if (permitidos.length < 2) {

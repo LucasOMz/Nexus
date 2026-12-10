@@ -36,7 +36,10 @@
 .nexus-busca span:first-child { display: grid; place-items: center; }
 .nexus-busca-texto { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nexus-planta-fixa { padding: 3px 7px; white-space: nowrap; color: var(--md-sys-color-on-surface-variant); font-size: .8rem; }
-.topbar .inv-badge { border-radius: 8px; }
+.topbar .inv-badge { min-width: 84px; border-radius: 8px; }
+.inv-badge > svg, .inv-badge > .inv-seta { flex: none; }
+.inv-badge .inv-rotulo { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.inv-badge .inv-rotulo-curto { display: none; }
 #app > .topbar { background: var(--md-sys-color-surface); }
 #app > .topbar::after, .page-title::before { display: none; }
 .page-title { font-size: clamp(1.55rem, 2.6vw, 2.18rem); font-weight: 740; line-height: 1.15; margin: 0 0 12px; padding-left: 0; letter-spacing: -.04em; }
@@ -390,7 +393,8 @@ dialog.coleta-agente-lote { width: min(590px, calc(100% - 24px)); max-height: 86
   .topbar .spacer { display: none; }
   .nexus-busca { flex: 1 1 160px; }
   .topbar .seletor-planta, .topbar .inv-badge { border: 1px solid var(--md-sys-color-outline-variant); background-color: var(--md-sys-color-surface-container-low); color: var(--md-sys-color-on-surface);
-    border-radius: 8px; min-height: 44px; max-width: 220px; font-size: .92rem; }
+    border-radius: 8px; min-height: 44px; font-size: .92rem; }
+  .topbar .seletor-planta { max-width: 220px; }
   .nexus-lateral { grid-column: 1; grid-row: 1 / 3; position: sticky; top: 0; height: 100dvh;
     min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 9px; padding: 15px 10px 14px;
     background: var(--nexus-side); color: var(--nexus-side-text); }
@@ -442,10 +446,10 @@ dialog.coleta-agente-lote { width: min(590px, calc(100% - 24px)); max-height: 86
   .admin-destinos .categorias-admin { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .nexus-busca { padding-inline: 8px; }
   .nexus-busca-texto, .topbar .brand { display: none; }
-  .topbar .inv-badge { max-width: 34vw; padding-inline: 6px; font-size: .76rem; gap: 3px; }
+  .topbar .inv-badge { min-width: 56px; max-width: 34vw; padding-inline: 6px; font-size: .76rem; gap: 3px; }
   .topbar .seletor-planta { min-width: 0; max-width: 27vw; margin-right: 0; }
-  .topbar .inv-badge > span:first-of-type { overflow: hidden; text-overflow: ellipsis; }
-  .topbar .inv-badge > svg { display: none; }
+  .inv-badge .inv-rotulo-longo { display: none; }
+  .inv-badge .inv-rotulo-curto { display: inline; }
   .topbar .iconbtn { width: 32px; }
   .topbar { gap: 4px; }
 }
