@@ -7,6 +7,7 @@ import { api } from "../api.js";
 import { ctx } from "../context.js";
 import { APP_VERSION } from "../version.js";
 import { el, icon, skeleton } from "../ui.js";
+import { renderPainelGestor } from "./painel_gestor.js";
 import { abrirTourNovidades, cartaoTourNovidades } from "./tour_novidades.js";
 
 const DESCRICAO_INVENTARIO = {
@@ -146,7 +147,42 @@ async function carregarResumo(root) {
 }
 
 /** Visão geral do inventário e acesso a todos os módulos disponíveis. */
+const abasInicio = new Map();
+
 export function renderHome(root) {
+  if (!state.podeModulo("painel_gestor")) {
+    renderVisaoGeral(root);
+    return;
+  }
+  const usuario = state.user?.id;
+  const navegacao = el("div", { class: "row gestor-abas", role: "group", "aria-label": "Visão da página inicial" });
+  const corpo = el("div");
+  root.replaceChildren(navegacao, corpo);
+  const botoes = [["geral", "Visão geral"], ["gestao", "Gestão"]].map(([chave, rotulo]) =>
+    [chave, el("button", { type: "button", class: "btn outline", onclick: () => selecionar(chave) }, rotulo)]);
+  navegacao.append(...botoes.map(([, botao]) => botao));
+  selecionar(abasInicio.get(usuario) || "geral");
+
+  function selecionar(chave) {
+    abasInicio.set(usuario, chave);
+    for (const [id, botao] of botoes) {
+      botao.classList.toggle("filled", id === chave);
+      botao.classList.toggle("outline", id !== chave);
+      botao.setAttribute("aria-pressed", String(id === chave));
+    }
+    const painel = el("div");
+    corpo.replaceChildren(painel);
+    if (chave === "geral") renderVisaoGeral(painel);
+    else {
+      document.title = "Painel do gestor — Nexus";
+      ctx.setFab(null);
+      ctx.setChrome(true);
+      void renderPainelGestor(painel);
+    }
+  }
+}
+
+function renderVisaoGeral(root) {
   document.title = `${state.dominioLabel} — Menu`;
   ctx.setFab(null);
   ctx.setChrome(true);

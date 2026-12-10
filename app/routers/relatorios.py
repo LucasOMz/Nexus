@@ -267,7 +267,7 @@ def relatorio_consumiveis_minimo(
 def list_filtros(db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)):
     return (
         db.query(FiltroSalvo)
-        .filter(FiltroSalvo.usuario_id == user.id, FiltroSalvo.deleted_at.is_(None))
+        .filter(FiltroSalvo.usuario_id == user.id, FiltroSalvo.deleted_at.is_(None), FiltroSalvo.tipo != "painel_gestor")
         .order_by(FiltroSalvo.created_at.desc())
         .all()
     )
@@ -277,6 +277,8 @@ def list_filtros(db: Session = Depends(get_db), user: Usuario = Depends(get_curr
 def create_filtro(
     body: FiltroSalvoCreate, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)
 ):
+    if body.tipo == "painel_gestor":
+        raise HTTPException(422, "Salve esta visão no Painel do gestor.")
     obj = FiltroSalvo(usuario_id=user.id, **body.model_dump())
     db.add(obj)
     db.flush()
@@ -291,7 +293,7 @@ def update_filtro(
     filtro_id: int, body: FiltroSalvoUpdate, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)
 ):
     obj = db.get(FiltroSalvo, filtro_id)
-    if obj is None or obj.deleted_at is not None or obj.usuario_id != user.id:
+    if obj is None or obj.deleted_at is not None or obj.usuario_id != user.id or obj.tipo == "painel_gestor":
         raise HTTPException(404, "Filtro não encontrado")
     for k, v in body.model_dump(exclude_unset=True).items():
         setattr(obj, k, v)
@@ -306,7 +308,7 @@ def delete_filtro(
     filtro_id: int, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)
 ):
     obj = db.get(FiltroSalvo, filtro_id)
-    if obj is None or obj.deleted_at is not None or obj.usuario_id != user.id:
+    if obj is None or obj.deleted_at is not None or obj.usuario_id != user.id or obj.tipo == "painel_gestor":
         raise HTTPException(404, "Filtro não encontrado")
     obj.deleted_at = datetime.now(timezone.utc)
     audit(db, user, "delete", "filtro", obj.id, ip=request.client.host if request.client else None)

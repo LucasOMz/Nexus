@@ -33,6 +33,7 @@ MODULOS: dict[str, str] = {
     "seguranca": "Segurança da conta",
     "contagens": "Inventário cíclico (contagem)",
     "relatorios": "Relatórios",
+    "painel_gestor": "Painel do gestor",
     "cadastros": "Cadastros",
     # Canal de reporte de erro (temporario, para todos os perfis).
     "reporte": "Reporte de Erro",

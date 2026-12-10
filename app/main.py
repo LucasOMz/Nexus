@@ -63,6 +63,7 @@ from app.routers import (
     movimentacoes,
     notificacoes,
     notificacoes_admin,
+    painel_gestor,
     plantas,
     produtos,
     qrcode,
@@ -298,6 +299,7 @@ API = "/api/v1"
 app.include_router(auth.router, prefix=API)
 app.include_router(cadastros.router, prefix=API)
 app.include_router(dashboard.router, prefix=API)
+app.include_router(painel_gestor.router, prefix=API)
 app.include_router(produtos.router, prefix=API, dependencies=[Depends(require_module("produtos"))])
 # Importação ANTES do router de ativos: `/ativos/importar/...` precisa
 # casar antes de `/ativos/{ativo_id}`, senão o FastAPI tenta ler
