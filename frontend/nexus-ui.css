@@ -90,12 +90,27 @@ table.data td, table.data th { padding: 11px 14px; }
 .acesso-regra select { max-width: 100%; padding: 8px; }
 .acesso-regras + .btn { margin: 4px 0 12px; }
 .acesso-grupos-lista { display: grid; max-height: 200px; overflow: auto; margin: 8px 0 14px; }
-.acesso-check { padding: 5px 8px; cursor: pointer; }
-.acesso-check input { margin: 0; accent-color: var(--md-sys-color-primary); }
+.acesso-check {
+  display: grid; grid-template-columns: 16px minmax(0, 1fr); align-items: start; gap: 9px;
+  min-height: 36px; padding: 8px; border-radius: 8px; cursor: pointer; line-height: 20px;
+}
+.acesso-check > input[type="checkbox"] {
+  width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--md-sys-color-primary); cursor: pointer;
+}
+.acesso-check > span { min-width: 0; overflow-wrap: anywhere; }
+.acesso-check:hover { background: var(--md-sys-color-surface-container); }
+.acesso-check:has(input:checked) { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
 .acesso-efetivo { margin: 8px 0; }
-.acesso-lote { margin: 8px 0 16px; }
-.acesso-lote .perm-grid { margin: 10px 0; }
-.acesso-lote > summary { margin-bottom: 10px; }
+.acesso-lote { margin: 8px 0 16px; padding: 12px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 10px; }
+.acesso-lote > summary { cursor: pointer; font-weight: 650; }
+.acesso-lote-controles {
+  display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 8px 12px; margin: 12px 0 16px;
+}
+.acesso-lote-controles .field { min-width: 0; margin: 0; }
+.acesso-lote-controles .field > span { font-size: .85rem; font-weight: 600; }
+.acesso-lote-secao { min-width: 0; margin: 0 0 12px; padding: 6px 0 0; border: 0; border-top: 1px solid var(--md-sys-color-outline-variant); }
+.acesso-lote-secao legend { padding: 0 8px 0 0; font-size: .9rem; font-weight: 650; }
+.acesso-lote-grade { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 2px 8px; }
 .usuario-grupos-acesso { margin-bottom: 14px; }
 .usuario-grupos-acesso p { margin: 6px 0 0; }
 .inicio-departamentos ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 11px; }

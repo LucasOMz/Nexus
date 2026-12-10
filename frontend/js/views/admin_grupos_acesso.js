@@ -21,6 +21,10 @@ function selecionar(itens, valor, rotulo) {
   return campo;
 }
 
+function caixaComRotulo(caixa, texto) {
+  return el("label", { class: "acesso-check" }, caixa, el("span", {}, texto));
+}
+
 function editorRegras(plantas, valores, catalogo, usuario = null) {
   const lista = el("div", { class: "acesso-regras" });
   const linhas = new Set();
@@ -77,9 +81,18 @@ function editorRegras(plantas, valores, catalogo, usuario = null) {
     const escolhas = catalogo.regras.flatMap(m => m.acoes.map(a => ({ modulo: m.chave, acao: a.chave,
       rotulo: a.chave === "ler" ? m.rotulo : (m.chave === "ativos" ? `${a.rotulo} de ativos` : a.rotulo),
       caixa: el("input", { type: "checkbox" }) })));
+    const secoes = [
+      ["Módulos", escolhas.filter(e => e.acao === "ler")],
+      ["Inventários", escolhas.filter(e => e.modulo === "inventarios")],
+      ["Ações da conta", escolhas.filter(e => e.modulo === "acoes" || (e.modulo === "ativos" && e.acao !== "ler"))],
+    ];
     const painel = el("details", { class: "acesso-lote" }, el("summary", {}, "Adicionar várias permissões"),
-      el("div", { class: "row" }, planta, efeito),
-      el("div", { class: "perm-grid" }, ...escolhas.map(e => el("label", { class: "acesso-check row" }, e.caixa, e.rotulo))),
+      el("div", { class: "acesso-lote-controles" },
+        el("label", { class: "field" }, el("span", {}, "Planta"), planta),
+        el("label", { class: "field" }, el("span", {}, "Efeito"), efeito)),
+      ...secoes.filter(([, opcoes]) => opcoes.length).map(([titulo, opcoes]) =>
+        el("fieldset", { class: "acesso-lote-secao" }, el("legend", {}, titulo),
+          el("div", { class: "acesso-lote-grade" }, ...opcoes.map(e => caixaComRotulo(e.caixa, e.rotulo))))),
       el("button", { type: "button", class: "btn outline", onclick: () => {
         for (const e of escolhas.filter(e => e.caixa.checked)) {
           const jaExiste = [...linhas].some(r => r.planta.value === planta.value &&
@@ -203,7 +216,7 @@ export async function abrirAcessoUsuario(usuario) {
     const editor = editorRegras(plantas, acesso.ajustes, catalogo, usuario);
     const escolhas = grupos.map(g => ({ g, caixa: el("input", { type: "checkbox", checked: acesso.grupos.includes(g.id) }) }));
     const gruposLista = el("div", { class: "acesso-grupos-lista" },
-      ...escolhas.map(({ g, caixa }) => el("label", { class: "row acesso-check" }, caixa, g.nome)));
+      ...escolhas.map(({ g, caixa }) => caixaComRotulo(caixa, g.nome)));
     const corpo = el("div", {},
       el("h3", {}, "Grupos de acesso"),
       escolhas.length ? gruposLista : el("p", { class: "muted" }, "Cadastre grupos na seção Grupos de acesso."),
