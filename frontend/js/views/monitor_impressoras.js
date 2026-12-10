@@ -50,7 +50,8 @@ export async function renderMonitor(root) {
   root.innerHTML = "";
 
   pararAtualizacao();
-  ctx.limpar = pararAtualizacao;
+  const sessao = new AbortController();
+  ctx.limpar = () => { sessao.abort(); pararAtualizacao(); };
 
   root.append(
     el("div", { class: "row between wrap monitor-topo", style: "gap:10px" },
@@ -77,8 +78,8 @@ export async function renderMonitor(root) {
   const caixa = el("div", { style: "margin-top:18px" }, skeleton(4));
   root.append(caixa);
 
-  await carregar(caixa);
-  if (caixa.isConnected) ligarAtualizacao(caixa);
+  await carregar(caixa, sessao.signal);
+  if (!sessao.signal.aborted && caixa.isConnected) ligarAtualizacao(caixa);
 }
 
 async function configurarAlertas(caixa) {
@@ -175,8 +176,7 @@ async function configurarAlertas(caixa) {
         const resposta = await api.put(destino, { herdar: herdar.checked, politica: valores });
         if (janela.overlay.isConnected) montar(resposta, id, destino);
         toast("Configuração do monitor salva");
-        if (caixa.dataset.lendo) caixa.dataset.relerAoTerminar = "true";
-        else await relerSuprimentos(caixa);
+        await atualizarAposAcao(caixa);
       } catch (e) { mostrarErro(e, "salvar a configuração do monitor"); }
       finally { salvar.disabled = escopo.disabled = false; }
     });
@@ -211,7 +211,7 @@ function ligarAtualizacao(caixa) {
 // ---------------------------------------------------------------------------
 // Carga principal
 // ---------------------------------------------------------------------------
-async function carregar(caixa) {
+async function carregar(caixa, signal) {
   let d;
   try {
     d = await api.get("/monitor/impressoras");
@@ -220,6 +220,7 @@ async function carregar(caixa) {
     caixa.append(el("p", { class: "text-error" }, e.message));
     return;
   }
+  if (signal.aborted) return;
 
   caixa.innerHTML = "";
 
@@ -267,7 +268,7 @@ async function carregar(caixa) {
       el("span", { class: "monitor-item-modelo" }, [p.marca, p.modelo].filter(Boolean).join(" ") || "Sem modelo"),
       el("span", { class: "monitor-item-departamento" }, p.departamento || "—"),
       estado);
-    const ficha = cartao(p, caixa);
+    const ficha = cartao(p, caixa, signal);
     lista.append(botao);
     painel.append(ficha);
     const termos = normalizarBusca([p.patrimonio, p.marca, p.modelo, p.endereco, p.departamento].filter(Boolean).join(" "));
@@ -327,7 +328,7 @@ function numero(valor, rotulo, icone, tom = "") {
 // ---------------------------------------------------------------------------
 // O cartão
 // ---------------------------------------------------------------------------
-function cartao(p, caixa) {
+function cartao(p, caixa, signal) {
   const foto = p.foto_id
     ? fotoProtegida(p.foto_id, {
         class: "mon-foto", loading: "lazy",
@@ -351,7 +352,9 @@ function cartao(p, caixa) {
         [p.marca, p.modelo].filter(Boolean).join(" ") || "—"),
       el("dl", { class: "monitor-ficha-dados" },
         el("div", {}, el("dt", {}, "Departamento"), el("dd", {}, p.departamento || "Sem departamento")),
-        el("div", {}, el("dt", {}, "Última coleta do contador"), el("dd", {}, p.ultima_leitura_em ? fmtDate(p.ultima_leitura_em, true) : "Sem coleta")),
+        el("div", {}, el("dt", {}, "Última verificação SNMP"), el("dd", { "data-verificacao-snmp": "" }, "—")),
+        el("div", {}, el("dt", {}, "Último registro do contador"),
+          el("dd", { "data-registro-contador": "" }, p.ultima_leitura_em ? fmtDate(p.ultima_leitura_em, true) : "Sem coleta")),
       ),
 
       el("div", { class: "mon-suprimentos", "data-suprimentos": p.com_snmp ? p.ativo_id : null },
@@ -364,7 +367,7 @@ function cartao(p, caixa) {
 
     // --- direita: detalhes -------------------------------------------------
     el("div", { class: "mon-direita" },
-      el("button", { class: "btn tonal small", onclick: () => abrirMonitoramentoImpressora(p.ativo_id, p.patrimonio || p.endereco),
+      el("button", { class: "btn tonal small", onclick: () => abrirMonitoramentoImpressora(p.ativo_id, p.patrimonio || p.endereco, signal),
         html: icon("relatorios", 15) + " Detalhes" }),
       p.com_snmp && state.canWrite
         ? el("button", { class: "btn text small",
@@ -385,11 +388,17 @@ async function coletarUma(evento, ativoId, caixa) {
     toast(r.contador_gravado
       ? `Contador: ${Number(r.coletado.contador).toLocaleString("pt-BR")}`
       : r.mensagem);
-    await carregar(caixa);
+    await atualizarAposAcao(caixa);
   } catch (e) {
     mostrarErro(e);
+  } finally {
     botao.disabled = false;
   }
+}
+
+function atualizarAposAcao(caixa) {
+  if (caixa.dataset.lendo) caixa.dataset.relerAoTerminar = "true";
+  else return relerSuprimentos(caixa);
 }
 
 // ---------------------------------------------------------------------------
@@ -426,6 +435,16 @@ async function relerSuprimentos(caixa) {
   }
 
   function pintarLeitura(alvo, r) {
+    if (r.value) {
+      const ficha = alvo.closest(".mon-cartao");
+      const verificacao = ficha.querySelector("[data-verificacao-snmp]");
+      verificacao.textContent = r.value.verificado_em ? fmtDate(r.value.verificado_em, true)
+        : r.value.coleta_ativa ? "Aguardando primeira coleta" : "Automática desativada";
+      const contador = ficha.querySelector("[data-registro-contador]");
+      if ("ultima_leitura_em" in r.value) {
+        contador.textContent = r.value.ultima_leitura_em ? fmtDate(r.value.ultima_leitura_em, true) : "Sem coleta";
+      }
+    }
     const estado = caixa.querySelector(`[data-monitor-estado="${alvo.dataset.suprimentos}"]`);
     if (estado) {
       const suprimentos = r.value?.suprimentos || [];
@@ -437,10 +456,11 @@ async function relerSuprimentos(caixa) {
       estado.textContent = r.value?.fila ? (r.value.fila === "coletando" ? "Coletando" : "Na fila")
         : r.status === "rejected" ? "Leitura indisponível"
         : comunicacao === "sem_resposta" ? "Sem resposta"
+        : comunicacao === "indisponivel" ? "SNMP indisponível"
+        : comunicacao === "falha_na_consulta" ? "Falha na consulta SNMP"
         : alertaSuprimento && alertaPeca ? "Alertas de suprimentos e peças"
         : alertaSuprimento ? "Alerta de suprimento" : alertaPeca ? "Alerta de peça"
-        : comunicacao === "online" ? "Online" : comunicacao === "sem_resposta" ? "Sem resposta"
-          : suprimentos.length ? "Suprimentos lidos" : "Sem leitura de suprimentos";
+        : comunicacao === "online" ? "Online" : suprimentos.length ? "Suprimentos lidos" : "Sem leitura de suprimentos";
       estado.classList.toggle("aviso", alerta);
       estado.title = alertas.map(a => `${a.descricao} · ${a.mensagem}`).join("\n");
       estado.classList.toggle("ok", comunicacao === "online" && !alerta);
@@ -542,6 +562,7 @@ export function consultarSituacaoImpressora(ativoId) {
 }
 
 export function abrirMonitoramentoImpressora(ativoId, nome, signal, leituraInicial = null) {
+  if (signal?.aborted) return;
   const focoAnterior = document.activeElement;
   const titulo = `Monitoramento · ${nome || `Ativo #${ativoId}`}`;
   const status = el("p", { class: "muted", role: "status" });
@@ -563,6 +584,10 @@ export function abrirMonitoramentoImpressora(ativoId, nome, signal, leituraInici
     if (ev.key === "Escape") fechar();
   });
   let consultaPendente;
+  let consultando = false;
+  let ultimaLeitura;
+  function aoExibir() { if (!document.hidden) void consultar(); }
+  document.addEventListener("visibilitychange", aoExibir);
   consultar();
 
   async function pedirColeta() {
@@ -578,15 +603,20 @@ export function abrirMonitoramentoImpressora(ativoId, nome, signal, leituraInici
 
   function fechar() {
     clearTimeout(consultaPendente);
+    document.removeEventListener("visibilitychange", aoExibir);
     signal?.removeEventListener("abort", fechar);
     janela.close();
     if (!signal?.aborted && focoAnterior?.isConnected) focoAnterior.focus();
   }
 
   async function consultar() {
-    atualizar.disabled = true;
+    if (!janela.overlay.isConnected || consultando) return;
     clearTimeout(consultaPendente);
+    if (document.hidden) return;
+    consultando = true;
+    atualizar.disabled = true;
     if (!dados.childElementCount) status.textContent = "Carregando leitura…";
+    let proximoIntervalo = INTERVALO_MS;
     try {
       const pedido = leituraInicial || consultarSituacaoImpressora(ativoId);
       leituraInicial = null;
@@ -600,14 +630,28 @@ export function abrirMonitoramentoImpressora(ativoId, nome, signal, leituraInici
         leitura.fila ? " · Coleta solicitada" : "",
         leitura.leitura_desatualizada ? " · Níveis desatualizados" : "",
         leitura.coleta_ativa ? " · A cada " + leitura.intervalo_minutos + " min (política " + leitura.politica_origem + ")" : " · Coleta automática desativada");
-      dados.replaceChildren();
-      mostrarMonitoramento(dados, leitura);
-      mostrarHistorico(dados, leitura.historico || []);
-      if (leitura.fila) consultaPendente = setTimeout(consultar, 3000);
+      const chave = JSON.stringify(leitura);
+      if (chave !== ultimaLeitura) {
+        ultimaLeitura = chave;
+        const pecas = dados.querySelector(".mon-pecas");
+        const abertas = pecas?.open;
+        const focado = document.activeElement === pecas?.querySelector("summary");
+        dados.replaceChildren();
+        mostrarMonitoramento(dados, leitura);
+        mostrarHistorico(dados, leitura.historico || []);
+        const novasPecas = dados.querySelector(".mon-pecas");
+        if (novasPecas) {
+          novasPecas.open = Boolean(abertas);
+          if (focado) novasPecas.querySelector("summary").focus({ preventScroll: true });
+        }
+      }
+      if (leitura.fila) proximoIntervalo = 3000;
     } catch (e) {
       if (janela.overlay.isConnected) status.textContent = e.message;
     } finally {
+      consultando = false;
       atualizar.disabled = false;
+      if (janela.overlay.isConnected) consultaPendente = setTimeout(consultar, proximoIntervalo);
     }
   }
 }
@@ -703,7 +747,7 @@ async function coletarTodas(caixa) {
   try {
     const r = await api.post("/monitor/impressoras/fila", { contador: true });
     toast(r.solicitadas + " solicitada(s) · " + r.sem_endereco + " sem endereço");
-    await relerSuprimentos(caixa);
+    await atualizarAposAcao(caixa);
   } catch (e) {
     mostrarErro(e);
   } finally {

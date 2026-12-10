@@ -1,7 +1,12 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from app.models.core import Ativo, Planta, Usuario
-from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora, EventoMonitorImpressora
+from app.models.impressora import (
+    AtivoImpressora,
+    EstadoMonitorImpressora,
+    EventoMonitorImpressora,
+    LeituraContador,
+)
 from app.services import monitor_impressoras as monitor
 from app.services import monitor_impressoras_worker as worker
 from app.services import notificacoes_email, snmp_service
@@ -111,3 +116,41 @@ def test_limite_global_e_por_planta_com_monitor_fechado(client):
         trabalhos, _ = worker.selecionar(db, agora - timedelta(minutes=11), agora)
         assert len(trabalhos) == 3
         assert len({trabalho.planta_id for trabalho in trabalhos}) == 2
+
+
+def test_ativacao_automaticamente_inicia_primeira_coleta_e_publica_horarios(client, auth_headers, monkeypatch):
+    rota = "/api/v1/monitor/impressoras"
+    agora = monitor.agora_utc()
+    with TestingSession.begin() as db:
+        ativo_id = impressora(db, "IMP-AUTOMATICA")
+        trabalhos, _ = worker.selecionar(db, agora, agora)
+        assert trabalhos == []
+
+    politica = client.get(rota + "/configuracao-coleta", headers=auth_headers).json()["politica"]
+    resposta = client.put(rota + "/configuracao-coleta", headers=auth_headers,
+                           json={"politica": {**politica, "coleta_ativa": True, "intervalo_minutos": 20}})
+    assert resposta.status_code == 200
+    assert client.get(rota + "/leituras", headers=auth_headers).json()[str(ativo_id)]["verificado_em"] is None
+    with TestingSession.begin() as db:
+        trabalhos, _ = worker.selecionar(db, agora, agora)
+        assert len(trabalhos) == 1 and not trabalhos[0].pedido
+
+    monkeypatch.setattr(worker, "SessionLocal", TestingSession)
+    monkeypatch.setattr(monitor, "agora_utc", lambda: agora)
+    monkeypatch.setattr(snmp_service, "monitorar_suprimentos", lambda *_args, **_opcoes: ([], True))
+    worker.executar(trabalhos[0])
+    r = client.get(rota + "/leituras", headers=auth_headers)
+    assert r.headers["cache-control"] == "no-store"
+    leitura = r.json()[str(ativo_id)]
+    assert leitura["comunicacao"] == "online"
+    assert datetime.fromisoformat(leitura["verificado_em"]) == agora
+    assert leitura["ultima_leitura_em"] is None
+
+    with TestingSession.begin() as db:
+        db.add(LeituraContador(ativo_id=ativo_id, contador=420, data_leitura=agora))
+        antes, _ = worker.selecionar(db, agora, agora + timedelta(minutes=19))
+        assert antes == []
+        no_prazo, _ = worker.selecionar(db, agora, agora + timedelta(minutes=20))
+        assert len(no_prazo) == 1
+    atualizada = client.get(rota + "/leituras", headers=auth_headers).json()[str(ativo_id)]
+    assert atualizada["ultima_leitura_em"] == leitura["verificado_em"]

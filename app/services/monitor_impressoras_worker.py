@@ -41,8 +41,8 @@ def selecionar(db, iniciado_em, agora) -> tuple[list[monitor.Trabalho], dict]:
             continue
         prazo = monitor.proxima(estado, politica) if estado and estado.endereco == host else None
         if prazo is None:
-            dispersao = (ativo_id * 313) % (politica.intervalo_minutos * 60)
-            prazo = iniciado_em + timedelta(seconds=dispersao)
+            # O limite global e o da planta já dosam a primeira verificação.
+            prazo = iniciado_em
         if pedido is None and prazo > agora:
             continue
         candidatos.append((pedido is None, monitor.utc(pedido) if pedido else prazo, ativo_id,
@@ -104,12 +104,14 @@ def rodar() -> None:
     with engine.connect() as lider:
         if lider.dialect.name == "postgresql":
             if not lider.scalar(select(func.pg_try_advisory_lock(CHAVE_WORKER))):
+                log.info("Já existe um coletor de impressoras ativo neste banco.")
                 return
             lider.commit()
         with SessionLocal.begin() as db:
             db.execute(update(EstadoMonitorImpressora).where(EstadoMonitorImpressora.em_coleta.is_(True))
                        .values(em_coleta=False))
         inicio = limpar_em = monitor.agora_utc()
+        log.info("Coletor de impressoras iniciado. SNMP disponível: %s", snmp_service.disponivel())
         with ThreadPoolExecutor(max_workers=16) as executor:
             while True:
                 lider.execute(select(1))

@@ -12,8 +12,9 @@ from __future__ import annotations
 
 import logging
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.deps import get_current_user, require_admin, require_module, require_write
@@ -229,13 +230,21 @@ def painel(
 
 @router.get("/leituras")
 def leituras_monitor(
-    db: Session = Depends(get_db), _: Usuario = Depends(require_module("monitor")),
+    resposta: Response, db: Session = Depends(get_db), usuario: Usuario = Depends(require_module("monitor")),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
+    if not pode_inventario(usuario, Dominio.IMPRESSORA.value):
+        raise HTTPException(403, "Seu usuário não tem acesso ao inventário de impressoras.")
+    resposta.headers["Cache-Control"] = "no-store"
     geral, plantas = monitor.politicas(db)
-    consulta = aplicar_filtro(monitor.buscar_impressoras(), Ativo, planta_id)
-    return {i: monitor.leitura(estado, (ip or "").strip() or (host or "").strip() or None, plantas.get(planta, geral))
-            for i, planta, ip, host, estado in db.execute(consulta)}
+    ultima = (select(LeituraContador.data_leitura)
+              .where(LeituraContador.ativo_id == Ativo.id, LeituraContador.deleted_at.is_(None))
+              .order_by(LeituraContador.data_leitura.desc(), LeituraContador.id.desc()).limit(1)
+              .correlate(Ativo).scalar_subquery())
+    consulta = aplicar_filtro(monitor.buscar_impressoras().add_columns(ultima), Ativo, planta_id)
+    return {i: {**monitor.leitura(estado, (ip or "").strip() or (host or "").strip() or None, plantas.get(planta, geral)),
+                "ultima_leitura_em": monitor.utc(contador_em) if contador_em else None}
+            for i, planta, ip, host, estado, contador_em in db.execute(consulta)}
 
 
 class PedidoColeta(BaseModel):

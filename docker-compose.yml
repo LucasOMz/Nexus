@@ -191,6 +191,12 @@ services:
       - ${NEXUS_LDAP_CA_DIR:-./ldap-ca}:/etc/nexus/ldap-ca:ro
     ports:
       - "${API_PORT:-4545}:4545"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import json, sys, urllib.request; sys.exit(not json.load(urllib.request.urlopen('http://127.0.0.1:4545/health', timeout=3))['database'])"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
 
   monitor-impressoras:
     build: .
@@ -205,7 +211,7 @@ services:
       db:
         condition: service_healthy
       api:
-        condition: service_started
+        condition: service_healthy
     environment:
       DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-estoque}:${POSTGRES_PASSWORD:-estoque}@db:5432/${POSTGRES_DB:-estoque}}
     entrypoint: ["python", "-m", "app.services.monitor_impressoras_worker"]
