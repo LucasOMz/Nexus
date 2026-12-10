@@ -718,6 +718,19 @@ da stack. Use os IPs dos dois DNS corporativos acessíveis pelo contêiner.
 
 ## 13. Solução de problemas
 
+### Coleta em segundo plano das impressoras
+
+O serviço `monitor-impressoras` da stack acessa as impressoras por SNMP
+(UDP 161) e grava as leituras no mesmo PostgreSQL da API. Ele precisa
+alcançar as redes das impressoras e resolver os nomes cadastrados.
+
+No **Monitor de impressoras**, um administrador abre a engrenagem ao lado
+de **Coletar de todas** para ajustar o padrão geral e as exceções por planta.
+A coleta automática começa desligada. Ative uma planta para validar o
+alcance, os intervalos e o tempo das leituras. Use **Coletar agora** para
+testar um equipamento pela fila. Os e-mails usam o SMTP e as preferências
+de notificações do Nexus.
+
 ### "Mudei/atualizei o sistema e o navegador continua mostrando a versão antiga"
 
 O PWA usa **service worker** para funcionar offline. Ele guarda os arquivos em

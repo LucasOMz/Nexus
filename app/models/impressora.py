@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, BaseModel, CreatedAtModel, sa_enum
@@ -58,3 +58,39 @@ class LeituraContador(CreatedAtModel, Base):
     observacoes: Mapped[str | None] = mapped_column(Text)
 
     ativo: Mapped["Ativo"] = relationship()
+
+
+class PoliticaMonitorImpressoras(Base):
+    __tablename__ = "politicas_monitor_impressoras"
+
+    # Zero é a configuração geral. Os demais IDs identificam plantas.
+    escopo_id: Mapped[int] = mapped_column(primary_key=True)
+    valores: Mapped[dict] = mapped_column(JSON, nullable=False)
+
+
+class EstadoMonitorImpressora(Base):
+    __tablename__ = "estados_monitor_impressoras"
+
+    ativo_id: Mapped[int] = mapped_column(ForeignKey("ativos.id", ondelete="CASCADE"), primary_key=True)
+    endereco: Mapped[str | None] = mapped_column(String(120))
+    tentativa_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    sucesso_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    amostra_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    comunicacao: Mapped[str] = mapped_column(String(30), default="aguardando", nullable=False)
+    falhas: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    pedido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
+    em_coleta: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    coletar_contador: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    suprimentos: Mapped[list] = mapped_column(JSON, default=list, nullable=False)
+    alertas_abertos: Mapped[dict] = mapped_column(JSON, default=dict, nullable=False)
+
+
+class EventoMonitorImpressora(Base):
+    __tablename__ = "eventos_monitor_impressoras"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    ativo_id: Mapped[int] = mapped_column(ForeignKey("ativos.id", ondelete="CASCADE"), index=True)
+    planta_id: Mapped[int] = mapped_column(ForeignKey("plantas.id"), index=True)
+    momento: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    tipo: Mapped[str] = mapped_column(String(32))
+    dados: Mapped[dict] = mapped_column(JSON)

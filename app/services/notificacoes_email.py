@@ -37,12 +37,14 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.permissoes import pode_inventario, pode_modulo
 from app.models.contrato import Contrato
 from app.models.core import Ativo, Transferencia, Usuario
 from app.models.enums import StatusAtivo
 from app.models.impressora import AtivoImpressora, SuprimentoImpressora
 from app.models.notificacao import EmailEnviado, PreferenciaNotificacao, TemplateNotificacao
 from app.services import email_service
+from app.services import monitor_impressoras as monitor
 
 log = logging.getLogger("app.notificacoes")
 
@@ -183,6 +185,15 @@ CATALOGO: dict[str, dict] = {
             "IP: {{ip}}\n"
         ),
     },
+    "impressora_nivel_baixo": {
+        "nome": "Nível baixo medido por SNMP",
+        "descricao": "Aviso de toner, coletor ou peça abaixo do limite do monitor.",
+        "nivel": "aviso",
+        "padrao": "imediata",
+        "variaveis": ["patrimonio", "tipo_alerta", "item", "mensagem"],
+        "assunto": "Impressora {{patrimonio}} · {{tipo_alerta}}",
+        "corpo": "{{item}}\n{{mensagem}}\nConsulte a leitura no Monitor de impressoras.",
+    },
 }
 
 
@@ -204,6 +215,8 @@ class Evento:
     planta_id: int | None = None
     usuario_id: int | None = None      # destinatário único, quando houver
     resumo: str = ""
+    destinatarios: tuple[int, ...] | None = None
+    lembrete_horas: int | None = None
 
 
 def _texto_dias(dias: int) -> str:
@@ -382,6 +395,48 @@ def coletar(db: Session) -> list[Evento]:
             resumo=f"toner baixo em {ativo.patrimonio}",
         ))
 
+    eventos.extend(_alertas_monitor(db))
+    return eventos
+
+
+def _alertas_monitor(db: Session) -> list[Evento]:
+    geral, plantas = monitor.politicas(db)
+    if not geral.destinatarios and not any(p.destinatarios for p in plantas.values()):
+        return []
+    eventos = []
+    for ativo_id, planta_id, ip, hostname, estado in db.execute(monitor.buscar_impressoras()):
+        politica = plantas.get(planta_id, geral)
+        if not politica.destinatarios or not estado or not estado.sucesso_em:
+            continue
+        host = (ip or "").strip() or (hostname or "").strip()
+        if estado.endereco != host or estado.comunicacao != "online":
+            continue
+        leitura = monitor.leitura(estado, host, politica)
+        if leitura["leitura_desatualizada"]:
+            continue
+        ativo = db.get(Ativo, ativo_id) if leitura["alertas"] else None
+        if not ativo:
+            continue
+        validos = {
+            str(s.get("indice")) for s in leitura["suprimentos"]
+            if s.get("observado_em") and monitor.agora_utc() - datetime.fromisoformat(s["observado_em"])
+            <= timedelta(minutes=2 * politica.intervalo_minutos)
+        }
+        for alerta in leitura["alertas"]:
+            if str(alerta["indice"]) not in validos:
+                continue
+            item = estado.alertas_abertos.get(str(alerta["indice"]))
+            if not item:
+                continue
+            tipo = "Alerta de peça" if alerta["categoria"] == "peca" else "Alerta de suprimento"
+            eventos.append(Evento(
+                chave="impressora_nivel_baixo",
+                referencia=f"{ativo_id}:{alerta['indice']}:{item['aberto_em']}",
+                contexto={"patrimonio": ativo.patrimonio or f"#{ativo_id}", "tipo_alerta": tipo,
+                          "item": alerta["descricao"], "mensagem": alerta["mensagem"]},
+                planta_id=planta_id, resumo=tipo,
+                destinatarios=tuple(politica.destinatarios), lembrete_horas=politica.lembrete_horas,
+            ))
     return eventos
 
 
@@ -413,7 +468,10 @@ def _usuarios_elegiveis(db: Session, evento: Evento) -> list[Usuario]:
             Usuario.papel == "admin",
             Usuario.planta_id == evento.planta_id,
         ))
-    return q.all()
+    if evento.destinatarios is None:
+        return q.all()
+    return [u for u in q.filter(Usuario.id.in_(evento.destinatarios))
+            if pode_modulo(u, "monitor") and pode_inventario(u, "impressora")]
 
 
 def _preferencia(db: Session, usuario_id: int, chave: str) -> PreferenciaNotificacao | None:
@@ -487,6 +545,12 @@ def _ja_enviado(
         EmailEnviado.referencia == evento.referencia,
         EmailEnviado.ok.is_(True),
     )
+
+    if evento.lembrete_horas is not None:
+        if evento.lembrete_horas:
+            janela_horas = max(evento.lembrete_horas, {"diaria": 24, "semanal": 168}.get(frequencia, 0))
+            q = q.filter(EmailEnviado.enviado_em >= agora - timedelta(hours=janela_horas))
+        return db.query(q.exists()).scalar()
 
     if frequencia == "imediata":
         # Nunca repete: o objeto mudou de estado, então muda a referência.

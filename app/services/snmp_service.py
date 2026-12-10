@@ -327,7 +327,10 @@ def disponivel() -> bool:
     return True
 
 
-def coletar(host: str, comunidade: str = "public", timeout_s: int = 3) -> dict[str, Any]:
+def coletar(
+    host: str, comunidade: str = "public", timeout_s: int = 3, *,
+    somente_contador: bool = False, tentativas: int = 1,
+) -> dict[str, Any]:
     """Consulta a impressora por SNMP.
 
     Sem a biblioteca instalada, falha com instrução — em vez de dizer apenas
@@ -353,10 +356,11 @@ def coletar(host: str, comunidade: str = "public", timeout_s: int = 3) -> dict[s
 
     async def _consultar() -> dict[str, Any]:
         engine = SnmpEngine()
-        alvo = await UdpTransportTarget.create((host, 161), timeout=timeout_s, retries=1)
+        alvo = await UdpTransportTarget.create((host, 161), timeout=timeout_s, retries=tentativas)
 
         respostas: dict[str, Any] = {}
-        for nome, oid in OIDS.items():
+        oids = {"contador": OIDS["contador"]} if somente_contador else OIDS
+        for nome, oid in oids.items():
             erro, _, _, var = await get_cmd(
                 engine, CommunityData(comunidade, mpModel=1), alvo, ContextData(),
                 ObjectType(ObjectIdentity(oid)),
@@ -391,14 +395,18 @@ def varrer_suprimentos(endereco: str, comunidade: str = "public", timeout_s: int
     return pares
 
 
-def monitorar_suprimentos(endereco: str, comunidade: str = "public") -> tuple[list[dict], bool]:
+def monitorar_suprimentos(
+    endereco: str, comunidade: str = "public", *, timeout_s: int = 3, tentativas: int = 1,
+) -> tuple[list[dict], bool]:
     """Lê os níveis e confirma a resposta SNMP mesmo sem tabela de suprimentos."""
-    pares, respondeu = _ler_tabela_suprimentos(endereco, comunidade, 3, confirmar_comunicacao=True)
+    pares, respondeu = _ler_tabela_suprimentos(
+        endereco, comunidade, timeout_s, confirmar_comunicacao=True, tentativas=tentativas,
+    )
     return extrair_suprimentos(pares), respondeu
 
 
 def _ler_tabela_suprimentos(
-    endereco: str, comunidade: str, timeout_s: int, *, confirmar_comunicacao: bool,
+    endereco: str, comunidade: str, timeout_s: int, *, confirmar_comunicacao: bool, tentativas: int = 1,
 ) -> tuple[list[tuple[str, Any]], bool]:
     if not disponivel():
         raise SNMPIndisponivel(
@@ -422,7 +430,7 @@ def _ler_tabela_suprimentos(
     async def _varrer() -> tuple[list[tuple[str, Any]], bool]:
         engine = SnmpEngine()
         try:
-            alvo = await UdpTransportTarget.create((endereco, 161), timeout=timeout_s, retries=1)
+            alvo = await UdpTransportTarget.create((endereco, 161), timeout=timeout_s, retries=tentativas)
             auth = CommunityData(comunidade, mpModel=1)
             contexto = ContextData()
             pares: list[tuple[str, Any]] = []
@@ -432,7 +440,8 @@ def _ler_tabela_suprimentos(
                 lexicographicMode=False,
             )
             try:
-                async with asyncio.timeout(10 if confirmar_comunicacao else None):
+                prazo = max(10, timeout_s * (tentativas + 1)) if confirmar_comunicacao else None
+                async with asyncio.timeout(prazo):
                     async for erro, erro_mib, _, var_binds in iterator:
                         if erro:
                             break

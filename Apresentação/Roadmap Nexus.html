@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Roadmap do Nexus</title>
+<style>
+:root{color-scheme:light;--bg:#f3f6f3;--card:#fff;--ink:#15251f;--muted:#4b6056;--line:#cedad2;--green:#146149;--soft:#e1f2e8;--focus:#146e54}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:1rem/1.55 "Segoe UI",system-ui,sans-serif}
+header{background:#122d24;color:white;padding:42px 24px 37px}
+.wrap{width:min(1120px,100%);margin:auto}
+main{padding:25px 24px 52px}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(2.1rem,5vw,3.65rem);line-height:1.06;margin:9px 0 12px}
+h2{font-size:1.45rem;margin-bottom:10px}
+h3{font-size:1.12rem}
+.brand{color:#9ee6c3;letter-spacing:.05em;font-weight:700}
+.lead{max-width:730px;color:#e0f0e8}
+nav{display:flex;flex-wrap:wrap;gap:8px 18px;margin-top:18px}
+a{color:var(--green);text-underline-offset:3px}nav a{color:#d3f3e0}
+.panel,.task{border:1px solid var(--line);background:var(--card);border-radius:14px;padding:18px}
+section{margin-bottom:27px}
+.metrics,.grid,.groups,.filters{display:grid;gap:12px}
+.metrics{grid-template-columns:repeat(4,1fr);margin-bottom:14px}
+.metrics div{border:1px solid var(--line);background:white;border-radius:12px;padding:12px}
+.metrics strong{font-size:1.55rem;display:block;line-height:1.1;color:var(--green)}
+progress{width:100%;height:9px;accent-color:var(--green);display:block;margin-bottom:13px}
+.grid,.groups{grid-template-columns:repeat(2,minmax(0,1fr))}
+.filters{grid-template-columns:2fr 1fr 1fr;align-items:end;margin:14px 0}
+label{font-weight:600;display:grid;gap:4px}
+select,input,textarea,button{font:inherit}
+select,input,textarea{border:1px solid #9aafa2;border-radius:8px;color:var(--ink);background:#fff;padding:7px 9px;width:100%}
+input[type=checkbox]{width:17px;height:17px;accent-color:var(--green)}
+button{border-radius:8px;border:1px solid var(--green);color:white;background:var(--green);padding:7px 12px;cursor:pointer}
+button.secondary{color:var(--green);background:white}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+header :focus-visible{outline-color:#9ee6c3}
+.task{display:grid;gap:10px;align-content:start}
+.task-top,.actions{display:flex;gap:8px 12px;align-items:center;flex-wrap:wrap}
+.task-top{justify-content:space-between}
+.chip{color:#23473a;background:var(--soft);border-radius:6px;padding:2px 7px;font-size:.82rem;font-weight:650}
+.chip.done{background:#cdeed8}
+.chip.active{background:#e0eef9;color:#174462}
+.chip.later{background:#f8eecf;color:#624a12}
+small,.muted{color:var(--muted)}
+.summary{margin:0 0 10px;color:var(--muted)}
+details{border-top:1px solid var(--line);padding-top:8px}
+summary{cursor:pointer;color:var(--green);font-weight:650}
+details p,details ul{margin:8px 0}
+.task-controls{display:flex;flex-wrap:wrap;gap:8px 15px;align-items:center}
+.task-controls select{width:auto}
+.task-controls label{display:flex;align-items:center;gap:5px}
+#ideia-form{display:grid;gap:9px;max-width:740px}
+#ideias-lista{margin-top:14px;display:grid;gap:8px}
+.idea-note{white-space:pre-wrap;overflow-wrap:anywhere}
+.notice{border-left:4px solid var(--green);padding:10px 13px;background:var(--soft);margin-top:12px}
+table{width:100%;border-collapse:collapse}
+th,td{text-align:left;vertical-align:top;padding:9px 8px;border-bottom:1px solid var(--line)}
+.table-wrap{overflow:auto}
+.grid ul,.groups ul{padding-left:20px}
+#mensagem{min-height:1.55em}
+@media(max-width:720px){header,main{padding-left:15px;padding-right:15px}.filters,.grid,.groups{grid-template-columns:1fr}.metrics{grid-template-columns:1fr 1fr}}
+</style>
+</head>
+<body>
+<header>
+<div class="wrap">
+<div class="brand">Nexus</div>
+<h1>Roadmap de evolução</h1>
+<p class="lead">Prioridades para levar a gestão de ativos a várias plantas e países, com tarefas verificáveis para cada entrega.</p>
+<nav aria-label="Seções"><a href="#tarefas">Tarefas</a><a href="#acessos">Grupos de acesso</a><a href="#ideias">Minhas ideias</a><a href="#mercado">Referências de mercado</a></nav>
+</div>
+</header>
+<main class="wrap">
+<section id="tarefas" aria-labelledby="titulo-tarefas">
+<h2 id="titulo-tarefas">Tarefas do roadmap</h2>
+<p class="summary">O Nexus já tem inventário com QR, agente Windows, contagens, descarte, termos de entrega, transferências, manutenção, contratos, licenças, MFA, auditoria encadeada e SNMP. O quadro acompanha as próximas entregas sobre essa base.</p>
+<div class="metrics" id="indicadores" aria-label="Resumo do andamento"></div>
+<progress id="progresso" aria-label="Proporção de tarefas concluídas"></progress>
+<div class="panel">
+<p><strong>Primeiro piloto proposto</strong> · Um alerta de impressora aparece com o monitor fechado, chega uma vez ao técnico certo e é resolvido pela leitura posterior à troca.</p>
+<p class="muted">Marque uma tarefa como concluída depois de validar seu critério de aceite. As alterações feitas aqui ficam neste navegador. Para compartilhar o andamento e as ideias, exporte o quadro.</p>
+<div class="filters">
+<label>Buscar <input id="busca" type="search" placeholder="Ex. toner, backup ou acesso"></label>
+<label>Frente <select id="frente"><option value="">Todas</option></select></label>
+<label>Status <select id="filtro-status"><option value="">Todos</option></select></label>
+</div>
+<div class="actions"><button id="exportar" class="secondary" type="button">Exportar quadro</button><button id="carregar-exportacao" class="secondary" type="button">Importar quadro</button><input id="arquivo" type="file" accept=".json,application/json" hidden></div>
+<p id="mensagem" role="status"></p>
+</div>
+<p id="resultado" class="summary" aria-live="polite"></p>
+<div id="lista" class="grid"></div>
+</section>
+<section id="acessos" aria-labelledby="titulo-acessos">
+<h2 id="titulo-acessos">Grupos de acesso personalizados</h2>
+<p class="summary">Proposta para Administração → Usuários. A escolha do perfil continua representando o papel-base da conta. Os grupos reutilizam permissões de trabalho, e os ajustes individuais tratam exceções.</p>
+<div class="groups">
+<article class="panel">
+<h3>Administração → Usuários → Grupos de acesso</h3>
+<ul>
+<li>Criar, duplicar, editar ou arquivar grupos com nome, descrição, módulos, ações e escopos de planta.</li>
+<li>Montar grupos como <strong>Técnicos de Campo</strong>, <strong>Gestão Regional</strong> e <strong>Auditoria Corporativa</strong>.</li>
+<li>Antes de salvar uma mudança, mostrar os usuários afetados e as permissões que serão concedidas ou retiradas.</li>
+</ul>
+</article>
+<article class="panel">
+<h3>Editar usuário → Acesso</h3>
+<ul>
+<li><strong>Perfil</strong> define o papel-base. A administração global depende de uma atribuição privilegiada própria.</li>
+<li><strong>Grupos de acesso</strong> permite selecionar um ou mais grupos. Cada grupo concede ações somente dentro de seu escopo.</li>
+<li><strong>Ajustes individuais</strong> em uma seção expansível com <em>Herdar</em>, <em>Permitir</em> ou <em>Bloquear</em> por ação e escopo.</li>
+<li><strong>Ver acesso efetivo</strong> mostra a ação, a planta e a origem da permissão.</li>
+</ul>
+</article>
+</div>
+<div class="notice">
+<strong>Exemplo com duas plantas.</strong> Ana pode editar ativos em Tatuí pelo grupo Técnicos de Campo e apenas consultar ativos em Bonito pelo grupo Gestão Regional. O Nexus avalia cada ação junto com seu escopo. Um bloqueio individual prevalece no escopo configurado. Uma liberação individual exige que quem a concede tenha autoridade sobre a ação e a planta.
+</div>
+<p class="muted" style="margin-top:10px">Na migração, comparar o acesso efetivo antes e depois de cada conta e preservar os acessos atuais. O primeiro piloto deve cobrir acesso em tela, API, busca, CSV, anexos e assistente.</p>
+</section>
+<section id="ideias" aria-labelledby="titulo-ideias" class="panel">
+<h2 id="titulo-ideias">Minhas ideias</h2>
+<form id="ideia-form">
+<label>Título <input name="titulo" required maxlength="120"></label>
+<label>Qual problema resolve? <textarea name="descricao" rows="3" maxlength="1500" required></textarea></label>
+<div class="actions"><button type="submit">Adicionar ideia</button></div>
+</form>
+<div id="ideias-lista"></div>
+</section>
+<section id="mercado" aria-labelledby="titulo-mercado" class="panel">
+<h2 id="titulo-mercado">Referências de mercado</h2>
+<div class="table-wrap">
+<table>
+<thead><tr><th scope="col">Referência</th><th scope="col">O que aplicar no Nexus</th></tr></thead>
+<tbody>
+<tr><th scope="row">ServiceNow HAM</th><td>Ciclo da compra ao descarte, gestão de estoques e plano de renovação com custo e prazo. <a href="https://www.servicenow.com/docs/r/it-asset-management/it-asset-management.html">Documentação</a></td></tr>
+<tr><th scope="row">GLPI</th><td>Entidades hierárquicas, delegação, regras de inventário e integração com chamados e SLA. <a href="https://help.glpi-project.org/documentation/modules/administration/entities">Entidades</a> · <a href="https://www.glpi-project.org/en/features/">Recursos</a></td></tr>
+<tr><th scope="row">Lansweeper</th><td>Reconciliação de fontes e visibilidade de TI, OT e nuvem via conectores onde fizer sentido. <a href="https://docs.lansweeper.com/docs/lansweeper-discovery">Descoberta</a></td></tr>
+<tr><th scope="row">Jira Service Management Assets</th><td>Relacionar ativo, alerta e chamado, com acompanhamento na ficha. <a href="https://wac-cdn.atlassian.com/software/jira/service-management/product-guide/getting-started/asset-and-configuration-management">Guia de Assets</a></td></tr>
+<tr><th scope="row">Snipe-IT</th><td>Entrega, devolução e conferência rápidas por perfil, com avisos configuráveis. <a href="https://snipe-it.readme.io/docs/notifications-overview">Notificações</a></td></tr>
+</tbody></table>
+</div>
+<p style="margin-top:12px"><strong>Referências técnicas</strong> · <a href="https://asvs.owasp.org/">OWASP ASVS</a> · <a href="https://www.w3.org/WAI/WCAG22/Techniques/general/G202">WCAG e teclado</a> · <a href="https://opentelemetry.io/docs/concepts/signals/">OpenTelemetry</a> · <a href="https://www.postgresql.org/docs/current/continuous-archiving.html">PostgreSQL PITR</a> · <a href="https://learn.microsoft.com/en-us/entra/identity-platform/v2-protocols-oidc">Microsoft Entra OIDC</a> · <a href="https://learn.microsoft.com/en-us/defender-vulnerability-management/tvm-software-inventory">Defender</a> · <a href="https://learn.microsoft.com/en-us/intune/app-management/deployment/enhanced-app-inventory">Intune</a></p>
+</section>
+</main>
+<script>
+"use strict";
+
+const frentes = [
+  {
+    nome: "Alertas e automação",
+    tarefas: [
+      { id: "A01", titulo: "Coletar impressoras em segundo plano", prioridade: "Primeiro piloto",
+        concluidaEm: "09/12/2026", evidencia: "Implementado na versão 5.1.50. Limites da fila, leitura persistida e histórico verificados com SNMP simulado.",
+        proposta: "Agendar SNMP por planta com frequência e concorrência configuráveis. Guardar a última leitura e compartilhar o resultado entre usuários.",
+        aceite: "Com o monitor fechado, o Nexus coleta. A tela informa horário da leitura e diferencia ausência de resposta de dado desatualizado." },
+      { id: "A02", titulo: "Configurar políticas de alerta por planta", prioridade: "Primeiro piloto",
+        concluidaEm: "09/12/2026", evidencia: "Implementado na versão 5.1.50. Herança, exceções por planta e acesso exclusivo para administrador verificados em teste.",
+        proposta: "Reaproveitar a engrenagem do monitor. Separar nível de toner, coletor, vida útil de peça e estoque de reserva. Definir limite, gravidade, destinatário e canal por evento, com padrão corporativo e exceção local.",
+        aceite: "Duas plantas usam limites diferentes. Uma delas desativa avisos de peças e continua vendo a vida útil. A tela identifica a origem da política e a auditoria registra a alteração." },
+      { id: "A03", titulo: "Abrir, atribuir e resolver alertas", prioridade: "Primeiro piloto",
+        proposta: "Gerar uma ocorrência por ativo e condição, com responsável, prazo, histórico e estados aberto, em atendimento e resolvido. Exibir a diferença entre impressora com 8% de toner e almoxarifado sem cartucho de reserva.",
+        aceite: "Três leituras com toner baixo mantêm uma ocorrência. O técnico certo recebe um aviso e a leitura após a troca registra a resolução." },
+      { id: "A04", titulo: "Expandir as regras para outros módulos", prioridade: "Após o piloto",
+        proposta: "Aplicar o mesmo circuito a agente sem coleta, garantia, termo pendente e renovação de contrato. Configurar resumo periódico e escalonamento por relógio local.",
+        aceite: "Cada módulo pode ser ativado separadamente. Notificações têm histórico de entrega e repetição controlada." },
+    ],
+  },
+  {
+    nome: "Inventário e experiência",
+    tarefas: [
+      { id: "I01", titulo: "Tratar divergências de inventário", prioridade: "Alta",
+        proposta: "Cruzar agente, contagem física, cadastro e fontes externas. Priorizar patrimônio ausente, série ambígua, coleta vencida, localização divergente e ativos avistados sem vínculo. Manter usuário detectado como evidência de uso e custódia pelo fluxo de atribuição.",
+        aceite: "O técnico vê fonte, data e evidência, pode revisar a associação e registra por que resolveu ou descartou a divergência." },
+      { id: "I02", titulo: "Painel diário do gestor", prioridade: "Alta",
+        proposta: "Mostrar cobertura de coleta, ativos sem responsável, termos e alertas pendentes, renovação e orçamento por planta. Salvar visões por perfil.",
+        aceite: "Clicar em cada indicador abre a lista que compõe o total. A exportação usa o mesmo filtro e escopo de acesso." },
+      { id: "I03", titulo: "Fila Meu trabalho para técnicos", prioridade: "Alta",
+        proposta: "Reunir coletas falhas, alertas, contagens, entregas e devoluções atribuídas. Mostrar vencimento, ação seguinte e filtros salvos.",
+        aceite: "O técnico consegue achar e tratar seus itens de hoje em uma tela, com navegação por teclado e layout para celular." },
+      { id: "I04", titulo: "Linha do tempo do ativo e QR operacional", prioridade: "Alta",
+        proposta: "Mostrar histórico de custódia, termos, transferências, manutenção, contagens e evidências na mesma ficha. No celular, a leitura QR abre ações permitidas. O mapa mantém foco na localização.",
+        aceite: "Da leitura QR, o técnico consegue chegar à ação autorizada. A ficha mostra autor, data, origem e evidências dos principais eventos." },
+    ],
+  },
+  {
+    nome: "Acessos e operação global",
+    tarefas: [
+      { id: "G01", titulo: "Grupos de acesso com ajustes individuais", prioridade: "Alta",
+        proposta: "Criar grupos reutilizáveis, atribuir múltiplos grupos a uma pessoa e oferecer permissões individuais com Herdar, Permitir e Bloquear. Exibir acesso efetivo e prévia de impacto.",
+        aceite: "Ana edita ativos em Tatuí, consulta em Bonito e tem uma exceção individual auditada. Nenhum grupo amplia seu privilégio para outras plantas. Contas existentes preservam o acesso na migração.",
+        detalhe: "acessos" },
+      { id: "G02", titulo: "Delegar acesso por empresa, região e planta", prioridade: "Antes de expandir",
+        proposta: "Modelar grupo corporativo, empresa ou região, planta e departamento. Delegar gestão a quem administra um conjunto de plantas e distinguir administração regional da global.",
+        aceite: "Um gestor vê três plantas, um técnico opera duas e um auditor consulta o país. Busca, API, anexos, relatórios, exportações e IA respeitam o escopo." },
+      { id: "G03", titulo: "Configurações e aprovações por módulo", prioridade: "Antes de expandir",
+        proposta: "Herdar políticas corporativas e permitir exceções autorizadas por região ou planta. Configurar módulos ativos, formulários, termos e regras de transferência por empresa e tipo de operação.",
+        aceite: "Uma transferência autorizada na mesma empresa pode ser imediata. Uma transferência entre empresas segue o aceite no destino e deixa o registro de recebimento." },
+      { id: "G04", titulo: "Idiomas, moedas e fusos", prioridade: "Antes de expandir",
+        proposta: "Localizar telas, alertas, relatórios, PDFs e datas de referência. Configurar moeda e fuso por planta. Nos consolidados, preservar valor original e registrar data e taxa de câmbio.",
+        aceite: "Duas plantas com idiomas, moedas e fusos diferentes recebem seus termos e avisos locais. O consolidado explica a conversão." },
+    ],
+  },
+  {
+    nome: "Ciclo de vida e integrações",
+    tarefas: [
+      { id: "C01", titulo: "Devolução de bens no desligamento", prioridade: "Alta",
+        proposta: "Usar a situação do colaborador no RH para abrir uma tarefa à planta com bens sob custódia, prazo, checklist e vistoria.",
+        aceite: "Uma saída de RH abre uma tarefa por caso, acompanha o recebimento e registra a destinação de cada bem." },
+      { id: "C02", titulo: "Acompanhar da reserva ao descarte", prioridade: "Após devolução",
+        proposta: "Ligar reserva, entrega, manutenção, troca, devolução, reaproveitamento e descarte. Usar a ficha e o termo existentes para reduzir digitação.",
+        aceite: "Uma troca de notebook preserva o histórico dos dois ativos e registra a nova custódia, a devolução e a destinação." },
+      { id: "C03", titulo: "Plano de renovação e orçamento", prioridade: "Alta",
+        proposta: "Combinar garantia, fim de suporte, histórico de reparo e custo para montar um plano por planta e período.",
+        aceite: "O gestor valida quais equipamentos entram no próximo orçamento, o motivo e o custo projetado por planta." },
+      { id: "C04", titulo: "Integrar compras e centros de custo ao ERP", prioridade: "Conforme ambiente",
+        proposta: "Usar ERP como fonte de compra, valor contábil e centro de custo. Definir campos de origem, chaves externas e regras de reconciliação.",
+        aceite: "Reprocessar a mesma importação mantém um único registro. Divergências de valor ou centro de custo ficam disponíveis para revisão." },
+      { id: "C05", titulo: "Relacionar chamados à ficha do ativo", prioridade: "Conforme ambiente",
+        proposta: "Conectar o ITSM corporativo para vincular chamados a alertas e ativos, com responsável, estado, prazo e link.",
+        aceite: "Repetir o evento de origem atualiza o mesmo vínculo. O técnico vê o andamento pela ficha." },
+      { id: "C06", titulo: "Contexto de segurança do endpoint", prioridade: "Conforme ambiente",
+        proposta: "Integrar informações autorizadas de Defender ou Intune, como estado de gestão, inventário de software e exposição conhecida.",
+        aceite: "A ficha exibe fonte, data e estado de coleta de cada sinal, inclusive quando não há informação atual." },
+      { id: "C07", titulo: "Custo por página e contrato de impressão", prioridade: "Ideia adicional",
+        proposta: "Cruzar páginas, manutenção, consumíveis e franquias contratuais. Indicar quais valores e períodos entram no cálculo.",
+        aceite: "O gestor compara impressoras e plantas com a mesma fórmula e consegue explicar o custo de cada período." },
+    ],
+  },
+  {
+    nome: "Segurança e escala",
+    tarefas: [
+      { id: "S01", titulo: "HTTPS e identidade corporativa", prioridade: "Antes de expandir",
+        proposta: "Publicar com certificado corporativo, testar SSO via OIDC e sincronizar desligamento de acessos quando o diretório suportar. Validar isolamento e delegação conforme OWASP ASVS.",
+        aceite: "O login corporativo funciona e a remoção no diretório revoga o acesso no prazo acordado. O acesso de emergência passa por teste controlado." },
+      { id: "S02", titulo: "Assinatura e distribuição piloto do agente", prioridade: "Antes de expandir",
+        proposta: "Assinar os executáveis, montar e assinar o MSI, verificar as assinaturas e distribuir por anéis de implantação.",
+        aceite: "Uma estação com política corporativa real atualiza sem perder o vínculo. A versão instalada, o último envio e o resultado do piloto ficam registrados." },
+      { id: "S03", titulo: "Recuperação testada", prioridade: "Antes de expandir",
+        proposta: "Restaurar banco, anexos e segredos em ambiente isolado. Medir perda aceitável e tempo de recuperação. Avaliar recuperação a um ponto no tempo do PostgreSQL conforme a meta.",
+        aceite: "A equipe restaura uma versão conhecida, abre fichas e termos, confere anexos e valida a cadeia de auditoria." },
+      { id: "S04", titulo: "Observar e testar a carga da operação", prioridade: "Antes de expandir",
+        proposta: "Medir latência da API, AD e banco, atraso da fila, falhas por integração e espera na gravação da auditoria. Simular 3.000 agentes junto com login e exportação.",
+        aceite: "O teste registra capacidade e gargalos, com indicadores reproduzíveis e metas aprovadas para resposta e atraso de fila." },
+      { id: "S05", titulo: "Retenção, exportação e privacidade", prioridade: "Antes de expandir",
+        proposta: "Aplicar regras de retenção por tipo de dado e região. Revisar acesso a exportações pessoais e os campos enviados a provedores de IA.",
+        aceite: "Os testes mostram quem pode exportar ou enviar cada dado, o motivo, a política aplicada e a evidência da remoção conforme o prazo." },
+    ],
+  },
+];
+
+const catalogo = frentes.flatMap(frente => frente.tarefas.map(tarefa => ({ ...tarefa, frente: frente.nome })));
+const status = {
+  planned: "A fazer",
+  active: "Em andamento",
+  done: "Concluída",
+  later: "Backlog",
+};
+const chave = "nexus-roadmap-v1";
+const porId = id => document.getElementById(id);
+
+function elemento(tag, texto, classe) {
+  const no = document.createElement(tag);
+  if (texto != null) no.textContent = texto;
+  if (classe) no.className = classe;
+  return no;
+}
+
+function validarQuadro(dados) {
+  if (dados?.versao !== 1 || !dados.estados || !Array.isArray(dados.ideias)) {
+    throw new Error("Escolha um arquivo exportado por este roadmap.");
+  }
+  const estados = Object.create(null);
+  for (const tarefa of catalogo) {
+    const valor = dados.estados[tarefa.id];
+    if (Object.hasOwn(status, valor)) estados[tarefa.id] = valor;
+  }
+  const ideias = [];
+  for (const ideia of dados.ideias) {
+    if (typeof ideia?.titulo !== "string" || typeof ideia.descricao !== "string") continue;
+    const titulo = ideia.titulo.trim().slice(0, 120);
+    const descricao = ideia.descricao.trim().slice(0, 1500);
+    if (titulo && descricao) ideias.push({ titulo, descricao });
+  }
+  return { versao: 1, estados, ideias };
+}
+
+let quadro;
+try {
+  quadro = validarQuadro(JSON.parse(localStorage.getItem(chave)));
+} catch {
+  quadro = { versao: 1, estados: Object.create(null), ideias: [] };
+}
+
+function salvar(aviso) {
+  try {
+    localStorage.setItem(chave, JSON.stringify(quadro));
+    porId("mensagem").textContent = aviso;
+  } catch {
+    porId("mensagem").textContent = "O navegador bloqueou o salvamento local. Exporte o quadro para guardar as alterações.";
+  }
+}
+
+function estadoDe(tarefa) {
+  return tarefa.concluidaEm ? "done" : quadro.estados[tarefa.id] || "planned";
+}
+
+function normalizar(texto) {
+  return texto.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().trim();
+}
+
+function atualizarResumo() {
+  const totais = { planned: 0, active: 0, done: 0, later: 0 };
+  for (const tarefa of catalogo) totais[estadoDe(tarefa)]++;
+  const indicadores = Object.entries(status).map(([valor, rotulo]) => {
+    const item = elemento("div");
+    item.append(elemento("strong", totais[valor]), elemento("span", rotulo));
+    return item;
+  });
+  porId("indicadores").replaceChildren(...indicadores);
+  porId("progresso").max = catalogo.length;
+  porId("progresso").value = totais.done;
+}
+
+function mudarEstado(tarefa, valor) {
+  quadro.estados[tarefa.id] = valor;
+  salvar(tarefa.id + " · " + status[valor]);
+  renderizarTarefas(tarefa.id);
+}
+
+function montarTarefa(tarefa) {
+  const atual = estadoDe(tarefa);
+  const card = elemento("article", null, "task");
+  const topo = elemento("div", null, "task-top");
+  topo.append(elemento("small", tarefa.id + " · " + tarefa.frente),
+    elemento("span", status[atual], "chip " + atual));
+  const detalhes = elemento("details");
+  detalhes.append(elemento("summary", "Critério de aceite"), elemento("p", tarefa.aceite));
+  if (tarefa.detalhe) {
+    const link = elemento("a", "Ver proposta de grupos de acesso");
+    link.href = "#" + tarefa.detalhe;
+    detalhes.append(link);
+  }
+  if (tarefa.concluidaEm) {
+    detalhes.append(elemento("p", "Concluída em " + tarefa.concluidaEm + " · " + tarefa.evidencia));
+  }
+  const controles = elemento("div", null, "task-controls");
+  const seletor = elemento("select");
+  seletor.id = "estado-" + tarefa.id;
+  seletor.setAttribute("aria-label", "Status de " + tarefa.titulo);
+  for (const [valor, rotulo] of Object.entries(status)) seletor.add(new Option(rotulo, valor));
+  seletor.value = atual;
+  seletor.disabled = Boolean(tarefa.concluidaEm);
+  seletor.addEventListener("change", () => mudarEstado(tarefa, seletor.value));
+
+  const rotulo = elemento("label", "Concluir");
+  const caixa = elemento("input");
+  caixa.id = "concluir-" + tarefa.id;
+  caixa.type = "checkbox";
+  caixa.checked = atual === "done";
+  caixa.disabled = Boolean(tarefa.concluidaEm);
+  caixa.setAttribute("aria-label", "Concluir " + tarefa.titulo);
+  caixa.addEventListener("change", () => mudarEstado(tarefa, caixa.checked ? "done" : "planned"));
+  rotulo.prepend(caixa);
+  controles.append(seletor, rotulo);
+  card.append(topo, elemento("h3", tarefa.titulo), elemento("p", tarefa.proposta), detalhes, controles);
+  return card;
+}
+
+function renderizarTarefas(tarefaAlterada) {
+  const foco = document.activeElement?.id;
+  const abertos = new Set(Array.from(porId("lista").querySelectorAll("article:has(details[open])"), no => no.dataset.tarefa));
+  const busca = normalizar(porId("busca").value);
+  const frente = porId("frente").value;
+  const filtro = porId("filtro-status").value;
+  const visiveis = catalogo.filter(tarefa =>
+    (!frente || frente === tarefa.frente) &&
+    (!filtro || filtro === estadoDe(tarefa)) &&
+    normalizar([tarefa.id, tarefa.frente, tarefa.titulo, tarefa.proposta, tarefa.aceite, tarefa.prioridade].join(" ")).includes(busca));
+  const cards = visiveis.map(tarefa => {
+    const card = montarTarefa(tarefa);
+    card.dataset.tarefa = tarefa.id;
+    card.querySelector("details").open = abertos.has(tarefa.id);
+    card.querySelector("h3").after(elemento("small", tarefa.prioridade));
+    return card;
+  });
+  porId("lista").replaceChildren(...cards);
+  porId("resultado").textContent = visiveis.length
+    ? visiveis.length + " de " + catalogo.length + " tarefas"
+    : "Nenhuma tarefa corresponde aos filtros.";
+  atualizarResumo();
+  if (tarefaAlterada && foco) (porId(foco) || porId("filtro-status")).focus();
+}
+
+function renderizarIdeias() {
+  const itens = quadro.ideias.map(ideia => {
+    const item = elemento("article", null, "panel");
+    item.append(elemento("h3", ideia.titulo), elemento("p", ideia.descricao, "idea-note"));
+    return item;
+  });
+  porId("ideias-lista").replaceChildren(...itens);
+}
+
+for (const frente of frentes) porId("frente").add(new Option(frente.nome, frente.nome));
+for (const [valor, rotulo] of Object.entries(status)) porId("filtro-status").add(new Option(rotulo, valor));
+porId("busca").addEventListener("input", () => renderizarTarefas());
+for (const id of ["frente", "filtro-status"]) porId(id).addEventListener("change", () => renderizarTarefas());
+
+porId("ideia-form").addEventListener("submit", evento => {
+  evento.preventDefault();
+  const form = evento.currentTarget;
+  const dados = new FormData(form);
+  const titulo = dados.get("titulo").trim();
+  const descricao = dados.get("descricao").trim();
+  if (!titulo || !descricao) return;
+  quadro.ideias.push({ titulo, descricao });
+  salvar("Ideia adicionada.");
+  form.reset();
+  renderizarIdeias();
+});
+
+porId("exportar").addEventListener("click", () => {
+  const estados = Object.fromEntries(catalogo.map(tarefa => [tarefa.id, estadoDe(tarefa)]));
+  const arquivo = new Blob([JSON.stringify({ ...quadro, estados }, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(arquivo);
+  const baixar = elemento("a");
+  baixar.href = url;
+  baixar.download = "nexus-roadmap.json";
+  baixar.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
+porId("carregar-exportacao").addEventListener("click", () => porId("arquivo").click());
+porId("arquivo").addEventListener("change", async evento => {
+  const entrada = evento.currentTarget;
+  try {
+    const arquivo = entrada.files[0];
+    if (!arquivo) return;
+    const importado = validarQuadro(JSON.parse(await arquivo.text()));
+    if (!window.confirm("Substituir o andamento e as ideias deste navegador pelos dados do arquivo?")) return;
+    quadro = importado;
+    salvar("Quadro importado.");
+    renderizarTarefas();
+    renderizarIdeias();
+  } catch {
+    porId("mensagem").textContent = "Escolha um arquivo JSON exportado por este roadmap.";
+  } finally {
+    entrada.value = "";
+  }
+});
+
+renderizarTarefas();
+renderizarIdeias();
+</script>
+</body>
+</html>

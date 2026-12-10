@@ -67,7 +67,7 @@ services:
     build: .
     restart: unless-stopped
     # DNS corporativos para resolver os nomes internos do Active Directory.
-    dns:
+    dns: &dns_nexus
       - 172.22.4.204
       - 172.22.4.205
     read_only: true
@@ -191,6 +191,25 @@ services:
       - ${NEXUS_LDAP_CA_DIR:-./ldap-ca}:/etc/nexus/ldap-ca:ro
     ports:
       - "${API_PORT:-4545}:4545"
+
+  monitor-impressoras:
+    build: .
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    dns: *dns_nexus
+    tmpfs:
+      - /tmp:rw,nosuid,nodev,noexec,mode=1777
+    depends_on:
+      db:
+        condition: service_healthy
+      api:
+        condition: service_started
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-estoque}:${POSTGRES_PASSWORD:-estoque}@db:5432/${POSTGRES_DB:-estoque}}
+    entrypoint: ["python", "-m", "app.services.monitor_impressoras_worker"]
+    command: []
 
   ajustar-volumes:
     build: .

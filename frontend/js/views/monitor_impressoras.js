@@ -24,16 +24,8 @@
  *
  * ## A atualização de 15 em 15 segundos
  *
- * Só os **suprimentos** são relidos nesse ritmo. Eles são o que muda sozinho —
- * o contador e o cadastro não andam enquanto ninguém imprime.
- *
- * Duas decisões que evitam transformar isso numa sobrecarga:
- *
- * 1. **A aba escondida não consulta.** Sem isto, a tela aberta num
- *    computador esquecido dispararia uma consulta SNMP por impressora a cada
- *    15 segundos, para sempre, sem ninguém olhando.
- * 2. **Até três consultas simultâneas por tela.** Cada resultado aparece assim
- *    que chega, mesmo que outra impressora demore para responder.
+ * A tela faz uma consulta às leituras persistidas para a planta visível.
+ * O processo de coleta faz SNMP separadamente, conforme a política da planta.
  *
  * @module views/monitor_impressoras
  */
@@ -43,10 +35,8 @@ import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, emptyState, skeleton, fmtDate, mostrarErro } from "../ui.js";
 
-// Intervalo de releitura dos suprimentos. O contador não precisa disso: ele
-// só muda quando alguém imprime, e a coleta manual já o atualiza.
+// Intervalo de atualização da tela com a última leitura persistida.
 const INTERVALO_MS = 15000;
-const LEITURAS_SIMULTANEAS = 3;
 
 // Guardado no módulo para poder ser cancelado ao sair da tela. Sem isto, cada
 // visita ao monitor deixaria um temporizador rodando para sempre — e depois
@@ -71,14 +61,14 @@ export async function renderMonitor(root) {
       el("div", { class: "row wrap", style: "gap:8px" },
         el("span", { class: "chip ok", id: "mon-vivo" }, "atualizando"),
         el("button", { class: "btn outline", type: "button", onclick: () => relerSuprimentos(caixa),
-          html: icon("refresh", 18) + " Atualizar leituras" }),
+          html: icon("refresh", 18) + " Atualizar painel" }),
         state.canWrite
           ? el("button", { class: "btn filled", id: "mon-coletar",
               onclick: () => coletarTodas(caixa),
               html: icon("download", 18) + " Coletar de todas" })
           : null,
         state.isAdmin ? el("button", { class: "btn outline", type: "button",
-          title: "Configurar alertas", "aria-label": "Configurar alertas",
+          title: "Configurar monitor", "aria-label": "Configurar monitor",
           onclick: () => configurarAlertas(caixa), html: icon("settings", 18) }) : null,
       ),
     ),
@@ -92,36 +82,104 @@ export async function renderMonitor(root) {
 }
 
 async function configurarAlertas(caixa) {
-  const rota = "/monitor/impressoras/configuracao-alertas";
-  let atual;
-  try { atual = await api.get(rota); }
-  catch (e) { mostrarErro(e, "carregar a configuração de alertas"); return; }
+  const rota = "/monitor/impressoras/configuracao-coleta";
+  let plantas;
+  try { plantas = await api.get("/plantas/opcoes"); }
+  catch (e) { mostrarErro(e, "carregar as plantas"); return; }
   if (!caixa.isConnected) return;
-  const limite = el("input", { type: "number", min: "0", max: "100", step: "1", required: true,
-    id: "mon-limite-alerta", value: atual.percentual });
-  const pecas = el("input", { type: "checkbox" });
-  pecas.checked = atual.alertar_pecas;
-  const salvar = el("button", { class: "btn filled", type: "button", onclick: async () => {
-    if (!limite.reportValidity()) return;
-    salvar.disabled = true;
-    try {
-      await api.put(rota, { percentual: limite.valueAsNumber, alertar_pecas: pecas.checked });
-      janela.close();
-      toast("Configuração de alertas salva");
-      if (caixa.dataset.lendo) caixa.dataset.relerAoTerminar = "true";
-      else if (caixa.isConnected) await relerSuprimentos(caixa);
-    } catch (e) { mostrarErro(e, "salvar a configuração de alertas"); }
-    finally { salvar.disabled = false; }
-  } }, "Salvar");
+
+  const escopo = el("select", { id: "mon-escopo" }, el("option", { value: 0 }, "Padrão geral"),
+    ...plantas.map(p => el("option", { value: p.id }, p.nome)));
+  const campos = el("div");
   const janela = dialog({
-    title: "Alertas de impressoras",
-    body: el("div", {},
-      el("div", { class: "field" }, el("label", { for: "mon-limite-alerta" }, "Limite do alerta (%)"), limite),
-      el("label", { class: "row", style: "gap:8px" }, pecas, "Alertar por vida útil baixa de peças"),
-      el("p", { class: "muted" }, "O monitor alerta quando o nível chega ao limite ou fica abaixo dele. "
-        + "Para coletores de resíduos, o percentual indica o espaço livre. A configuração vale para todas as plantas.")),
-    actions: [{ label: "Cancelar" }, { elemento: salvar }],
+    title: "Configuração do monitor", wide: true,
+    body: el("div", {}, el("div", { class: "field" }, el("label", { for: "mon-escopo" }, "Aplicar em"), escopo), campos),
+    actions: [{ label: "Fechar" }],
   });
+  escopo.addEventListener("change", carregarPolitica);
+  await carregarPolitica();
+
+  async function carregarPolitica() {
+    const id = Number(escopo.value);
+    const destino = rota + "?escopo=" + id;
+    campos.replaceChildren(skeleton(3));
+    try {
+      const atual = await api.get(destino);
+      if (!janela.overlay.isConnected || Number(escopo.value) !== id) return;
+      montar(atual, id, destino);
+    } catch (e) { campos.replaceChildren(el("p", { role: "alert" }, e.message)); }
+  }
+
+  function montar(atual, id, destino) {
+    const politica = atual.politica;
+    const herdar = el("input", { type: "checkbox" });
+    herdar.checked = atual.herdar;
+    const origem = el("p", { class: "muted" });
+    const form = el("form");
+    const grupo = el("fieldset", { style: "border:0;padding:0;margin:0;min-width:0" });
+    const inputs = {};
+    function caixaOpcao(chave, rotulo) {
+      const campo = el("input", { type: "checkbox" });
+      campo.checked = politica[chave];
+      inputs[chave] = campo;
+      grupo.append(el("label", { class: "row", style: "gap:8px" }, campo, rotulo));
+    }
+    function numero(chave, rotulo, min, max) {
+      const campo = el("input", { id: "mon-" + chave, type: "number", min, max, step: 1, required: true, value: politica[chave] });
+      inputs[chave] = campo;
+      grupo.append(el("div", { class: "field" }, el("label", { for: campo.id }, rotulo), campo));
+    }
+    caixaOpcao("coleta_ativa", "Coletar automaticamente");
+    numero("intervalo_minutos", "Intervalo por impressora (minutos)", 1, 1440);
+    if (!id) numero("maximo_servidor", "Coletas simultâneas no servidor", 1, 16);
+    numero("simultaneas", "Coletas simultâneas por planta", 1, 16);
+    numero("timeout_segundos", "Tempo de espera SNMP (segundos)", 1, 10);
+    numero("retentativas", "Retentativas SNMP por consulta", 0, 2);
+    numero("recuo_maximo", "Multiplicador máximo do intervalo após falhas", 1, 32);
+    numero("percentual", "Limite do alerta (%)", 0, 100);
+    caixaOpcao("alertar_pecas", "Alertar por vida útil baixa de peças");
+    numero("amostra_horas", "Intervalo entre amostras do histórico (horas, 0 desliga amostras)", 0, 168);
+    numero("retencao_dias", "Retenção do histórico (dias)", 1, 3650);
+    numero("lembrete_horas", "Intervalo entre lembretes por e-mail (horas, 0 avisa uma vez)", 0, 720);
+    const destinatarios = el("select", { id: "mon-destinatarios", multiple: true, size: 5 });
+    for (const u of atual.destinatarios) {
+      const opcao = el("option", { value: u.id }, u.nome);
+      opcao.selected = politica.destinatarios.includes(u.id);
+      destinatarios.append(opcao);
+    }
+    grupo.append(el("div", { class: "field" },
+      el("label", { for: "mon-destinatarios" }, "Destinatários de e-mail"), destinatarios,
+      el("p", { class: "muted" }, "Sem seleção, o aviso fica na tela. E-mails seguem SMTP e preferências de notificação. "
+        + "Falhas seguidas espaçam novas tentativas. O limite do servidor vale para todas as plantas.")));
+    function sincronizarCampos() {
+      grupo.disabled = id !== 0 && herdar.checked;
+      origem.textContent = !id ? "Política padrão do servidor"
+        : herdar.checked ? "Configuração herdada do padrão geral" : "Configuração própria desta planta";
+    }
+    herdar.addEventListener("change", sincronizarCampos);
+    sincronizarCampos();
+    const salvar = el("button", { type: "submit", class: "btn filled" }, "Salvar configuração");
+    if (id) form.append(el("label", { class: "row", style: "gap:8px" }, herdar, "Herdar padrão geral"));
+    form.append(origem, grupo, salvar);
+    form.addEventListener("submit", async evento => {
+      evento.preventDefault();
+      const valores = { ...politica };
+      for (const [chave, input] of Object.entries(inputs)) {
+        valores[chave] = input.type === "checkbox" ? input.checked : input.valueAsNumber;
+      }
+      valores.destinatarios = [...destinatarios.selectedOptions].map(o => Number(o.value));
+      salvar.disabled = escopo.disabled = true;
+      try {
+        const resposta = await api.put(destino, { herdar: herdar.checked, politica: valores });
+        if (janela.overlay.isConnected) montar(resposta, id, destino);
+        toast("Configuração do monitor salva");
+        if (caixa.dataset.lendo) caixa.dataset.relerAoTerminar = "true";
+        else await relerSuprimentos(caixa);
+      } catch (e) { mostrarErro(e, "salvar a configuração do monitor"); }
+      finally { salvar.disabled = escopo.disabled = false; }
+    });
+    campos.replaceChildren(form);
+  }
 }
 
 /** Cancela o temporizador e o observador de visibilidade da tela anterior. */
@@ -343,34 +401,25 @@ async function relerSuprimentos(caixa) {
   const chip = document.getElementById("mon-vivo");
   if (chip) chip.textContent = "lendo…";
 
-  const consultaCompleta = state.podeInventario("impressora");
-  const selecionado = alvos.findIndex(a => a.dataset.suprimentos === caixa.dataset.impressora);
-  if (selecionado > 0) alvos.unshift(...alvos.splice(selecionado, 1));
-  let proximo = 0;
   try {
-    await Promise.all(Array.from({ length: Math.min(alvos.length, LEITURAS_SIMULTANEAS) }, ler));
-    if (chip?.isConnected && !document.hidden && proximo >= alvos.length && alvos.every(a => caixa.contains(a))) {
-      chip.textContent = `atualizado ${new Date().toLocaleTimeString("pt-BR")}`;
+    const leituras = await api.get("/monitor/impressoras/leituras");
+    if (!caixa.isConnected) return;
+    let naFila = 0;
+    for (const alvo of alvos) {
+      if (!caixa.contains(alvo)) continue;
+      const leitura = leituras[alvo.dataset.suprimentos];
+      if (leitura?.fila) naFila++;
+      pintarLeitura(alvo, { status: "fulfilled", value: leitura });
     }
+    if (chip?.isConnected) chip.textContent = naFila ? naFila + " na fila" : "Leituras carregadas";
+    caixa.querySelector(".monitor-layout")?.dispatchEvent(new Event("leiturasatualizadas"));
+  } catch (e) {
+    if (chip?.isConnected) chip.textContent = "Leituras indisponíveis";
   } finally {
     delete caixa.dataset.lendo;
     if (caixa.dataset.relerAoTerminar) {
       delete caixa.dataset.relerAoTerminar;
       void relerSuprimentos(caixa);
-    }
-  }
-
-  async function ler() {
-    while (caixa.isConnected && !document.hidden && proximo < alvos.length) {
-      const alvo = alvos[proximo++];
-      if (!caixa.contains(alvo)) return;
-      const id = alvo.dataset.suprimentos;
-      const [resultado] = await Promise.allSettled([consultaCompleta
-        ? consultarSituacaoImpressora(id)
-        : api.get(`/monitor/impressoras/${id}/alertas`)]);
-      if (!caixa.isConnected || !caixa.contains(alvo)) return;
-      pintarLeitura(alvo, resultado);
-      caixa.querySelector(".monitor-layout")?.dispatchEvent(new Event("leiturasatualizadas"));
     }
   }
 
@@ -383,7 +432,9 @@ async function relerSuprimentos(caixa) {
       const alertaPeca = alertas.some(a => a.categoria === "peca");
       const alerta = alertaSuprimento || alertaPeca;
       const comunicacao = r.value?.comunicacao;
-      estado.textContent = r.status === "rejected" ? "Leitura indisponível"
+      estado.textContent = r.value?.fila ? (r.value.fila === "coletando" ? "Coletando" : "Na fila")
+        : r.status === "rejected" ? "Leitura indisponível"
+        : comunicacao === "sem_resposta" ? "Sem resposta"
         : alertaSuprimento && alertaPeca ? "Alertas de suprimentos e peças"
         : alertaSuprimento ? "Alerta de suprimento" : alertaPeca ? "Alerta de peça"
         : comunicacao === "online" ? "Online" : comunicacao === "sem_resposta" ? "Sem resposta"
@@ -405,10 +456,14 @@ async function relerSuprimentos(caixa) {
         r.reason?.message || "Não respondeu"));
       return;
     }
+    if (r.value?.ultimo_sucesso_em) {
+      alvo.append(el("small", { class: "muted" }, "Última leitura válida " + fmtDate(r.value.ultimo_sucesso_em, true)
+        + (r.value.leitura_desatualizada ? " · Desatualizada" : "")));
+    }
     const sup = r.value?.suprimentos || [];
     if (!sup.length) {
       alvo.append(el("span", { class: "muted mon-carregando" },
-        "A impressora não informou suprimentos (marcas usam OIDs próprios)."));
+        r.value?.verificado_em ? "Sem nível de suprimentos disponível." : "Aguardando primeira coleta."));
       return;
     }
     const { suprimentos, pecas } = separarSuprimentos(sup);
@@ -466,7 +521,7 @@ export function barraSuprimento(s) {
   const cor = s.categoria === "residuos" ? null : corDoSuprimento(descricao);
   return el("div", { class: "mon-sup", style: cor ? `--monitor-toner: ${coresToner[cor]}` : null },
     el("div", { class: "mon-sup-topo" },
-      el("span", { class: "mon-sup-nome", title: s.descricao || "" },
+      el("span", { class: "mon-sup-nome", title: [s.descricao, s.observado_em ? fmtDate(s.observado_em, true) : ""].filter(Boolean).join(" · ") },
         s.descricao || `Suprimento ${s.indice}`),
       el("span", { class: `mon-sup-pct ${tom}` },
         pct != null ? `${Math.round(pct)}%${s.categoria === "residuos" ? " livre" : ""}` : "—")),
@@ -481,7 +536,7 @@ export function barraSuprimento(s) {
 // Detalhes — os dados do SNMP separados por categoria
 // ---------------------------------------------------------------------------
 export function consultarSituacaoImpressora(ativoId) {
-  return api.get(`/monitor/impressoras/${ativoId}/situacao`);
+  return api.get(`/monitor/impressoras/${ativoId}/situacao?armazenada=true`);
 }
 
 export function abrirMonitoramentoImpressora(ativoId, nome, signal, leituraInicial = null) {
@@ -489,12 +544,12 @@ export function abrirMonitoramentoImpressora(ativoId, nome, signal, leituraInici
   const titulo = `Monitoramento · ${nome || `Ativo #${ativoId}`}`;
   const status = el("p", { class: "muted", role: "status" });
   const dados = el("div");
-  const atualizar = el("button", { class: "btn tonal", type: "button", onclick: consultar }, "Atualizar leitura");
+  const atualizar = el("button", { class: "btn tonal", type: "button", onclick: pedirColeta }, "Coletar agora");
   const janela = dialog({
     title: titulo,
     wide: true,
     body: el("div", {}, status, dados),
-    actions: [{ elemento: atualizar }, { label: "Fechar", onClick: fechar }],
+    actions: [...(state.canWrite && state.podeModulo("monitor") ? [{ elemento: atualizar }] : []), { label: "Fechar", onClick: fechar }],
   });
   janela.dlg.setAttribute("role", "dialog");
   janela.dlg.setAttribute("aria-label", titulo);
@@ -505,9 +560,22 @@ export function abrirMonitoramentoImpressora(ativoId, nome, signal, leituraInici
   janela.dlg.addEventListener("keydown", ev => {
     if (ev.key === "Escape") fechar();
   });
+  let consultaPendente;
   consultar();
 
+  async function pedirColeta() {
+    atualizar.disabled = true;
+    try {
+      await api.post("/monitor/impressoras/fila", { ativo_id: ativoId });
+      await consultar();
+    } catch (e) {
+      if (janela.overlay.isConnected) status.textContent = e.message;
+      atualizar.disabled = false;
+    }
+  }
+
   function fechar() {
+    clearTimeout(consultaPendente);
     signal?.removeEventListener("abort", fechar);
     janela.close();
     if (!signal?.aborted && focoAnterior?.isConnected) focoAnterior.focus();
@@ -515,8 +583,8 @@ export function abrirMonitoramentoImpressora(ativoId, nome, signal, leituraInici
 
   async function consultar() {
     atualizar.disabled = true;
-    status.textContent = "Consultando a impressora…";
-    dados.replaceChildren();
+    clearTimeout(consultaPendente);
+    if (!dados.childElementCount) status.textContent = "Carregando leitura…";
     try {
       const pedido = leituraInicial || consultarSituacaoImpressora(ativoId);
       leituraInicial = null;
@@ -524,8 +592,16 @@ export function abrirMonitoramentoImpressora(ativoId, nome, signal, leituraInici
       if (!janela.overlay.isConnected) return;
       const [tom, mensagem] = comunicacaoImpressora[leitura.comunicacao] || comunicacaoImpressora.falha_na_consulta;
       status.replaceChildren(el("span", { class: `chip ${tom}` }, mensagem),
-        ` · ${fmtDate(leitura.verificado_em, true)}`);
+        leitura.ultimo_sucesso_em ? " · Último sucesso " + fmtDate(leitura.ultimo_sucesso_em, true) : "",
+        leitura.verificado_em ? " · Última tentativa " + fmtDate(leitura.verificado_em, true) : "",
+        leitura.proxima_coleta_em ? " · Próxima prevista " + fmtDate(leitura.proxima_coleta_em, true) : "",
+        leitura.fila ? " · Coleta solicitada" : "",
+        leitura.leitura_desatualizada ? " · Níveis desatualizados" : "",
+        leitura.coleta_ativa ? " · A cada " + leitura.intervalo_minutos + " min (política " + leitura.politica_origem + ")" : " · Coleta automática desativada");
+      dados.replaceChildren();
       mostrarMonitoramento(dados, leitura);
+      mostrarHistorico(dados, leitura.historico || []);
+      if (leitura.fila) consultaPendente = setTimeout(consultar, 3000);
     } catch (e) {
       if (janela.overlay.isConnected) status.textContent = e.message;
     } finally {
@@ -534,7 +610,23 @@ export function abrirMonitoramentoImpressora(ativoId, nome, signal, leituraInici
   }
 }
 
+function mostrarHistorico(corpo, historico) {
+  const rotulos = { comunicacao: "Comunicação", alerta_aberto: "Alerta aberto",
+    alerta_resolvido: "Alerta resolvido", aumento_detectado: "Aumento de nível detectado", amostra: "Amostra periódica" };
+  const linhas = historico.map(({ momento, tipo, dados }) => {
+    const resumo = tipo === "amostra"
+      ? dados.suprimentos.map(s => (s.descricao || "Item") + " " + (s.percentual == null ? "—" : s.percentual + "%")).join(" · ")
+      : tipo === "comunicacao"
+        ? comunicacaoImpressora[dados.para]?.[1]
+        : [dados.descricao, dados.mensagem, dados.percentual_atual != null ? "Agora " + dados.percentual_atual + "%" : "",
+          tipo === "aumento_detectado" ? dados.de + "% → " + dados.para + "%" : ""].filter(Boolean).join(" · ");
+    return [fmtDate(momento, true) + " · " + rotulos[tipo], resumo];
+  });
+  if (linhas.length) corpo.append(secao("Histórico de leituras · últimas 50 entradas", linhas));
+}
+
 export const comunicacaoImpressora = {
+  aguardando: ["info", "Aguardando primeira coleta"],
   online: ["ok", "Online · respondeu por SNMP"],
   sem_resposta: ["aviso", "Sem resposta por SNMP"],
   sem_endereco: ["info", "Sem IP ou hostname cadastrado"],
@@ -606,15 +698,10 @@ function secao(titulo, linhas) {
 async function coletarTodas(caixa) {
   const b = document.getElementById("mon-coletar");
   if (b) b.disabled = true;
-  toast("Consultando as impressoras…");
   try {
-    const r = await api.post("/monitor/impressoras/coletar-todas", {});
-    const partes = [`${r.atualizadas} atualizada(s)`];
-    if (r.falharam?.length) partes.push(`${r.falharam.length} não responderam`);
-    if (r.sem_endereco) partes.push(`${r.sem_endereco} sem endereço`);
-    if (r.sem_contador) partes.push(`${r.sem_contador} sem contador`);
-    toast(partes.join(" · "));
-    await carregar(caixa);
+    const r = await api.post("/monitor/impressoras/fila", { contador: true });
+    toast(r.solicitadas + " solicitada(s) · " + r.sem_endereco + " sem endereço");
+    await relerSuprimentos(caixa);
   } catch (e) {
     mostrarErro(e);
   } finally {

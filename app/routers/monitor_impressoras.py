@@ -20,9 +20,16 @@ from app.core.deps import get_current_user, require_admin, require_module, requi
 from app.core.permissoes import pode_inventario, pode_modulo
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
-from app.models.core import Ativo, ConfiguracaoSistema, Usuario
+from app.models.core import Ativo, Planta, Usuario
 from app.models.enums import Dominio
-from app.models.impressora import AtivoImpressora, LeituraContador
+from app.models.impressora import (
+    AtivoImpressora,
+    EstadoMonitorImpressora,
+    EventoMonitorImpressora,
+    LeituraContador,
+    PoliticaMonitorImpressoras,
+)
+from app.services import monitor_impressoras as monitor
 from app.services import snmp_service
 from app.services.audit_service import audit
 from app.services.config_service import obter_config
@@ -37,18 +44,17 @@ class PoliticaAlertas(BaseModel):
     alertar_pecas: bool
 
 
-def _politica_alertas(cfg: ConfiguracaoSistema | None) -> PoliticaAlertas:
-    percentual = cfg.impressoras_alerta_percentual if cfg else None
-    pecas = cfg.impressoras_alertar_pecas if cfg else None
-    return PoliticaAlertas(percentual=25 if percentual is None else percentual,
-                           alertar_pecas=True if pecas is None else pecas)
+def _politica_da_planta(db: Session, planta_id: int) -> monitor.PoliticaMonitor:
+    geral, plantas = monitor.politicas(db)
+    return plantas.get(planta_id, geral)
 
 
 @router.get("/configuracao-alertas")
 def ler_configuracao_alertas(
     db: Session = Depends(get_db), _: Usuario = Depends(require_admin),
 ) -> PoliticaAlertas:
-    return _politica_alertas(db.get(ConfiguracaoSistema, 1))
+    geral, _ = monitor.politicas(db)
+    return PoliticaAlertas(percentual=geral.percentual, alertar_pecas=geral.alertar_pecas)
 
 
 @router.put("/configuracao-alertas")
@@ -58,15 +64,71 @@ def salvar_configuracao_alertas(
 ) -> PoliticaAlertas:
     cfg = obter_config(db)
     db.refresh(cfg, with_for_update=True)
-    antes = _politica_alertas(cfg)
+    antes = ler_configuracao_alertas(db, user)
     if antes != body:
         cfg.impressoras_alerta_percentual = body.percentual
         cfg.impressoras_alertar_pecas = body.alertar_pecas
+        politica = db.get(PoliticaMonitorImpressoras, 0)
+        if politica:
+            politica.valores = {**politica.valores, **body.model_dump()}
         audit(db, user, "impressoras_alertas_configurados", "configuracao", cfg.id,
               ip=request.client.host if request.client else None,
               diff={"antes": antes.model_dump(), "depois": body.model_dump()})
         db.commit()
     return body
+
+
+class AjusteMonitor(BaseModel):
+    herdar: bool = False
+    politica: monitor.PoliticaGeral
+
+
+@router.get("/configuracao-coleta")
+def ler_configuracao_coleta(
+    escopo: int = Query(default=0, ge=0), db: Session = Depends(get_db),
+    _: Usuario = Depends(require_admin),
+):
+    if escopo and not db.get(Planta, escopo):
+        raise HTTPException(404, "Planta não encontrada.")
+    geral, plantas = monitor.politicas(db)
+    politica = plantas.get(escopo, geral).model_dump()
+    usuarios = db.query(Usuario).filter(Usuario.ativo.is_(True), Usuario.deleted_at.is_(None))
+    if escopo:
+        usuarios = usuarios.filter((Usuario.planta_id == escopo) | (Usuario.papel == "admin"))
+    return {"herdar": bool(escopo and escopo not in plantas),
+            "politica": {**politica, "maximo_servidor": geral.maximo_servidor},
+            "destinatarios": [{"id": u.id, "nome": u.nome} for u in usuarios.order_by(Usuario.nome)
+                              if pode_modulo(u, "monitor") and pode_inventario(u, "impressora")]}
+
+
+@router.put("/configuracao-coleta")
+def salvar_configuracao_coleta(
+    body: AjusteMonitor, request: Request, escopo: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db), user: Usuario = Depends(require_admin),
+):
+    if escopo and not db.get(Planta, escopo):
+        raise HTTPException(404, "Planta não encontrada.")
+    if body.herdar and not escopo:
+        raise HTTPException(422, "Somente plantas podem herdar a configuração geral.")
+    cfg = obter_config(db)
+    db.refresh(cfg, with_for_update=True)
+    linha = db.get(PoliticaMonitorImpressoras, escopo)
+    antes = linha.valores if linha else None
+    depois = None if body.herdar else body.politica.model_dump(
+        exclude={"maximo_servidor"} if escopo else None,
+    )
+    if antes != depois:
+        if depois is None:
+            db.delete(linha)
+        elif linha is None:
+            db.add(PoliticaMonitorImpressoras(escopo_id=escopo, valores=depois))
+        else:
+            linha.valores = depois
+        audit(db, user, "impressoras_politica_coleta", "configuracao", escopo,
+              ip=request.client.host if request.client else None,
+              diff={"antes": antes, "depois": depois})
+        db.commit()
+    return ler_configuracao_coleta(escopo, db, user)
 
 
 def _impressoras(
@@ -101,9 +163,7 @@ def _endereco(ficha: AtivoImpressora | None, ativo: Ativo) -> str | None:
     O IP do cadastro vem primeiro; sem ele, o hostname serve — muitas redes
     resolvem o nome da impressora por DNS.
     """
-    if ficha is None:
-        return None
-    return (ficha.ip or "").strip() or (ficha.hostname or "").strip() or None
+    return monitor.endereco(ficha)
 
 
 def _linha(db: Session, ativo: Ativo, ficha: AtivoImpressora | None) -> dict:
@@ -165,6 +225,45 @@ def painel(
         "com_snmp": len([i for i in itens if i["com_snmp"]]),
         "snmp_disponivel": snmp_service.disponivel(),
     }
+
+
+@router.get("/leituras")
+def leituras_monitor(
+    db: Session = Depends(get_db), _: Usuario = Depends(require_module("monitor")),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
+):
+    geral, plantas = monitor.politicas(db)
+    consulta = aplicar_filtro(monitor.buscar_impressoras(), Ativo, planta_id)
+    return {i: monitor.leitura(estado, (ip or "").strip() or (host or "").strip() or None, plantas.get(planta, geral))
+            for i, planta, ip, host, estado in db.execute(consulta)}
+
+
+class PedidoColeta(BaseModel):
+    ativo_id: int | None = Field(default=None, ge=1)
+    contador: bool = False
+
+
+@router.post("/fila", status_code=202)
+def solicitar_coleta_monitor(
+    body: PedidoColeta, request: Request, db: Session = Depends(get_db),
+    user: Usuario = Depends(require_write), _: Usuario = Depends(require_module("monitor")),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
+):
+    consulta = aplicar_filtro(monitor.buscar_impressoras(), Ativo, planta_id)
+    if body.ativo_id:
+        consulta = consulta.where(Ativo.id == body.ativo_id)
+    linhas = list(db.execute(consulta))
+    if body.ativo_id and not linhas:
+        raise HTTPException(404, "Impressora não encontrada.")
+    ids = [i for i, _, ip, host, _ in linhas if (ip or "").strip() or (host or "").strip()]
+    if body.ativo_id and not ids:
+        raise HTTPException(400, "A impressora precisa de IP ou hostname.")
+    total = monitor.enfileirar(db, ids, contador=body.contador)
+    if total:
+        audit(db, user, "solicitar_coleta_monitor", "ativo" if body.ativo_id else "impressoras", body.ativo_id,
+              ip=request.client.host if request.client else None, diff={"total": total, "contador": body.contador})
+    db.commit()
+    return {"solicitadas": total, "sem_endereco": len(linhas) - total}
 
 
 @router.post("/{ativo_id}/coletar", response_model=dict)
@@ -342,7 +441,7 @@ def alertas_de_suprimento(
         raise HTTPException(400, "Sem IP ou hostname cadastrado para esta impressora.")
 
     linha = _linha(db, ativo, ficha)
-    politica = _politica_alertas(db.get(ConfiguracaoSistema, 1))
+    politica = _politica_da_planta(db, ativo.planta_id)
     db.rollback()
     # Varredura completa: sem isso só o primeiro cartucho seria lido.
     suprimentos = _varrer_suprimentos(endereco, comunidade)
@@ -364,6 +463,7 @@ def _estimar_suprimentos(suprimentos: list[dict], linha: dict) -> None:
 @router.get("/{ativo_id}/situacao", response_model=dict)
 def situacao_da_impressora(
     ativo_id: int,
+    armazenada: bool = Query(default=False),
     db: Session = Depends(get_db),
     user: Usuario = Depends(require_module("monitor")),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
@@ -380,7 +480,20 @@ def situacao_da_impressora(
     ficha = db.get(AtivoImpressora, ativo_id)
     linha = _linha(db, ativo, ficha)
     endereco = linha["endereco"]
-    politica = _politica_alertas(db.get(ConfiguracaoSistema, 1))
+    politica = _politica_da_planta(db, ativo.planta_id)
+    if armazenada:
+        estado = db.get(EstadoMonitorImpressora, ativo_id)
+        situacao = monitor.leitura(estado, endereco, politica)
+        _estimar_suprimentos(situacao["suprimentos"], linha)
+        eventos = db.scalars(
+            db.query(EventoMonitorImpressora)
+            .filter_by(ativo_id=ativo_id, planta_id=ativo.planta_id)
+            .order_by(EventoMonitorImpressora.momento.desc(), EventoMonitorImpressora.id.desc()).limit(50).statement
+        )
+        return {**linha, **situacao, "politica_origem": "geral" if isinstance(politica, monitor.PoliticaGeral) else "planta",
+                "intervalo_minutos": politica.intervalo_minutos, "historico": [
+            {"momento": monitor.utc(e.momento), "tipo": e.tipo, "dados": e.dados} for e in eventos
+        ]}
     db.rollback()
     suprimentos = []
     comunicacao = "sem_endereco"
