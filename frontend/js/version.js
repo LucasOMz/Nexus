@@ -4,5 +4,5 @@
  * Ao publicar mudanças de frontend, aumente APP_VERSION e a VERSION do sw.js.
  * @module version
  */
-export const APP_VERSION = "5.1.61";
-export const SW_VERSION = "v347";
+export const APP_VERSION = "5.1.62";
+export const SW_VERSION = "v348";

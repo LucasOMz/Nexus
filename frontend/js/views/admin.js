@@ -654,9 +654,6 @@ const SECOES_ADMIN = [
     ["checklist", "Checklist de empréstimo", "contagens", "Defina os itens de conferência na retirada e na devolução.", renderChecklist, "inventário vistoria"],
     ["fotos", "Banco de Fotos", "image", "Gerencie as imagens usadas nas fichas dos equipamentos.", abaFotos, "imagem galeria mídia anexo"],
   ] },
-  { chave: "integracoes", rotulo: "Integrações", icone: "integracoes", opcoes: [
-    ["api-integracao", "API de integração", "integracoes", "Gerencie tokens para sistemas de chamados em todas as plantas.", renderApiIntegracao, "api token chamados credencial integração"],
-  ] },
   { chave: "auditoria", rotulo: "Auditoria", icone: "contagens", opcoes: [
     ["auditoria", "Logs de auditoria", "contagens", "Consulte a trilha de alterações do sistema.", renderAuditoria, "histórico trilha quem fez rastro"],
   ] },
@@ -667,6 +664,7 @@ const SECOES_ADMIN = [
     ["auth", "Autenticação (AD)", "shield", "Configure o acesso com as contas de rede.", renderAuth, "active directory ldap senha domínio login de rede"],
     ["sessao", "Tempo de inatividade", "historico", "Defina quando o Nexus deve solicitar um novo login.", renderSessao, "sessão expiração login timeout segurança minutos"],
     ["agente-ia", "Agente de IA", "chat", "Configure o provedor do chat, o acesso e a retenção do histórico.", renderAgenteIA, "ollama openai openrouter token modelo inteligência artificial"],
+    ["api-integracao", "API de integração", "integracoes", "Gerencie tokens para sistemas de chamados em todas as plantas.", renderApiIntegracao, "api token chamados credencial integração"],
     ["notificacoes", "Notificações", "bell", "Gerencie os envios e alertas do sistema.", renderNotificacoes, "email smtp aviso alerta toner devolução"],
     ["backups", "Backups", "arquivo", "Crie, baixe e restaure cópias do banco.", renderBackups, "cópia restaurar segurança dump salvar"],
     ["manutencao", "Modo Manutenção", "manutencoes", "Gerencie o acesso durante manutenções.", renderManutencao, "sessão derrubar logado online bloqueio"],
@@ -723,7 +721,8 @@ export async function renderAdmin(root) {
 
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
   const abaAnterior = params.get("aba");
-  const abaPedida = abaAnterior === "ollama" ? "agente-ia" : abaAnterior;
+  const abaPedida = abaAnterior === "ollama" ? "agente-ia"
+    : abaAnterior || (params.get("secao") === "integracoes" ? "api-integracao" : null);
   const secao = SECOES_ADMIN.find(s => s.opcoes.some(([chave]) => chave === abaPedida))
     || SECOES_ADMIN.find(s => s.chave === params.get("secao")) || SECOES_ADMIN[0];
   const opcao = secao.opcoes.find(([chave]) => chave === abaPedida)

@@ -638,8 +638,9 @@ verificar("a configuracao indica o caminho de volta a secao",
   /class: "admin-caminho"[\s\S]{0,220}href: rotaSecao\(secao\)/.test(fonteAdmin));
 verificar("agente de IA, inatividade e backups pertencem a Sistema",
   /chave: "sistema"[\s\S]*\["sessao",[\s\S]*\["agente-ia",[\s\S]*\["backups",/.test(blocoSecoes?.[1] || ""));
-verificar("a API de integracao tem destino proprio em Integracoes",
-  /chave: "integracoes"[^\n]*\n\s*\["api-integracao",[^\n]*renderApiIntegracao/.test(blocoSecoes?.[1] || ""));
+verificar("a API de integracao tem cartao proprio em Sistema",
+  /chave: "sistema"[^\n]*\n(?:    \[[^\n]*\n)*?    \["api-integracao",[^\n]*renderApiIntegracao/.test(blocoSecoes?.[1] || "")
+  && !/chave: "integracoes"/.test(blocoSecoes?.[1] || ""));
 verificar("usuarios fica sem atalhos de outros assuntos",
   !/admin-atalhos/.test(fonteAdmin));
 verificar("a busca filtra por secao, rotulo, descricao e palavras-chave",
