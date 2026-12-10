@@ -141,15 +141,18 @@ async function configurarAlertas(caixa) {
     numero("amostra_horas", "Intervalo entre amostras do histórico (horas, 0 desliga amostras)", 0, 168);
     numero("retencao_dias", "Retenção do histórico (dias)", 1, 3650);
     numero("lembrete_horas", "Intervalo entre lembretes por e-mail (horas, 0 avisa uma vez)", 0, 720);
-    const destinatarios = el("select", { id: "mon-destinatarios", multiple: true, size: 5 });
-    for (const u of atual.destinatarios) {
-      const opcao = el("option", { value: u.id }, u.nome);
-      opcao.selected = politica.destinatarios.includes(u.id);
-      destinatarios.append(opcao);
-    }
-    grupo.append(el("div", { class: "field" },
-      el("label", { for: "mon-destinatarios" }, "Destinatários de e-mail"), destinatarios,
-      el("p", { class: "muted" }, "Sem seleção, o aviso fica na tela. E-mails seguem SMTP e preferências de notificação. "
+    const destinatarios = atual.destinatarios.map(usuario => ({
+      usuario,
+      caixa: el("input", { type: "checkbox", checked: politica.destinatarios.includes(usuario.id) }),
+    }));
+    const listaDestinatarios = el("div", {
+      style: "display:grid;gap:4px;max-height:180px;overflow-y:auto;padding:4px",
+    }, ...destinatarios.map(({ usuario, caixa }) =>
+      el("label", { class: "row", style: "gap:8px;padding:4px" }, caixa, usuario.nome)));
+    grupo.append(el("fieldset", { class: "field", style: "min-width:0" },
+      el("legend", {}, "Destinatários de e-mail"),
+      destinatarios.length ? listaDestinatarios : el("p", { class: "muted" }, "Nenhum usuário disponível."),
+      el("p", { class: "muted" }, "Sem destinatários marcados, o aviso fica na tela. E-mails seguem SMTP e preferências de notificação. "
         + "Falhas seguidas espaçam novas tentativas. O limite do servidor vale para todas as plantas.")));
     function sincronizarCampos() {
       grupo.disabled = id !== 0 && herdar.checked;
@@ -167,7 +170,7 @@ async function configurarAlertas(caixa) {
       for (const [chave, input] of Object.entries(inputs)) {
         valores[chave] = input.type === "checkbox" ? input.checked : input.valueAsNumber;
       }
-      valores.destinatarios = [...destinatarios.selectedOptions].map(o => Number(o.value));
+      valores.destinatarios = destinatarios.filter(({ caixa }) => caixa.checked).map(({ usuario }) => usuario.id);
       salvar.disabled = escopo.disabled = true;
       try {
         const resposta = await api.put(destino, { herdar: herdar.checked, politica: valores });
