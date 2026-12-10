@@ -93,6 +93,11 @@ table.data td, table.data th { padding: 11px 14px; }
 .acesso-check { padding: 5px 8px; cursor: pointer; }
 .acesso-check input { margin: 0; accent-color: var(--md-sys-color-primary); }
 .acesso-efetivo { margin: 8px 0; }
+.acesso-lote { margin: 8px 0 16px; }
+.acesso-lote .perm-grid { margin: 10px 0; }
+.acesso-lote > summary { margin-bottom: 10px; }
+.usuario-grupos-acesso { margin-bottom: 14px; }
+.usuario-grupos-acesso p { margin: 6px 0 0; }
 .inicio-departamentos ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 11px; }
 .inicio-departamentos li { display: grid; grid-template-columns: minmax(86px, 1fr) minmax(50px, 2fr) minmax(25px, auto); align-items: center; gap: 10px; font-size: .88rem; }
 .inicio-departamentos li > span:first-child { overflow-wrap: anywhere; }

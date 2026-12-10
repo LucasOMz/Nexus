@@ -1,4 +1,4 @@
-"""Avaliação explícita de módulos, ações e plantas para o piloto de grupos."""
+"""Permissões da planta principal e escopos delegados por módulo."""
 from __future__ import annotations
 
 from collections import defaultdict
@@ -7,11 +7,16 @@ from fastapi import HTTPException, Request
 from sqlalchemy import and_, select
 from sqlalchemy.orm import Session
 
-from app.core.permissoes import permissoes_efetivas
+from app.core.permissoes import INVENTARIOS, MODULOS, permissoes_efetivas
 from app.models.acesso import AjusteAcessoUsuario, GrupoAcesso, UsuarioGrupoAcesso
 from app.models.core import Planta, Usuario
 
-CAPACIDADES = {"ativos": ("ler", "editar"), "painel_gestor": ("ler",)}
+ACOES_CONTA = {"editar": "pode_escrever", "excluir": "pode_excluir", "agente": "pode_acoes_agente", "assistente": "chat_ia_ativo"}
+ROTULOS_ACOES = {"ler": "Consultar", "editar": "Criar / editar", "excluir": "Excluir",
+                 "agente": "Ações remotas do agente", "assistente": "Assistente e histórico", **INVENTARIOS}
+ROTULOS_REGRAS = {**MODULOS, "inventarios": "Inventários", "acoes": "Ações da conta"}
+CAPACIDADES = {**dict.fromkeys(MODULOS, ("ler",)), "ativos": ("ler", "editar"),
+               "inventarios": tuple(INVENTARIOS), "acoes": tuple(ACOES_CONTA)}
 _ROTAS = {
     "ativos": {
         ("GET", "/ativos"): "ler",
@@ -30,7 +35,13 @@ _ROTAS = {
 }
 _NEUTRAS = {"/auth/me", "/auth/refresh", "/auth/logout", "/auth/atividade",
             "/auth/politica-sessao", "/auth/preferencias", "/auth/tour-inicial", "/acessos/me", "/plantas/opcoes"}
-_ACOES_ATIVO = {"POST": "editar", "PUT": "editar", "PATCH": "editar", "DELETE": "excluir"}
+# Algumas rotas são compartilhadas com telas que têm permissão própria. Os
+# atalhos de consulta abaixo permitem aplicar bloqueios explícitos na origem.
+_PREFIXOS = {"financeiro": ("/financeiro",), "mapa": ("/mapas",), "produtos": ("/produtos",),
+             "movimentacoes": ("/movimentacoes", "/transferencias"), "manutencoes": ("/manutencoes",),
+             "contratos": ("/contratos",), "descarte": ("/descarte",), "emprestimos": ("/emprestimos", "/checklist"),
+             "monitor": ("/monitor/impressoras",), "calendario": ("/calendario",), "reporte": ("/reportes",),
+             "relatorios": ("/relatorios", "/dashboard"), "impressao": ("/print",)}
 
 
 def carregar_usuarios(db: Session, ids: list[int]):
@@ -60,33 +71,58 @@ def carregar(db: Session, usuario_id: int):
 def avaliar(usuario: Usuario, grupos, ajustes, plantas, base=None):
     base = base or permissoes_efetivas(usuario)
     concessoes = defaultdict(list)
+    bloqueios_grupo = defaultdict(list)
     for grupo in grupos:
         for regra in grupo.regras:
             for acao in regra["acoes"]:
-                concessoes[regra["planta_id"], regra["modulo"], acao].append(grupo.nome)
-    efeitos = {(r["planta_id"], r["modulo"], r["acao"]): r["efeito"] for r in ajustes}
+                planta_id = regra["planta_id"] if regra["planta_id"] is not None else usuario.planta_id
+                destino = bloqueios_grupo if regra.get("efeito") == "bloquear" else concessoes
+                destino[planta_id, regra["modulo"], acao].append(grupo.nome)
+    # Um ajuste específico da planta prevalece sobre o ajuste reutilizável.
+    efeitos = {(r["planta_id"] if r["planta_id"] is not None else usuario.planta_id, r["modulo"], r["acao"]): r["efeito"]
+               for r in sorted(ajustes, key=lambda r: r["planta_id"] is not None)}
     saida = []
     for planta in plantas:
+        principal = planta.id == usuario.planta_id
         acoes = []
-        for modulo, capacidades in CAPACIDADES.items():
+        capacidades_planta = CAPACIDADES if principal else {k: CAPACIDADES[k] for k in _ROTAS}
+        for modulo, capacidades in capacidades_planta.items():
             por_acao = {}
             for acao in capacidades:
-                legado = planta.id == usuario.planta_id and modulo in base["modulos"] and (
-                    acao == "ler" or base["pode_escrever"]
-                )
+                if modulo == "inventarios":
+                    legado = acao in base["inventarios"]
+                elif modulo == "acoes":
+                    chave_base = ACOES_CONTA[acao]
+                    legado = usuario.chat_ia_ativo if acao == "assistente" else base[chave_base]
+                else:
+                    legado = principal and modulo in base["modulos"] and (acao == "ler" or base["pode_escrever"])
                 origens = ["Permissões atuais"] if legado else []
                 chave = planta.id, modulo, acao
                 origens.extend(concessoes.get(chave, ()))
-                efeito = efeitos.get(chave, "herdar")
+                bloqueios = bloqueios_grupo.get(chave, ())
+                efeito_individual = efeitos.get(chave)
+                efeito = efeito_individual or ("bloquear" if bloqueios else "herdar")
                 permitido = efeito == "permitir" or (efeito == "herdar" and bool(origens))
-                if efeito != "herdar":
+                origens.extend(f"{nome} (bloqueia)" for nome in bloqueios)
+                if efeito_individual:
                     origens.append("Ajuste individual")
                 if permitido or origens:
-                    por_acao[acao] = {"acao": acao, "permitido": permitido, "origens": origens, "efeito": efeito}
+                    por_acao[acao] = {"acao": acao, "permitido": permitido, "origens": origens, "efeito": efeito,
+                                      "individual": efeito_individual is not None,
+                                      "concessao_explicita": efeito_individual == "permitir" or chave in concessoes}
             # Uma alteração exige que o ativo possa ser consultado.
-            if "editar" in por_acao and not por_acao.get("ler", {}).get("permitido"):
+            if modulo == "ativos" and "editar" in por_acao and not por_acao.get("ler", {}).get("permitido"):
                 por_acao["editar"]["permitido"] = False
             acoes.extend({"modulo": modulo, **a} for a in por_acao.values())
+        if principal:
+            escrita = next((a for a in acoes if a["modulo"] == "acoes" and a["acao"] == "editar"), None)
+            ler_ativo = any(a["modulo"] == "ativos" and a["acao"] == "ler" and a["permitido"] for a in acoes)
+            edicao = next((a for a in acoes if a["modulo"] == "ativos" and a["acao"] == "editar"), None)
+            if (ler_ativo and escrita and escrita["permitido"] and edicao is None
+                    and escrita["concessao_explicita"]):
+                acoes.append({**escrita, "modulo": "ativos"})
+            elif edicao and escrita and escrita["efeito"] == "bloquear" and not edicao["individual"]:
+                edicao.update(permitido=False, origens=list(dict.fromkeys(edicao["origens"] + escrita["origens"])))
         if acoes or planta.id == usuario.planta_id:
             saida.append({"planta_id": planta.id, "nome": planta.nome, "acoes": acoes})
     return saida
@@ -95,10 +131,26 @@ def avaliar(usuario: Usuario, grupos, ajustes, plantas, base=None):
 def plantas_avaliadas(db, user, grupos, ajustes):
     ids = {r["planta_id"] for grupo in grupos for r in grupo.regras}
     ids.update(r["planta_id"] for r in ajustes)
+    ids.discard(None)
     if user.planta_id is not None:
         ids.add(user.planta_id)
     return list(db.scalars(select(Planta).where(Planta.id.in_(ids), Planta.ativa.is_(True),
                                              Planta.deleted_at.is_(None)).order_by(Planta.nome)))
+
+
+def permissoes_na_planta(base, acoes, *, principal):
+    livres = {(a["modulo"], a["acao"]) for a in acoes if a["permitido"]}
+    efetivas = {**base, "modulos": sorted(m for m in MODULOS if (m, "ler") in livres)}
+    efetivas.update({chave: principal and ("acoes", acao) in livres for acao, chave in ACOES_CONTA.items()})
+    if principal:
+        efetivas["inventarios"] = [i for i in INVENTARIOS if ("inventarios", i) in livres]
+    else:
+        efetivas["permissoes_extra"] = []
+    return efetivas
+
+
+def chat_permitido(user: Usuario) -> bool:
+    return permissoes_efetivas(user).get("chat_ia_ativo", user.chat_ia_ativo)
 
 
 def aplicar_requisicao(db: Session, user: Usuario, request: Request) -> None:
@@ -119,34 +171,34 @@ def aplicar_requisicao(db: Session, user: Usuario, request: Request) -> None:
     modulo, acao = next(((m, rotas[operacao]) for m, rotas in _ROTAS.items() if operacao in rotas), (None, None))
     if not modulo and outra_planta:
         raise HTTPException(403, "Este recurso não está disponível pelo acesso delegado nesta planta.")
-    if not modulo and (rota.startswith("/ativos") or rota == "/busca"):
-        # As operações legadas mantêm o perfil-base, com os bloqueios de
-        # leitura/escrita aplicados. Concessões do grupo valem para a ficha e
-        # as rotas verificadas acima, sem habilitar exclusão ou ações remotas.
-        delta_ativos = [r for r in ajustes if r["planta_id"] == planta_id and r["modulo"] == "ativos"]
-        proibidas = {r["acao"] for r in delta_ativos if r["efeito"] == "bloquear"}
-        if "ler" in proibidas or (_ACOES_ATIVO.get(request.method) in {"editar", "excluir"} and "editar" in proibidas):
-            raise HTTPException(403, "Ajuste individual bloqueia esta operação.")
-    if not modulo:
-        base = permissoes_efetivas(user)
-        bloqueados = {r["modulo"] for r in ajustes if r["planta_id"] == planta_id
-                      and r["acao"] == "ler" and r["efeito"] == "bloquear"}
-        if bloqueados:
-            user._permissoes_acesso = {**base, "modulos": [m for m in base["modulos"] if m not in bloqueados]}
-        return
-
     base = permissoes_efetivas(user)
     planta = db.get(Planta, planta_id) if planta_id is not None and planta_id <= 2147483647 else None
-    plantas = [planta] if planta and planta.ativa and planta.deleted_at is None else []
-    efetivo = avaliar(user, grupos, ajustes, plantas, base)
-    liberadas = {(r["modulo"], r["acao"]) for p in efetivo for r in p["acoes"] if r["permitido"]}
-    if (modulo, acao) not in liberadas:
+    if planta is None or not planta.ativa or planta.deleted_at is not None:
+        if outra_planta:
+            raise HTTPException(403, "Sem acesso delegado nesta planta.")
+        return
+    acoes = next((p["acoes"] for p in avaliar(user, grupos, ajustes, [planta], base)), [])
+    liberadas = {(r["modulo"], r["acao"]) for r in acoes if r["permitido"]}
+    if modulo and (modulo, acao) not in liberadas:
         raise HTTPException(403, "Sem permissão para esta ação na planta selecionada.")
-    # As permissões de módulos adicionais só podem ser herdadas na planta-base.
-    modulos = set() if outra_planta else set(base["modulos"]) - CAPACIDADES.keys()
-    modulos.update(m for m, a in liberadas if a == "ler")
-    user._planta_acesso = planta_id
-    user._edicao_acesso_limitada = outra_planta or not (base["pode_escrever"] and "ativos" in base["modulos"])
-    user._permissoes_acesso = {**base, "modulos": sorted(modulos),
-                              "pode_escrever": (modulo, "editar") in liberadas,
-                              "pode_excluir": False, "pode_acoes_agente": False}
+
+    bloqueios = {(r["modulo"], r["acao"]) for r in acoes if r["efeito"] == "bloquear"}
+    if not modulo and (rota.startswith("/ativos") or rota == "/busca"):
+        if ("ativos", "ler") in bloqueios or (rota.startswith("/ativos") and
+                request.method in {"POST", "PUT", "PATCH", "DELETE"} and ("ativos", "editar") in bloqueios):
+            raise HTTPException(403, "Ajuste individual bloqueia esta operação.")
+    if any((m, "ler") in bloqueios and any(rota == p or rota.startswith(p + "/") for p in prefixos)
+           for m, prefixos in _PREFIXOS.items()):
+        raise HTTPException(403, "Ajuste individual bloqueia este módulo.")
+
+    efetivas = permissoes_na_planta(base, acoes, principal=not outra_planta)
+    escrita_global = next((a for a in acoes if a["modulo"] == "acoes" and a["acao"] == "editar"), None)
+    escrita_nativa = efetivas["pode_escrever"] and ("ativos" in base["modulos"] or escrita_global["concessao_explicita"])
+    user._edicao_acesso_limitada = outra_planta or not escrita_nativa
+    if rota == "/ativos" or rota.startswith("/ativos/"):
+        efetivas["pode_escrever"] = ("ativos", "editar") in liberadas
+        if modulo is None:
+            efetivas["pode_escrever"] = escrita_nativa and efetivas["pode_escrever"]
+    if modulo:
+        user._planta_acesso = planta_id
+    user._permissoes_acesso = efetivas

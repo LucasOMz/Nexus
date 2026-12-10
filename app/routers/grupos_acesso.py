@@ -18,15 +18,14 @@ from app.services import grupos_acesso as acesso
 from app.services.audit_service import audit
 
 router = APIRouter(prefix="/acessos", tags=["acessos"])
-Modulo = Literal["ativos", "painel_gestor"]
-Acao = Literal["ler", "editar"]
 
 
 class Regra(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    planta_id: int = Field(gt=0)
-    modulo: Modulo
-    acoes: list[Acao] = Field(min_length=1, max_length=2)
+    planta_id: int | None = Field(gt=0)
+    modulo: str = Field(max_length=40)
+    acoes: list[str] = Field(min_length=1, max_length=4)
+    efeito: Literal["permitir", "bloquear"] = "permitir"
 
 
 class GrupoIn(BaseModel):
@@ -38,9 +37,9 @@ class GrupoIn(BaseModel):
 
 class Ajuste(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    planta_id: int = Field(gt=0)
-    modulo: Modulo
-    acao: Acao
+    planta_id: int | None = Field(gt=0)
+    modulo: str = Field(max_length=40)
+    acao: str = Field(max_length=40)
     efeito: Literal["herdar", "permitir", "bloquear"]
 
 
@@ -74,14 +73,15 @@ def _usuario(db, id_, *, travar=False):
 def _validar_regras(db, regras):
     if not regras:
         return
-    plantas = set(db.scalars(select(Planta.id).where(
+    ids = {r.planta_id for r in regras if r.planta_id is not None}
+    plantas = {None, *db.scalars(select(Planta.id).where(
         Planta.ativa.is_(True), Planta.deleted_at.is_(None),
-        Planta.id.in_({r.planta_id for r in regras}),
-    )))
+        Planta.id.in_(ids),
+    ))}
     chaves = set()
     for r in regras:
         acoes = r.acoes if isinstance(r, Regra) else [r.acao]
-        if r.planta_id not in plantas or not set(acoes) <= set(acesso.CAPACIDADES[r.modulo]):
+        if r.planta_id not in plantas or not set(acoes) <= set(acesso.CAPACIDADES.get(r.modulo, ())):
             raise HTTPException(422, "Selecione uma planta ativa e ações disponíveis para o módulo.")
         for acao in acoes:
             chave = r.planta_id, r.modulo, acao
@@ -115,13 +115,22 @@ def meu_acesso(db: Session = Depends(get_db), user: Usuario = Depends(get_curren
     plantas = []
     if configurado:
         for p in _efetivo(db, user, grupos, ajustes):
-            livres = [a for a in p["acoes"] if a["permitido"]]
-            modulos = set(base["modulos"]) - acesso.CAPACIDADES.keys() if p["planta_id"] == user.planta_id else set()
-            modulos.update(a["modulo"] for a in livres if a["acao"] == "ler")
-            if modulos or p["planta_id"] == user.planta_id:
-                plantas.append({"id": p["planta_id"], "nome": p["nome"], "modulos": sorted(modulos),
-                               "editar_ativos": any(a["modulo"] == "ativos" and a["acao"] == "editar" for a in livres)})
+            principal = p["planta_id"] == user.planta_id
+            regras = acesso.permissoes_na_planta(base, p["acoes"], principal=principal)
+            if regras["modulos"] or principal:
+                plantas.append({"id": p["planta_id"], "nome": p["nome"], **regras,
+                               "editar_ativos": any(a["modulo"] == "ativos" and a["acao"] == "editar" and a["permitido"]
+                                                    for a in p["acoes"])})
     return {"configurado": configurado, "plantas": plantas}
+
+
+@router.get("/catalogo")
+def catalogo(_: Usuario = Depends(require_admin)):
+    return {"regras": [{"chave": m, "rotulo": acesso.ROTULOS_REGRAS[m],
+                        "acoes": [{"chave": a, "rotulo": "Editar dados básicos" if (m, a) == ("ativos", "editar")
+                                   else acesso.ROTULOS_ACOES[a]} for a in acoes]}
+                       for m, acoes in acesso.CAPACIDADES.items()],
+            "delegaveis": ["ativos", "painel_gestor"]}
 
 
 @router.get("/grupos")

@@ -2,8 +2,17 @@ from datetime import datetime, timedelta, timezone
 
 from sqlalchemy import select
 
+from app.core.permissoes import MODULOS
 from app.core.security import create_access_token
-from app.models.core import Ativo, LogAuditoria, Planta, Termo, Usuario
+from app.models.core import (
+    Ativo,
+    ConfiguracaoSistema,
+    LogAuditoria,
+    Planta,
+    Produto,
+    Termo,
+    Usuario,
+)
 from app.models.termo_entrega import EntregaTermo, ModeloTermoEntrega
 from tests.conftest import TestingSession
 
@@ -128,3 +137,75 @@ def test_grupos_isolam_acoes_por_planta_e_auditam_excecao(client, auth_headers):
     assert {p["id"] for p in client.get(API + "/acessos/me", headers=titular).json()["plantas"]} == {tat_id}
     assert client.get(ficha_bon, headers=cab_legado).status_code == 404
     assert client.put(ficha_tat, headers=cab_legado, json={"valor": 2200}).status_code == 200
+
+
+def test_grupo_reutiliza_configuracao_completa_da_planta_principal(client, auth_headers):
+    with TestingSession.begin() as db:
+        outra = Planta(nome="Bonito", sigla="BON", ativa=True)
+        pessoa = Usuario(nome="Técnica", email="tecnica@example.test", senha_hash="x", papel="ti", ativo=True,
+                         planta_id=1, chat_ia_ativo=False, permissoes={"modulos": ["ativos", "produtos"],
+                         "inventarios": ["ti", "impressora"], "pode_escrever": False, "pode_excluir": False})
+        ativo = Ativo(planta_id=1, dominio="ti", patrimonio="TI-REGRA", numero_serie="TI-REGRA", status="em_uso")
+        toner = Produto(nome="Toner de teste", sku="TONER-REGRA", dominio="impressora")
+        db.add_all([outra, pessoa, ativo, toner, Ativo(planta_id=1, dominio="impressora", patrimonio="IMP-REGRA",
+                                       numero_serie="IMP-REGRA", status="em_uso")])
+        if db.get(ConfiguracaoSistema, 1) is None:
+            db.add(ConfiguracaoSistema(id=1, ollama_chat_ativo=True))
+        else:
+            db.get(ConfiguracaoSistema, 1).ollama_chat_ativo = True
+        db.flush()
+        titular = {"Authorization": "Bearer " + create_access_token(pessoa.id, "ti")}
+        fora = {**titular, "X-Planta-Id": str(outra.id)}
+        rota_usuario = f"{API}/acessos/usuarios/{pessoa.id}"
+        ficha = f"{API}/ativos/{ativo.id}"
+        consumivel = f"{API}/produtos/{toner.id}"
+        grupo = {"nome": "Operação local", "regras": [
+            {"planta_id": None, "modulo": "kanban", "acoes": ["ler"]},
+            {"planta_id": None, "modulo": "acoes", "acoes": ["editar", "excluir", "agente", "assistente"]},
+            {"planta_id": None, "modulo": "inventarios", "acoes": ["impressora"], "efeito": "bloquear"},
+            {"planta_id": 1, "modulo": "produtos", "acoes": ["ler"], "efeito": "bloquear"},
+            {"planta_id": outra.id, "modulo": "kanban", "acoes": ["ler"]},
+        ]}
+
+    catalogo = client.get(API + "/acessos/catalogo", headers=auth_headers).json()
+    modulos = {m["chave"] for m in catalogo["regras"]}
+    assert modulos == set(MODULOS) | {"acoes", "inventarios"}
+    assert client.get(API + "/kanban", headers=titular).status_code == 403
+    assert client.get(API + "/acoes-agente/lotes", headers=titular).status_code == 403
+    criado = client.post(GRUPOS, headers=auth_headers, json=grupo)
+    assert criado.status_code == 201, criado.text
+    dados = {"grupos": [criado.json()["id"]]}
+    alteracoes = client.post(rota_usuario + "/previa", headers=auth_headers, json=dados).json()["alteracoes"]
+    assert any(a["acao"] == "impressora" and not a["permitido"] for a in alteracoes)
+    assert client.put(rota_usuario, headers=auth_headers, json=dados).status_code == 200
+
+    local, = client.get(API + "/acessos/me", headers=titular).json()["plantas"]
+    assert local["inventarios"] == ["ti"]
+    assert local["pode_escrever"] and local["pode_excluir"] and local["pode_acoes_agente"]
+    assert client.get(API + "/acoes-agente/lotes", headers=titular).status_code == 200
+    assert client.get(API + "/kanban", headers=titular).status_code == 200
+    editado = client.put(ficha, headers=titular, json={"modelo": "Suporte"})
+    assert editado.status_code == 200, editado.text
+    assert client.get(API + "/kanban", headers=fora).status_code == 403
+    assert client.get(API + "/produtos", headers=titular).status_code == 403
+    assert client.get(API + "/ativos", headers=titular, params={"dominio": "impressora"}).status_code == 403
+    assert client.get(API + "/busca", headers=titular, params={"q": "IMP-REGRA"}).json()["total"] == 0
+    assert client.get(API + "/ia/disponibilidade", headers=titular).json() == {"disponivel": True}
+
+    liberar_produtos = {"planta_id": 1, "modulo": "produtos", "acao": "ler", "efeito": "permitir"}
+    assert client.put(rota_usuario, headers=auth_headers, json={**dados, "ajustes": [liberar_produtos]}).status_code == 200
+    assert client.get(consumivel, headers=titular).status_code == 404
+    excecoes = [
+        liberar_produtos,
+        {"planta_id": None, "modulo": "acoes", "acao": "assistente", "efeito": "bloquear"},
+        {"planta_id": None, "modulo": "inventarios", "acao": "impressora", "efeito": "permitir"},
+        {"planta_id": None, "modulo": "acoes", "acao": "editar", "efeito": "bloquear"},
+    ]
+    assert client.put(rota_usuario, headers=auth_headers, json={**dados, "ajustes": excecoes}).status_code == 200
+    assert client.get(API + "/ia/disponibilidade", headers=titular).json() == {"disponivel": False}
+    assert client.get(API + "/ia/conversas", headers=titular).status_code == 403
+    assert client.get(API + "/ativos", headers=titular, params={"dominio": "impressora"}).json()["total"] == 1
+    assert client.get(consumivel, headers=titular).status_code == 200
+    assert client.put(ficha, headers=titular, json={"modelo": "Negado"}).status_code == 403
+    assert client.delete(consumivel, headers=titular).status_code == 204
+    assert client.delete(ficha, headers=titular).status_code == 204

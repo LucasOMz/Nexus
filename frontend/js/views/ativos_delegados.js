@@ -5,9 +5,7 @@ import { dialog, el, mostrarErro, skeleton, toast } from "../ui.js";
 
 export function precisaListaDelegada() {
   if (state.isAdmin || !state.escopoAcesso) return false;
-  const base = state.user?.permissoes_efetivas || {};
-  return state.acessoDelegado || state.escopoAcesso.editar_ativos !== Boolean(base.pode_escrever)
-    || !base.modulos?.includes("ativos");
+  return state.acessoDelegado || state.escopoAcesso.editar_ativos !== Boolean(state.perms.pode_escrever);
 }
 
 export async function renderAtivosDelegados(root) {

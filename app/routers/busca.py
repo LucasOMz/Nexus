@@ -9,6 +9,7 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
+from app.core.permissoes import permissoes_efetivas
 from app.database import get_db
 from app.models.core import Usuario
 from app.services import busca as servico
@@ -28,5 +29,6 @@ def buscar(
     ativos de outra. Sem isso, a busca furaria o isolamento multi-tenant, que
     é justamente o que o resto do sistema protege.
     """
-    resultado = servico.buscar(db, q, planta_id=user.planta_id)
+    escopo = permissoes_efetivas(user) if hasattr(user, "_permissoes_acesso") else None
+    resultado = servico.buscar(db, q, planta_id=user.planta_id, permissoes=escopo)
     return resultado.para_dict()

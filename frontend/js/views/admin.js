@@ -217,8 +217,12 @@ function abrirUsuario(usuario, lookups) {
   });
 
   if (isEdit) form.prepend(secaoMfaUsuario(u));
-  if (isEdit && u.papel !== "admin") form.prepend(el("div", { class: "row" },
-    el("button", { class: "btn outline", type: "button", onclick: () => abrirAcessoUsuario(u) }, "Grupos e ajustes individuais")));
+  if (isEdit) form.prepend(el("section", { class: "card usuario-grupos-acesso" },
+    el("div", { class: "row between" }, el("strong", {}, "Grupos de acesso"),
+      u.papel === "admin" ? null : el("button", { class: "btn outline", type: "button",
+        onclick: () => abrirAcessoUsuario(u) }, "Atribuir grupos")),
+    el("p", { class: "muted" }, u.papel === "admin" ? "O perfil Administrador tem acesso global."
+      : "Vincule grupos e confira o acesso efetivo. Os campos abaixo definem as permissões diretas do perfil.")));
 
   dialog({
     title: isEdit ? `Editar usuário: ${u.nome}` : "Novo usuário",
@@ -345,6 +349,8 @@ async function abaUsuarios(root) {
       el("td", {}, planta?.nome || u.planta_sigla || (u.papel === "admin" ? "Todas as plantas" : "Sem planta")),
       el("td", {}, el("span", { class: `admin-acesso ${liberado ? "ok" : "bloqueado"}` }, liberado ? "Liberado" : "Bloqueado")),
       el("td", {}, el("div", { class: "row" },
+        u.papel !== "admin" ? el("button", { class: "btn outline", type: "button", "aria-label": `Grupos de acesso de ${u.nome}`,
+          onclick: () => abrirAcessoUsuario(u) }, "Grupos") : null,
         el("button", { class: "iconbtn", title: "Editar", "aria-label": `Editar ${u.nome}`, onclick: () => abrirUsuario(u, lookups), html: icon("edit", 20) }),
         el("button", { class: "iconbtn", title: "Excluir", "aria-label": `Excluir ${u.nome}`, onclick: async () => {
           if (await confirmSheet("Excluir usuário", `Excluir ${u.nome}?`)) {

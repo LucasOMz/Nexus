@@ -308,13 +308,16 @@ async function renderList(root) {
           class: "iconbtn", title: "Histórico de entrada e saída",
           onclick: () => verHistorico(p), html: icon("historico"),
         }),
-        ...(state.canWrite ? [
-          el("button", { class: "iconbtn", title: "Movimentar", onclick: () => movimentar(p), html: icon("swap") }),
-          el("button", { class: "iconbtn", title: "Editar", onclick: () => openForm(p, lookupsCache), html: icon("edit") }),
-          el("button", { class: "iconbtn", title: "Excluir", onclick: async () => {
-            if (await confirmSheet("Excluir produto", `Excluir ${p.nome}?`)) { await api.del(`/produtos/${p.id}`); toast("Excluído"); renderList(root); }
-          }, html: icon("trash") }),
-        ] : []),
+        state.canWrite ? el("button", { class: "iconbtn", title: "Movimentar", onclick: () => movimentar(p), html: icon("swap") }) : null,
+        state.canWrite ? el("button", { class: "iconbtn", title: "Editar", onclick: () => openForm(p, lookupsCache), html: icon("edit") }) : null,
+        (state.escopoAcesso ? state.canDelete : state.canWrite) ? el("button", { class: "iconbtn", title: "Excluir", onclick: async () => {
+          if (!await confirmSheet("Excluir produto", `Excluir ${p.nome}?`)) return;
+          try {
+            await api.del(`/produtos/${p.id}`);
+            toast("Excluído");
+            await renderList(root);
+          } catch (e) { mostrarErro(e, "excluir produto"); }
+        }, html: icon("trash") }) : null,
       ),
     ))),
   );

@@ -98,7 +98,7 @@ def _detalhe_do_ativo(a, termo: str) -> str:
     return " · ".join(x for x in campos if x)
 
 
-def buscar(db: Session, termo: str, planta_id: int | None = None) -> Resultado:
+def buscar(db: Session, termo: str, planta_id: int | None = None, *, permissoes: dict | None = None) -> Resultado:
     """Procura o termo nas entidades visíveis.
 
     `planta_id` restringe aos ativos da planta do usuário. `None` = todas
@@ -114,6 +114,9 @@ def buscar(db: Session, termo: str, planta_id: int | None = None) -> Resultado:
     q = db.query(Ativo).filter(Ativo.deleted_at.is_(None))
     if planta_id is not None:
         q = q.filter(Ativo.planta_id == planta_id)
+    if permissoes is not None:
+        inventarios = permissoes["inventarios"]
+        q = q.filter(Ativo.dominio.in_(inventarios if "ativos" in permissoes["modulos"] else []))
     ativos = (
         q.outerjoin(AtivoTI, AtivoTI.ativo_id == Ativo.id)
         .outerjoin(AtivoImpressora, AtivoImpressora.ativo_id == Ativo.id)
@@ -153,9 +156,11 @@ def buscar(db: Session, termo: str, planta_id: int | None = None) -> Resultado:
 
     # --- Produtos ---------------------------------------------------------
     # `sku` é o código do produto; `nome` é o que se digita no dia a dia.
+    estoque = db.query(Produto)
+    if permissoes is not None:
+        estoque = estoque.filter(Produto.dominio.in_(inventarios if "produtos" in permissoes["modulos"] else []))
     produtos = (
-        db.query(Produto)
-        .filter(
+        estoque.filter(
             Produto.deleted_at.is_(None),
             or_(_contem(Produto.nome, limpo), _contem(Produto.sku, limpo)),
         )
@@ -182,9 +187,11 @@ def buscar(db: Session, termo: str, planta_id: int | None = None) -> Resultado:
     # permissão e **sem deixar rastro na auditoria**.
     #
     # Busca-se o nome do produto e o fabricante — que é o que a pessoa sabe.
+    catalogo = db.query(Software)
+    if permissoes is not None and "software" not in permissoes["modulos"]:
+        catalogo = catalogo.filter(False)
     softwares = (
-        db.query(Software)
-        .filter(
+        catalogo.filter(
             Software.deleted_at.is_(None),
             or_(
                 _contem(Software.nome, limpo),

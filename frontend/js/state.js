@@ -215,9 +215,7 @@ export const state = {
     const base = this.user?.permissoes_efetivas || { inventarios: ["ti", "impressora"], modulos: [], pode_escrever: false, pode_excluir: false };
     const escopo = this.escopoAcesso;
     if (!escopo) return base;
-    return { ...base, modulos: escopo.modulos, ...(this.acessoDelegado
-      ? { pode_escrever: escopo.editar_ativos, pode_excluir: false, permissoes_extra: [], pode_acoes_agente: false }
-      : {}) };
+    return { ...base, ...escopo };
   },
 
   get plantasAcesso() { return this._plantasAcesso || []; },
@@ -271,7 +269,7 @@ export const state = {
   inventariosPermitidos() {
     if (this.isAdmin) return ["ti", "impressora"];
     const inv = this.perms.inventarios || [];
-    return inv.length ? inv : ["ti", "impressora"];
+    return inv.length || this.escopoAcesso ? inv : ["ti", "impressora"];
   },
 
   podeModulo(modulo) {
@@ -298,7 +296,7 @@ export const state = {
    */
   podeExtra(permissao) {
     if (this.isAdmin) return true;
-    const efetivas = this.user?.permissoes_efetivas || this.user?.permissoes || {};
+    const efetivas = this.perms;
     const extras = efetivas.permissoes_extra || [];
     return Array.isArray(extras) && extras.includes(permissao);
   },

@@ -9,7 +9,7 @@ from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import httpx
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -24,15 +24,28 @@ from app.models.chat_ia import ChatInventarioMensagem as MensagemChat
 from app.models.core import Usuario
 from app.services.conhecimento_ia import ConsultaTelas, orientar
 from app.services.dados_ia import (
-    ConsultaConsumiveis, ConsultaFicha, ConsultaIndicadores, consultar_consumiveis,
-    consultar_ficha, consultar_indicador, informacoes,
+    ConsultaConsumiveis,
+    ConsultaFicha,
+    ConsultaIndicadores,
+    consultar_consumiveis,
+    consultar_ficha,
+    consultar_indicador,
+    informacoes,
 )
+from app.services.grupos_acesso import aplicar_requisicao, chat_permitido
+from app.services.ia_externa import DestinoExterno, destino_externo
 from app.services.inventario_ia import (
-    ATRIBUTOS_TI, ConsultaInventario, FUSO_INVENTARIO, aplicar_referencias_de_escopo, contagem_explicita_departamento,
-    detalhar_consulta, executar_consulta, referencias_de_escopo, resposta_ficha,
+    ATRIBUTOS_TI,
+    FUSO_INVENTARIO,
+    ConsultaInventario,
+    aplicar_referencias_de_escopo,
+    contagem_explicita_departamento,
+    detalhar_consulta,
+    executar_consulta,
+    referencias_de_escopo,
+    resposta_ficha,
 )
 from app.services.ollama import ConfigOllama, DestinoOllama, config_efetiva, destino_ollama
-from app.services.ia_externa import DestinoExterno, destino_externo
 from app.services.retencao_chat import limite_historico
 
 router = APIRouter(prefix="/ia", tags=["ia"])
@@ -181,14 +194,14 @@ def _config_chat(
     user: Usuario = Depends(get_current_user), db: Session = Depends(get_db),
 ) -> ConfigOllama:
     config = config_efetiva(db)
-    _exigir_chat(user.chat_ia_ativo, config)
+    _exigir_chat(chat_permitido(user), config)
     return config
 
 
 @router.get("/disponibilidade")
 def disponibilidade(resposta: Response, user: Usuario = Depends(get_current_user), db: Session = Depends(get_db)) -> dict:
     resposta.headers["Cache-Control"] = "no-store"
-    return {"disponivel": bool(user.chat_ia_ativo and config_efetiva(db).chat_ativo)}
+    return {"disponivel": bool(chat_permitido(user) and config_efetiva(db).chat_ativo)}
 
 
 def _historico(db: Session, usuario_id: int, planta_id: int | None, dominios: tuple[str, ...], dias: int | None):
@@ -263,6 +276,7 @@ def ler_conversa(
 @router.post("/chat")
 def chat(
     entrada: EntradaChat,
+    request: Request,
     user: Usuario = Depends(get_current_user),
     config: ConfigOllama = Depends(_config_chat),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
@@ -291,10 +305,15 @@ def chat(
     destino = externo or destino_ollama(config.url, rede_local=config.origem == "administracao")
     modelo = externo.modelo if externo else config.modelo
     dados = _responder(db, destino, modelo, entrada.pergunta, historico, planta_id, dominios, user, modulos)
-    permitido = db.scalar(select(Usuario.chat_ia_ativo).where(
+    atual = db.scalar(select(Usuario).where(
         Usuario.id == usuario_id, Usuario.ativo.is_(True), Usuario.deleted_at.is_(None),
-    ))
-    _exigir_chat(permitido, config_efetiva(db))
+    ).execution_options(populate_existing=True))
+    if atual is not None:
+        atual.__dict__.pop("_permissoes_acesso", None)
+        aplicar_requisicao(db, atual, request)
+    _exigir_chat(atual is not None and chat_permitido(atual), config_efetiva(db))
+    if _dominios(atual) != dominios or _modulos(atual) != modulos:
+        raise HTTPException(403, "As permissões da conta mudaram durante a consulta.")
     for item in dados["resultados"]:
         if "consulta" in item and item["operacao"] != "listar" and (item.get("correspondentes", item.get("total", 0)) > 0):
             lista = detalhar_consulta(ConsultaInventario.model_validate(item["consulta"]))

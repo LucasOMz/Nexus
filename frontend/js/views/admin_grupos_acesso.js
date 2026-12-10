@@ -2,10 +2,17 @@ import { api } from "../api.js";
 import { el, dialog, mostrarErro, skeleton, toast } from "../ui.js";
 
 const ROTA = "/acessos";
-const modulos = { ativos: "Ativos", painel_gestor: "Painel do gestor" };
-const rotulos = { ler: "Consultar", editar: "Editar" };
-const vazio = () => el("p", { class: "muted" }, "Nenhuma permissão efetiva nestes módulos.");
 const enviarAcesso = (metodo, rota, body) => api.request(metodo, rota, { body, enfileirar: false });
+const carregarCatalogo = async () => {
+  const dados = await api.get(ROTA + "/catalogo");
+  return { ...dados, porChave: new Map(dados.regras.map(r => [r.chave, r])) };
+};
+const opcoesPlanta = plantas => [["", "Planta principal do usuário"], ...plantas.map(p => [p.id, p.nome])];
+const rotuloRegra = (catalogo, regra) => {
+  const modulo = catalogo.porChave.get(regra.modulo);
+  const acao = modulo?.acoes.find(a => a.chave === regra.acao);
+  return `${modulo?.rotulo || regra.modulo} · ${acao?.rotulo || regra.acao}`;
+};
 
 function selecionar(itens, valor, rotulo) {
   const campo = el("select", { "aria-label": rotulo },
@@ -14,22 +21,39 @@ function selecionar(itens, valor, rotulo) {
   return campo;
 }
 
-function editorRegras(plantas, valores, individual) {
+function editorRegras(plantas, valores, catalogo, usuario = null) {
   const lista = el("div", { class: "acesso-regras" });
   const linhas = new Set();
+  function modulosDaPlanta(planta) {
+    return usuario && planta && Number(planta) !== usuario.planta_id
+      ? catalogo.regras.filter(m => catalogo.delegaveis.includes(m.chave)) : catalogo.regras;
+  }
   function adicionar(dados = {}) {
-    const planta = selecionar(plantas.map(p => [p.id, p.nome]), dados.planta_id, "Planta");
-    const modulo = selecionar(Object.entries(modulos), dados.modulo, "Módulo");
-    const acao = selecionar(Object.entries(rotulos), dados.acao, "Ação");
-    const efeito = individual ? selecionar([["herdar", "Herdar"], ["permitir", "Permitir"], ["bloquear", "Bloquear"]],
-      dados.efeito, "Ajuste individual") : null;
-    function ajustarAcoes() {
-      const opcao = acao.querySelector('[value="editar"]');
-      opcao.disabled = modulo.value !== "ativos";
-      if (opcao.disabled && acao.value === "editar") acao.value = "ler";
+    const planta = selecionar(opcoesPlanta(plantas), dados.planta_id, "Planta");
+    const modulo = el("select", { "aria-label": "Tipo de acesso" });
+    const acao = el("select", { "aria-label": "Permissão" });
+    const efeitos = [["permitir", "Permitir"], ["bloquear", "Bloquear"]];
+    if (usuario) efeitos.unshift(["herdar", "Herdar"]);
+    const efeito = selecionar(efeitos, dados.efeito, usuario ? "Ajuste individual" : "Efeito da regra");
+    function preencher(campo, opcoes, valor) {
+      campo.replaceChildren(...opcoes.map(o => el("option", { value: o.chave }, o.rotulo)));
+      if (opcoes.some(o => o.chave === valor)) campo.value = valor;
     }
-    modulo.addEventListener("change", ajustarAcoes);
-    ajustarAcoes();
+    function ajustarAcoes(valor = acao.value) {
+      preencher(acao, catalogo.porChave.get(modulo.value)?.acoes || [], valor);
+    }
+    function ajustarModulos(valor = modulo.value, acaoAnterior = acao.value, preservar = false) {
+      const disponiveis = modulosDaPlanta(planta.value);
+      // Preserva regras salvas se a planta principal da conta for trocada.
+      const anterior = catalogo.porChave.get(valor);
+      const opcoes = preservar && anterior && !disponiveis.includes(anterior)
+        ? [...disponiveis, { ...anterior, rotulo: anterior.rotulo + " (planta principal)" }] : disponiveis;
+      preencher(modulo, opcoes, valor);
+      ajustarAcoes(acaoAnterior);
+    }
+    modulo.addEventListener("change", () => ajustarAcoes());
+    planta.addEventListener("change", () => ajustarModulos());
+    ajustarModulos(dados.modulo, dados.acao, true);
     const item = { planta, modulo, acao, efeito };
     const linha = el("div", { class: "row acesso-regra" }, planta, modulo, acao, efeito,
       el("button", { class: "btn text", type: "button", onclick: () => { linhas.delete(item); linha.remove(); } }, "Remover"));
@@ -37,28 +61,50 @@ function editorRegras(plantas, valores, individual) {
     lista.append(linha);
   }
   for (const regra of valores) adicionar(regra);
-  const adicionarRegra = el("button", { class: "btn outline", type: "button", disabled: !plantas.length,
-    onclick: () => adicionar() }, individual ? "Adicionar ajuste" : "Adicionar regra");
+  const adicionarRegra = el("button", { class: "btn outline", type: "button",
+    onclick: () => adicionar() }, usuario ? "Adicionar ajuste" : "Adicionar regra");
   return {
-    elemento: el("div", {}, lista, adicionarRegra),
+    elemento: el("div", {}, lista, adicionarRegra, !usuario ? adicionarEmLote() : null),
     ler: () => [...linhas].map(({ planta, modulo, acao, efeito }) => ({
-      planta_id: Number(planta.value), modulo: modulo.value, acao: acao.value,
-      ...(efeito ? { efeito: efeito.value } : {}),
+      planta_id: planta.value ? Number(planta.value) : null, modulo: modulo.value, acao: acao.value,
+      efeito: efeito.value,
     })),
   };
+
+  function adicionarEmLote() {
+    const planta = selecionar(opcoesPlanta(plantas), "", "Planta das regras em lote");
+    const efeito = selecionar([["permitir", "Permitir"], ["bloquear", "Bloquear"]], "permitir", "Efeito das regras em lote");
+    const escolhas = catalogo.regras.flatMap(m => m.acoes.map(a => ({ modulo: m.chave, acao: a.chave,
+      rotulo: a.chave === "ler" ? m.rotulo : (m.chave === "ativos" ? `${a.rotulo} de ativos` : a.rotulo),
+      caixa: el("input", { type: "checkbox" }) })));
+    const painel = el("details", { class: "acesso-lote" }, el("summary", {}, "Adicionar várias permissões"),
+      el("div", { class: "row" }, planta, efeito),
+      el("div", { class: "perm-grid" }, ...escolhas.map(e => el("label", { class: "acesso-check row" }, e.caixa, e.rotulo))),
+      el("button", { type: "button", class: "btn outline", onclick: () => {
+        for (const e of escolhas.filter(e => e.caixa.checked)) {
+          const jaExiste = [...linhas].some(r => r.planta.value === planta.value &&
+            r.modulo.value === e.modulo && r.acao.value === e.acao);
+          if (!jaExiste) adicionar({ planta_id: planta.value, modulo: e.modulo, acao: e.acao, efeito: efeito.value });
+          e.caixa.checked = false;
+        }
+        painel.open = false;
+      } }, "Adicionar seleção"));
+    return painel;
+  }
 }
 
-function mudancas(alteracoes) {
+function mudancas(alteracoes, catalogo) {
   return alteracoes.length ? el("ul", {}, ...alteracoes.map(a => el("li", {},
-    a.planta + " · " + modulos[a.modulo] + " · " + rotulos[a.acao] + " · " + (a.permitido ? "Liberado" : "Retirado"))))
+    a.planta + " · " + rotuloRegra(catalogo, a) + " · " + (a.permitido ? "Liberado" : "Retirado"))))
     : el("p", { class: "muted" }, "Nenhuma alteração no acesso efetivo.");
 }
 
-function efetivo(plantas) {
+function efetivo(plantas, catalogo) {
   return plantas.length ? el("div", {}, ...plantas.map(p => el("div", { class: "card acesso-efetivo" },
     el("strong", {}, p.nome), el("ul", {}, ...p.acoes.map(a => el("li", {},
-      modulos[a.modulo] + " · " + rotulos[a.acao] + " · " + (a.permitido ? "Permitido" : "Bloqueado")
-      + (a.origens.length ? " · " + a.origens.join(", ") : ""))))))) : vazio();
+      rotuloRegra(catalogo, a) + " · " + (a.permitido ? "Permitido" : "Bloqueado")
+      + (a.origens.length ? " · " + a.origens.join(", ") : "")))))))
+    : el("p", { class: "muted" }, "Nenhuma permissão efetiva.");
 }
 
 function revisar(titulo, conteudo, salvar, aoSalvar, recarregar) {
@@ -78,14 +124,14 @@ function revisar(titulo, conteudo, salvar, aoSalvar, recarregar) {
 
 export async function renderGruposAcesso(root) {
   root.replaceChildren(skeleton(3));
-  let grupos, plantas;
-  try { [grupos, plantas] = await Promise.all([api.get(ROTA + "/grupos"), api.get("/plantas/opcoes")]); }
+  let grupos, plantas, catalogo;
+  try { [grupos, plantas, catalogo] = await Promise.all([api.get(ROTA + "/grupos"), api.get("/plantas/opcoes"), carregarCatalogo()]); }
   catch (e) { root.replaceChildren(el("p", { class: "text-error" }, e.message)); return; }
   if (!root.isConnected) return;
   root.replaceChildren(
     el("div", { class: "row between" }, el("h2", { class: "section-title" }, "Grupos de acesso"),
       el("button", { type: "button", class: "btn filled", onclick: () => abrirGrupo() }, "Novo grupo")),
-    el("p", { class: "muted" }, "Use regras por planta para Ativos e Painel do gestor. Para editar dados básicos de ativos, inclua também a ação Consultar na mesma planta."),
+    el("p", { class: "muted" }, "Use a planta principal para configurar módulos, inventários e ações da conta. Em outras plantas, a delegação cobre Ativos e Painel do gestor."),
     ...grupos.map(g => el("article", { class: "card row between" },
       el("div", {}, el("strong", {}, g.nome), g.descricao ? el("p", { class: "muted" }, g.descricao) : null,
         el("small", {}, g.regras.length + " regra(s)")),
@@ -107,7 +153,7 @@ export async function renderGruposAcesso(root) {
   function impactos(resposta) {
     return resposta.usuarios.length ? el("div", {},
       ...resposta.usuarios.map(u => el("div", { class: "card acesso-efetivo" },
-        el("strong", {}, u.nome), mudancas(u.alteracoes))))
+        el("strong", {}, u.nome), mudancas(u.alteracoes, catalogo))))
       : el("p", { class: "muted" }, "Nenhum usuário vinculado a este grupo.");
   }
 
@@ -116,7 +162,7 @@ export async function renderGruposAcesso(root) {
     const nome = el("input", { id: "acesso-grupo-nome", required: true, maxlength: 120,
       value: duplicar ? ("Cópia de " + grupo.nome).slice(0, 120) : grupo?.nome || "" });
     const descricao = el("textarea", { id: "acesso-grupo-descricao", rows: 2, maxlength: 500 }, grupo?.descricao || "");
-    const regras = editorRegras(plantas, (grupo?.regras || []).flatMap(r => r.acoes.map(acao => ({ ...r, acao }))), false);
+    const regras = editorRegras(plantas, (grupo?.regras || []).flatMap(r => r.acoes.map(acao => ({ ...r, acao }))), catalogo);
     const enviar = el("button", { type: "submit", class: "btn filled" }, editar ? "Revisar impacto" : "Criar grupo");
     const form = el("form", {},
       el("div", { class: "field" }, el("label", { for: nome.id }, "Nome"), nome),
@@ -127,7 +173,7 @@ export async function renderGruposAcesso(root) {
     form.addEventListener("submit", async ev => {
       ev.preventDefault();
       const dados = { nome: nome.value, descricao: descricao.value, regras: regras.ler().map(r => ({
-        planta_id: r.planta_id, modulo: r.modulo, acoes: [r.acao],
+        planta_id: r.planta_id, modulo: r.modulo, acoes: [r.acao], efeito: r.efeito,
       })) };
       enviar.disabled = true;
       try {
@@ -151,18 +197,20 @@ export async function renderGruposAcesso(root) {
 export async function abrirAcessoUsuario(usuario) {
   const rota = ROTA + "/usuarios/" + usuario.id;
   try {
-    const [grupos, plantas, acesso] = await Promise.all([
-      api.get(ROTA + "/grupos"), api.get("/plantas/opcoes"), api.get(rota),
+    const [grupos, plantas, acesso, catalogo] = await Promise.all([
+      api.get(ROTA + "/grupos"), api.get("/plantas/opcoes"), api.get(rota), carregarCatalogo(),
     ]);
-    const editor = editorRegras(plantas, acesso.ajustes, true);
+    const editor = editorRegras(plantas, acesso.ajustes, catalogo, usuario);
     const escolhas = grupos.map(g => ({ g, caixa: el("input", { type: "checkbox", checked: acesso.grupos.includes(g.id) }) }));
     const gruposLista = el("div", { class: "acesso-grupos-lista" },
       ...escolhas.map(({ g, caixa }) => el("label", { class: "row acesso-check" }, caixa, g.nome)));
     const corpo = el("div", {},
       el("h3", {}, "Grupos de acesso"),
       escolhas.length ? gruposLista : el("p", { class: "muted" }, "Cadastre grupos na seção Grupos de acesso."),
-      el("details", {}, el("summary", {}, "Ajustes individuais"), editor.elemento),
-      el("details", {}, el("summary", {}, "Acesso efetivo atual"), efetivo(acesso.efetivo)),
+      escolhas.length ? el("p", { class: "muted" }, "Se dois grupos discordarem, o bloqueio prevalece. Use um ajuste individual para abrir uma exceção.") : null,
+      el("details", {}, el("summary", {}, "Ajustes individuais"),
+        el("p", { class: "muted" }, "Herdar mantém as regras dos grupos e do perfil. Permitir e Bloquear prevalecem para esta conta."), editor.elemento),
+      el("details", {}, el("summary", {}, "Acesso efetivo atual"), efetivo(acesso.efetivo, catalogo)),
     );
     const janela = dialog({ title: "Acesso de " + usuario.nome, wide: true, body: corpo,
       actions: [{ label: "Fechar" }, { label: "Revisar impacto", variant: "filled", onClick: async () => {
@@ -170,8 +218,8 @@ export async function abrirAcessoUsuario(usuario) {
         try {
           const previa = await enviarAcesso("POST", rota + "/previa", proposta);
           revisar("Revisar acesso de " + usuario.nome,
-            el("div", {}, mudancas(previa.alteracoes),
-              el("details", {}, el("summary", {}, "Acesso efetivo após salvar"), efetivo(previa.efetivo))),
+            el("div", {}, mudancas(previa.alteracoes, catalogo),
+              el("details", {}, el("summary", {}, "Acesso efetivo após salvar"), efetivo(previa.efetivo, catalogo))),
             () => enviarAcesso("PUT", rota, proposta), () => { janela.close(); toast("Acesso atualizado"); });
         } catch (e) { mostrarErro(e, "prever permissões"); }
       } }] });
