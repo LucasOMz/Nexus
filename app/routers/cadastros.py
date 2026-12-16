@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, require_admin, require_escrita, require_exclusao
 from app.core.permissoes import eh_conta_root, email_da_conta_root
-from app.core.planta import planta_ativa
+from app.core.planta import aplicar_filtro, planta_ativa, planta_ativa_obrigatoria
 from app.core.primeiro_acesso import limpar_mfa
 from app.core.security import hash_password
 from app.database import get_db
@@ -41,6 +41,17 @@ router = APIRouter(tags=["cadastros"])
 # Escrita/exclusão de cadastros exigem o módulo "cadastros" + a permissão.
 cad_write = require_escrita("cadastros")
 cad_delete = require_exclusao("cadastros")
+
+
+def _no_escopo(db: Session, modelo, obj_id: int, planta_id: int | None):
+    """Cadastro pelo id, só se for da planta ativa (None = visão consolidada).
+
+    Editar ou excluir pelo id sem este filtro deixava um usuário da planta A
+    alterar o departamento da planta B. Fora do escopo responde como
+    inexistente, para não confirmar que o id existe em outra unidade.
+    """
+    consulta = db.query(modelo).filter(modelo.id == obj_id, modelo.deleted_at.is_(None))
+    return aplicar_filtro(consulta, modelo, planta_id).first()
 
 
 def _ip(request: Request) -> str:
@@ -85,10 +96,11 @@ def create_departamento(
 
 @router.put("/departamentos/{dep_id}", response_model=DepartamentoOut)
 def update_departamento(
-    dep_id: int, body: DepartamentoCreate, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_write)
+    dep_id: int, body: DepartamentoCreate, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_write),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    obj = db.get(Departamento, dep_id)
-    if obj is None or obj.deleted_at is not None:
+    obj = _no_escopo(db, Departamento, dep_id, planta_id)
+    if obj is None:
         raise HTTPException(404, "Departamento não encontrado")
     for k, v in body.model_dump().items():
         setattr(obj, k, v)
@@ -100,10 +112,11 @@ def update_departamento(
 
 @router.delete("/departamentos/{dep_id}", status_code=204)
 def delete_departamento(
-    dep_id: int, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_delete)
+    dep_id: int, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_delete),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    obj = db.get(Departamento, dep_id)
-    if obj is None or obj.deleted_at is not None:
+    obj = _no_escopo(db, Departamento, dep_id, planta_id)
+    if obj is None:
         raise HTTPException(404, "Departamento não encontrado")
     obj.deleted_at = datetime.now(timezone.utc)
     audit(db, user, "delete", "departamento", obj.id, ip=_ip(request))
@@ -148,10 +161,11 @@ def create_localizacao(
 
 @router.put("/localizacoes/{loc_id}", response_model=LocalizacaoOut)
 def update_localizacao(
-    loc_id: int, body: LocalizacaoCreate, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_write)
+    loc_id: int, body: LocalizacaoCreate, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_write),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    obj = db.get(Localizacao, loc_id)
-    if obj is None or obj.deleted_at is not None:
+    obj = _no_escopo(db, Localizacao, loc_id, planta_id)
+    if obj is None:
         raise HTTPException(404, "Localização não encontrada")
     for k, v in body.model_dump().items():
         setattr(obj, k, v)
@@ -163,10 +177,11 @@ def update_localizacao(
 
 @router.delete("/localizacoes/{loc_id}", status_code=204)
 def delete_localizacao(
-    loc_id: int, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_delete)
+    loc_id: int, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_delete),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    obj = db.get(Localizacao, loc_id)
-    if obj is None or obj.deleted_at is not None:
+    obj = _no_escopo(db, Localizacao, loc_id, planta_id)
+    if obj is None:
         raise HTTPException(404, "Localização não encontrada")
     obj.deleted_at = datetime.now(timezone.utc)
     audit(db, user, "delete", "localizacao", obj.id, ip=_ip(request))
@@ -211,10 +226,11 @@ def create_fornecedor(
 
 @router.put("/fornecedores/{for_id}", response_model=FornecedorOut)
 def update_fornecedor(
-    for_id: int, body: FornecedorCreate, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_write)
+    for_id: int, body: FornecedorCreate, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_write),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    obj = db.get(Fornecedor, for_id)
-    if obj is None or obj.deleted_at is not None:
+    obj = _no_escopo(db, Fornecedor, for_id, planta_id)
+    if obj is None:
         raise HTTPException(404, "Fornecedor não encontrado")
     for k, v in body.model_dump().items():
         setattr(obj, k, v)
@@ -226,10 +242,11 @@ def update_fornecedor(
 
 @router.delete("/fornecedores/{for_id}", status_code=204)
 def delete_fornecedor(
-    for_id: int, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_delete)
+    for_id: int, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_delete),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    obj = db.get(Fornecedor, for_id)
-    if obj is None or obj.deleted_at is not None:
+    obj = _no_escopo(db, Fornecedor, for_id, planta_id)
+    if obj is None:
         raise HTTPException(404, "Fornecedor não encontrado")
     obj.deleted_at = datetime.now(timezone.utc)
     audit(db, user, "delete", "fornecedor", obj.id, ip=_ip(request))
@@ -274,10 +291,11 @@ def create_categoria(
 
 @router.put("/categorias/{cat_id}", response_model=CategoriaOut)
 def update_categoria(
-    cat_id: int, body: CategoriaCreate, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_write)
+    cat_id: int, body: CategoriaCreate, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_write),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    obj = db.get(Categoria, cat_id)
-    if obj is None or obj.deleted_at is not None:
+    obj = _no_escopo(db, Categoria, cat_id, planta_id)
+    if obj is None:
         raise HTTPException(404, "Categoria não encontrada")
     for k, v in body.model_dump().items():
         setattr(obj, k, v)
@@ -289,10 +307,11 @@ def update_categoria(
 
 @router.delete("/categorias/{cat_id}", status_code=204)
 def delete_categoria(
-    cat_id: int, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_delete)
+    cat_id: int, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_delete),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    obj = db.get(Categoria, cat_id)
-    if obj is None or obj.deleted_at is not None:
+    obj = _no_escopo(db, Categoria, cat_id, planta_id)
+    if obj is None:
         raise HTTPException(404, "Categoria não encontrada")
     obj.deleted_at = datetime.now(timezone.utc)
     audit(db, user, "delete", "categoria", obj.id, ip=_ip(request))

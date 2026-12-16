@@ -21,7 +21,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.deps import get_current_user, require_admin
+from app.core.deps import get_current_user, require_admin, require_module
+from app.core.planta import planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.agente import CodigoInstalacao, EquipamentoPendente, TokenAgente
 from app.models.core import Usuario
@@ -420,11 +421,29 @@ class HistoricoSaida(BaseModel):
     linha_de_base: bool = False
 
 
+def _exigir_ativo_visivel(db: Session, user: Usuario, ativo_id: int, planta_id: int | None) -> None:
+    """O ativo precisa estar na planta ativa e no inventário que o usuário vê.
+
+    As rotas abaixo são lidas pela ficha do ativo, então valem as mesmas
+    regras dela. Fora do escopo responde 404, sem confirmar que o id existe.
+    """
+    from app.core.permissoes import pode_inventario
+    from app.core.planta import aplicar_filtro
+    from app.models.core import Ativo
+
+    consulta = db.query(Ativo).filter(Ativo.id == ativo_id, Ativo.deleted_at.is_(None))
+    ativo = aplicar_filtro(consulta, Ativo, planta_id).first()
+    dominio = getattr(getattr(ativo, "dominio", None), "value", None)
+    if ativo is None or (dominio and not pode_inventario(user, dominio)):
+        raise HTTPException(404, "Ativo não encontrado")
+
+
 @router.get("/admin/agentes/historico/{ativo_id}", response_model=list[HistoricoSaida])
 def historico_do_ativo(
     ativo_id: int,
     db: Session = Depends(get_db),
-    user: Usuario = Depends(get_current_user),
+    user: Usuario = Depends(require_module("ativos")),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ) -> list[HistoricoSaida]:
     """Alterações de hardware detectadas para um ativo, da mais recente
     para a mais antiga.
@@ -433,8 +452,9 @@ def historico_do_ativo(
     tem mudanças, e mostrá-la como "alteração" confundiria — daí o
     `linha_de_base`.
     """
-    from app.models.agente import HistoricoInventario
+    from app.models.historico_inventario import HistoricoInventario
 
+    _exigir_ativo_visivel(db, user, ativo_id, planta_id)
     linhas = (
         db.query(HistoricoInventario)
         .filter(HistoricoInventario.ativo_id == ativo_id)
@@ -581,7 +601,8 @@ class UsuarioDoAtivoSaida(BaseModel):
 def usuarios_do_ativo(
     ativo_id: int,
     db: Session = Depends(get_db),
-    user: Usuario = Depends(get_current_user),
+    user: Usuario = Depends(require_module("ativos")),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ) -> list[UsuarioDoAtivoSaida]:
     """Quem já usou esta máquina, do mais recente para o mais antigo.
 
@@ -590,6 +611,7 @@ def usuarios_do_ativo(
     """
     from app.models.usuario_ativo import UsuarioDoAtivo
 
+    _exigir_ativo_visivel(db, user, ativo_id, planta_id)
     linhas = (
         db.query(UsuarioDoAtivo)
         .filter(UsuarioDoAtivo.ativo_id == ativo_id)

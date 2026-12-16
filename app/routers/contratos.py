@@ -17,7 +17,8 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, require_write
-from app.core.planta import aplicar_filtro, planta_ativa
+from app.core.permissoes import eh_admin
+from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.contrato import Contrato
 from app.models.core import Ativo, Usuario
@@ -39,12 +40,14 @@ def _ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
-def _carregar(db: Session, contrato_id: int) -> Contrato:
-    c = (
-        db.query(Contrato)
-        .filter(Contrato.id == contrato_id, Contrato.deleted_at.is_(None))
-        .first()
-    )
+def _carregar(db: Session, contrato_id: int, planta_id: int | None) -> Contrato:
+    """Busca o contrato respeitando a planta ativa (None = visão consolidada).
+
+    Contrato de outra planta responde 404, e não 403: confirmar que o id
+    existe já seria vazar informação de outra unidade.
+    """
+    q = db.query(Contrato).filter(Contrato.id == contrato_id, Contrato.deleted_at.is_(None))
+    c = aplicar_filtro(q, Contrato, planta_id).first()
     if c is None:
         raise HTTPException(404, "Contrato não encontrado.")
     return c
@@ -70,7 +73,7 @@ def _com_derivados(db: Session, c: Contrato) -> ContratoOut:
 def listar(
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
-    planta_id: int | None = Depends(planta_ativa),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
     apenas_abertos: bool = Query(default=False),
     busca: str | None = Query(default=None),
 ):
@@ -94,8 +97,9 @@ def detalhe(
     contrato_id: int,
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    return _com_derivados(db, _carregar(db, contrato_id))
+    return _com_derivados(db, _carregar(db, contrato_id, planta_id))
 
 
 @router.post("", response_model=ContratoOut, status_code=status.HTTP_201_CREATED)
@@ -105,6 +109,7 @@ def criar(
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
     _: Usuario = Depends(require_write),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Cadastra um contrato."""
     numero = body.numero.strip()
@@ -115,8 +120,10 @@ def criar(
     ):
         raise HTTPException(409, f"Já existe um contrato com o número '{numero}'.")
 
-    # Admin (planta None) escolhe a planta; usuário comum cria na dele.
-    planta_destino = body.planta_id if user.planta_id is None else user.planta_id
+    # Usuário comum cria sempre na planta ativa dele. O administrador na
+    # visão consolidada escolhe a planta no formulário; com uma planta
+    # selecionada no seletor, o contrato nasce nela.
+    planta_destino = body.planta_id if eh_admin(user) and planta_id is None else planta_id
 
     obj = Contrato(**body.model_dump(exclude={"planta_id"}), planta_id=planta_destino)
     db.add(obj)
@@ -136,8 +143,9 @@ def atualizar(
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
     _: Usuario = Depends(require_write),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    c = _carregar(db, contrato_id)
+    c = _carregar(db, contrato_id, planta_id)
 
     repetido = (
         db.query(Contrato)
@@ -168,6 +176,7 @@ def encerrar(
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
     _: Usuario = Depends(require_write),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Encerra o contrato (exclusão lógica).
 
@@ -175,7 +184,7 @@ def encerrar(
     encerrado — o histórico de onde cada equipamento veio não se apaga. Quem
     quiser tirá-los usa `DELETE /contratos/{id}/ativos`.
     """
-    c = _carregar(db, contrato_id)
+    c = _carregar(db, contrato_id, planta_id)
     c.deleted_at = datetime.now(timezone.utc)
     audit(db, user, "delete", "contrato", c.id, ip=_ip(request))
     db.commit()
@@ -192,19 +201,23 @@ def vincular_ativos(
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
     _: Usuario = Depends(require_write),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Coloca ativos no contrato.
 
     Marcar como `locado` é o padrão e o caso comum. Desmarcar serve para o
     contrato de compra em lote, em que os ativos são comprados.
     """
-    c = _carregar(db, contrato_id)
+    c = _carregar(db, contrato_id, planta_id)
 
-    ativos = (
-        db.query(Ativo)
-        .filter(Ativo.id.in_(body.ativo_ids), Ativo.deleted_at.is_(None))
-        .all()
-    )
+    # Só entram ativos da planta do contrato (e visíveis para quem opera).
+    # Sem isso, um contrato de uma unidade passava a ratear equipamentos de
+    # outra.
+    consulta = db.query(Ativo).filter(Ativo.id.in_(body.ativo_ids), Ativo.deleted_at.is_(None))
+    consulta = aplicar_filtro(consulta, Ativo, planta_id)
+    if c.planta_id is not None:
+        consulta = consulta.filter(Ativo.planta_id == c.planta_id)
+    ativos = consulta.all()
     faltando = set(body.ativo_ids) - {a.id for a in ativos}
     if faltando:
         raise HTTPException(404, f"Ativos não encontrados: {sorted(faltando)}")
@@ -234,6 +247,7 @@ def desvincular_ativos(
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
     _: Usuario = Depends(require_write),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Retira ativos do contrato.
 
@@ -242,7 +256,7 @@ def desvincular_ativos(
 
     O rateio dos que ficam **sobe**: a mensalidade do contrato não cai.
     """
-    c = _carregar(db, contrato_id)
+    c = _carregar(db, contrato_id, planta_id)
     ativos = (
         db.query(Ativo)
         .filter(Ativo.id.in_(ativo_ids), Ativo.contrato_id == c.id)
@@ -270,6 +284,7 @@ def exercer_compra(
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
     _: Usuario = Depends(require_write),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """**Exercer a opção de compra** de um ativo locado.
 
@@ -277,7 +292,7 @@ def exercer_compra(
     regras estão comentadas no corpo — cada uma existe por um motivo, e
     inverter qualquer delas produz número errado que ninguém percebe.
     """
-    c = _carregar(db, contrato_id)
+    c = _carregar(db, contrato_id, planta_id)
     a = (
         db.query(Ativo)
         .filter(Ativo.id == ativo_id, Ativo.contrato_id == c.id, Ativo.deleted_at.is_(None))

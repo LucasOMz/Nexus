@@ -28,6 +28,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, require_write
+from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import Ativo, Usuario
 from app.services import descarte_service as servico
@@ -99,13 +100,13 @@ def emitir(
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
     _: Usuario = Depends(require_write),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ) -> dict:
     """Monta e valida o certificado de descarte de um ativo."""
-    ativo = (
-        db.query(Ativo)
-        .filter(Ativo.id == body.ativo_id, Ativo.deleted_at.is_(None))
-        .first()
-    )
+    # Só ativos da planta ativa: o certificado é um documento com valor legal
+    # e não pode ser emitido para equipamento de outra unidade.
+    consulta = db.query(Ativo).filter(Ativo.id == body.ativo_id, Ativo.deleted_at.is_(None))
+    ativo = aplicar_filtro(consulta, Ativo, planta_id).first()
     if ativo is None:
         raise HTTPException(404, "Ativo não encontrado.")
 

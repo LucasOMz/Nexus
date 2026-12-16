@@ -12,8 +12,8 @@ from fastapi.responses import Response
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.deps import get_current_user
-from app.core.planta import aplicar_filtro, planta_ativa, planta_ativa_obrigatoria
+from app.core.deps import require_module
+from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.contrato import Contrato
 from app.models.core import Ativo, Departamento, Manutencao, Movimentacao, Produto, Usuario
@@ -22,6 +22,11 @@ from app.models.impressora import LeituraContador
 from app.services import financeiro
 
 router = APIRouter(prefix="/financeiro", tags=["financeiro"])
+
+# O painel é do módulo Financeiro. A exportação de contratos também é usada
+# pela tela de Contratos, então aceita qualquer um dos dois.
+_FINANCEIRO = require_module("financeiro")
+_CONTRATOS_CSV = require_module("financeiro", "contratos")
 
 
 # ---------------------------------------------------------------------------
@@ -145,8 +150,8 @@ def _paginado(itens: list, page: int, size: int) -> dict:
 def resumo(
     dominio: str | None = Query(default=None, pattern="^(ti|impressora)$"),
     db: Session = Depends(get_db),
-    _: Usuario = Depends(get_current_user),
-    planta_id: int | None = Depends(planta_ativa),
+    _: Usuario = Depends(_FINANCEIRO),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Números do parque: valor hoje, depreciação, TCO e garantias.
 
@@ -208,8 +213,8 @@ def depreciacao(
     page: int = Query(default=1, ge=1),
     size: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
-    _: Usuario = Depends(get_current_user),
-    planta_id: int | None = Depends(planta_ativa),
+    _: Usuario = Depends(_FINANCEIRO),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Valor atual de cada ativo, do mais depreciado para o menos."""
     itens = _montar(db, _ativos(db, planta_id, dominio))
@@ -229,8 +234,8 @@ def garantias(
     dias: int = Query(default=90, ge=1, le=730,
                       description="Janela de atenção, em dias"),
     db: Session = Depends(get_db),
-    _: Usuario = Depends(get_current_user),
-    planta_id: int | None = Depends(planta_ativa),
+    _: Usuario = Depends(_FINANCEIRO),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Garantias vencendo — o que evita pagar reparo que estava coberto."""
     itens = _montar(db, _ativos(db, planta_id))
@@ -258,8 +263,8 @@ def tco(
     page: int = Query(default=1, ge=1),
     size: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
-    _: Usuario = Depends(get_current_user),
-    planta_id: int | None = Depends(planta_ativa),
+    _: Usuario = Depends(_FINANCEIRO),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Custo total de propriedade por ativo — do mais caro para o mais barato."""
     itens = _montar(db, _ativos(db, planta_id, dominio))
@@ -283,8 +288,8 @@ def tco(
 def rateio(
     dominio: str | None = Query(default=None, pattern="^(ti|impressora)$"),
     db: Session = Depends(get_db),
-    _: Usuario = Depends(get_current_user),
-    planta_id: int | None = Depends(planta_ativa),
+    _: Usuario = Depends(_FINANCEIRO),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Quanto cada centro de custo consome — para cobrar do departamento certo."""
     itens = _montar(db, _ativos(db, planta_id, dominio))
@@ -296,8 +301,8 @@ def custo_por_pagina(
     page: int = Query(default=1, ge=1),
     size: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
-    _: Usuario = Depends(get_current_user),
-    planta_id: int | None = Depends(planta_ativa),
+    _: Usuario = Depends(_FINANCEIRO),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Custo por página das impressoras — o diferencial do sistema.
 
@@ -367,7 +372,7 @@ def custo_por_pagina(
 @router.get("/contratos.csv", response_class=Response)
 def contratos_csv(
     db: Session = Depends(get_db),
-    user: Usuario = Depends(get_current_user),
+    user: Usuario = Depends(_CONTRATOS_CSV),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Custo mensal por contrato, em CSV.

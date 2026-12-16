@@ -322,17 +322,17 @@ app.include_router(contagens.router, prefix=API)
 app.include_router(relatorios.router, prefix=API, dependencies=[Depends(require_module("relatorios"))])
 app.include_router(graficos.router, prefix=API)
 app.include_router(admin.router, prefix=API)
-app.include_router(emprestimos.router, prefix=API)
+app.include_router(emprestimos.router, prefix=API, dependencies=[Depends(require_module("emprestimos"))])
 app.include_router(etiquetas.router, prefix=API)
 app.include_router(mfa.router, prefix=API)
 app.include_router(monitor_impressoras.router, prefix=API)
 app.include_router(checklist.router, prefix=API)
-app.include_router(financeiro.router, prefix=API)
+app.include_router(financeiro.router, prefix=API)  # gate por rota no próprio router
 app.include_router(backups.router, prefix=API)
 app.include_router(config_sistema.router, prefix=API)
 app.include_router(auditoria.router, prefix=API)
 app.include_router(plantas.router, prefix=API)
-app.include_router(calendario.router, prefix=API)
+app.include_router(calendario.router, prefix=API, dependencies=[Depends(require_module("calendario"))])
 app.include_router(notificacoes.router, prefix=API)
 app.include_router(notificacoes_admin.router, prefix=API)
 app.include_router(manutencao_admin.router, prefix=API)
@@ -343,15 +343,17 @@ app.include_router(mapa.router, prefix=API)
 app.include_router(reportes.router, prefix=API)
 app.include_router(banco.router, prefix=API)
 app.include_router(busca.router, prefix=API)
-app.include_router(contratos.router, prefix=API)
+app.include_router(contratos.router, prefix=API, dependencies=[Depends(require_module("contratos"))])
 app.include_router(lgpd.router, prefix=API)
-app.include_router(descarte.router, prefix=API)
+app.include_router(descarte.router, prefix=API, dependencies=[Depends(require_module("descarte"))])
 # **Antes** do router de software: /softwares/{software_id} casa com
 # qualquer segmento, inclusive com /softwares/instalados. O FastAPI resolve
 # na ordem de registro, entao a rota mais especifica precisa vir primeiro.
 app.include_router(software_instalado.router, prefix=API)
 app.include_router(software.router, prefix=API)
-app.include_router(transferencias.router, prefix=API)
+# Transferências são a tela de Movimentações no frontend (mesma chave em
+# `grupos_acesso._PREFIXOS`).
+app.include_router(transferencias.router, prefix=API, dependencies=[Depends(require_module("movimentacoes"))])
 
 
 # ---------------------------------------------------------------------------
