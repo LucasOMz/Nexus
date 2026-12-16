@@ -101,7 +101,9 @@
          Binario + servico
          ============================================================ -->
     <DirectoryRef Id="AgenteFolder">
-      <Component Id="CompAgente" Guid="B7E4C1A2-9F3D-4E68-8A21-5C7D0F3B9E14">
+      <!-- Nova identidade de componente para migrar o binário legado 1.0.10
+           para 1.0.0 sem o bloqueio de versão do arquivo-chave pelo MSI. -->
+      <Component Id="CompAgente" Guid="$(var.AgenteComponentGuid)">
 
         <File Id="ArquivoAgente"
               Source="$(var.AgenteExe)"
