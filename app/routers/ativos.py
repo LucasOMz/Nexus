@@ -147,6 +147,82 @@ def _filtrar_busca_ativos(consulta, busca: str):
     )
 
 
+def _consulta_filtrada(
+    db: Session,
+    user: Usuario,
+    planta_id: int | None,
+    *,
+    dominio: Dominio | None,
+    categoria_id: int | None,
+    departamento_id: int | None,
+    localizacao_id: int | None,
+    forma_aquisicao: FormaAquisicao | None,
+    contrato_id: int | None,
+    search: str | None,
+):
+    """Ativos visíveis ao usuário com os filtros da lista, menos o de status.
+
+    A lista e a contagem por status partem daqui: o número de cada aba precisa
+    bater com o que a lista mostra ao clicar nela.
+    """
+    # Respeita os inventários que o usuário pode acessar.
+    if dominio is not None and not pode_inventario(user, dominio.value):
+        raise HTTPException(403, "Sem acesso a este inventário")
+    if dominio is None:
+        permitidos = permissoes_efetivas(user).get("inventarios") or []
+        q = db.query(Ativo).filter(Ativo.deleted_at.is_(None), Ativo.dominio.in_(permitidos))
+    else:
+        q = db.query(Ativo).filter(Ativo.deleted_at.is_(None), Ativo.dominio == dominio)
+    # Isolamento por planta: usuário comum só vê a planta dele.
+    q = aplicar_filtro(q, Ativo, planta_id)
+    if categoria_id is not None:
+        q = q.filter(Ativo.categoria_id == categoria_id)
+    if departamento_id is not None:
+        q = q.filter(Ativo.departamento_id == departamento_id)
+    if localizacao_id is not None:
+        q = q.filter(Ativo.localizacao_id == localizacao_id)
+    if forma_aquisicao is not None:
+        q = q.filter(Ativo.forma_aquisicao == forma_aquisicao)
+    if contrato_id is not None:
+        if _fora_da_planta_base(user):
+            raise HTTPException(403, "O filtro de contrato não está disponível no acesso delegado.")
+        q = q.filter(Ativo.contrato_id == contrato_id)
+    if search:
+        q = _filtrar_busca_ativos(q, search)
+    return q
+
+
+@router.get("/contagem")
+def contar_ativos(
+    dominio: Dominio | None = Query(default=None),
+    categoria_id: int | None = Query(default=None),
+    departamento_id: int | None = Query(default=None),
+    localizacao_id: int | None = Query(default=None),
+    forma_aquisicao: FormaAquisicao | None = Query(default=None),
+    contrato_id: int | None = Query(default=None),
+    search: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(get_current_user),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
+) -> dict:
+    """Quantos ativos há em cada status, com os mesmos filtros da lista.
+
+    Alimenta as abas da tela de Ativos ("Em uso 30", "Em estoque 14"...).
+    O filtro de status fica de fora de propósito: é ele que as abas escolhem.
+    """
+    q = _consulta_filtrada(
+        db, user, planta_id, dominio=dominio, categoria_id=categoria_id,
+        departamento_id=departamento_id, localizacao_id=localizacao_id,
+        forma_aquisicao=forma_aquisicao, contrato_id=contrato_id, search=search,
+    )
+    linhas = q.with_entities(Ativo.status, func.count(Ativo.id)).group_by(Ativo.status).all()
+    por_status = {s.value: 0 for s in StatusAtivo}
+    for status, quantidade in linhas:
+        chave = status.value if isinstance(status, StatusAtivo) else str(status)
+        por_status[chave] = quantidade
+    return {"total": sum(por_status.values()), "por_status": por_status}
+
+
 @router.get("", response_model=Page[AtivoOut])
 def list_ativos(
     dominio: Dominio | None = Query(default=None),
@@ -167,33 +243,13 @@ def list_ativos(
     user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    # Respeita os inventários que o usuário pode acessar.
-    if dominio is not None and not pode_inventario(user, dominio.value):
-        raise HTTPException(403, "Sem acesso a este inventário")
-    if dominio is None:
-        permitidos = permissoes_efetivas(user).get("inventarios") or []
-        q_base = db.query(Ativo).filter(Ativo.deleted_at.is_(None), Ativo.dominio.in_(permitidos))
-    else:
-        q_base = db.query(Ativo).filter(Ativo.deleted_at.is_(None), Ativo.dominio == dominio)
-    # Isolamento por planta: usuário comum só vê a planta dele.
-    q_base = aplicar_filtro(q_base, Ativo, planta_id)
-    q = q_base
+    q = _consulta_filtrada(
+        db, user, planta_id, dominio=dominio, categoria_id=categoria_id,
+        departamento_id=departamento_id, localizacao_id=localizacao_id,
+        forma_aquisicao=forma_aquisicao, contrato_id=contrato_id, search=search,
+    )
     if status is not None:
         q = q.filter(Ativo.status == status)
-    if categoria_id is not None:
-        q = q.filter(Ativo.categoria_id == categoria_id)
-    if departamento_id is not None:
-        q = q.filter(Ativo.departamento_id == departamento_id)
-    if localizacao_id is not None:
-        q = q.filter(Ativo.localizacao_id == localizacao_id)
-    if forma_aquisicao is not None:
-        q = q.filter(Ativo.forma_aquisicao == forma_aquisicao)
-    if contrato_id is not None:
-        if _fora_da_planta_base(user):
-            raise HTTPException(403, "O filtro de contrato não está disponível no acesso delegado.")
-        q = q.filter(Ativo.contrato_id == contrato_id)
-    if search:
-        q = _filtrar_busca_ativos(q, search)
     if sort and sort.lstrip("-") in _SORT_FIELDS:
         col = getattr(Ativo, sort.lstrip("-"))
         q = q.order_by(col.desc() if sort.startswith("-") else col.asc())

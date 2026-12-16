@@ -198,8 +198,10 @@ verificar("existe tela de erro legivel", fonteApp.includes("function mostrarTela
 //     O refresh redesenha só a lista; sem sincronizar a barra, o filtro
 //     funcionava mas o botão continuava marcado na opção anterior.
 verificar("existe atualizarToolbar", /function atualizarToolbar\(\)/.test(fonteAtivos));
-verificar("o seletor de status reflete o filtro atual",
-  /status\.value = filtroStatus/.test(fonteAtivos));
+verificar("a aba de status reflete o filtro atual",
+  /class: "ativos-aba" \+ \(filtroStatus === valor \? " ativa" : ""\)/.test(fonteAtivos));
+verificar("trocar a aba de status limpa a selecao e volta a pagina 1",
+  /filtroStatus = valor;\s*limparSelecao\(\);\s*page = 1;/.test(fonteAtivos));
 verificar("atualizarToolbar sincroniza os botoes de tamanho",
   /botoesTamanho\.forEach\(\(\[valor, botao\]\)[\s\S]{0,120}classList\.toggle\("selected"/.test(fonteAtivos));
 verificar("trocar filtros atualiza a lista e limpa selecao em lote",
