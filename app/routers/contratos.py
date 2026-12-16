@@ -17,7 +17,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, require_write
-from app.core.permissoes import eh_admin
+from app.core.permissoes import acessa_todas_as_plantas
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.contrato import Contrato
@@ -123,7 +123,7 @@ def criar(
     # Usuário comum cria sempre na planta ativa dele. O administrador na
     # visão consolidada escolhe a planta no formulário; com uma planta
     # selecionada no seletor, o contrato nasce nela.
-    planta_destino = body.planta_id if eh_admin(user) and planta_id is None else planta_id
+    planta_destino = body.planta_id if acessa_todas_as_plantas(user) and planta_id is None else planta_id
 
     obj = Contrato(**body.model_dump(exclude={"planta_id"}), planta_id=planta_destino)
     db.add(obj)

@@ -15,9 +15,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, require_admin
+from app.core.permissoes import acessa_todas_as_plantas
 from app.database import get_db
 from app.models.core import Ativo, Planta, PlantaLocalidade, QRZerado, Usuario
-from app.models.enums import PapelUsuario
 from app.services.audit_service import audit
 
 router = APIRouter(tags=["plantas"])
@@ -206,10 +206,10 @@ def opcoes(db: Session = Depends(get_db), _: Usuario = Depends(get_current_user)
 def minhas(db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)) -> list[PlantaOut]:
     """Plantas que o usuário pode escolher no seletor do topo.
 
-    Administrador recebe todas as ativas (e a tela ainda oferece "Todas").
-    Usuário comum recebe apenas a planta dele.
+    Administrador e conta com acesso a todas as plantas recebem todas as
+    ativas (e a tela ainda oferece "Todas"). Os demais recebem só a deles.
     """
-    if user.papel == PapelUsuario.ADMIN:
+    if acessa_todas_as_plantas(user):
         plantas = db.query(Planta).filter(Planta.ativa.is_(True)).order_by(Planta.nome).all()
         return [_serializar(db, p) for p in plantas]
 

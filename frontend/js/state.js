@@ -220,13 +220,19 @@ export const state = {
 
   get plantasAcesso() { return this._plantasAcesso || []; },
   get escopoAcesso() { return this.plantasAcesso.find(planta => planta.id === this.plantaAtiva); },
-  get acessoDelegado() { return !this.isAdmin && this.plantaAtiva !== this.plantaId; },
+  get acessoDelegado() { return !this.acessaTodasPlantas && this.plantaAtiva !== this.plantaId; },
   definirPlantasAcesso(plantas) {
     this._plantasAcesso = plantas;
     if (!plantas.some(planta => planta.id === this._plantaDelegada)) this._plantaDelegada = null;
   },
   get isAuthed() { return Boolean(this.access); },
   get isAdmin() { return this.user?.papel === "admin"; },
+  /**
+   * Administrador, ou conta cadastrada com "Acesso a TODAS as plantas"
+   * (planta vazia), em qualquer perfil. Escolhe a planta no seletor do topo
+   * ou consolida todas, mas continua com as permissões do próprio perfil.
+   */
+  get acessaTodasPlantas() { return this.isAdmin || (Boolean(this.user) && this.user.planta_id == null); },
   /**
    * Planta que a tela está mostrando agora.
    *
@@ -235,14 +241,14 @@ export const state = {
    * plantas concedidas pelo servidor.
    */
   get plantaAtiva() {
-    if (!this.isAdmin) return this._plantaDelegada ?? this.plantaId;
+    if (!this.acessaTodasPlantas) return this._plantaDelegada ?? this.plantaId;
     const escolhida = this._plantaAtiva;
     if (escolhida !== undefined) return escolhida || null;
     return this.user?.planta_id ?? null;
   },
 
   set plantaAtiva(valor) {
-    if (!this.isAdmin) {
+    if (!this.acessaTodasPlantas) {
       this._plantaDelegada = this.plantasAcesso.some(planta => planta.id === Number(valor)) ? Number(valor) : null;
       return;
     }

@@ -162,7 +162,9 @@ def aplicar_requisicao(db: Session, user: Usuario, request: Request) -> None:
     grupos, ajustes, gerenciado = carregar(db, user.id)
     bruto = (request.headers.get("X-Planta-Id") or "").strip()
     planta_id = int(bruto) if bruto.isascii() and bruto.isdigit() and len(bruto) <= 10 else user.planta_id
-    outra_planta = planta_id != user.planta_id
+    # Conta com acesso a todas as plantas (planta vazia) não está "fora da
+    # sua planta" em nenhuma: o cabeçalho é só a planta escolhida no seletor.
+    outra_planta = user.planta_id is not None and planta_id != user.planta_id
     if not grupos and not ajustes:
         if outra_planta and gerenciado:
             raise HTTPException(403, "Sem acesso delegado nesta planta.")

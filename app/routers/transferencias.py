@@ -20,6 +20,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user
+from app.core.permissoes import acessa_todas_as_plantas
 from app.core.planta import planta_ativa
 from app.database import get_db
 from app.models.core import Ativo, Planta, Transferencia, Usuario
@@ -97,8 +98,9 @@ def _carregar(db: Session, transferencia_id: int) -> Transferencia:
 
 
 def _pode_aprovar_destino(t: Transferencia, user: Usuario) -> bool:
-    """Quem recebe aprova: administrador ou quem pertence à planta de destino."""
-    if _papel(user) == "admin":
+    """Quem recebe aprova: quem tem acesso a todas as plantas ou pertence à
+    planta de destino."""
+    if acessa_todas_as_plantas(user):
         return True
     return user.planta_id == t.planta_destino_id
 
@@ -133,7 +135,10 @@ def pendentes_para_mim(
     if _papel(user) == "admin":
         # O administrador decide o que já passou pelo destino.
         itens = base.filter(Transferencia.status == "aguardando_admin").all()
-    elif user.planta_id is not None:
+    elif user.planta_id is None:
+        # Acesso a todas as plantas: recebe por qualquer uma delas.
+        itens = base.filter(Transferencia.status == "aguardando_destino").all()
+    else:
         itens = base.filter(
             Transferencia.status == "aguardando_destino",
             Transferencia.planta_destino_id == user.planta_id,
@@ -163,7 +168,7 @@ def listar(
         selectinload(Transferencia.recusado_por),
     )
 
-    if _papel(user) != "admin":
+    if not acessa_todas_as_plantas(user):
         if planta_id is None:
             return {"total": 0, "pendentes": 0, "itens": []}
         consulta = consulta.filter(
@@ -215,7 +220,7 @@ def solicitar(
     ativo = db.get(Ativo, ativo_id, populate_existing=True, with_for_update={"of": Ativo})
     if ativo is None or ativo.deleted_at is not None:
         raise HTTPException(404, "Ativo não encontrado")
-    if _papel(user) != "admin" and ativo.planta_id != user.planta_id:
+    if not acessa_todas_as_plantas(user) and ativo.planta_id != user.planta_id:
         raise HTTPException(403, "Este ativo não é da sua planta.")
 
     destino = db.get(Planta, planta_destino_id)

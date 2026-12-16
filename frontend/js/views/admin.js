@@ -128,7 +128,7 @@ function abrirUsuario(usuario, lookups) {
           <option value="">Acesso a TODAS as plantas</option>
           ${(lookups.plantas || []).map((p) => `<option value="${p.id}" ${u.planta_id === p.id ? "selected" : ""}>${esc(p.sigla)} — ${esc(p.nome)}</option>`).join("")}
         </select>
-        <span class="hint">Tudo o que este usuário cadastrar ficará nesta planta. Deixe em <b>TODAS</b> apenas para administradores.</span>
+        <span class="hint">Tudo o que este usuário cadastrar ficará nesta planta. Em <b>TODAS</b>, ele escolhe a planta no seletor do topo e vê todas, sempre com as permissões do perfil.</span>
       </div>
       <div class="field span-2"><label>${isEdit ? "Nova senha (deixe vazio para manter)" : "Senha (contas locais)"}</label>
         <input type="password" name="senha">
@@ -346,7 +346,7 @@ async function abaUsuarios(root) {
         el("div", {}, el("strong", {}, u.nome), el("div", { class: "list-sub" }, u.email),
           el("div", { class: "list-sub" }, `${(perms.modulos || []).length} módulos · ${perms.pode_escrever ? "pode editar" : "somente leitura"}${perms.pode_excluir ? " · pode excluir" : ""}`)))),
       el("td", {}, perfis[u.papel] || u.papel),
-      el("td", {}, planta?.nome || u.planta_sigla || (u.papel === "admin" ? "Todas as plantas" : "Sem planta")),
+      el("td", {}, planta?.nome || u.planta_sigla || "Todas as plantas"),
       el("td", {}, el("span", { class: `admin-acesso ${liberado ? "ok" : "bloqueado"}` }, liberado ? "Liberado" : "Bloqueado")),
       el("td", {}, el("div", { class: "row" },
         u.papel !== "admin" ? el("button", { class: "btn outline", type: "button", "aria-label": `Grupos de acesso de ${u.nome}`,

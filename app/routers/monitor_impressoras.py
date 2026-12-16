@@ -95,7 +95,9 @@ def ler_configuracao_coleta(
     politica = plantas.get(escopo, geral).model_dump()
     usuarios = db.query(Usuario).filter(Usuario.ativo.is_(True), Usuario.deleted_at.is_(None))
     if escopo:
-        usuarios = usuarios.filter((Usuario.planta_id == escopo) | (Usuario.papel == "admin"))
+        # Quem tem acesso a todas as plantas (planta vazia) também acompanha esta.
+        usuarios = usuarios.filter((Usuario.planta_id == escopo) | Usuario.planta_id.is_(None)
+                                   | (Usuario.papel == "admin"))
     return {"herdar": bool(escopo and escopo not in plantas),
             "politica": {**politica, "maximo_servidor": geral.maximo_servidor},
             "destinatarios": [{"id": u.id, "nome": u.nome} for u in usuarios.order_by(Usuario.nome)

@@ -58,6 +58,9 @@ _CAMPOS_DELEGADOS = {"patrimonio", "modelo", "marca", "observacoes"}
 
 
 def _fora_da_planta_base(user: Usuario) -> bool:
+    # Conta com acesso a todas as plantas não tem planta base para sair dela.
+    if user.planta_id is None:
+        return False
     return getattr(user, "_planta_acesso", user.planta_id) != user.planta_id
 
 

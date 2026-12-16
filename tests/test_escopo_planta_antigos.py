@@ -284,9 +284,9 @@ class TestMovimentacoes:
 
 
 class TestSemPlanta:
-    def test_usuario_sem_planta_e_barrado(self, client, db_session):
-        """Sem planta, `planta` seria `None` e o filtro não seria aplicado —
-        a pessoa veria TUDO, o oposto do desejado."""
+    def test_conta_com_acesso_a_todas_as_plantas_ve_o_consolidado(self, client, db_session):
+        """Planta vazia no cadastro é "Acesso a TODAS as plantas", em qualquer
+        perfil: a conta vê a visão consolidada em vez de ser barrada."""
         from app.core.security import create_access_token, hash_password
         from app.models.core import Usuario
 
@@ -302,4 +302,6 @@ class TestSemPlanta:
         _manutencao(db_session, _ativo(db_session, planta, "A-1"))
 
         for caminho in ("/api/v1/manutencoes", "/api/v1/ativos", "/api/v1/monitor/impressoras"):
-            assert client.get(caminho, headers=h).status_code == 400
+            assert client.get(caminho, headers=h).status_code == 200, caminho
+        ativos = client.get("/api/v1/ativos", headers=h).json()
+        assert "A-1" in {i["patrimonio"] for i in ativos.get("items", [])}

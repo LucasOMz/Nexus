@@ -321,8 +321,8 @@ class TestCalendarioPorPlanta:
         achados = client.get("/api/v1/calendario/busca", params={"chamado": "CH-SEGREDO"}, headers=h).json()
         assert achados == [], "não pode achar empréstimo de outra planta"
 
-    def test_usuario_comum_sem_planta_recebe_explicacao(self, client, auth_headers):
-        """Sem planta não há o que mostrar — e o sistema diz o porquê."""
+    def test_conta_com_acesso_a_todas_as_plantas_ve_o_calendario(self, client, auth_headers):
+        """Planta vazia no cadastro é "Acesso a TODAS as plantas", em qualquer perfil."""
         r = client.post(
             "/api/v1/usuarios",
             json={"nome": "Sem Planta", "email": "sem.planta@teste.com", "papel": "leitor",
@@ -335,5 +335,4 @@ class TestCalendarioPorPlanta:
         h = {"Authorization": f"Bearer {login.json()['access_token']}"}
 
         r = client.get("/api/v1/calendario/emprestimos", headers=h)
-        assert r.status_code == 400
-        assert "planta" in r.json()["detail"].lower()
+        assert r.status_code == 200, r.text

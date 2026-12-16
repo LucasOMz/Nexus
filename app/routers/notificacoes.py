@@ -14,6 +14,7 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user
+from app.core.permissoes import acessa_todas_as_plantas
 from app.core.planta import aplicar_filtro, planta_ativa
 from app.database import get_db
 from app.models.core import Ativo, Usuario
@@ -44,7 +45,7 @@ def listar(
     Usuário comum sem planta recebe lista vazia em vez de erro: o sino não deve
     virar um alerta vermelho só porque falta configurar a planta.
     """
-    if user.papel != "admin" and planta_id is None:
+    if not acessa_todas_as_plantas(user) and planta_id is None:
         return {"total": 0, "urgentes": 0, "itens": []}
 
     hoje = date.today()
@@ -220,11 +221,12 @@ def _transferencias_pendentes(db: Session, user: Usuario) -> list[dict]:
     if papel == "admin":
         pendentes = base.filter(Transferencia.status == "aguardando_admin").all()
         acao = "Aprovar como administrador"
-    elif user.planta_id is not None and papel in ("ti", "admin"):
-        pendentes = base.filter(
-            Transferencia.status == "aguardando_destino",
-            Transferencia.planta_destino_id == user.planta_id,
-        ).all()
+    elif papel in ("ti", "admin"):
+        # Sem planta = acesso a todas as plantas: recebe por qualquer uma.
+        pendentes = base.filter(Transferencia.status == "aguardando_destino")
+        if user.planta_id is not None:
+            pendentes = pendentes.filter(Transferencia.planta_destino_id == user.planta_id)
+        pendentes = pendentes.all()
         acao = "Aprovar chegada"
     else:
         return []

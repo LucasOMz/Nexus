@@ -47,7 +47,7 @@ export async function renderMapa(root) {
   const pagina = el("section", { class: "mapa-workspace" }, skeleton(5));
   root.replaceChildren(pagina);
 
-  const planta = state.isAdmin ? state.plantaAtiva : state.plantaId;
+  const planta = state.acessaTodasPlantas ? state.plantaAtiva : state.plantaId;
   const opcoes = api.get("/plantas/opcoes").catch(() => []);
   if (!planta) {
     const lista = state.isAdmin ? await opcoes : [];
@@ -56,7 +56,7 @@ export async function renderMapa(root) {
       tituloMapa("Visualização por unidade"),
       el("div", { class: "mapa-bemvindo" },
         el("span", { class: "mapa-vazio-icone", html: icon("cube3d", 30) }),
-        el("h2", {}, state.isAdmin ? "Escolha uma planta" : "Conta sem planta vinculada"),
+        el("h2", {}, state.acessaTodasPlantas ? "Escolha uma planta" : "Conta sem planta vinculada"),
         el("p", {}, state.isAdmin
           ? "Abra uma unidade para visualizar seus espaços e equipamentos."
           : "Peça ao administrador para vincular sua conta a uma planta."),

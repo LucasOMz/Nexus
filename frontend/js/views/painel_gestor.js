@@ -65,7 +65,7 @@ export async function renderPainelGestor(root) {
 
   try {
     [visoes, plantas] = await Promise.all([
-      api.get(ROTA + "/visoes"), state.isAdmin ? api.get("/plantas/opcoes") : [],
+      api.get(ROTA + "/visoes"), state.acessaTodasPlantas ? api.get("/plantas/opcoes") : [],
     ]);
     if (!root.isConnected) return;
     if (!sessao.carregado) {
@@ -117,7 +117,7 @@ export async function renderPainelGestor(root) {
     if (!categorias.some(c => c.id === filtros.categoria_id)) filtros.categoria_id = null;
     const dominios = state.inventariosPermitidos().map(id => ({ id, nome: id === "ti" ? "TI" : "Impressoras" }));
     if (!dominios.some(d => d.id === filtros.dominio)) filtros.dominio = null;
-    const planta = state.isAdmin
+    const planta = state.acessaTodasPlantas
       ? campo("planta", "Planta", [{ id: "", nome: "Todas as plantas" }, ...plantas], state.plantaAtiva, valor => {
         sessao.filtros = { ...filtros, departamento_id: null, categoria_id: null };
         sessao.visaoId = null;
@@ -151,7 +151,7 @@ export async function renderPainelGestor(root) {
     sessao.visaoId = visao.id;
     guardarPreferencia(visao.id);
     const planta = visao.filtros.planta_id;
-    if (state.isAdmin && (planta === null || plantas.some(p => p.id === planta)) && planta !== state.plantaAtiva) {
+    if (state.acessaTodasPlantas && (planta === null || plantas.some(p => p.id === planta)) && planta !== state.plantaAtiva) {
       state.plantaAtiva = planta;
       ctx.rerender();
       return true;
@@ -282,7 +282,7 @@ export async function renderPainelGestor(root) {
       if (!root.isConnected || pedido !== consultaAtual) return;
       feedback.textContent = numero.format(r.total) + (r.total === 1 ? " registro" : " registros");
       const chips = el("div", { class: "row gestor-chips" },
-        el("span", { class: "chip" }, state.isAdmin
+        el("span", { class: "chip" }, state.acessaTodasPlantas
           ? (plantas.find(p => p.id === state.plantaAtiva)?.nome || "Todas as plantas")
           : (state.escopoAcesso?.nome || state.user?.planta_sigla || "—")),
         ...[opcoes.departamentos.find(x => x.id === filtros.departamento_id)?.nome,

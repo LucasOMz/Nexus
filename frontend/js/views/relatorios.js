@@ -36,7 +36,7 @@ const filtrosGraficos = {
 function filtrosAtivos() {
   const q = {};
   for (const [k, v] of Object.entries(filtrosGraficos)) {
-    if (k === "planta_id" && (!state.isAdmin || state.plantaAtiva)) continue;
+    if (k === "planta_id" && (!state.acessaTodasPlantas || state.plantaAtiva)) continue;
     if (v) q[k] = v;
   }
   return q;
@@ -157,7 +157,7 @@ function blocoParque(p) {
  * o relatório inteiro. Filtro é acessório; os gráficos é que são o conteúdo.
  */
 async function barraFiltros(container) {
-  const podeFiltrarPlanta = state.isAdmin && !state.plantaAtiva;
+  const podeFiltrarPlanta = state.acessaTodasPlantas && !state.plantaAtiva;
   const [plantas, contratos] = await Promise.all([
     podeFiltrarPlanta ? api.get("/plantas").catch(() => []) : [],
     api.get("/contratos").catch(() => []),
@@ -537,7 +537,7 @@ export async function renderRelatorios(root) {
       buildUrl: (f) => `${base}/garantias?dias=${garDias.value || 90}&formato=${f}`,
     }),
   ];
-  if (state.isAdmin && !state.plantaAtiva) {
+  if (state.acessaTodasPlantas && !state.plantaAtiva) {
     cards.push(reportCard("Consumíveis abaixo do mínimo", "Itens com saldo abaixo do estoque mínimo.", {
       buildUrl: (f) => `${base}/consumiveis-minimo?dominio=${state.dominio}&formato=${f}`,
     }));

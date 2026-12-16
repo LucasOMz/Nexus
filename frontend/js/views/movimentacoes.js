@@ -121,7 +121,7 @@ async function abrirTransferencia(ativo, recarregar) {
 /** Quem pode decidir a etapa atual desta transferência. */
 function podeDecidir(t) {
   if (t.status === "aguardando_destino") {
-    return state.isAdmin || state.plantaId === t.planta_destino_id;
+    return state.acessaTodasPlantas || state.plantaId === t.planta_destino_id;
   }
   if (t.status === "aguardando_admin") return state.isAdmin;
   return false;

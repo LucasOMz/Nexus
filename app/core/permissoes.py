@@ -137,6 +137,16 @@ def eh_admin(usuario: Any) -> bool:
     return _papel(usuario) == "admin"
 
 
+def acessa_todas_as_plantas(usuario: Any) -> bool:
+    """Administrador, ou conta cadastrada com "Acesso a TODAS as plantas".
+
+    No cadastro, a planta vazia significa acesso a todas, para qualquer
+    perfil. A conta escolhe a planta pelo seletor do topo (ou a visão
+    consolidada) e continua limitada às permissões do próprio perfil.
+    """
+    return eh_admin(usuario) or getattr(usuario, "planta_id", None) is None
+
+
 def email_da_conta_root(email: str | None) -> bool:
     return bool(email and email.strip().casefold() == settings.seed_admin_email.strip().casefold())
 

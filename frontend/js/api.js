@@ -17,7 +17,7 @@ const BASE = "/api/v1";
 
 function incluirPlanta(headers, planta = state.plantaAtiva) {
   if (planta) headers["X-Planta-Id"] = String(planta);
-  else if (state.isAdmin) headers["X-Planta-Id"] = "todas";
+  else if (state.acessaTodasPlantas) headers["X-Planta-Id"] = "todas";
 }
 
 let renovacaoEmCurso;

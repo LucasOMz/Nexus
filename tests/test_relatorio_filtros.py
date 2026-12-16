@@ -149,10 +149,11 @@ class TestEscopoDosRelatorios:
         assert client.get(estoque, headers=headers).status_code == 403
         assert "GLOBAL" in client.get(estoque, headers=auth_headers).text
 
-    def test_usuario_sem_planta_nao_recebe_relatorio(self, client):
+    def test_conta_com_acesso_a_todas_as_plantas_recebe_o_consolidado(self, client):
+        """Planta vazia no cadastro = acesso a todas as plantas, em qualquer perfil."""
         headers = _operador(_db(client), None)
         for caminho in ("inventario", "graficos", "consumiveis-minimo"):
-            assert client.get(f"/api/v1/relatorios/{caminho}", headers=headers).status_code == 400
+            assert client.get(f"/api/v1/relatorios/{caminho}", headers=headers).status_code == 200
 
     def test_exportacao_de_etiquetas_respeita_a_planta(self, client):
         db = _db(client)

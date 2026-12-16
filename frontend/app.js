@@ -129,7 +129,7 @@ function buildShell() {
  * o seletor carrega as plantas autorizadas para a conta.
  */
 function seletorDePlanta() {
-  if (!state.isAdmin && state.plantasAcesso.length < 2 && !state.plantasAcesso.some(p => p.id !== state.plantaId)) return state.user?.planta_sigla
+  if (!state.acessaTodasPlantas && state.plantasAcesso.length < 2 && !state.plantasAcesso.some(p => p.id !== state.plantaId)) return state.user?.planta_sigla
     ? el("span", { class: "nexus-planta-fixa", title: "Planta da sua conta" }, state.user.planta_sigla)
     : null;
 
@@ -146,12 +146,12 @@ function seletorDePlanta() {
       else location.reload();
     },
   },
-    state.isAdmin ? el("option", { value: "" }, "Todas as plantas") : null,
+    state.acessaTodasPlantas ? el("option", { value: "" }, "Todas as plantas") : null,
   );
 
   // As plantas vêm do servidor. Falha em silêncio: sem a lista, o seletor
   // fica só com "Todas", que é o comportamento anterior.
-  const opcoes = state.isAdmin ? api.get("/plantas/opcoes") : Promise.resolve(state.plantasAcesso);
+  const opcoes = state.acessaTodasPlantas ? api.get("/plantas/opcoes") : Promise.resolve(state.plantasAcesso);
   opcoes.then((lista) => {
     const atual = state.plantaAtiva;
     for (const p of lista || []) {
