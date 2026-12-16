@@ -54,7 +54,7 @@ jobs:
               Set-Content Agente-Nexus/VERSION '1.0.10'
               python Agente-Nexus/scripts/sync-version.py
               ./Agente-Nexus/build-msi.ps1
-              Move-Item Agente-Nexus/dist/NexusAgente-1.0.10.msi "$env:RUNNER_TEMP/legacy.msi"
+              Move-Item Agente-Nexus/dist/NexusAgente-1.0.10.msi (Join-Path $env:RUNNER_TEMP 'legacy.msi')
             } finally {
               Set-Content Agente-Nexus/VERSION $version
               python Agente-Nexus/scripts/sync-version.py
@@ -67,23 +67,24 @@ jobs:
         run: |
           $version = (Get-Content Agente-Nexus/VERSION -Raw).Trim()
           $msi = (Resolve-Path "Agente-Nexus/dist/NexusAgente-$version.msi").Path
+          $legacyMsi = Join-Path $env:RUNNER_TEMP 'legacy.msi'
           function Invoke-Msi($arguments) {
             $process = Start-Process msiexec.exe -ArgumentList $arguments -Wait -PassThru
             if ($process.ExitCode -notin @(0,3010)) { throw "MSI falhou: $($process.ExitCode)" }
           }
-          if (Test-Path "$env:RUNNER_TEMP/legacy.msi") {
-            Invoke-Msi "/i `"$env:RUNNER_TEMP/legacy.msi`" /qn /norestart /L*v `"$env:RUNNER_TEMP/legacy.log`""
+          if (Test-Path $legacyMsi) {
+            Invoke-Msi "/i `"$legacyMsi`" /qn /norestart /L*v `"$env:RUNNER_TEMP\legacy.log`""
             Set-Content "$env:ProgramData/Nexus/ci-migracao.txt" 'preservar'
           }
-          Invoke-Msi "/i `"$msi`" /qn /norestart /L*v `"$env:RUNNER_TEMP/install.log`""
-          if ((Test-Path "$env:RUNNER_TEMP/legacy.msi") -and (Get-Content "$env:ProgramData/Nexus/ci-migracao.txt") -ne 'preservar') { throw 'Migração perdeu dados' }
+          Invoke-Msi "/i `"$msi`" /qn /norestart /L*v `"$env:RUNNER_TEMP\install.log`""
+          if ((Test-Path $legacyMsi) -and (Get-Content "$env:ProgramData/Nexus/ci-migracao.txt") -ne 'preservar') { throw 'Migração perdeu dados' }
           if ((Get-Service NexusAgente).Status -ne 'Running') { throw 'Serviço não iniciou' }
           if ((Get-Item "$env:ProgramFiles/Nexus/Agente/agente.exe").VersionInfo.FileVersion -ne "$version.0") { throw 'Versão incorreta' }
           $marker = "$env:ProgramData/Nexus/ci-preservar.txt"
           Set-Content $marker 'preservar'
-          Invoke-Msi "/i `"$msi`" REINSTALL=ALL REINSTALLMODE=vomus /qn /norestart /L*v `"$env:RUNNER_TEMP/update.log`""
+          Invoke-Msi "/i `"$msi`" REINSTALL=ALL REINSTALLMODE=vomus /qn /norestart /L*v `"$env:RUNNER_TEMP\update.log`""
           if ((Get-Content $marker) -ne 'preservar') { throw 'Dados removidos na atualização' }
-          Invoke-Msi "/x `"$msi`" /qn /norestart /L*v `"$env:RUNNER_TEMP/remove.log`""
+          Invoke-Msi "/x `"$msi`" /qn /norestart /L*v `"$env:RUNNER_TEMP\remove.log`""
           if (Get-Service NexusAgente -ErrorAction SilentlyContinue) { throw 'Serviço não removido' }
       - name: Testar e empacotar Linux
         if: runner.os == 'Linux'
