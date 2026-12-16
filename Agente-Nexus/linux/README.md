@@ -18,6 +18,20 @@ cria e habilita o serviço `nexus-agente` e inicia a execução. O daemon sobe n
 boot e continua funcionando sem usuário logado. O systemd reinicia o processo
 caso ele falhe. O aplicativo fica no menu de aplicações como **Agente Nexus**.
 
+Para conectar pelo terminal logo após instalar:
+
+```sh
+sudo /usr/lib/nexus-agente/nexus-configurar <<'JSON'
+{"operacao":"configurar","servidor":"http://192.168.7.19:4545","codigo":"SEU-CODIGO-DE-INSTALACAO"}
+JSON
+```
+
+Substitua `servidor` pelo endereço base do seu Nexus, sem `/#/home`, e `codigo`
+pelo código de instalação gerado em **Administração → Sistema → Agente Nexus**.
+O `.deb` não recebe esses parâmetros pelo `apt`: o auxiliar configura o serviço
+depois da instalação e dispara a primeira coleta. Na atualização de uma máquina
+já vinculada, basta instalar o pacote; não repita a configuração.
+
 Abra a janela, escolha **Configurar conexão**, informe a URL e o código de
 instalação gerado em Administração → Sistema → Agente Nexus. O ambiente gráfico
 solicitará uma autorização administrativa pelo PolicyKit. O código trafega pela

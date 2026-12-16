@@ -81,6 +81,16 @@ docker compose ps
 
 Em uma instalação existente, preserve os volumes, os segredos e as credenciais já em uso. Consulte o [guia de volumes da API](docs/operacao.md#preparar-os-volumes-da-api) antes de alterar caminhos ou permissões.
 
+## Instalação do agente
+
+Baixe o MSI nos [assets da versão 1.0.0](https://github.com/LucasOMz/Nexus/releases/tag/v1.0.0) e execute em terminal administrativo:
+
+```powershell
+msiexec.exe /i "NexusAgente-1.0.0.msi" /qn /norestart SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO" /L*v "nexus-agente-instalacao.log"
+```
+
+Troque `SERVER` pelo endereço base do Nexus e `CODIGO` pelo código gerado em **Administração → Sistema → Agente Nexus**. Para atualizar uma máquina já vinculada, omita os dois parâmetros. Consulte também a [instalação do agente Linux](Agente-Nexus/linux/README.md).
+
 ## Primeiro acesso
 
 1. Entre com o e-mail de `SEED_ADMIN_EMAIL`. Se deixou `SEED_ADMIN_PASSWORD` vazia na primeira instalação, a senha temporária fica em `/app/segredos/seed_admin_password.txt` no contêiner da API.

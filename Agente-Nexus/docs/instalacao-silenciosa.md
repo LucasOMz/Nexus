@@ -2,19 +2,17 @@
 
 Como instalar, configurar e remover o agente em massa, sem interação.
 
-## Pacote autoextraível EXE
+## Pacote atual: MSI 1.0.0
 
-Execute os comandos em uma sessão elevada ou pela conta SYSTEM. Em PowerShell, `Start-Process -Wait -PassThru` permite verificar o código de saída do setup.
+Execute em uma sessão elevada ou pela conta SYSTEM. Para instalar e conectar automaticamente:
 
 ```cmd
-nexus-agente-setup.exe /S SERVER=http://192.168.7.19:4545 CODIGO=AAAA-BBBB-CCCC
-nexus-agente-setup.exe /S /ATUALIZAR
-powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "%ProgramData%\Nexus\desinstalar.ps1" -Silencioso
+msiexec.exe /i "NexusAgente-1.0.0.msi" /qn /norestart SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO" /L*v "nexus-agente-instalacao.log"
 ```
 
-A atualização do EXE preserva o token e o identificador do ativo. O setup também aceita o comando de instalação original na atualização quando o endereço coincide com o já cadastrado. A remoção apaga os arquivos locais do agente e preserva o inventário no servidor. Use `-ManterToken` na desinstalação para reaproveitar o vínculo em uma reinstalação.
+`SERVER` é o endereço base do Nexus, sem `/#/home`. `CODIGO` é o código de instalação gerado em **Administração → Sistema → Agente Nexus**, não o token permanente da máquina. Informe ambos juntos.
 
-O setup retorna `0` quando o serviço foi instalado ou atualizado. O serviço faz o vínculo e o primeiro envio em segundo plano. A opção `/ATUALIZAR` exige uma instalação anterior do pacote EXE. Para estações instaladas por MSI, use o fluxo abaixo.
+Para atualizar um MSI já vinculado, execute o mesmo comando sem `SERVER` e `CODIGO`. Os instaladores EXE antigos foram substituídos pelo MSI. O serviço faz o vínculo e o primeiro envio em segundo plano.
 
 ---
 
@@ -22,7 +20,7 @@ O setup retorna `0` quando o serviço foi instalado ou atualizado. O serviço fa
 
 | Item | |
 |---|---|
-| **Pacote** | `dist\NexusAgente-1.0.5.msi` |
+| **Pacote** | `dist\NexusAgente-1.0.0.msi` |
 | **Requisitos** | Windows 10 ou 11, .NET Framework 4.0+, administrador |
 | **Servidor** | Nexus 3.70.0 ou superior |
 
@@ -35,13 +33,13 @@ Execute o instalador com uma conta administradora ou por SYSTEM. A bandeja abre 
 ### Comando básico
 
 ```cmd
-msiexec /i NexusAgente.msi /qn
+msiexec /i "NexusAgente-1.0.0.msi" /qn SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO"
 ```
 
 ### Com log (recomendado para diagnóstico)
 
 ```cmd
-msiexec /i NexusAgente.msi /qn /l*v "%TEMP%\nexus-instalacao.log"
+msiexec /i "NexusAgente-1.0.0.msi" /qn SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO" /l*v "%TEMP%\nexus-instalacao.log"
 ```
 
 ### O que é instalado
@@ -72,7 +70,7 @@ E criado:
 ## 2. Configurar no próprio MSI
 
 ```cmd
-msiexec /i NexusAgente-1.0.5.msi /qn /norestart SERVER="https://nexus.empresa.local" CODIGO="AAAA-BBBB-CCCC"
+msiexec /i NexusAgente-1.0.0.msi /qn /norestart SERVER="https://nexus.empresa.local" CODIGO="AAAA-BBBB-CCCC"
 ```
 
 Gere o código em **Administração → Sistema → Agente Nexus**. Você pode usar um código de implantação para o lote e distribuir o mesmo comando. O serviço tenta vincular a máquina ao iniciar e envia o inventário assim que o vínculo é concluído. Se o Nexus estiver inacessível, o serviço tenta novamente.
@@ -126,11 +124,11 @@ servidor estiver acessível ou quando o ativo existir.
 
 ### Passo a passo
 
-**1.** Copie o `NexusAgente.msi` para um compartilhamento de rede acessível
+**1.** Copie o `NexusAgente-1.0.0.msi` para um compartilhamento de rede acessível
 por **SYSTEM** nas estações:
 
 ```
-\\servidor\deploy$\NexusAgente.msi
+\\servidor\deploy$\NexusAgente-1.0.0.msi
 ```
 
 **2.** No GPMC, crie uma GPO e vincule ao OU das estações.
@@ -192,7 +190,7 @@ compartilhamento pode registrá-lo em outras máquinas.
 | Campo | Valor |
 |---|---|
 | **Tipo** | Windows Installer (`*.msi`) |
-| **Programa** | `msiexec /i "NexusAgente.msi" /qn` |
+| **Programa** | `msiexec /i "NexusAgente-1.0.0.msi" /qn` |
 | **Detecção** | Chave de registro `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NexusAgente` |
 | **Contexto** | Sistema (não usuário) |
 
@@ -203,7 +201,7 @@ compartilhamento pode registrá-lo em outras máquinas.
 Empacote como **Win32 app** usando o [IntuneWinAppUtil], com:
 
 ```cmd
-Instalação:       msiexec /i "NexusAgente.msi" /qn
+Instalação:       msiexec /i "NexusAgente-1.0.0.msi" /qn
 Desinstalação:    msiexec /x "{GUID do produto}" /qn
 Detecção:         chave de registro acima
 ```
@@ -239,7 +237,7 @@ Test-Path "C:\ProgramData\Nexus\agente.json"
 ### Comando
 
 ```cmd
-msiexec /x NexusAgente.msi /qn
+msiexec /x NexusAgente-1.0.0.msi /qn
 ```
 
 **Ou pelo GUID do produto** (não precisa do arquivo):

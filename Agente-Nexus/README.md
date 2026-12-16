@@ -2,6 +2,22 @@
 
 Agente Windows que coleta o inventário da máquina e envia ao Nexus.
 
+## Instalar e conectar por linha de comando
+
+Baixe o instalador nos [assets da release](https://github.com/LucasOMz/Nexus/releases/tag/v1.0.0).
+Execute em terminal administrativo no Windows:
+
+```powershell
+msiexec.exe /i "NexusAgente-1.0.0.msi" /qn /norestart SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO" /L*v "nexus-agente-instalacao.log"
+```
+
+Substitua `SERVER` pelo endereço base do Nexus e `CODIGO` pelo código de
+instalação gerado em **Administração → Sistema → Agente Nexus**. Informe os
+dois juntos. O serviço faz o vínculo e o primeiro envio automaticamente.
+Para atualizar um agente já vinculado, omita `SERVER` e `CODIGO`.
+
+Para Linux, consulte a [instalação e configuração pelo terminal](linux/README.md).
+
 **Estado atual**: coletor, registro e envio funcionando.
 
 ---
