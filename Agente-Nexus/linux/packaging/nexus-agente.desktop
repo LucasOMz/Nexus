@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Agente Nexus
+Comment=Status e sincronizacao do inventario Linux
+Exec=nexus-agente
+Icon=nexus-agente
+Terminal=false
+Categories=System;Utility;
+StartupNotify=true
