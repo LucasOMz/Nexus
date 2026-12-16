@@ -52,14 +52,14 @@
     <!-- Atualizacao: remove a versao anterior antes de instalar esta.
          `AllowSameVersionUpgrades` permite reinstalar por cima sem erro. -->
     <Upgrade Id="8F3A2C41-7B6E-4D92-A1F5-3C8E9D2B6A47">
-      <UpgradeVersion Minimum="0.0.0" IncludeMinimum="yes" Maximum="$(var.AgentVersion)"
-                      IncludeMaximum="yes" Property="WIX_UPGRADE_DETECTED" />
       <?if $(var.AgentVersion) = 1.0.0 ?>
       <!-- Migração única do versionamento Windows anterior à unificação. -->
-      <UpgradeVersion Minimum="1.0.0" IncludeMinimum="no" Maximum="1.0.10"
+      <UpgradeVersion Minimum="0.0.0" IncludeMinimum="yes" Maximum="1.0.10"
                       IncludeMaximum="yes" Property="WIX_UPGRADE_DETECTED" />
       <UpgradeVersion Minimum="1.0.10" IncludeMinimum="no" OnlyDetect="yes" Property="NEXUS_NEWER_VERSION" />
       <?else?>
+      <UpgradeVersion Minimum="0.0.0" IncludeMinimum="yes" Maximum="$(var.AgentVersion)"
+                      IncludeMaximum="yes" Property="WIX_UPGRADE_DETECTED" />
       <UpgradeVersion Minimum="$(var.AgentVersion)" IncludeMinimum="no" OnlyDetect="yes" Property="NEXUS_NEWER_VERSION" />
       <?endif?>
     </Upgrade>
