@@ -1,7 +1,6 @@
 ﻿param(
     [string]$WixBin = (Join-Path $PSScriptRoot 'tools\wix'),
-    [switch]$SemValidacaoIce,
-    [string]$AgenteComponentGuid = 'A462B917-CC5D-49BC-94F9-F4FE6C9152A8'
+    [switch]$SemValidacaoIce
 )
 
 $ErrorActionPreference = 'Stop'
@@ -18,7 +17,7 @@ try {
     & $csc /nologo /target:winexe /platform:x64 /optimize+ /reference:System.Management.dll /out:installer\obj\FecharBandeja.exe installer\FecharBandeja.cs
     if ($LASTEXITCODE -ne 0) { throw 'Falha ao compilar o auxiliar de atualização da bandeja.' }
 
-    & (Join-Path $wixBin 'candle.exe') -nologo -arch x64 "-dAgentVersion=$versao" "-dAgenteComponentGuid=$AgenteComponentGuid" '-dAgenteExe=bin\agente.exe' '-dIcone=installer\nexus.ico' -out 'installer\obj\nexus.wixobj' 'installer\nexus.wxs'
+    & (Join-Path $wixBin 'candle.exe') -nologo -arch x64 "-dAgentVersion=$versao" '-dAgenteExe=bin\agente.exe' '-dIcone=installer\nexus.ico' -out 'installer\obj\nexus.wixobj' 'installer\nexus.wxs'
     if ($LASTEXITCODE -ne 0) { throw "candle.exe retornou $LASTEXITCODE." }
 
     $saida = "dist\NexusAgente-$versao.msi"

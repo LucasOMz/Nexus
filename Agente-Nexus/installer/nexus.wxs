@@ -64,6 +64,11 @@
       <?endif?>
     </Upgrade>
     <Condition Message="Uma versao mais nova do Agente Nexus ja esta instalada.">Installed OR NOT NEXUS_NEWER_VERSION</Condition>
+    <?if $(var.AgentVersion) = 1.0.0 ?>
+    <!-- Nesta migração, substitui o arquivo mesmo com a versão pública menor.
+         O MSI não inclui nem sobrescreve os arquivos de vínculo em ProgramData. -->
+    <Property Id="REINSTALLMODE" Value="amus" />
+    <?endif?>
 
     <MediaTemplate EmbedCab="yes" />
 
@@ -101,9 +106,7 @@
          Binario + servico
          ============================================================ -->
     <DirectoryRef Id="AgenteFolder">
-      <!-- Nova identidade de componente para migrar o binário legado 1.0.10
-           para 1.0.0 sem o bloqueio de versão do arquivo-chave pelo MSI. -->
-      <Component Id="CompAgente" Guid="$(var.AgenteComponentGuid)">
+      <Component Id="CompAgente" Guid="B7E4C1A2-9F3D-4E68-8A21-5C7D0F3B9E14">
 
         <File Id="ArquivoAgente"
               Source="$(var.AgenteExe)"
