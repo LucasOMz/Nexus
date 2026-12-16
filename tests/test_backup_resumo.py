@@ -20,7 +20,6 @@ sem aviso. Daí o teste de tabela sem soft delete.
 from __future__ import annotations
 
 import json
-import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -33,8 +32,10 @@ from app.models.core import Imagem, Usuario
 from app.services import backup_service
 
 
-def _banco_com_imagens(quantas: int, excluidas: int) -> Path:
-    arquivo = Path(tempfile.mkdtemp()) / "resumo.db"
+def _banco_com_imagens(pasta: Path, quantas: int, excluidas: int) -> Path:
+    # `tmp_path` do pytest: a pasta é descartada pelo próprio pytest. O
+    # `mkdtemp()` anterior nunca era apagado e se acumulava a cada execução.
+    arquivo = pasta / "resumo.db"
     engine = create_engine(f"sqlite:///{arquivo}", future=True)
     Base.metadata.create_all(engine)
     db = sessionmaker(bind=engine, future=True)()
@@ -53,30 +54,30 @@ def _banco_com_imagens(quantas: int, excluidas: int) -> Path:
 
 
 class TestResumoDoBackup:
-    def test_conta_apenas_as_vivas(self):
+    def test_conta_apenas_as_vivas(self, tmp_path):
         """8 fotos, 5 excluídas → o resumo diz 3."""
-        arquivo = _banco_com_imagens(8, 5)
+        arquivo = _banco_com_imagens(tmp_path, 8, 5)
         resumo = backup_service._resumo_sqlite(str(arquivo))
         assert resumo.get("imagens") == 3
 
-    def test_sem_exclusao_conta_todas(self):
-        arquivo = _banco_com_imagens(4, 0)
+    def test_sem_exclusao_conta_todas(self, tmp_path):
+        arquivo = _banco_com_imagens(tmp_path, 4, 0)
         resumo = backup_service._resumo_sqlite(str(arquivo))
         assert resumo.get("imagens") == 4
 
-    def test_todas_excluidas_conta_zero(self):
-        arquivo = _banco_com_imagens(3, 3)
+    def test_todas_excluidas_conta_zero(self, tmp_path):
+        arquivo = _banco_com_imagens(tmp_path, 3, 3)
         resumo = backup_service._resumo_sqlite(str(arquivo))
         assert resumo.get("imagens") == 0
 
-    def test_tabela_sem_soft_delete_ainda_conta(self):
+    def test_tabela_sem_soft_delete_ainda_conta(self, tmp_path):
         """O filtro é condicional.
 
         `usuarios` e a maioria das tabelas têm `deleted_at`, mas nem todas do
         resumo têm. Aplicar o filtro à força devolveria zero — ou erro — nas
         outras.
         """
-        arquivo = _banco_com_imagens(1, 0)
+        arquivo = _banco_com_imagens(tmp_path, 1, 0)
         engine = create_engine(f"sqlite:///{arquivo}", future=True)
         db = sessionmaker(bind=engine, future=True)()
         db.add(Usuario(nome="Fulano", email="f@x.com", senha_hash="x", papel="tecnico"))

@@ -1,7 +1,9 @@
 """Fixtures de teste: banco SQLite em memória + cliente HTTP + token admin."""
 from __future__ import annotations
 
+import atexit
 import os
+import shutil
 import tempfile
 
 # Configura o ambiente de teste ANTES de importar a aplicação.
@@ -19,6 +21,9 @@ os.environ["RATE_LIMIT_REDIS_URL"] = ""
 # Fotos/termos dos testes vão para uma pasta temporária, para não sujar o
 # projeto com artefatos (media/fotos, media/termos).
 os.environ["MEDIA_DIR"] = tempfile.mkdtemp(prefix="estoque-testes-")
+# A pasta é apagada ao fim da execução. Sem isto, cada rodada da suíte
+# deixava uma `estoque-testes-*` nova para trás.
+atexit.register(shutil.rmtree, os.environ["MEDIA_DIR"], ignore_errors=True)
 
 import pytest
 from fastapi.testclient import TestClient
