@@ -1440,7 +1440,9 @@ const ABAS_FIXAS = [
   ["status:em_uso", "Em uso"], ["status:estoque", "Em estoque"], ["status:manutencao", "Em manutenção"],
   ["status:emprestado", "Emprestados"], ["garantia:vencendo", "Garantia vencendo"],
 ];
-const ABAS_EVENTUAIS = [["status:reservado", "Reservados"], ["status:descartado", "Descartados"]];
+const ABAS_EVENTUAIS = [["status:reservado", "Reservados"], ["status:descartado", "Descartados"],
+  // Só aparece quando se chega pelo cartão "Garantias em 30 dias" do Início.
+  ["garantia:30_dias", "Garantia em 30 dias"]];
 
 export async function renderAtivos(root) {
   const fichaId = Number(new URLSearchParams(location.hash.split("?")[1] || "").get("id"));
@@ -1465,6 +1467,8 @@ export async function renderAtivos(root) {
 
   const statusFiltro = sessionStorage.getItem("filtro_status");
   if (statusFiltro) { filtroStatus = statusFiltro; filtroGarantia = ""; sessionStorage.removeItem("filtro_status"); }
+  const garantiaFiltro = sessionStorage.getItem("filtro_garantia");
+  if (garantiaFiltro) { filtroGarantia = garantiaFiltro; filtroStatus = ""; sessionStorage.removeItem("filtro_garantia"); }
 
   const subtitulo = el("p", { class: "page-sub" }, state.dominioLabel);
   const abas = el("div", { class: "ativos-abas", role: "tablist", "aria-label": "Visões da lista de ativos" });
@@ -1493,12 +1497,13 @@ export async function renderAtivos(root) {
     if (!contagem) return undefined;
     if (chave === "") return contagem.total;
     const [tipo, valor] = chave.split(":");
-    return tipo === "garantia" ? contagem.garantia_vencendo : contagem.por_status?.[valor];
+    if (tipo === "garantia") return valor === "30_dias" ? contagem.garantia_30_dias : contagem.garantia_vencendo;
+    return contagem.por_status?.[valor];
   }
 
   function desenharAbas() {
     const atual = visaoAtiva ? null : abaAtual();
-    const eventuais = ABAS_EVENTUAIS.filter(([chave]) => quantidadeDaAba(chave) > 0 || atual === chave);
+    const eventuais = ABAS_EVENTUAIS.filter(([chave]) => atual === chave || (chave.startsWith("status:") && quantidadeDaAba(chave) > 0));
     const botaoAba = ([chave, rotulo]) => {
       const quantidade = quantidadeDaAba(chave);
       return el("button", {

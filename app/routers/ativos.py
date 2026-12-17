@@ -169,7 +169,7 @@ def _filtrar_busca_ativos(consulta, busca: str):
 DIAS_GARANTIA_VENCENDO = 90
 
 
-def _filtrar_garantia_vencendo(consulta):
+def _filtrar_garantia_vencendo(consulta, dias: int = DIAS_GARANTIA_VENCENDO):
     """Garantia que acaba nos próximos 90 dias — o prazo para renovar ou planejar a troca.
 
     Mesmo critério do relatório de garantias. A já vencida fica de fora: num
@@ -180,9 +180,22 @@ def _filtrar_garantia_vencendo(consulta):
     return consulta.filter(
         Ativo.data_garantia.isnot(None),
         Ativo.data_garantia >= hoje,
-        Ativo.data_garantia <= hoje + timedelta(days=DIAS_GARANTIA_VENCENDO),
+        Ativo.data_garantia <= hoje + timedelta(days=dias),
         Ativo.status != StatusAtivo.DESCARTADO,
     )
+
+
+# "vencendo": a janela de planejamento (90 dias). "30_dias": o que vence no
+# próximo mês, o número que o cartão do Início mostra.
+FiltroGarantia = Literal["vencendo", "30_dias"]
+
+
+def _aplicar_garantia(consulta, garantia: str | None):
+    if garantia == "vencendo":
+        return _filtrar_garantia_vencendo(consulta)
+    if garantia == "30_dias":
+        return _filtrar_garantia_vencendo(consulta, 30)
+    return consulta
 
 
 def _consulta_filtrada(
@@ -263,6 +276,7 @@ def contar_ativos(
         "total": sum(por_status.values()),
         "por_status": por_status,
         "garantia_vencendo": garantia_vencendo,
+        "garantia_30_dias": _filtrar_garantia_vencendo(q, 30).with_entities(func.count(Ativo.id)).scalar() or 0,
     }
 
 
@@ -279,7 +293,7 @@ def list_ativos(
     forma_aquisicao: FormaAquisicao | None = Query(default=None),
     contrato_id: int | None = Query(default=None),
     search: str | None = Query(default=None),
-    garantia: Literal["vencendo"] | None = Query(default=None),
+    garantia: FiltroGarantia | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=200),
     sort: str | None = Query(default=None),
@@ -294,8 +308,7 @@ def list_ativos(
     )
     if status is not None:
         q = q.filter(Ativo.status == status)
-    if garantia == "vencendo":
-        q = _filtrar_garantia_vencendo(q)
+    q = _aplicar_garantia(q, garantia)
     if sort and sort.lstrip("-") in _SORT_FIELDS:
         col = getattr(Ativo, sort.lstrip("-"))
         q = q.order_by(col.desc() if sort.startswith("-") else col.asc())
@@ -323,7 +336,7 @@ def exportar_ativos(
     forma_aquisicao: FormaAquisicao | None = Query(default=None),
     contrato_id: int | None = Query(default=None),
     search: str | None = Query(default=None),
-    garantia: Literal["vencendo"] | None = Query(default=None),
+    garantia: FiltroGarantia | None = Query(default=None),
     formato: Literal["csv", "pdf"] = Query(default="csv"),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
@@ -343,8 +356,7 @@ def exportar_ativos(
     )
     if status is not None:
         q = q.filter(Ativo.status == status)
-    if garantia == "vencendo":
-        q = _filtrar_garantia_vencendo(q)
+    q = _aplicar_garantia(q, garantia)
     ativos = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora)).order_by(Ativo.patrimonio).all()
 
     # No acesso delegado, valor e pessoa ficam de fora — como na própria lista.
@@ -978,7 +990,7 @@ class ExclusaoLoteIn(BaseModel):
     localizacao_id: int | None = None
     forma_aquisicao: FormaAquisicao | None = None
     search: str | None = None
-    garantia: Literal["vencendo"] | None = None
+    garantia: FiltroGarantia | None = None
 
 
 @router.post("/excluir-lote")
@@ -1017,8 +1029,7 @@ def excluir_lote(
             consulta = consulta.filter(Ativo.forma_aquisicao == body.forma_aquisicao)
         if body.search:
             consulta = _filtrar_busca_ativos(consulta, body.search)
-        if body.garantia == "vencendo":
-            consulta = _filtrar_garantia_vencendo(consulta)
+        consulta = _aplicar_garantia(consulta, body.garantia)
     else:
         if not body.ids:
             raise HTTPException(400, "Nenhum ativo selecionado.")

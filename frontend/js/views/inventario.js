@@ -6,7 +6,7 @@ import { state } from "../state.js";
 import { api } from "../api.js";
 import { ctx } from "../context.js";
 import { APP_VERSION } from "../version.js";
-import { el, icon, skeleton } from "../ui.js";
+import { dialog, el, icon, skeleton } from "../ui.js";
 import { renderPainelGestor } from "./painel_gestor.js";
 import { abrirTourNovidades, cartaoTourNovidades } from "./tour_novidades.js";
 
@@ -83,67 +83,188 @@ export function renderSelecao(root) {
   root.append(wrap);
 }
 
-const atalhos = ["mapa", "monitor", "produtos", "relatorios"];
 const numero = new Intl.NumberFormat("pt-BR");
+const ATALHOS_PADRAO = ["mapa", "monitor", "produtos", "relatorios", "calendario"];
+const MAX_ATALHOS = 8;
+const TONS_STATUS = [["uso", "Em uso"], ["estoque", "Em estoque"], ["manutencao", "Em manutenção"], ["outros", "Outros"]];
+const ICONE_ATENCAO = { devolucao: "historico", transferencia: "transferir", garantia: "shield", manutencao: "manutencoes",
+  consumivel: "produtos", conferencia: "contagens" };
+const ICONE_ATIVIDADE = { create: "add", status: "refresh", atribuir: "user", emprestimo: "loan", devolucao: "loan",
+  transferir: "transferir", anexo: "arquivo", corrigir_local: "mapPin", certificado_descarte: "certificado" };
 
-function indicador(rotulo, valor, icone) {
-  return el("div", { class: "card inicio-indicador" },
-    el("span", { class: "inicio-indicador-rotulo" }, el("span", { html: icon(icone, 23) }), rotulo),
-    el("strong", {}, numero.format(valor ?? 0)));
+function saudacao() {
+  const h = new Date().getHours();
+  const periodo = h < 5 ? "Boa noite" : h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
+  const primeiro = (state.user?.nome || "").trim().split(/\s+/)[0];
+  return primeiro ? `${periodo}, ${primeiro}` : periodo;
 }
 
-function pendencia(rotulo, valor, icone, destino) {
-  return el("button", { type: "button", class: "inicio-pendencia", onclick: () => ctx.navigate(destino) },
-    el("span", { class: "inicio-pendencia-icone", html: icon(icone, 20) }), rotulo,
-    el("strong", {}, numero.format(valor)), el("span", { html: icon("chevR", 16) }));
+function haQuanto(iso) {
+  if (!iso) return "";
+  const min = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
+  if (min < 1) return "agora";
+  if (min < 60) return `há ${min} min`;
+  const h = Math.round(min / 60);
+  if (h < 24) return `há ${h} h`;
+  const d = Math.round(h / 24);
+  return d === 1 ? "ontem" : `há ${d} dias`;
 }
 
-async function carregarResumo(root) {
-  const dominio = state.dominio;
-  const temRelatorios = state.podeModulo("relatorios");
-  const temEmprestimos = state.podeModulo("emprestimos");
-  const [stats, graficos, avisos] = await Promise.allSettled([
-    temRelatorios ? api.get("/dashboard/stats", { dominio }) : null,
-    temRelatorios ? api.get("/relatorios/graficos", { dominio }) : null,
-    temEmprestimos ? api.get("/notificacoes") : null,
-  ]);
+const chaveAtalhos = () => `nexus.inicio.atalhos.${state.user?.id ?? "anon"}.${state.dominio}`;
+function lerAtalhos(disponiveis) {
+  let lista = ATALHOS_PADRAO;
+  try { const salvo = JSON.parse(localStorage.getItem(chaveAtalhos())); if (Array.isArray(salvo)) lista = salvo; } catch { /* padrão */ }
+  return lista.map(path => disponiveis.find(t => t.path === path)).filter(Boolean);
+}
+
+/** Abre a tela de ativos já filtrada (por status ou garantia). */
+function abrirAtivos(filtro = {}) {
+  if (filtro.status) sessionStorage.setItem("filtro_status", filtro.status);
+  if (filtro.garantia) sessionStorage.setItem("filtro_garantia", filtro.garantia);
+  ctx.navigate("ativos");
+}
+
+function linkCartao(rotulo, acao) {
+  return el("button", { type: "button", class: "ini-kpi-link", title: rotulo, "aria-label": rotulo, onclick: acao, html: icon("abrir", 16) });
+}
+
+function kpi({ rotulo, valor, sub, tom = "", acao, rotuloLink, extra }) {
+  return el("div", { class: `card ini-kpi ${tom}` },
+    el("div", { class: "ini-kpi-topo" }, el("span", {}, rotulo), acao ? linkCartao(rotuloLink || `Abrir ${rotulo.toLowerCase()}`, acao) : null),
+    el("strong", { class: "ini-kpi-valor" }, valor),
+    extra || null,
+    sub ? el("span", { class: "ini-kpi-sub" }, sub) : null);
+}
+
+function cartoesParque(p) {
+  const total = p.total || 0;
+  const barra = el("div", { class: "ini-pilha", role: "img",
+    "aria-label": TONS_STATUS.filter(([k]) => p[k]).map(([k, r]) => `${r}: ${p[k]}`).join(", ") },
+  ...TONS_STATUS.filter(([k]) => p[k]).map(([k]) => el("span", { class: `ini-pilha-${k}`, style: `flex:${p[k]}` })));
+  const legenda = el("div", { class: "ini-legenda" },
+    ...TONS_STATUS.filter(([k]) => p[k]).map(([k, r]) => el("span", {}, el("i", { class: `ini-pilha-${k}` }), `${r} ${numero.format(p[k])}`)));
+  const delta = p.taxa_delta;
+  const subTaxa = delta == null ? `${numero.format(p.uso)} de ${numero.format(total)} ativos em uso`
+    : delta === 0 ? "estável nos últimos 30 dias"
+      : `${delta > 0 ? "+" : "−"}${numero.format(Math.abs(delta))} pts nos últimos 30 dias`;
+  const vencendo = p.garantias_30;
+  return [
+    kpi({ rotulo: "Parque de ativos", valor: numero.format(total), extra: total ? el("div", {}, barra, legenda) : null,
+      sub: total ? null : "nenhum ativo cadastrado", acao: () => abrirAtivos(), rotuloLink: "Ver todos os ativos" }),
+    kpi({ rotulo: "Taxa de uso", valor: p.taxa_uso == null ? "—" : `${numero.format(Math.round(p.taxa_uso))}%`, sub: subTaxa,
+      tom: delta > 0 ? "ini-sobe" : delta < 0 ? "ini-desce" : "", acao: () => abrirAtivos({ status: "em_uso" }), rotuloLink: "Ver ativos em uso" }),
+    kpi({ rotulo: "Estoque disponível", valor: numero.format(p.estoque), sub: p.estoque_resumo || "nada em estoque",
+      acao: () => abrirAtivos({ status: "estoque" }), rotuloLink: "Ver ativos em estoque" }),
+    kpi({ rotulo: "Garantias em 30 dias", valor: numero.format(vencendo), tom: vencendo ? "aviso" : "",
+      sub: vencendo ? `${p.garantias_pct}% do parque · planejar renovação` : "nenhuma vencendo no próximo mês",
+      acao: () => abrirAtivos({ garantia: "30_dias" }), rotuloLink: "Ver garantias vencendo em 30 dias" }),
+  ];
+}
+
+function painelAtencao(dados) {
+  const itens = dados.atencao || [];
+  const linhas = itens.map(i => el("div", { class: `ini-atencao-linha ${i.tom}` },
+    el("span", { class: "ini-atencao-ic", html: icon(ICONE_ATENCAO[i.tipo] || "alerta", 19) }),
+    el("div", { class: "ini-atencao-txt" }, el("b", {}, i.titulo), i.detalhe ? el("span", {}, i.detalhe) : null),
+    el("strong", { class: "ini-atencao-qtd" }, numero.format(i.quantidade)),
+    el("button", { type: "button", class: "btn outline ini-atencao-btn",
+      onclick: () => (i.filtro ? abrirAtivos(i.filtro) : ctx.navigate(i.destino)) }, i.acao)));
+  const ok = dados.em_ordem || [];
+  const rodape = ok.length ? el("p", { class: "ini-atencao-ok" }, el("span", { html: icon("check", 16) }),
+    ok.join(" · ").replace(/^./, c => c.toUpperCase())) : null;
+  return el("section", { class: "card ini-atencao" },
+    el("div", { class: "ini-titulo" }, el("h2", { class: "section-title" }, "Precisa da sua atenção"),
+      state.podeModulo("avisos") ? el("button", { type: "button", class: "btn text", onclick: () => ctx.navigate("avisos") }, "Ver todas") : null),
+    linhas.length ? el("div", { class: "ini-atencao-lista" }, ...linhas)
+      : el("p", { class: "ini-vazio" }, el("span", { html: icon("check", 20) }), "Tudo em dia. Nada pede ação agora."),
+    linhas.length ? rodape : null);
+}
+
+function painelDepartamentos(deps) {
+  const maximo = Math.max(1, ...deps.map(d => d.quantidade));
+  return el("section", { class: "card ini-deps" },
+    el("div", { class: "ini-titulo" }, el("h2", { class: "section-title" }, "Ativos por departamento"),
+      state.podeModulo("relatorios") ? el("button", { type: "button", class: "btn text", onclick: () => ctx.navigate("relatorios") }, "Relatório completo") : null),
+    deps.length ? el("ul", {}, ...deps.map(d => el("li", {},
+      el("span", { class: d.nome === "Sem departamento" ? "muted" : "" }, d.nome),
+      el("span", { class: "inicio-barra", "aria-hidden": "true" }, el("span", { style: `width:${100 * d.quantidade / maximo}%` })),
+      el("strong", {}, numero.format(d.quantidade)))))
+      : el("p", { class: "muted" }, "Nenhum ativo por departamento neste inventário."));
+}
+
+function painelAtividade(dados) {
+  const lista = dados.atividade || [];
+  return el("section", { class: "card ini-atividade" },
+    el("div", { class: "ini-titulo" }, el("h2", { class: "section-title" }, "Atividade recente"),
+      dados.pode_auditoria ? el("button", { type: "button", class: "btn text", onclick: () => { location.hash = "#/admin?aba=auditoria"; } }, "Auditoria") : null),
+    lista.length ? el("ul", {}, ...lista.map(a => el("li", {},
+      el("button", { type: "button", class: "ini-atividade-item", onclick: () => { location.hash = `#/ativos?id=${a.ativo_id}`; } },
+        el("span", { class: "ini-atividade-ic", html: icon(ICONE_ATIVIDADE[a.acao] || "edit", 17) }),
+        el("span", { class: "ini-atividade-txt" }, el("span", {}, el("b", {}, a.quem), ` ${a.frase}`),
+          a.detalhe ? el("small", {}, a.detalhe) : null),
+        el("time", { datetime: a.quando, title: a.quando ? new Date(a.quando).toLocaleString("pt-BR") : "" }, haQuanto(a.quando))))))
+      : el("p", { class: "muted" }, "Nenhuma alteração recente nos ativos."));
+}
+
+function painelAtalhos(disponiveis, aoMudar) {
+  const escolhidos = lerAtalhos(disponiveis);
+  const tile = (t) => el("button", { type: "button", class: "ini-atalho", onclick: () => ctx.navigate(t.path) },
+    el("span", { class: "ini-atalho-ic", html: icon(t.icone === "settings" ? "cadastros" : t.icone, 21) }), el("span", {}, t.rotulo));
+  const podeAdicionar = escolhidos.length < Math.min(MAX_ATALHOS, disponiveis.length);
+  return el("section", { class: "card ini-atalhos" },
+    el("div", { class: "ini-titulo" }, el("h2", { class: "section-title" }, "Seus atalhos"),
+      el("button", { type: "button", class: "btn text", onclick: () => personalizarAtalhos(disponiveis, aoMudar) }, "Personalizar")),
+    el("div", { class: "ini-atalhos-grade" }, ...escolhidos.map(tile),
+      podeAdicionar ? el("button", { type: "button", class: "ini-atalho ini-atalho-novo", onclick: () => personalizarAtalhos(disponiveis, aoMudar) },
+        el("span", { class: "ini-atalho-ic", html: icon("plus", 20) }), el("span", {}, "Adicionar")) : null));
+}
+
+function personalizarAtalhos(disponiveis, aoMudar) {
+  const atuais = new Set(lerAtalhos(disponiveis).map(t => t.path));
+  const aviso = el("p", { class: "muted", style: "margin:0 0 10px" }, `Escolha até ${MAX_ATALHOS} telas para abrir com um clique.`);
+  const caixas = disponiveis.map(t => el("label", { class: "ini-opcao" },
+    el("input", { type: "checkbox", value: t.path, checked: atuais.has(t.path) || null }),
+    el("span", { html: icon(t.icone === "settings" ? "cadastros" : t.icone, 18) }), t.rotulo));
+  const corpo = el("div", {}, aviso, el("div", { class: "ini-opcoes" }, ...caixas));
+  corpo.addEventListener("change", () => {
+    const marcadas = caixas.filter(c => c.querySelector("input").checked).length;
+    for (const c of caixas) { const i = c.querySelector("input"); i.disabled = !i.checked && marcadas >= MAX_ATALHOS; }
+  });
+  corpo.dispatchEvent(new Event("change"));
+  dialog({ title: "Personalizar atalhos", body: corpo, actions: [
+    { label: "Restaurar padrão", onClick: (close) => { localStorage.removeItem(chaveAtalhos()); close(); aoMudar(); } },
+    { label: "Cancelar" },
+    { label: "Salvar", variant: "filled", onClick: (close) => {
+      // Mantém a ordem atual e põe as novas no fim.
+      const marcadas = caixas.map(c => c.querySelector("input")).filter(i => i.checked).map(i => i.value);
+      const ordem = [...[...atuais].filter(p => marcadas.includes(p)), ...marcadas.filter(p => !atuais.has(p))];
+      localStorage.setItem(chaveAtalhos(), JSON.stringify(ordem));
+      close(); aoMudar();
+    } },
+  ] });
+}
+
+async function carregarResumo(root, disponiveis) {
+  let dados;
+  try {
+    dados = await api.get("/inicio", { dominio: state.dominio });
+  } catch (e) {
+    if (!root.isConnected) return;
+    root.replaceChildren(el("p", { class: "muted", role: "status" }, "Os indicadores estão indisponíveis. Os módulos continuam acessíveis abaixo."));
+    return;
+  }
   if (!root.isConnected) return;
-  const dados = stats.value;
-  const departamentos = graficos.value?.departamento?.slice(0, 5) || [];
-  const maximo = Math.max(1, ...departamentos.map(d => d.valor));
-  const fila = el("div", { class: "inicio-paineis" });
-  root.replaceChildren();
-  if (dados) {
-    const status = dados.por_status || {};
-    root.append(el("div", { class: "inicio-indicadores" },
-      indicador("Total de ativos", dados.total, "ativos"), indicador("Alocados", dados.alocados, "user"),
-      indicador("Em estoque", status.estoque, "produtos"), indicador("Em manutenção", status.manutencao, "manutencoes")));
-  } else if (temRelatorios) {
-    root.append(el("p", { class: "muted", role: "status" }, "Os indicadores estão indisponíveis. Os módulos continuam acessíveis abaixo."));
-  }
-  if (graficos.value) {
-    fila.append(el("section", { class: "card inicio-departamentos" },
-      el("h2", { class: "section-title" }, "Ativos por departamento"),
-      departamentos.length ? el("ul", {},
-        ...departamentos.map(d => el("li", {},
-          el("span", {}, d.rotulo),
-          el("span", { class: "inicio-barra", "aria-hidden": "true" },
-            el("span", { style: `width:${100 * d.valor / maximo}%` })),
-          el("strong", {}, numero.format(d.valor))))) : el("p", { class: "muted" }, "Nenhum ativo por departamento neste inventário.")));
-  }
-  const itens = [];
-  if (dados) itens.push(pendencia("Garantias a vencer em 30 dias", dados.garantias?.["30"] ?? 0, "shield", "relatorios"));
-  if (graficos.value && state.podeModulo("manutencoes")) {
-    const abertas = graficos.value.manutencoes_status?.find(x => x.rotulo === "Aberta")?.valor ?? 0;
-    itens.push(pendencia("Manutenções abertas", abertas, "manutencoes", "manutencoes"));
-  }
-  if (avisos.value) {
-    const atrasados = (avisos.value.itens || []).filter(x => x.tipo === "emprestimo_atrasado").length;
-    itens.push(pendencia("Devoluções atrasadas na planta", atrasados, "historico", "emprestimos"));
-  }
-  if (itens.length) fila.append(el("section", { class: "card inicio-pendencias" },
-    el("h2", { class: "section-title" }, "Pendências"), ...itens));
-  if (fila.childElementCount) root.append(fila);
+  const sub = document.querySelector(".ini-sub");
+  if (sub) sub.textContent = `${state.dominioLabel} · ${dados.planta || "todas as plantas"} · atualizado ${haQuanto(dados.gerado_em)}`;
+
+  const grade = el("div", { class: "ini-grade" },
+    painelAtencao(dados),
+    dados.parque ? painelDepartamentos(dados.departamentos || []) : null,
+    dados.parque ? painelAtividade(dados) : null);
+  // O painel de atalhos se redesenha sozinho ao personalizar.
+  const trocar = () => grade.querySelector(".ini-atalhos").replaceWith(painelAtalhos(disponiveis, trocar));
+  grade.append(painelAtalhos(disponiveis, trocar));
+  root.replaceChildren(dados.parque ? el("div", { class: "ini-kpis" }, ...cartoesParque(dados.parque)) : "", grade);
 }
 
 /** Visão geral do inventário e acesso a todos os módulos disponíveis. */
@@ -155,19 +276,18 @@ export function renderHome(root) {
     return;
   }
   const usuario = state.user?.id;
-  const navegacao = el("div", { class: "row gestor-abas", role: "group", "aria-label": "Visão da página inicial" });
+  const navegacao = el("div", { class: "ini-segmento", role: "group", "aria-label": "Visão da página inicial" });
   const corpo = el("div");
   root.replaceChildren(navegacao, corpo);
   const botoes = [["geral", "Visão geral"], ["gestao", "Gestão"]].map(([chave, rotulo]) =>
-    [chave, el("button", { type: "button", class: "btn outline", onclick: () => selecionar(chave) }, rotulo)]);
+    [chave, el("button", { type: "button", onclick: () => selecionar(chave) }, rotulo)]);
   navegacao.append(...botoes.map(([, botao]) => botao));
   selecionar(abasInicio.get(usuario) || "geral");
 
   function selecionar(chave) {
     abasInicio.set(usuario, chave);
     for (const [id, botao] of botoes) {
-      botao.classList.toggle("filled", id === chave);
-      botao.classList.toggle("outline", id !== chave);
+      botao.classList.toggle("on", id === chave);
       botao.setAttribute("aria-pressed", String(id === chave));
     }
     const painel = el("div");
@@ -183,50 +303,33 @@ export function renderHome(root) {
 }
 
 function renderVisaoGeral(root) {
-  document.title = `${state.dominioLabel} — Menu`;
+  document.title = `${state.dominioLabel} — Início`;
   ctx.setFab(null);
   ctx.setChrome(true);
 
   const disponiveis = TILES.filter((t) => state.podeModulo(t.modulo));
-  const resumo = el("div", { class: "inicio-resumo" });
-  const rapidos = atalhos.map(path => disponiveis.find(t => t.path === path)).filter(Boolean);
+  const resumo = el("div", { class: "ini-resumo" }, skeleton(3));
+  const podeCadastrar = state.podeModulo("ativos") && state.canWrite;
 
-  const tiles = disponiveis.map((t) => {
-    const tile = el("button", { class: "home-tile", type: "button" },
-      el("div", { class: "tile-icon", html: icon(t.icone === "settings" ? "cadastros" : t.icone, 26) }),
-      el("h3", {}, t.rotulo),
-      el("p", {}, t.desc),
-    );
-    tile.addEventListener("click", () => ctx.navigate(t.path));
-    return tile;
-  });
+  const tiles = disponiveis.map((t) => el("button", { class: "home-tile", type: "button", onclick: () => ctx.navigate(t.path) },
+    el("div", { class: "tile-icon", html: icon(t.icone === "settings" ? "cadastros" : t.icone, 26) }),
+    el("h3", {}, t.rotulo),
+    el("p", {}, t.desc)));
 
-  root.innerHTML = "";
-  root.append(
-    el("div", { class: "inicio-cabecalho row between wrap" },
-      el("div", {}, el("h1", { class: "page-title" }, "Visão geral"),
-        el("p", { class: "page-sub" }, "Acompanhe o inventário e acesse os módulos do Nexus.")),
-      state.podeModulo("ativos") ? el("button", { class: "btn filled", onclick: () => ctx.navigate("ativos") }, "Ver ativos") : null),
+  root.replaceChildren(
+    el("div", { class: "ini-cabecalho" },
+      el("div", {}, el("h1", { class: "page-title" }, saudacao()),
+        el("p", { class: "page-sub ini-sub" }, `${state.dominioLabel} · carregando…`)),
+      el("div", { class: "ini-acoes" },
+        state.podeModulo("scanner") ? el("button", { type: "button", class: "btn outline", onclick: () => ctx.navigate("scanner"),
+          html: icon("qr", 18) + " Ler QR code" }) : null,
+        podeCadastrar ? el("button", { type: "button", class: "btn filled", html: icon("add", 18) + " Novo ativo",
+          onclick: async () => { const { abrirNovoAtivo } = await import("./ativos.js"); abrirNovoAtivo(null, () => ctx.rerender()); } }) : null)),
     resumo,
     cartaoTourNovidades(),
-    rapidos.length ? el("section", { class: "inicio-atalhos" }, el("h2", { class: "section-title" }, "Acessos rápidos"),
-      el("div", { class: "inicio-atalhos-grade" }, ...rapidos.map(t =>
-        el("button", { class: "card inicio-atalho", type: "button", onclick: () => ctx.navigate(t.path) },
-          el("span", { html: icon(t.icone, 23) }), t.rotulo)))) : null,
-    el("h2", { class: "section-title inicio-modulos-titulo" }, "Todos os módulos"),
-    el("div", { class: "home-grid" }, ...tiles),
-    el("div", { class: "card mt", style: "margin-top:24px" },
-      el("div", { class: "row between" },
-        el("div", {},
-          el("div", { class: "section-title", style: "margin:0" }, "Trocar de inventário"),
-          el("div", { class: "muted", style: "font-size:13px" }, "Voltar para a tela inicial de seleção."),
-        ),
-        el("button", { class: "btn tonal", onclick: () => ctx.navigate("selecao"), html: icon("back", 18) + " Trocar inventário" }),
-      ),
-    ),
+    el("details", { class: "ini-modulos" },
+      el("summary", {}, el("span", { class: "section-title" }, "Todos os módulos"), el("span", { class: "muted" }, `${tiles.length} disponíveis`)),
+      el("div", { class: "home-grid" }, ...tiles)),
   );
-  if (state.podeModulo("relatorios") || state.podeModulo("emprestimos")) {
-    resumo.append(skeleton(2));
-    carregarResumo(resumo);
-  }
+  carregarResumo(resumo, disponiveis);
 }

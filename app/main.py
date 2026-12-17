@@ -56,6 +56,7 @@ from app.routers import (
     grupos_acesso,
     ia,
     importacao_ativos,
+    inicio,
     integracao,
     kanban,
     lgpd,
@@ -307,6 +308,7 @@ app.include_router(grupos_acesso.router, prefix=API)
 app.include_router(integracao.router, prefix=API)
 app.include_router(cadastros.router, prefix=API)
 app.include_router(dashboard.router, prefix=API)
+app.include_router(inicio.router, prefix=API)
 app.include_router(painel_gestor.router, prefix=API)
 app.include_router(produtos.router, prefix=API, dependencies=[Depends(require_module("produtos"))])
 # Importação ANTES do router de ativos: `/ativos/importar/...` precisa
