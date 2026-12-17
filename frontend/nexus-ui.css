@@ -2589,3 +2589,57 @@ button.gw-kpi:hover { border-color: var(--md-sys-color-primary); }
   .av-pref-ctl { justify-content: flex-start; }
 }
 .av-pref-dias[hidden], .av-pref-hora[hidden] { display: none; }
+
+/* ============ Login (tela 23) ============ */
+.login-wrap.lg-raiz { display: grid; grid-template-columns: 1fr 1fr; padding: 0; align-items: stretch; justify-content: stretch; }
+.lg-marca { position: relative; display: flex; flex-direction: column; padding: 48px 48px 36px; color: #eaf5ee;
+  background: radial-gradient(120% 80% at 20% 10%, #1f5a40 0%, #12352a 45%, #0b1f19 100%); overflow: hidden; }
+.lg-logo { display: flex; align-items: center; gap: 12px; font-size: 1.45rem; font-weight: 750; letter-spacing: -.01em; }
+.lg-marca .lg-logo .nexus-marca-icone { width: 34px; height: 29px; background: #43c88a; }
+.lg-chamada { margin: auto 0; max-width: 620px; padding: 32px 0; }
+.lg-chamada h1 { margin: 0 0 22px; font-size: clamp(2rem, 3.4vw, 3.1rem); line-height: 1.12; font-weight: 780; letter-spacing: -.02em; color: #f2faf5; }
+.lg-chamada > p { margin: 0 0 36px; font-size: 1.08rem; line-height: 1.6; color: #a9c7b7; max-width: 560px; }
+.lg-recursos { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; }
+.lg-recursos li { display: flex; align-items: center; gap: 16px; font-size: 1rem; color: #e3f1e8; }
+.lg-recursos .lg-ic { width: 44px; height: 44px; border-radius: 10px; display: grid; place-items: center;
+  background: rgba(67, 200, 138, .16); color: #6fe0a6; flex: none; }
+.lg-frase { margin: 26px 0 0; font-size: .95rem; color: #a9c7b7; font-style: italic; }
+.lg-frase:empty { display: none; }
+.lg-rodape { margin: 0; font-size: .85rem; color: #7d9e8d; min-height: 1.2em; }
+.lg-lado { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 32px;
+  background: var(--md-sys-color-surface, #fff); }
+.lg-logo-celular { display: none; }
+.lg-miolo { width: 100%; max-width: 420px; }
+.lg-form { display: flex; flex-direction: column; }
+.lg-titulo { margin: 0 0 6px; font-size: 1.85rem; font-weight: 780; letter-spacing: -.015em; color: var(--md-sys-color-on-surface); }
+.lg-sub { margin: 0 0 24px; color: var(--md-sys-color-on-surface-variant); }
+.lg-form .recado { margin: 0 0 16px; }
+.lg-form .field { margin-bottom: 18px; }
+.lg-form .field > label { font-weight: 650; font-size: .92rem; }
+.lg-entrada { position: relative; display: flex; align-items: center; }
+.lg-entrada > .lg-ic { position: absolute; left: 14px; color: var(--md-sys-color-on-surface-variant); display: grid; pointer-events: none; }
+.lg-entrada > input { width: 100%; padding-left: 42px; min-height: 46px; }
+.lg-entrada > input:has(+ .lg-olho) { padding-right: 46px; }
+.lg-olho { position: absolute; right: 6px; width: 36px; height: 36px; border: 0; background: none; border-radius: 8px;
+  display: grid; place-items: center; cursor: pointer; color: var(--md-sys-color-on-surface-variant); }
+.lg-olho:hover { background: color-mix(in srgb, var(--md-sys-color-on-surface) 8%, transparent); }
+.lg-linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -2px 0 18px; flex-wrap: wrap; }
+.lg-manter { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: .95rem; }
+.lg-manter input { width: 18px; height: 18px; accent-color: var(--md-sys-color-primary); margin: 0; }
+.lg-link { border: 0; background: none; padding: 0; font: inherit; font-weight: 650; color: var(--md-sys-color-primary); cursor: pointer; }
+.lg-link:hover { text-decoration: underline; }
+.lg-botao { width: 100%; min-height: 46px; font-size: 1rem; }
+.lg-voltar { width: 100%; margin-top: 8px; }
+.lg-nota { display: flex; gap: 6px; justify-content: center; align-items: flex-start; text-align: center; margin: 16px 0 0;
+  font-size: .85rem; line-height: 1.5; color: var(--md-sys-color-on-surface-variant); }
+.lg-nota[hidden] { display: none; }
+.lg-nota .lg-ic { display: inline-grid; margin-top: 1px; flex: none; }
+.lg-dica { margin: -10px 0 14px; }
+.lg-codigo { font-size: 22px; letter-spacing: 6px; text-align: center; }
+@media (max-width: 900px) {
+  .login-wrap.lg-raiz { grid-template-columns: 1fr; }
+  .lg-marca { display: none; }
+  .lg-lado { min-height: 100vh; justify-content: flex-start; padding: 48px 22px 32px; }
+  .lg-logo-celular { display: flex; align-self: center; margin-bottom: 36px; color: var(--md-sys-color-on-surface); }
+  .lg-logo-celular .nexus-marca-icone { width: 34px; height: 29px; background: var(--md-sys-color-primary); }
+}

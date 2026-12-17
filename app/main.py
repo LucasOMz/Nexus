@@ -39,6 +39,7 @@ from app.routers import (
     avisos,
     auditoria,
     auth,
+    auth_senha,
     backups,
     banco,
     busca,
@@ -307,6 +308,7 @@ def health() -> JSONResponse:
 API = "/api/v1"
 # `require_module` protege o módulo inteiro; o frontend respeita as mesmas chaves.
 app.include_router(auth.router, prefix=API)
+app.include_router(auth_senha.router, prefix=API)
 app.include_router(grupos_acesso.router, prefix=API)
 app.include_router(integracao.router, prefix=API)
 app.include_router(cadastros.router, prefix=API)

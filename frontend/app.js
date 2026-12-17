@@ -820,13 +820,18 @@ function boot() {
   }
 
   if (!state.isAuthed) {
+    // Link de "Esqueci a senha": lê o token e o tira da barra de endereço e do
+    // histórico antes de qualquer outra coisa.
+    const pedidoRedefinicao = location.hash.startsWith("#/redefinir-senha")
+      ? new URLSearchParams(location.hash.split("?")[1] || "").get("token") : null;
     history.replaceState(null, "", "#/login");
     const root = document.getElementById("app");
     root.innerHTML = "";
     root.append(el("div", { class: "login-wrap", id: "login-root" }));
     const expirou = sessionStorage.getItem("nexus.sessaoExpirada");
     sessionStorage.removeItem("nexus.sessaoExpirada");
-    renderLogin(document.getElementById("login-root"), expirou ? "Sua sessão expirou. Entre novamente." : undefined);
+    renderLogin(document.getElementById("login-root"), expirou ? "Sua sessão expirou. Entre novamente." : undefined,
+      { tokenRedefinicao: pedidoRedefinicao });
     return;
   }
 

@@ -43,7 +43,7 @@ def verify_password(password: str, hashed: str) -> bool:
 def _create_token(
     sub: str, papel: str, token_type: str, expires_delta: timedelta, email: str | None = None,
     *, etapa: str | None = None, mfa_verificado: bool = False, sessao_id: str | None = None,
-    nome_ad: str | None = None, login_ad: str | None = None,
+    nome_ad: str | None = None, login_ad: str | None = None, ate: float | None = None,
 ) -> str:
     now = datetime.now(timezone.utc)
     payload: dict[str, Any] = {
@@ -65,6 +65,11 @@ def _create_token(
         payload["login_ad"] = login_ad
     if mfa_verificado:
         payload["mfa_verificado"] = True
+    if ate is not None:
+        # Sessão sem "manter conectado": termina neste instante, por mais que
+        # o refresh seja renovado.
+        payload["ate"] = ate
+        payload["exp"] = min(payload["exp"], datetime.fromtimestamp(ate, timezone.utc))
     if sessao_id is not None:
         payload["sid"] = sessao_id
         payload["jti"] = uuid4().hex
@@ -83,11 +88,11 @@ def create_access_token(
 
 def create_refresh_token(
     user_id: int, papel: str, email: str | None = None, *,
-    mfa_verificado: bool = False, sessao_id: str | None = None,
+    mfa_verificado: bool = False, sessao_id: str | None = None, ate: float | None = None,
 ) -> str:
     return _create_token(
         str(user_id), papel, "refresh", timedelta(days=settings.refresh_token_expire_days), email,
-        mfa_verificado=mfa_verificado, sessao_id=sessao_id,
+        mfa_verificado=mfa_verificado, sessao_id=sessao_id, ate=ate,
     )
 
 
@@ -97,9 +102,13 @@ def create_setup_token(user_id: int, papel: str, email: str, etapa: str, sessao_
 
 def create_login_mfa_token(
     user_id: int, papel: str, email: str, sid: str, *, nome_ad: str | None, login_ad: str | None,
+    ate: float | None = None,
 ) -> str:
+    # `ate` viaja no desafio para a sessão que nasce depois do código respeitar
+    # a escolha de "manter conectado" feita na tela da senha.
     return _create_token(
         str(user_id), papel, "login_mfa", LOGIN_MFA_TTL, email, sessao_id=sid, nome_ad=nome_ad, login_ad=login_ad,
+        ate=ate,
     )
 
 

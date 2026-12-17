@@ -69,20 +69,32 @@ def _sincronizar_nome_do_ad(user: Usuario, nome: str | None) -> None:
         user.nome = nome
 
 
-def _par_de_tokens(user: Usuario, sid: str) -> Token:
+def _par_de_tokens(user: Usuario, sid: str, ate: float | None = None) -> Token:
     argumentos = {"mfa_verificado": user.mfa_ativo, "sessao_id": sid}
     return Token(
         access_token=create_access_token(user.id, user.papel.value, user.email, **argumentos),
-        refresh_token=create_refresh_token(user.id, user.papel.value, user.email, **argumentos),
+        refresh_token=create_refresh_token(user.id, user.papel.value, user.email, **argumentos, ate=ate),
         user=UsuarioOut.model_validate(user),
     )
 
 
-def emitir_sessao(db: Session, user: Usuario) -> Token:
+# Sem "manter conectado neste computador", a sessão vale um dia de trabalho.
+SESSAO_SEM_MANTER = timedelta(hours=12)
+
+
+def _ttl_da_sessao(ate: float | None) -> timedelta:
+    padrao = timedelta(days=settings.refresh_token_expire_days)
+    if ate is None:
+        return padrao
+    restante = datetime.fromtimestamp(ate, timezone.utc) - datetime.now(timezone.utc)
+    return max(min(padrao, restante), timedelta(seconds=1))
+
+
+def emitir_sessao(db: Session, user: Usuario, ate: float | None = None) -> Token:
     """Registra a sessão na transação que conclui a autenticação."""
     sid = uuid4().hex
-    par = _par_de_tokens(user, sid)
-    sessoes.registrar(db, sid, user.id, timedelta(days=settings.refresh_token_expire_days), par.refresh_token)
+    par = _par_de_tokens(user, sid, ate)
+    sessoes.registrar(db, sid, user.id, _ttl_da_sessao(ate), par.refresh_token)
     return par
 
 
@@ -129,6 +141,8 @@ def login(
     form: OAuth2PasswordRequestForm = Depends(),
     db: Session = Depends(get_db),
     codigo_form: Annotated[str | None, Form(alias="codigo")] = None,
+    # "Manter conectado neste computador". Ausente = mantém (clientes antigos).
+    manter_conectado: Annotated[bool, Form()] = True,
     # Compatibilidade com clientes que enviavam o código na query.
     codigo: str | None = Query(default=None),
 ) -> Token:
@@ -140,6 +154,7 @@ def login(
     client_ip = request.client.host if request.client else "unknown"
     _validar_limite_login(client_ip)
     codigo = codigo_form or codigo
+    ate = None if manter_conectado else (datetime.now(timezone.utc) + SESSAO_SEM_MANTER).timestamp()
 
     identificador = (form.username or "").strip()
     # Procura por e-mail OU pelo usuário de logon do AD: quem entra digita o
@@ -221,7 +236,7 @@ def login(
         if not codigo:
             sid = uuid4().hex
             desafio = create_login_mfa_token(
-                user.id, user.papel.value, user.email, sid, nome_ad=nome_ad, login_ad=user.login_ad,
+                user.id, user.papel.value, user.email, sid, nome_ad=nome_ad, login_ad=user.login_ad, ate=ate,
             )
             sessoes.registrar(db, sid, user.id, LOGIN_MFA_TTL)
             db.commit()
@@ -242,7 +257,7 @@ def login(
 
     _sincronizar_nome_do_ad(user, nome_ad)
     audit(db, user, "login", "usuario", user.id, ip=client_ip)
-    token = emitir_credencial_de_etapa(db, user, acao, mensagem) if acao is not None else emitir_sessao(db, user)
+    token = emitir_credencial_de_etapa(db, user, acao, mensagem) if acao is not None else emitir_sessao(db, user, ate)
     db.commit()
     return token
 
@@ -276,7 +291,7 @@ def confirmar_login_mfa(body: ConfirmacaoLoginMFA, request: Request, db: Session
     _conferir_mfa(db, user, body.codigo)
     _sincronizar_nome_do_ad(user, payload.get("nome_ad"))
     audit(db, user, "login", "usuario", user.id, ip=client_ip)
-    token = emitir_sessao(db, user)
+    token = emitir_sessao(db, user, payload.get("ate"))
     db.commit()
     return token
 
@@ -476,11 +491,11 @@ def refresh(payload: RefreshRequest, db: Session = Depends(get_db)) -> Token:
         raise HTTPException(status_code=401, detail="Entre novamente para concluir a autenticação")
 
     sid = data["sid"]
-    novo = _par_de_tokens(user, sid)
-    if not sessoes.renovar(
-        db, sid, user.id, payload.refresh_token, novo.refresh_token,
-        timedelta(days=settings.refresh_token_expire_days),
-    ):
+    ate = data.get("ate")
+    if ate is not None and datetime.now(timezone.utc).timestamp() >= float(ate):
+        raise HTTPException(status_code=401, detail="Sessão encerrada. Entre novamente.")
+    novo = _par_de_tokens(user, sid, ate)
+    if not sessoes.renovar(db, sid, user.id, payload.refresh_token, novo.refresh_token, _ttl_da_sessao(ate)):
         # Um refresh já usado encerra a sessão, inclusive o par mais recente.
         sessoes.revogar(db, sid, user.id)
         db.commit()
