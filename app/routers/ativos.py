@@ -2,13 +2,14 @@
 from __future__ import annotations
 
 import os
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
+from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, aliased, selectinload
 
 from app.config import settings
 from app.core.deps import (
@@ -22,7 +23,18 @@ from app.core.pagination import paginate
 from app.core.permissoes import permissoes_efetivas, pode_inventario
 from app.core.planta import aplicar_filtro, exigir_planta, planta_ativa_obrigatoria
 from app.database import get_db
-from app.models.core import Ativo, ConfiguracaoSistema, Movimentacao, Termo, Usuario
+from app.models.core import (
+    Ativo,
+    ConfiguracaoSistema,
+    Departamento,
+    FiltroSalvo,
+    Localizacao,
+    LogAuditoria,
+    Manutencao,
+    Movimentacao,
+    Termo,
+    Usuario,
+)
 from app.models.enums import Dominio, FormaAquisicao, StatusAtivo, TipoMov
 from app.models.impressora import AtivoImpressora, LeituraContador, SuprimentoImpressora
 from app.models.termo_entrega import EntregaTermo
@@ -128,12 +140,19 @@ def _apply_extension(
 # ---------------------------------------------------------------------------
 def _filtrar_busca_ativos(consulta, busca: str):
     termo = f"%{busca}%"
+    # A busca também acha o equipamento pela PESSOA: quem o agente viu logado
+    # ou quem recebeu o empréstimo. "Onde está o notebook da Ana?" é a
+    # pergunta mais comum na tela.
+    emprestado_para = aliased(Usuario)
     return (
         consulta.outerjoin(AtivoTI, AtivoTI.ativo_id == Ativo.id)
         .outerjoin(AtivoImpressora, AtivoImpressora.ativo_id == Ativo.id)
+        .outerjoin(emprestado_para, emprestado_para.id == Ativo.emprestado_para_id)
         .filter(
             or_(
                 Ativo.patrimonio.ilike(termo),
+                Ativo.ultimo_usuario.ilike(termo),
+                emprestado_para.nome.ilike(termo),
                 Ativo.numero_serie.ilike(termo),
                 Ativo.modelo.ilike(termo),
                 Ativo.marca.ilike(termo),
@@ -144,6 +163,25 @@ def _filtrar_busca_ativos(consulta, busca: str):
                 AtivoImpressora.ip.ilike(termo),
             )
         )
+    )
+
+
+DIAS_GARANTIA_VENCENDO = 90
+
+
+def _filtrar_garantia_vencendo(consulta):
+    """Garantia que acaba nos próximos 90 dias — o prazo para renovar ou planejar a troca.
+
+    Mesmo critério do relatório de garantias. A já vencida fica de fora: num
+    parque antigo ela se acumula para sempre e afogaria a que ainda dá para
+    renovar. Descartado também não entra: garantia dele não importa mais.
+    """
+    hoje = date.today()
+    return consulta.filter(
+        Ativo.data_garantia.isnot(None),
+        Ativo.data_garantia >= hoje,
+        Ativo.data_garantia <= hoje + timedelta(days=DIAS_GARANTIA_VENCENDO),
+        Ativo.status != StatusAtivo.DESCARTADO,
     )
 
 
@@ -220,7 +258,12 @@ def contar_ativos(
     for status, quantidade in linhas:
         chave = status.value if isinstance(status, StatusAtivo) else str(status)
         por_status[chave] = quantidade
-    return {"total": sum(por_status.values()), "por_status": por_status}
+    garantia_vencendo = _filtrar_garantia_vencendo(q).with_entities(func.count(Ativo.id)).scalar() or 0
+    return {
+        "total": sum(por_status.values()),
+        "por_status": por_status,
+        "garantia_vencendo": garantia_vencendo,
+    }
 
 
 @router.get("", response_model=Page[AtivoOut])
@@ -236,6 +279,7 @@ def list_ativos(
     forma_aquisicao: FormaAquisicao | None = Query(default=None),
     contrato_id: int | None = Query(default=None),
     search: str | None = Query(default=None),
+    garantia: Literal["vencendo"] | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=200),
     sort: str | None = Query(default=None),
@@ -250,6 +294,8 @@ def list_ativos(
     )
     if status is not None:
         q = q.filter(Ativo.status == status)
+    if garantia == "vencendo":
+        q = _filtrar_garantia_vencendo(q)
     if sort and sort.lstrip("-") in _SORT_FIELDS:
         col = getattr(Ativo, sort.lstrip("-"))
         q = q.order_by(col.desc() if sort.startswith("-") else col.asc())
@@ -262,6 +308,144 @@ def list_ativos(
     _marcar_termos_assinados(db, result["items"])
     result["items"] = [_ativo_visivel(ativo, user) for ativo in result["items"]]
     return Page[AtivoOut](**result)
+
+
+# ---------------------------------------------------------------------------
+# Exportação da lista
+# ---------------------------------------------------------------------------
+@router.get("/exportar")
+def exportar_ativos(
+    dominio: Dominio | None = Query(default=None),
+    status: StatusAtivo | None = Query(default=None),
+    categoria_id: int | None = Query(default=None),
+    departamento_id: int | None = Query(default=None),
+    localizacao_id: int | None = Query(default=None),
+    forma_aquisicao: FormaAquisicao | None = Query(default=None),
+    contrato_id: int | None = Query(default=None),
+    search: str | None = Query(default=None),
+    garantia: Literal["vencendo"] | None = Query(default=None),
+    formato: Literal["csv", "pdf"] = Query(default="csv"),
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(get_current_user),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
+):
+    """Exporta exatamente o que a lista mostra, com os mesmos filtros.
+
+    Quem filtrou "Em uso · Notebook" na tela recebe essa planilha, e não o
+    inventário inteiro para filtrar de novo no Excel.
+    """
+    from app.routers.relatorios import _deliver
+
+    q = _consulta_filtrada(
+        db, user, planta_id, dominio=dominio, categoria_id=categoria_id,
+        departamento_id=departamento_id, localizacao_id=localizacao_id,
+        forma_aquisicao=forma_aquisicao, contrato_id=contrato_id, search=search,
+    )
+    if status is not None:
+        q = q.filter(Ativo.status == status)
+    if garantia == "vencendo":
+        q = _filtrar_garantia_vencendo(q)
+    ativos = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora)).order_by(Ativo.patrimonio).all()
+
+    # No acesso delegado, valor e pessoa ficam de fora — como na própria lista.
+    restrito = _fora_da_planta_base(user)
+    headers = ["Patrimônio", "Hostname", "Nº de série", "Modelo", "Marca", "Categoria", "Status",
+               "Departamento", "Localização", "Planta", "Aquisição", "Garantia"]
+    if not restrito:
+        headers[7:7] = ["Com quem está"]
+        headers.append("Valor")
+    rows = []
+    for a in ativos:
+        hostname = (a.ti.hostname if a.ti else None) or (a.impressora.hostname if a.impressora else None)
+        linha = [
+            a.patrimonio, hostname, a.numero_serie, a.modelo, a.marca,
+            a.categoria.nome if a.categoria else "", a.status.value,
+            a.departamento.nome if a.departamento else "",
+            a.localizacao.nome if a.localizacao else "",
+            a.planta_sigla, a.forma_aquisicao.value if a.forma_aquisicao else "", a.data_garantia,
+        ]
+        if not restrito:
+            linha[7:7] = [a.ultimo_usuario or a.emprestado_para_nome or ""]
+            linha.append(a.valor)
+        rows.append(linha)
+    nome = f"ativos_{dominio.value if dominio else 'todos'}.{formato}"
+    return _deliver(formato, nome, "Ativos", headers, rows, f"{len(rows)} equipamento(s)")
+
+
+# ---------------------------------------------------------------------------
+# Visões salvas da lista
+# ---------------------------------------------------------------------------
+# Cada pessoa guarda as combinações de filtro que usa sempre ("Notebooks em
+# estoque", "Locados da Produção") e elas viram abas. Ficam no banco para
+# acompanhar a pessoa em qualquer computador.
+TIPO_VISAO = "ativos_visao"
+_CHAVES_VISAO = {"status", "garantia", "categoria_id", "departamento_id", "localizacao_id", "forma_aquisicao", "search"}
+
+
+class VisaoIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    nome: str = Field(min_length=1, max_length=60)
+    dominio: Dominio | None = None
+    filtros: dict[str, str | int | None]
+
+
+def _visao_out(obj: FiltroSalvo) -> dict:
+    return {"id": obj.id, "nome": obj.nome, "dominio": (obj.filtros or {}).get("dominio"),
+            "filtros": {k: v for k, v in (obj.filtros or {}).items() if k in _CHAVES_VISAO}}
+
+
+@router.get("/visoes")
+def listar_visoes(
+    dominio: Dominio | None = Query(default=None),
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(get_current_user),
+) -> list[dict]:
+    visoes = (
+        db.query(FiltroSalvo)
+        .filter(FiltroSalvo.usuario_id == user.id, FiltroSalvo.tipo == TIPO_VISAO, FiltroSalvo.deleted_at.is_(None))
+        .order_by(FiltroSalvo.created_at)
+        .all()
+    )
+    saida = [_visao_out(v) for v in visoes]
+    if dominio is not None:
+        saida = [v for v in saida if v["dominio"] in (None, dominio.value)]
+    return saida
+
+
+@router.post("/visoes", status_code=201)
+def salvar_visao(
+    body: VisaoIn, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user),
+) -> dict:
+    filtros = {k: v for k, v in body.filtros.items() if k in _CHAVES_VISAO and v not in (None, "")}
+    if not filtros:
+        raise HTTPException(400, "Aplique pelo menos um filtro antes de salvar a visão.")
+    existentes = (
+        db.query(func.count(FiltroSalvo.id))
+        .filter(FiltroSalvo.usuario_id == user.id, FiltroSalvo.tipo == TIPO_VISAO, FiltroSalvo.deleted_at.is_(None))
+        .scalar()
+    )
+    if existentes >= 12:
+        raise HTTPException(400, "Limite de 12 visões salvas. Exclua uma para salvar outra.")
+    filtros["dominio"] = body.dominio.value if body.dominio else None
+    obj = FiltroSalvo(usuario_id=user.id, nome=body.nome.strip(), tipo=TIPO_VISAO, filtros=filtros)
+    db.add(obj)
+    db.flush()
+    audit(db, user, "create", "filtro", obj.id, ip=_ip(request), diff={"nome": obj.nome, "filtros": filtros})
+    db.commit()
+    return _visao_out(obj)
+
+
+@router.delete("/visoes/{visao_id}", status_code=204)
+def excluir_visao(
+    visao_id: int, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user),
+):
+    obj = db.get(FiltroSalvo, visao_id)
+    if obj is None or obj.deleted_at is not None or obj.usuario_id != user.id or obj.tipo != TIPO_VISAO:
+        raise HTTPException(404, "Visão não encontrada")
+    obj.deleted_at = datetime.now(timezone.utc)
+    audit(db, user, "delete", "filtro", obj.id, ip=_ip(request))
+    db.commit()
 
 
 @router.get("/stats", include_in_schema=False, deprecated=True)
@@ -794,6 +978,7 @@ class ExclusaoLoteIn(BaseModel):
     localizacao_id: int | None = None
     forma_aquisicao: FormaAquisicao | None = None
     search: str | None = None
+    garantia: Literal["vencendo"] | None = None
 
 
 @router.post("/excluir-lote")
@@ -832,6 +1017,8 @@ def excluir_lote(
             consulta = consulta.filter(Ativo.forma_aquisicao == body.forma_aquisicao)
         if body.search:
             consulta = _filtrar_busca_ativos(consulta, body.search)
+        if body.garantia == "vencendo":
+            consulta = _filtrar_garantia_vencendo(consulta)
     else:
         if not body.ids:
             raise HTTPException(400, "Nenhum ativo selecionado.")
@@ -889,3 +1076,211 @@ def excluir_lote(
         "backup": backup.get("arquivo") if isinstance(backup, dict) else None,
         "backup_gerado": backup is not None,
     }
+
+
+# ---------------------------------------------------------------------------
+# Histórico do ativo
+# ---------------------------------------------------------------------------
+_ROTULOS_HISTORICO = {
+    "create": "Cadastrado no inventário",
+    "update": "Dados atualizados",
+    "emprestimo": "Emprestado",
+    "devolucao": "Devolvido",
+    "print": "Etiqueta impressa",
+    "qrcode": "QR Code gerado",
+    "scan": "Lido pelo QR Code",
+    "enviar_termo_entrega": "Termo de entrega enviado",
+    "assinar_termo_entrega": "Termo de entrega assinado",
+    "certificado_descarte": "Certificado de descarte emitido",
+    "exercer_compra": "Compra do equipamento locado",
+    "solicitar_acao_agente": "Ação do agente solicitada",
+    "coletar_snmp": "Coleta SNMP",
+    "vincular_chamado_integracao": "Chamado vinculado",
+    "transferir": "Transferido",
+}
+_ROTULO_STATUS = {
+    "estoque": "Em estoque", "reservado": "Reservado", "em_uso": "Em uso",
+    "manutencao": "Em manutenção", "descartado": "Descartado", "emprestado": "Emprestado",
+}
+
+
+def _descrever_evento(log: LogAuditoria, nomes: dict[int, str]) -> str:
+    diff = log.diff or {}
+    if log.entidade == "manutencao":
+        if log.acao == "create":
+            return "Manutenção aberta"
+        if log.acao == "update" and diff.get("status") == "concluida":
+            return "Manutenção concluída"
+        return "Manutenção atualizada"
+    if log.acao == "status":
+        return f"Status: {_ROTULO_STATUS.get(diff.get('de'), diff.get('de'))} → {_ROTULO_STATUS.get(diff.get('para'), diff.get('para'))}"
+    if log.acao == "atribuir":
+        nome = nomes.get(diff.get("usuario_id"))
+        return f"Entregue para {nome}" if nome else "Entregue a um colaborador"
+    if log.acao == "emprestimo" and diff.get("numero_chamado"):
+        return f"Emprestado · chamado {diff['numero_chamado']}"
+    if log.acao == "leitura_contador":
+        return f"Leitura de contador: {diff.get('contador')}"
+    if log.acao == "transferir":
+        destino = [diff.get("departamento"), diff.get("localizacao")]
+        return "Transferido para " + " · ".join(d for d in destino if d) if any(destino) else "Transferido"
+    return _ROTULOS_HISTORICO.get(log.acao, log.acao.replace("_", " ").capitalize())
+
+
+@router.get("/{ativo_id}/historico")
+def historico_ativo(
+    ativo_id: int,
+    limite: int = Query(default=8, ge=1, le=50),
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(get_current_user),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
+) -> list[dict]:
+    """O que aconteceu com o equipamento, do mais recente ao mais antigo.
+
+    Sai do log de auditoria, que já registra cada ação: cadastro, entrega,
+    empréstimo, troca de status, etiqueta, manutenção.
+    """
+    ativo = _get_ativo(db, ativo_id, planta_id)
+    if not pode_inventario(user, ativo.dominio.value):
+        raise HTTPException(404, "Ativo não encontrado")
+    manutencoes = select(Manutencao.id).where(Manutencao.ativo_id == ativo.id)
+    logs = (
+        db.query(LogAuditoria)
+        .options(selectinload(LogAuditoria.usuario))
+        .filter(or_(
+            (LogAuditoria.entidade == "ativo") & (LogAuditoria.entidade_id == ativo.id),
+            (LogAuditoria.entidade == "manutencao") & LogAuditoria.entidade_id.in_(manutencoes),
+        ))
+        .order_by(LogAuditoria.created_at.desc(), LogAuditoria.id.desc())
+        .limit(limite)
+        .all()
+    )
+    ids_atribuidos = {
+        (log.diff or {}).get("usuario_id") for log in logs if log.acao == "atribuir"
+    } - {None}
+    nomes = dict(db.query(Usuario.id, Usuario.nome).filter(Usuario.id.in_(ids_atribuidos)).all()) if ids_atribuidos else {}
+    # No acesso delegado, quem fez cada ação não é exposto.
+    restrito = _fora_da_planta_base(user)
+    return [
+        {
+            "acao": log.acao,
+            "descricao": _descrever_evento(log, {} if restrito else nomes),
+            "em": log.created_at,
+            "por": None if restrito or log.usuario is None else log.usuario.nome,
+        }
+        for log in logs
+    ]
+
+
+# ---------------------------------------------------------------------------
+# Ações em lote: status e transferência
+# ---------------------------------------------------------------------------
+LIMITE_LOTE = 500
+
+
+def _ativos_do_lote(db: Session, user: Usuario, planta_id: int | None, ids: list[int]) -> list[Ativo]:
+    """Os ativos marcados que o usuário pode alterar — todos, ou nenhum.
+
+    Se algum id não estiver ao alcance (outra planta, outro inventário,
+    excluído), a operação inteira é recusada: aplicar só parte do lote deixaria
+    a pessoa sem saber o que mudou.
+    """
+    unicos = list(dict.fromkeys(ids))
+    if not unicos:
+        raise HTTPException(400, "Nenhum ativo selecionado.")
+    if len(unicos) > LIMITE_LOTE:
+        raise HTTPException(400, f"Selecione no máximo {LIMITE_LOTE} ativos por vez.")
+    permitidos = permissoes_efetivas(user).get("inventarios") or []
+    q = db.query(Ativo).filter(Ativo.id.in_(unicos), Ativo.deleted_at.is_(None), Ativo.dominio.in_(permitidos))
+    ativos = aplicar_filtro(q, Ativo, planta_id).all()
+    if len(ativos) != len(unicos):
+        raise HTTPException(404, "Algum dos ativos selecionados não foi encontrado ou não está ao seu alcance. Nada foi alterado.")
+    return ativos
+
+
+class StatusLoteIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    ids: list[int]
+    status: StatusAtivo
+
+
+@router.post("/lote/status")
+def alterar_status_lote(
+    body: StatusLoteIn, request: Request, db: Session = Depends(get_db),
+    user: Usuario = Depends(require_write), planta_id: int | None = Depends(planta_ativa_obrigatoria),
+) -> dict:
+    """Muda o status de vários ativos, com as mesmas regras do status de um só."""
+    if body.status == StatusAtivo.EMPRESTADO:
+        raise HTTPException(
+            400, "Empréstimo não se faz em lote: cada um pede chamado, responsável e data de devolução.",
+        )
+    ativos = _ativos_do_lote(db, user, planta_id, body.ids)
+    alterados = 0
+    for ativo in ativos:
+        antigo = ativo.status.value
+        if antigo == body.status.value:
+            continue
+        ativo.status = body.status
+        if antigo == StatusAtivo.EMPRESTADO.value:
+            _limpar_emprestimo(ativo)
+        # Um registro por ativo: é o que alimenta o histórico de cada um.
+        audit(db, user, "status", "ativo", ativo.id, ip=_ip(request),
+              diff={"de": antigo, "para": body.status.value, "lote": True})
+        alterados += 1
+    db.commit()
+    return {"alterados": alterados, "sem_mudanca": len(ativos) - alterados}
+
+
+class TransferenciaLoteIn(BaseModel):
+    model_config = {"extra": "forbid"}
+
+    ids: list[int]
+    departamento_id: int | None = None
+    localizacao_id: int | None = None
+
+
+@router.post("/lote/transferir")
+def transferir_lote(
+    body: TransferenciaLoteIn, request: Request, db: Session = Depends(get_db),
+    user: Usuario = Depends(require_write), planta_id: int | None = Depends(planta_ativa_obrigatoria),
+) -> dict:
+    """Move vários ativos para outro departamento e/ou localização da mesma planta.
+
+    Mudar de PLANTA segue o fluxo de transferência com aprovação
+    (`/transferencias`), e não passa por aqui.
+    """
+    if getattr(user, "_edicao_acesso_limitada", False):
+        raise HTTPException(403, "O acesso delegado não permite transferir equipamentos.")
+    if body.departamento_id is None and body.localizacao_id is None:
+        raise HTTPException(400, "Escolha o departamento ou a localização de destino.")
+    departamento = localizacao = None
+    if body.departamento_id is not None:
+        departamento = db.get(Departamento, body.departamento_id)
+        if departamento is None or departamento.deleted_at is not None:
+            raise HTTPException(404, "Departamento não encontrado.")
+    if body.localizacao_id is not None:
+        localizacao = db.get(Localizacao, body.localizacao_id)
+        if localizacao is None or localizacao.deleted_at is not None:
+            raise HTTPException(404, "Localização não encontrada.")
+    ativos = _ativos_do_lote(db, user, planta_id, body.ids)
+    for destino in (departamento, localizacao):
+        planta_destino = getattr(destino, "planta_id", None)
+        if planta_destino is not None and any(a.planta_id != planta_destino for a in ativos):
+            raise HTTPException(
+                400,
+                f"{destino.nome} pertence a outra planta. Para mudar de planta, use a transferência entre plantas.",
+            )
+    for ativo in ativos:
+        diff: dict = {"lote": True}
+        if departamento is not None:
+            diff["departamento"] = departamento.nome
+            diff["departamento_de"] = ativo.departamento_id
+            ativo.departamento_id = departamento.id
+        if localizacao is not None:
+            diff["localizacao"] = localizacao.nome
+            diff["localizacao_de"] = ativo.localizacao_id
+            ativo.localizacao_id = localizacao.id
+        audit(db, user, "transferir", "ativo", ativo.id, ip=_ip(request), diff=diff)
+    db.commit()
+    return {"transferidos": len(ativos)}

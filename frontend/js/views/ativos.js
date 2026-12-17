@@ -16,6 +16,7 @@ import { loadLookups, optionsOf } from "../lookups.js";
 import { renderLabelSVG, renderAvisos } from "../label.js";
 import { importarAtivos } from "./importar_ativos.js";
 import { precisaListaDelegada, renderAtivosDelegados } from "./ativos_delegados.js";
+import { openForm as abrirManutencao } from "./manutencoes.js";
 
 // Itens por página. 25 é o padrão; 50 ajuda quando a lista é longa.
 const TAMANHOS_PAGINA = [25, 50];
@@ -48,6 +49,9 @@ let filtroForma = "";
 let filtroSearch = "";
 let filtroDepartamento = "";
 let filtroCategoria = "";
+let filtroLocalizacao = "";
+// "vencendo": a aba Garantia vencendo, que filtra pela data e não pelo status.
+let filtroGarantia = "";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -687,11 +691,11 @@ async function excluirAtivo(ativo) {
 // ---------------------------------------------------------------------------
 // Seleção em lote
 // ---------------------------------------------------------------------------
-// Quem pode editar marca vários ativos para imprimir as etiquetas de uma vez;
-// o administrador também pode excluir. A seleção sobrevive à troca de página,
-// para pegar itens de páginas diferentes.
+// Quem pode editar marca vários ativos para transferir, mudar o status ou
+// imprimir as etiquetas de uma vez; o administrador também pode excluir. A
+// seleção sobrevive à troca de página, para pegar itens de páginas diferentes.
 let selecionados = new Set();
-/** Os ativos marcados, para imprimir as etiquetas sem buscar de novo. */
+/** Os ativos marcados, para agir sobre eles sem buscar de novo. */
 let ativosSelecionados = new Map();
 /** Quando true, a exclusão atinge TODOS os itens do filtro atual, não só os marcados. */
 let selecionarTudoDoFiltro = false;
@@ -781,17 +785,230 @@ async function excluirSelecionados(quantidade, refresh) {
 function filtrosAtivos() {
   return {
     status: filtroStatus || null,
+    garantia: filtroGarantia || null,
     forma_aquisicao: filtroForma || null,
     search: filtroSearch || null,
     departamento_id: Number(filtroDepartamento) || null,
     categoria_id: Number(filtroCategoria) || null,
+    localizacao_id: Number(filtroLocalizacao) || null,
   };
 }
 
-/** Os filtros sem o de status: é o que as abas de status escolhem. */
-function filtrosSemStatus() {
-  const { status: _status, ...resto } = filtrosAtivos();
-  return Object.fromEntries(Object.entries(resto).filter(([, valor]) => valor !== null));
+/** Só os filtros em uso, prontos para a query. */
+const filtrosEmUso = () => Object.fromEntries(Object.entries(filtrosAtivos()).filter(([, valor]) => valor !== null));
+
+/** Os filtros sem a aba escolhida (status ou garantia): é o que as abas contam. */
+function filtrosSemAba() {
+  const { status: _status, garantia: _garantia, ...resto } = filtrosEmUso();
+  return resto;
+}
+
+/** Status que podem ser escolhidos à mão. Emprestado tem fluxo próprio. */
+const STATUS_ESCOLHIVEIS = [
+  ["em_uso", "Em uso"], ["estoque", "Em estoque"], ["manutencao", "Em manutenção"],
+  ["reservado", "Reservado"], ["descartado", "Descartado"],
+];
+
+/** Muda o status de todos os marcados de uma vez. */
+function alterarStatusEmLote(ativos, aoConcluir) {
+  const sel = el("select", {}, ...STATUS_ESCOLHIVEIS.map(([valor, rotulo]) => el("option", { value: valor }, rotulo)));
+  dialog({
+    title: `Alterar status de ${ativos.length} ativo(s)`,
+    body: el("div", {},
+      el("div", { class: "field" }, el("label", {}, "Novo status"), sel),
+      el("p", { class: "muted", style: "font-size:12.5px;margin:4px 0 0" },
+        "Empréstimo não aparece aqui: cada um pede chamado, responsável e data de devolução. "
+        + "Quem estava emprestado e mudar de status tem o empréstimo encerrado."),
+    ),
+    actions: [
+      { label: "Cancelar", variant: "text" },
+      { label: "Alterar status", variant: "filled", onClick: async (close) => {
+        try {
+          const res = await api.post("/ativos/lote/status", { ids: ativos.map(a => a.id), status: sel.value });
+          close();
+          toast(res.sem_mudanca
+            ? `${res.alterados} alterado(s) — ${res.sem_mudanca} já estava(m) nesse status`
+            : `Status de ${res.alterados} ativo(s) alterado`);
+          aoConcluir();
+        } catch (e) { mostrarErro(e, "alterar o status"); }
+      } },
+    ],
+  });
+}
+
+/**
+ * Transfere um ou vários ativos.
+ *
+ * Dentro da planta é imediato: muda departamento e/ou local. Para outra planta
+ * segue o fluxo de transferência com aprovação da planta de destino e do
+ * administrador — o mesmo da tela de Movimentações.
+ */
+async function abrirTransferencia(ativos, lookups, plantas, aoConcluir) {
+  const opcoes = (itens, vazio) => [el("option", { value: "" }, vazio),
+    ...(itens || []).map(item => el("option", { value: item.id }, item.nome))];
+  const departamento = el("select", {}, ...opcoes(lookups.departamentos, "Manter o atual"));
+  const local = el("select", {}, ...opcoes(lookups.localizacoes, "Manter o atual"));
+
+  const origens = new Set(ativos.map(a => a.planta_id));
+  const destinos = (plantas || []).filter(p => !(origens.size === 1 && origens.has(p.id)));
+  const podeOutraPlanta = state.canWrite && destinos.length > 0;
+  const destino = el("select", {}, ...destinos.map(p => el("option", { value: p.id }, `${p.sigla} — ${p.nome}`)));
+  const motivo = el("select", {},
+    el("option", { value: "transferencia" }, "Transferência definitiva do ativo"),
+    el("option", { value: "emprestimo" }, "Empréstimo entre plantas"),
+    el("option", { value: "outro" }, "Outro motivo"));
+  const detalhe = el("input", { placeholder: "Descreva o motivo" });
+  const campoDetalhe = el("div", { class: "field", hidden: true }, el("label", {}, "Motivo"), detalhe);
+  motivo.addEventListener("change", () => { campoDetalhe.hidden = motivo.value !== "outro"; });
+  const semAprovacao = state.isAdmin ? el("input", { type: "checkbox" }) : null;
+
+  let modo = "planta";
+  const blocoPlanta = el("div", {},
+    el("div", { class: "form-grid" },
+      el("div", { class: "field" }, el("label", {}, "Departamento"), departamento),
+      el("div", { class: "field" }, el("label", {}, "Localização"), local)));
+  const blocoOutra = el("div", { hidden: true },
+    el("div", { class: "field" }, el("label", {}, "Planta de destino"), destino),
+    el("div", { class: "field" }, el("label", {}, "Motivo"), motivo),
+    campoDetalhe,
+    semAprovacao ? el("label", { class: "row", style: "gap:8px;font-size:13.5px" }, semAprovacao, "Transferir agora, sem aprovação") : null,
+    el("p", { class: "muted", style: "font-size:12.5px;margin:6px 0 0" },
+      "Cada equipamento muda de planta depois da aprovação de quem recebe e do administrador."));
+  const escolherModo = (novo) => {
+    modo = novo;
+    blocoPlanta.hidden = modo !== "planta";
+    blocoOutra.hidden = modo !== "outra";
+    abas.forEach(([valor, botao]) => botao.classList.toggle("selected", valor === modo));
+  };
+  const abas = [["planta", "Dentro da planta"], ["outra", "Para outra planta"]].map(([valor, rotulo]) =>
+    [valor, el("button", { type: "button", class: "chip", onclick: () => escolherModo(valor) }, rotulo)]);
+
+  dialog({
+    title: ativos.length === 1 ? `Transferir ${ativos[0].patrimonio || ativos[0].numero_serie}` : `Transferir ${ativos.length} ativos`,
+    body: el("div", {},
+      podeOutraPlanta ? el("div", { class: "row", style: "gap:6px;margin-bottom:12px" }, ...abas.map(([, b]) => b)) : null,
+      blocoPlanta, blocoOutra),
+    actions: [
+      { label: "Cancelar", variant: "text" },
+      { label: "Transferir", variant: "filled", onClick: async (close) => {
+        if (modo === "planta") {
+          if (!departamento.value && !local.value) { toast("Escolha o departamento ou a localização de destino"); return; }
+          try {
+            const res = await api.post("/ativos/lote/transferir", {
+              ids: ativos.map(a => a.id),
+              departamento_id: Number(departamento.value) || null,
+              localizacao_id: Number(local.value) || null,
+            });
+            close();
+            toast(`${res.transferidos} ativo(s) transferido(s)`);
+            aoConcluir();
+          } catch (e) { mostrarErro(e, "transferir os ativos"); }
+          return;
+        }
+        if (motivo.value === "outro" && detalhe.value.trim().length < 3) { toast("Descreva o motivo da transferência"); return; }
+        close();
+        let ok = 0;
+        const falhas = [];
+        for (const ativo of ativos) {
+          const dados = new FormData();
+          dados.append("ativo_id", ativo.id);
+          dados.append("planta_destino_id", destino.value);
+          dados.append("motivo", motivo.value);
+          if (detalhe.value.trim()) dados.append("motivo_detalhe", detalhe.value.trim());
+          if (semAprovacao) dados.append("exigir_aprovacao", String(!semAprovacao.checked));
+          try { await api.postForm("/transferencias", dados); ok++; }
+          catch (e) { falhas.push(`${ativo.patrimonio || ativo.numero_serie}: ${e.message}`); }
+        }
+        const feito = semAprovacao?.checked ? "transferido(s)" : "com transferência solicitada";
+        if (falhas.length) {
+          dialog({
+            title: `${ok} ${feito}, ${falhas.length} não`,
+            body: el("ul", { style: "margin:0;padding-left:18px" }, ...falhas.map(f => el("li", {}, f))),
+            actions: [{ label: "Fechar", variant: "filled" }],
+          });
+        } else {
+          toast(`${ok} ativo(s) ${feito}`);
+        }
+        aoConcluir();
+      } },
+    ],
+  });
+  escolherModo("planta");
+}
+
+// ---------------------------------------------------------------------------
+// Menu suspenso (filtros, colunas, ações da linha)
+// ---------------------------------------------------------------------------
+let fecharMenuAberto = null;
+
+/** Abre `conteudo` logo abaixo de `ancora`. Fecha ao clicar fora ou com Esc. */
+function abrirMenu(ancora, conteudo, { largura = 240 } = {}) {
+  fecharMenuAberto?.();
+  const menu = el("div", { class: "ativos-menu", role: "menu", style: `min-width:${largura}px` }, conteudo);
+  document.body.append(menu);
+  const caixa = ancora.getBoundingClientRect();
+  const larguraMenu = menu.offsetWidth;
+  const esquerda = Math.min(caixa.left, window.innerWidth - larguraMenu - 8);
+  const abaixo = caixa.bottom + 6;
+  const topo = abaixo + menu.offsetHeight > window.innerHeight - 8
+    ? Math.max(8, caixa.top - menu.offsetHeight - 6) : abaixo;
+  menu.style.left = `${Math.max(8, esquerda)}px`;
+  menu.style.top = `${topo}px`;
+  ancora.setAttribute("aria-expanded", "true");
+
+  const fora = (ev) => { if (!menu.contains(ev.target) && !ancora.contains(ev.target)) fechar(); };
+  const tecla = (ev) => { if (ev.key === "Escape") { fechar(); ancora.focus(); } };
+  // Rolar a página solta o menu da âncora; rolar dentro dele (lista longa) não.
+  const rolagem = (ev) => { if (!menu.contains(ev.target)) fechar(); };
+  function fechar() {
+    menu.remove();
+    ancora.setAttribute("aria-expanded", "false");
+    document.removeEventListener("mousedown", fora, true);
+    document.removeEventListener("keydown", tecla, true);
+    window.removeEventListener("resize", fechar);
+    window.removeEventListener("scroll", rolagem, true);
+    if (fecharMenuAberto === fechar) fecharMenuAberto = null;
+  }
+  setTimeout(() => {
+    document.addEventListener("mousedown", fora, true);
+    document.addEventListener("keydown", tecla, true);
+    window.addEventListener("resize", fechar);
+    window.addEventListener("scroll", rolagem, true);
+  });
+  fecharMenuAberto = fechar;
+  menu.querySelector("input, button")?.focus();
+  return fechar;
+}
+
+/** Lista de ações para o menu ⋮ da linha. */
+function menuDeAcoes(ancora, acoes) {
+  let fechar = null;
+  const itens = acoes.filter(Boolean).map(([rotulo, nomeIcone, acao, perigo]) => el("button", {
+    type: "button", role: "menuitem", class: "ativos-menu-item" + (perigo ? " perigo" : ""),
+    onclick: () => { fechar(); acao(); }, html: icon(nomeIcone, 17) + `<span>${esc(rotulo)}</span>`,
+  }));
+  fechar = abrirMenu(ancora, el("div", { class: "ativos-menu-lista" }, ...itens), { largura: 210 });
+}
+
+/** Opções de um filtro, com busca quando a lista é longa. */
+function menuDeOpcoes(ancora, opcoes, atual, escolher) {
+  let fechar = null;
+  const lista = el("div", { class: "ativos-menu-lista" });
+  const desenhar = (termo = "") => {
+    const t = termo.trim().toLowerCase();
+    const visiveis = opcoes.filter(([, rotulo]) => !t || rotulo.toLowerCase().includes(t));
+    lista.replaceChildren(...(visiveis.length ? visiveis.map(([valor, rotulo]) => el("button", {
+      type: "button", role: "menuitemradio", "aria-checked": String(String(valor) === String(atual)),
+      class: "ativos-menu-item" + (String(valor) === String(atual) ? " marcado" : ""),
+      onclick: () => { fechar(); escolher(String(valor)); },
+      html: `<span>${esc(rotulo)}</span>` + (String(valor) === String(atual) ? icon("check", 16) : ""),
+    })) : [el("p", { class: "muted ativos-menu-vazio" }, "Nada encontrado")]));
+  };
+  desenhar();
+  const busca = opcoes.length > 8
+    ? el("input", { type: "search", class: "ativos-menu-busca", placeholder: "Buscar…", oninput: (e) => desenhar(e.target.value) })
+    : null;
+  fechar = abrirMenu(ancora, el("div", {}, busca, lista));
 }
 
 // ---------------------------------------------------------------------------
@@ -804,8 +1021,8 @@ function diaMesAno(iso) {
   return dia && mes && ano ? `${dia}/${mes}/${ano}` : "—";
 }
 
-/** Dias até a garantia acabar (negativo: já venceu). */
-function diasDeGarantia(iso) {
+/** Dias de hoje até a data (negativo: já passou). */
+function diasAte(iso) {
   const [ano, mes, dia] = String(iso).slice(0, 10).split("-").map(Number);
   if (!ano || !mes || !dia) return null;
   const hoje = new Date();
@@ -814,22 +1031,36 @@ function diasDeGarantia(iso) {
   return Math.round((alvo - base) / 86400000);
 }
 
+const emDias = (n) => `${n} dia${n === 1 ? "" : "s"}`;
+
 /**
  * Situação da garantia: a data e a cor dizem se é preciso agir.
  *
  * Vencida fica em vermelho; a vencer em até 90 dias, em âmbar — é o prazo para
- * renovar ou planejar a troca.
+ * renovar ou planejar a troca (o mesmo da aba "Garantia vencendo").
  */
 function garantia(ativo) {
-  if (!ativo.data_garantia) return { texto: "—", classe: "muted", dica: "Sem garantia cadastrada" };
-  const dias = diasDeGarantia(ativo.data_garantia);
+  if (!ativo.data_garantia) return { texto: "—", classe: "muted", dica: "Sem garantia cadastrada", resumo: "—" };
+  const dias = diasAte(ativo.data_garantia);
   const texto = diaMesAno(ativo.data_garantia);
-  if (dias === null) return { texto, classe: "", dica: "" };
-  const emDias = (n) => `${n} dia${n === 1 ? "" : "s"}`;
-  if (dias < 0) return { texto, classe: "ativos-garantia-vencida", dica: `Venceu há ${emDias(-dias)}` };
-  if (dias === 0) return { texto, classe: "ativos-garantia-vencendo", dica: "Vence hoje" };
-  if (dias <= 90) return { texto, classe: "ativos-garantia-vencendo", dica: `Vence em ${emDias(dias)}` };
-  return { texto, classe: "", dica: `Vence em ${emDias(dias)}` };
+  if (dias === null) return { texto, classe: "", dica: "", resumo: texto };
+  if (dias < 0) return { texto, classe: "ativos-erro", dica: `Venceu há ${emDias(-dias)}`, resumo: `venceu em ${texto}` };
+  if (dias === 0) return { texto, classe: "ativos-aviso", dica: "Vence hoje", resumo: `até ${texto} · vence hoje` };
+  if (dias <= 90) return { texto, classe: "ativos-aviso", dica: `Vence em ${emDias(dias)}`, resumo: `até ${texto} · ${emDias(dias)}` };
+  return { texto, classe: "", dica: `Vence em ${emDias(dias)}`, resumo: `até ${texto}` };
+}
+
+/**
+ * O que a coluna de prazo mostra. Empréstimo atrasado vem antes da garantia:
+ * o equipamento que precisava ter voltado é o que pede ação agora.
+ */
+function prazo(ativo) {
+  if (ativo.status === "emprestado" && ativo.emprestimo_atrasado && ativo.devolucao_prevista) {
+    const dias = -diasAte(ativo.devolucao_prevista);
+    return { texto: `Atrasado ${emDias(Math.max(dias, 1))}`, classe: "ativos-erro",
+      dica: `Devolução prevista para ${diaMesAno(ativo.devolucao_prevista)}` };
+  }
+  return garantia(ativo);
 }
 
 /**
@@ -851,15 +1082,52 @@ function iniciais(nome) {
 
 function celulaPessoa(ativo, departamento) {
   const nome = comQuemEsta(ativo);
-  const detalhe = ativo.emprestimo_atrasado
-    ? el("small", { class: "ativos-alerta" }, "Devolução atrasada")
-    : departamento ? el("small", { class: "muted" }, departamento) : null;
-  return el("div", { class: "ativos-pessoa" },
-    nome ? el("span", { class: "ativos-avatar", "aria-hidden": "true" }, iniciais(nome))
-      : el("span", { class: "ativos-avatar vazio", "aria-hidden": "true" }, "—"),
+  // Sem pessoa, o ícone diz onde o equipamento está parado.
+  const avatar = nome
+    ? el("span", { class: "ativos-avatar", "aria-hidden": "true" }, iniciais(nome))
+    : el("span", { class: "ativos-avatar vazio", "aria-hidden": "true",
+      html: icon(ativo.status === "manutencao" ? "manutencoes" : "loja", 14) });
+  return el("div", { class: "ativos-pessoa" }, avatar,
     el("div", { class: "ativos-duas-linhas" },
-      nome ? el("span", {}, nome) : el("span", { class: "muted" }, "Ninguém"),
-      detalhe));
+      el("span", { class: nome ? "ativos-pessoa-nome" : "muted" }, nome || "—"),
+      departamento ? el("small", { class: "muted" }, departamento) : null));
+}
+
+const nomeEquipamento = (ativo) => [ativo.marca, ativo.modelo].filter(Boolean).join(" ") || ativo.numero_serie || "Ativo";
+
+/** "há 12 min", "há 3 h", "ontem", "há 5 dias" ou a data. */
+function tempoAtras(iso) {
+  const segundos = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (segundos < 60) return "agora";
+  if (segundos < 3600) return `há ${Math.floor(segundos / 60)} min`;
+  if (segundos < 86400) return `há ${Math.floor(segundos / 3600)} h`;
+  const dias = Math.floor(segundos / 86400);
+  if (dias === 1) return "ontem";
+  if (dias < 30) return `há ${dias} dias`;
+  return new Date(iso).toLocaleDateString("pt-BR");
+}
+
+// ---------------------------------------------------------------------------
+// Colunas opcionais
+// ---------------------------------------------------------------------------
+// Patrimônio é fixo. As demais a pessoa liga e desliga em "Colunas", e a
+// escolha fica guardada neste navegador.
+const COLUNAS = [
+  ["equipamento", "Equipamento"], ["status", "Status"], ["pessoa", "Com quem está"],
+  ["local", "Local"], ["garantia", "Garantia"],
+];
+const CHAVE_COLUNAS = "nexus.ativos.colunas.ocultas";
+
+function colunasOcultas() {
+  try {
+    const salvas = JSON.parse(localStorage.getItem(CHAVE_COLUNAS) || "null");
+    if (Array.isArray(salvas)) return new Set(salvas);
+  } catch { /* valor corrompido: volta ao padrão */ }
+  return new Set(["local"]);
+}
+
+function guardarColunasOcultas(ocultas) {
+  localStorage.setItem(CHAVE_COLUNAS, JSON.stringify([...ocultas]));
 }
 
 // ---------------------------------------------------------------------------
@@ -868,75 +1136,102 @@ function celulaPessoa(ativo, departamento) {
 // Em tela larga, clicar numa linha mostra o resumo do ativo ao lado, sem
 // cobrir a lista. Em tela estreita não cabe: abre a ficha completa, como antes.
 const telaLarga = matchMedia("(min-width: 1280px)");
+let revisaoPainel = 0;
 
-function montarPainel(painel, ativo, lookups, aoFechar) {
-  const departamento = lookups.departamentos?.find(d => d.id === ativo.departamento_id)?.nome;
+function montarPainel(painel, ativo, lookups, plantas, aoFechar) {
+  const revisao = ++revisaoPainel;
   const local = lookups.localizacoes?.find(l => l.id === ativo.localizacao_id)?.nome;
-  const categoria = lookups.categorias?.find(c => c.id === ativo.categoria_id)?.nome;
   const hostname = ativo.hostname || ativo.ti?.hostname || ativo.impressora?.hostname;
+  const planta = ativo.planta_sigla || plantas?.find(p => p.id === ativo.planta_id)?.sigla;
   const g = garantia(ativo);
   const aquisicao = ativo.forma_aquisicao === "locado"
     ? "Locado"
     : ativo.forma_aquisicao === "comprado"
       ? `Comprado${ativo.valor ? ` · ${fmtMoney(ativo.valor)}` : ""}`
       : "Não informado";
+  const pessoa = comQuemEsta(ativo);
 
   const linha = (rotulo, valor, classe = "") => [el("dt", {}, rotulo), el("dd", { class: classe }, valor || "—")];
-  const acao = (rotulo, nomeIcone, onclick) => el("button", {
-    type: "button", class: "btn outline small", onclick, html: icon(nomeIcone, 16) + " " + rotulo,
+  const acao = (rotulo, nomeIcone, onclick, extra = "") => el("button", {
+    type: "button", class: `btn outline small ${extra}`, onclick, title: rotulo, "aria-label": rotulo,
+    html: icon(nomeIcone, 17) + (extra.includes("so-icone") ? "" : ` ${rotulo}`),
   });
+  const podeManutencao = state.canWrite && state.podeModulo("manutencoes");
+  const historico = el("div", { class: "ativos-historico" }, el("p", { class: "muted" }, "Carregando…"));
 
   painel.replaceChildren(
     el("div", { class: "ativos-painel-topo" },
-      el("div", {},
+      el("div", { class: "ativos-painel-titulo" },
         el("small", { class: "muted" }, ativo.patrimonio || ativo.numero_serie),
-        el("h2", {}, ativo.modelo || ativo.numero_serie || "Ativo")),
+        el("h2", {}, nomeEquipamento(ativo))),
+      el("span", { html: statusBadge(ativo.status) }),
       el("button", { type: "button", class: "iconbtn", title: "Fechar", "aria-label": "Fechar resumo",
         onclick: aoFechar, html: icon("close", 18) })),
-    el("div", { class: "ativos-painel-status", html: statusBadge(ativo.status)
-      + (ativo.termo_entrega_assinado ? ' <span class="badge ok">Termo assinado</span>' : "") }),
     ativo.foto_id
       ? fotoProtegida(ativo.foto_id, { class: "ativos-painel-foto", alt: "Foto do ativo" })
       : el("div", { class: "ativos-painel-foto vazia",
         html: icon(ativo.dominio === "impressora" ? "printerMonitor" : "ativos", 40) }),
     state.canWrite ? el("div", { class: "ativos-painel-acoes" },
       acao("Atribuir", "user", () => atribuir(ativo, lookups, () => {})),
-      acao("Status", "swap", () => alterarStatus(ativo)),
-      acao("QR", "qr", () => acaoQR(ativo)),
-      acao("Imprimir", "print", () => escolherDispositivo([ativo])),
+      podeManutencao ? acao("Manutenção", "manutencoes", () => abrirManutencao(lookups, ativo)) : null,
+      acao("QR Code", "qr", () => acaoQR(ativo), "so-icone"),
     ) : null,
     el("dl", { class: "ativos-painel-dados" },
-      ...linha("Com quem está", comQuemEsta(ativo)),
-      ...linha("Departamento", departamento),
-      ...(hostname ? linha("Hostname", hostname) : []),
-      ...linha("Nº de série", ativo.numero_serie),
-      ...linha("Categoria", [categoria, ativo.marca].filter(Boolean).join(" · ")),
-      ...linha("Local", [local, ativo.planta_sigla].filter(Boolean).join(" · ")),
+      ...linha("Com quem está", pessoa ? pessoa + (ativo.termo_entrega_assinado ? " · termo assinado" : "") : ""),
+      ...(hostname ? linha("Hostname", hostname) : linha("Nº de série", ativo.numero_serie)),
+      ...linha("Local", [planta, local].filter(Boolean).join(" · ")),
       ...linha("Aquisição", aquisicao),
-      ...linha("Garantia", g.dica && g.texto !== "—" ? `${g.texto} · ${g.dica.toLowerCase()}` : g.texto, g.classe),
+      ...linha("Garantia", g.resumo, g.classe === "muted" ? "" : g.classe),
       ...(ativo.status === "emprestado" && ativo.devolucao_prevista
-        ? linha("Devolução", diaMesAno(ativo.devolucao_prevista), ativo.emprestimo_atrasado ? "ativos-garantia-vencida" : "")
+        ? linha("Devolução", diaMesAno(ativo.devolucao_prevista), ativo.emprestimo_atrasado ? "ativos-erro" : "")
         : []),
     ),
-    el("div", { class: "ativos-painel-rodape" },
-      el("button", { type: "button", class: "btn tonal", onclick: () => openDetail(ativo, lookups) }, "Abrir ficha completa"),
-      el("button", { type: "button", class: "btn text", onclick: () => abrirTermoEntrega(ativo.id) }, "Termo de entrega")),
+    el("div", { class: "ativos-painel-secao" }, "Histórico"),
+    historico,
+    el("button", { type: "button", class: "btn outline ativos-painel-ficha", onclick: () => openDetail(ativo, lookups) }, "Abrir ficha completa"),
   );
   painel.hidden = false;
+
+  api.get(`/ativos/${ativo.id}/historico`, { limite: 5 }).then((eventos) => {
+    if (revisao !== revisaoPainel) return;
+    historico.replaceChildren(...(eventos.length
+      ? eventos.map(ev => el("div", { class: "ativos-historico-item" },
+        el("span", {}, ev.descricao),
+        el("small", { class: "muted" }, [tempoAtras(ev.em), ev.por ? `por ${ev.por}` : null].filter(Boolean).join(" · "))))
+      : [el("p", { class: "muted" }, "Nada registrado ainda.")]));
+  }).catch(() => {
+    if (revisao === revisaoPainel) historico.replaceChildren(el("p", { class: "muted" }, "Não foi possível carregar o histórico."));
+  });
+}
+
+/** Números de página com reticências: 1 … 4 5 6 … 12. */
+function paginasVisiveis(atual, total) {
+  const paginas = new Set([1, total, atual - 1, atual, atual + 1]);
+  const ordem = [...paginas].filter(n => n >= 1 && n <= total).sort((a, b) => a - b);
+  const saida = [];
+  ordem.forEach((n, i) => {
+    if (i && n - ordem[i - 1] > 1) saida.push("…");
+    saida.push(n);
+  });
+  return saida;
 }
 
 // ---------------------------------------------------------------------------
 // Lista
 // ---------------------------------------------------------------------------
 let revisaoLista = 0;
-async function renderList(root, lookups, painel) {
+async function renderList(root, lookups, contexto) {
+  const { painel, plantas, rodape, aoMudar } = contexto;
   const revisao = ++revisaoLista;
+  const recarregar = () => renderList(root, lookups, contexto);
   root.innerHTML = "";
+  // A lista vai mudar (página, filtro ou ação em lote): o resumo aberto pode
+  // estar desatualizado ou nem estar mais na lista.
+  if (painel) painel.hidden = true;
 
   let data;
   try {
-    const filtros = Object.fromEntries(Object.entries(filtrosAtivos()).filter(([, valor]) => valor !== null));
-    data = await api.get("/ativos", { dominio: state.dominio, page, size: pageSize, ...filtros });
+    data = await api.get("/ativos", { dominio: state.dominio, page, size: pageSize, ...filtrosEmUso() });
   } catch (e) {
     if (revisao === revisaoLista) root.append(emptyState("ativos", "Erro", e.message));
     return;
@@ -949,11 +1244,13 @@ async function renderList(root, lookups, painel) {
     return;
   }
 
-  // Marcar serve para imprimir etiquetas (quem edita) e excluir (administrador).
-  const podeImprimir = state.canWrite;
+  // Marcar serve para agir em lote (quem edita) e excluir (administrador).
+  const podeEditar = state.canWrite;
   const podeExcluir = state.isAdmin;
-  const podeLote = podeImprimir || podeExcluir;
+  const podeLote = podeEditar || podeExcluir;
   const idsDaPagina = data.items.map((a) => a.id);
+  const ocultas = colunasOcultas();
+  const mostra = (coluna) => !ocultas.has(coluna);
 
   // Guardamos cada linha e sua caixa para atualizar a seleção NO LUGAR.
   // Redesenhar a lista inteira a cada clique devolvia a rolagem ao topo,
@@ -963,6 +1260,9 @@ async function renderList(root, lookups, painel) {
   let linhaDestacada = null;
   let linhaAberta = null;
 
+  // Depois de uma ação em lote, a lista e as contagens mudam.
+  const depoisDoLote = () => { limparSelecao(); aoMudar(); };
+
   function desenharBarra() {
     hostBarra.innerHTML = "";
     if (!podeLote) return;
@@ -970,35 +1270,26 @@ async function renderList(root, lookups, painel) {
     const paginaInteira = idsDaPagina.length > 0 && idsDaPagina.every((id) => selecionados.has(id));
 
     if (totalSel > 0) {
-      // "Todos do filtro" só vale para excluir: para imprimir é preciso ter os
-      // ativos em mãos, e eles só existem para os itens que foram marcados.
-      const imprimirDesativado = selecionarTudoDoFiltro;
-      hostBarra.append(el("div", { class: "selection-bar ativos-lote" },
-        el("span", { class: "selection-count" }, `${totalSel} selecionado(s)`),
+      // "Todos do filtro" só vale para excluir: para as outras ações é preciso
+      // ter os ativos em mãos, e eles só existem para os itens marcados.
+      const soMarcados = selecionarTudoDoFiltro;
+      const marcados = () => [...ativosSelecionados.values()];
+      const botao = (rotulo, nomeIcone, onclick, extra = "") => el("button", {
+        type: "button", class: `ativos-lote-acao ${extra}`, disabled: soMarcados && !extra.includes("perigo"),
+        title: soMarcados && !extra.includes("perigo") ? "Marque os itens para usar esta ação" : "",
+        onclick, html: icon(nomeIcone, 16) + ` ${rotulo}`,
+      });
+      hostBarra.append(el("div", { class: "ativos-lote", role: "region", "aria-label": "Ações com os selecionados" },
+        el("strong", {}, `${totalSel} selecionado${totalSel === 1 ? "" : "s"}`),
         selecionarTudoDoFiltro
           ? el("span", { class: "ativos-lote-dica" }, `todos os ${data.total} do filtro atual`)
           : null,
-        podeImprimir ? el("button", {
-          class: "btn small ativos-lote-acao", disabled: imprimirDesativado,
-          title: imprimirDesativado ? "Marque os itens para imprimir as etiquetas" : "",
-          onclick: () => escolherDispositivo([...ativosSelecionados.values()]),
-          html: icon("print", 16) + " Imprimir etiquetas",
-        }) : null,
-        podeImprimir ? el("button", {
-          class: "btn small ativos-lote-acao", disabled: imprimirDesativado,
-          onclick: async () => {
-            try { await baixarEtiquetasPdf([...ativosSelecionados.values()]); toast("PDF gerado"); }
-            catch (e) { mostrarErro(e, "gerar o PDF das etiquetas"); }
-          },
-          html: icon("download", 16) + " Baixar PDF",
-        }) : null,
-        podeExcluir ? el("button", {
-          class: "btn small ativos-lote-acao perigo",
-          onclick: () => excluirSelecionados(totalSel, () => renderList(root, lookups, painel)),
-          html: icon("trash", 16) + " Excluir",
-        }) : null,
+        podeEditar ? botao("Transferir", "transferir", () => abrirTransferencia(marcados(), lookups, plantas, depoisDoLote)) : null,
+        podeEditar ? botao("Alterar status", "alternar", () => alterarStatusEmLote(marcados(), depoisDoLote)) : null,
+        podeEditar ? botao("Imprimir etiquetas", "print", () => escolherDispositivo(marcados())) : null,
+        podeExcluir ? botao("Excluir", "trash", () => excluirSelecionados(totalSel, () => { aoMudar(); }), "perigo") : null,
         el("span", { class: "spacer" }),
-        el("button", { class: "btn text small ativos-lote-limpar", onclick: () => { limparSelecao(); atualizarSelecao(); } }, "Limpar seleção"),
+        el("button", { type: "button", class: "ativos-lote-limpar", onclick: () => { limparSelecao(); atualizarSelecao(); } }, "Limpar"),
       ));
     }
 
@@ -1008,7 +1299,7 @@ async function renderList(root, lookups, painel) {
         el("button", {
           class: "btn text small",
           onclick: () => { selecionarTudoDoFiltro = true; atualizarSelecao(); },
-        }, `Selecionar todos os ${data.total} do filtro`),
+        }, `Selecionar todos os ${data.total} do filtro para excluir`),
       ));
     }
   }
@@ -1033,11 +1324,26 @@ async function renderList(root, lookups, painel) {
     linhaAberta?.classList.remove("row-ativa");
     linhaAberta = tr;
     tr.classList.add("row-ativa");
-    montarPainel(painel, ativo, lookups, () => {
+    montarPainel(painel, ativo, lookups, plantas, () => {
       painel.hidden = true;
       linhaAberta?.classList.remove("row-ativa");
       linhaAberta = null;
     });
+  }
+
+  function acoesDaLinha(ancora, a) {
+    const podeManutencao = podeEditar && state.podeModulo("manutencoes");
+    menuDeAcoes(ancora, [
+      ["Abrir ficha completa", "doc", () => openDetail(a, lookups)],
+      podeEditar && ["Atribuir", "user", () => atribuir(a, lookups, () => {})],
+      podeEditar && ["Alterar status", "alternar", () => alterarStatus(a)],
+      podeEditar && ["Transferir", "transferir", () => abrirTransferencia([a], lookups, plantas, aoMudar)],
+      podeManutencao && ["Abrir manutenção", "manutencoes", () => abrirManutencao(lookups, a)],
+      podeEditar && ["QR Code", "qr", () => acaoQR(a)],
+      podeEditar && ["Imprimir etiqueta", "print", () => escolherDispositivo([a])],
+      ["Termo de entrega", "contract", () => abrirTermoEntrega(a.id)],
+      state.canDelete && ["Excluir", "trash", () => excluirAtivo(a), true],
+    ]);
   }
 
   // Caixa do cabeçalho: marca/desmarca a página inteira. Fica "indeterminada"
@@ -1052,25 +1358,28 @@ async function renderList(root, lookups, painel) {
     });
   }
 
-  // Colunas da lista: o que se procura ao olhar um equipamento — qual é,
-  // em que situação está, com quem está, onde fica e se a garantia pede ação.
-  // Local, Garantia e as ações somem com o resumo aberto: estão nele, e a
-  // tabela precisa do espaço.
-  const colunas = [["Patrimônio"], ["Equipamento"], ["Status"], ["Com quem está"],
-    ["Local", "col-secundaria"], ["Garantia", "col-secundaria"], ["", "col-secundaria"]];
-  const cabecalhos = podeLote ? [[""], ...colunas] : colunas;
+  // Colunas: o que se procura ao olhar um equipamento — qual é, em que
+  // situação está, com quem está e se a garantia (ou a devolução) pede ação.
+  // Local fica de fora com o resumo aberto: ele já está no painel.
+  const colunas = [
+    ["Patrimônio", "", true],
+    ["Equipamento", "", mostra("equipamento")],
+    ["Status", "", mostra("status")],
+    ["Com quem está", "", mostra("pessoa")],
+    ["Local", "col-secundaria", mostra("local")],
+    ["Garantia", "", mostra("garantia")],
+  ].filter(([, , visivel]) => visivel);
 
   const table = el("table", { class: "data ativos-tabela" },
-    el("thead", {}, el("tr", {}, ...cabecalhos.map(([h, classe], i) => {
-      if (podeLote && i === 0) return el("th", { style: "width:36px" }, caixaTodos);
-      return el("th", { class: classe || "" }, h);
-    }))),
+    el("thead", {}, el("tr", {},
+      podeLote ? el("th", { style: "width:36px" }, caixaTodos) : null,
+      ...colunas.map(([rotulo, classe]) => el("th", { class: classe }, rotulo)),
+      el("th", { style: "width:44px", "aria-label": "Ações" }))),
     el("tbody", {}, ...data.items.map((a) => {
       const loc = lookups.localizacoes.find((l) => l.id === a.localizacao_id)?.nome;
       const departamento = lookups.departamentos?.find(d => d.id === a.departamento_id)?.nome;
       const categoria = lookups.categorias?.find(c => c.id === a.categoria_id)?.nome;
-      const hostname = a.hostname || a.ti?.hostname || a.impressora?.hostname;
-      const g = garantia(a);
+      const p = prazo(a);
 
       // A caixa é criada ANTES da linha e ligada a ela só depois. Referenciar
       // `tr` dentro da montagem lançaria "Cannot access 'tr' before
@@ -1083,9 +1392,14 @@ async function renderList(root, lookups, painel) {
       // Item vindo de um link de outra tela (relatório): fica marcado.
       const destacado = destaqueId !== null && a.id === destaqueId;
 
-      const tr = el("tr", { class: destacado ? "row-destaque" : "" },
-        ...(caixaLinha ? [el("td", { style: "padding-right:0" }, caixaLinha)] : []),
-        el("td", {}, el("div", { class: "ativos-duas-linhas" },
+      const botaoMenu = el("button", {
+        type: "button", class: "iconbtn ativos-kebab", title: "Ações", "aria-label": `Ações de ${a.patrimonio || a.numero_serie}`,
+        "aria-haspopup": "menu", "aria-expanded": "false", html: icon("dotsV", 18),
+        onclick: (e) => { e.stopPropagation(); acoesDaLinha(e.currentTarget, a); },
+      });
+
+      const celulas = {
+        Patrimônio: el("td", {}, el("div", { class: "ativos-duas-linhas" },
           el("strong", {}, a.patrimonio || "—",
             // O chip responde a pergunta que o patrimônio sozinho não responde:
             // este equipamento é nosso ou é alugado? Muda o que ele significa
@@ -1093,34 +1407,29 @@ async function renderList(root, lookups, painel) {
             a.forma_aquisicao === "locado"
               ? el("span", { class: "chip locado", title: "Locado — não é patrimônio da empresa e não deprecia" }, "Locado")
               : null),
-          // Hostname é como a TI chama a máquina; sem ele, o número de série.
-          el("small", { class: "muted" }, hostname || (a.numero_serie ? `SN ${a.numero_serie}` : "")))),
-        el("td", {}, el("div", { class: "ativos-equipamento" },
+          el("small", { class: "muted" }, a.numero_serie ? `SN ${a.numero_serie}` : (a.hostname || a.ti?.hostname || "")))),
+        Equipamento: el("td", {}, el("div", { class: "ativos-equipamento" },
           a.foto_id ? fotoProtegida(a.foto_id, { class: "ativos-miniatura", alt: "", loading: "lazy" })
             : el("span", { class: "ativos-miniatura", html: icon(a.dominio === "impressora" ? "printerMonitor" : "ativos", 20) }),
           el("div", { class: "ativos-duas-linhas" },
             el("button", { type: "button", class: "ativos-modelo", title: "Abrir ficha do ativo", onclick: (ev) => {
               ev.stopPropagation();
               openDetail(a, lookups);
-            } }, a.modelo || a.numero_serie || "Abrir ficha"),
-            [categoria, a.marca].some(Boolean)
-              ? el("small", { class: "muted" }, [categoria, a.marca].filter(Boolean).join(" · ")) : null))),
-        el("td", {}, el("span", { html: statusBadge(a.status) }),
+            } }, nomeEquipamento(a)),
+            categoria ? el("small", { class: "muted" }, categoria) : null))),
+        Status: el("td", {}, el("span", { html: statusBadge(a.status) }),
           a.termo_entrega_assinado ? el("div", { class: "ativos-termo" }, el("span", { class: "badge ok" }, "Termo assinado")) : null),
-        el("td", {}, celulaPessoa(a, departamento)),
-        el("td", { class: "col-secundaria" }, el("div", { class: "ativos-duas-linhas" },
+        "Com quem está": el("td", {}, celulaPessoa(a, departamento)),
+        Local: el("td", { class: "col-secundaria" }, el("div", { class: "ativos-duas-linhas" },
           el("span", {}, loc || "—"),
           a.planta_sigla ? el("small", { class: "muted" }, a.planta_sigla) : null)),
-        el("td", { class: `col-secundaria ${g.classe}`, title: g.dica }, g.texto),
-        el("td", { class: "actions col-secundaria" },
-          ...(state.canWrite ? [
-            el("button", { class: "iconbtn", title: "QR", "aria-label": "QR Code", onclick: (e) => { e.stopPropagation(); acaoQR(a); }, html: icon("qr", 20) }),
-            el("button", { class: "iconbtn", title: "Imprimir etiqueta", "aria-label": "Imprimir etiqueta", onclick: (e) => { e.stopPropagation(); escolherDispositivo([a]); }, html: icon("print", 20) }),
-          ] : []),
-          ...(state.canDelete ? [
-            el("button", { class: "iconbtn danger", title: "Excluir", "aria-label": "Excluir", onclick: (e) => { e.stopPropagation(); excluirAtivo(a); }, html: icon("trash", 20) }),
-          ] : []),
-        ),
+        Garantia: el("td", { class: `ativos-prazo ${p.classe}`, title: p.dica }, p.texto),
+      };
+
+      const tr = el("tr", { class: destacado ? "row-destaque" : "" },
+        caixaLinha ? el("td", { style: "padding-right:0" }, caixaLinha) : null,
+        ...colunas.map(([rotulo]) => celulas[rotulo]),
+        el("td", { class: "actions" }, botaoMenu),
       );
       // Só agora `tr` existe: dá para ligar a caixa e guardar a referência.
       if (caixaLinha) {
@@ -1151,17 +1460,25 @@ async function renderList(root, lookups, painel) {
   // A barra reage à seleção sem redesenhar a lista.
   atualizarSelecao();
 
+  const irPara = (n) => { page = n; recarregar(); };
   const inicio = (data.page - 1) * pageSize + 1;
   const fim = inicio + data.items.length - 1;
+  const totalPaginas = data.pages || 1;
   root.append(
     hostBarra,
     el("div", { class: "table-wrap" }, table,
-      el("div", { class: "pagination ativos-paginacao" },
+      el("div", { class: "ativos-paginacao" },
         el("span", {}, `Mostrando ${inicio}–${fim} de ${data.total}`),
+        rodape,
         el("span", { class: "spacer" }),
-        el("button", { class: "iconbtn", disabled: page <= 1, "aria-label": "Página anterior", onclick: () => { page--; renderList(root, lookups, painel); }, html: icon("chevL") }),
-        el("span", {}, `Página ${data.page} de ${data.pages || 1}`),
-        el("button", { class: "iconbtn", disabled: page >= data.pages, "aria-label": "Próxima página", onclick: () => { page++; renderList(root, lookups, painel); }, html: icon("chevR") }),
+        el("nav", { class: "ativos-paginas", "aria-label": "Páginas" },
+          el("button", { class: "iconbtn", disabled: page <= 1, "aria-label": "Página anterior", onclick: () => irPara(page - 1), html: icon("chevL", 18) }),
+          ...paginasVisiveis(data.page, totalPaginas).map(n => n === "…"
+            ? el("span", { class: "muted" }, "…")
+            : el("button", { type: "button", class: "ativos-pagina" + (n === data.page ? " atual" : ""),
+              "aria-current": n === data.page ? "page" : null, onclick: () => irPara(n) }, String(n))),
+          el("button", { class: "iconbtn", disabled: page >= totalPaginas, "aria-label": "Próxima página", onclick: () => irPara(page + 1), html: icon("chevR", 18) }),
+        ),
       )),
   );
 }
@@ -1169,10 +1486,13 @@ async function renderList(root, lookups, painel) {
 // ---------------------------------------------------------------------------
 // Tela
 // ---------------------------------------------------------------------------
-const ABAS_STATUS = [
-  ["em_uso", "Em uso"], ["estoque", "Em estoque"], ["manutencao", "Em manutenção"],
-  ["emprestado", "Emprestados"], ["reservado", "Reservados"], ["descartado", "Descartados"],
+// Abas fixas, na ordem do dia a dia. Reservado e Descartado aparecem só quando
+// há algum — são raros e ocupariam espaço vazio.
+const ABAS_FIXAS = [
+  ["status:em_uso", "Em uso"], ["status:estoque", "Em estoque"], ["status:manutencao", "Em manutenção"],
+  ["status:emprestado", "Emprestados"], ["garantia:vencendo", "Garantia vencendo"],
 ];
+const ABAS_EVENTUAIS = [["status:reservado", "Reservados"], ["status:descartado", "Descartados"]];
 
 export async function renderAtivos(root) {
   if (precisaListaDelegada()) return renderAtivosDelegados(root);
@@ -1185,55 +1505,91 @@ export async function renderAtivos(root) {
   aplicarDestaqueDaUrl();
 
   let lookups = null;
+  let plantas = [];
   let listRoot = null;
   let contagem = null;
+  let visoes = [];
+  let visaoAtiva = null;
   let revisaoContagem = 0;
   let esperaBusca = 0;
 
   const statusFiltro = sessionStorage.getItem("filtro_status");
-  if (statusFiltro) { filtroStatus = statusFiltro; sessionStorage.removeItem("filtro_status"); }
+  if (statusFiltro) { filtroStatus = statusFiltro; filtroGarantia = ""; sessionStorage.removeItem("filtro_status"); }
 
   const subtitulo = el("p", { class: "page-sub" }, state.dominioLabel);
-  const abas = el("div", { class: "ativos-abas", role: "tablist", "aria-label": "Situação dos ativos" });
+  const abas = el("div", { class: "ativos-abas", role: "tablist", "aria-label": "Visões da lista de ativos" });
   const painel = el("aside", { class: "card ativos-painel", hidden: true, "aria-label": "Resumo do ativo" });
+  const chips = el("div", { class: "ativos-chips" });
+
+  const abaAtual = () => (filtroGarantia ? `garantia:${filtroGarantia}` : filtroStatus ? `status:${filtroStatus}` : "");
 
   function refresh({ contar = true } = {}) {
     if (!listRoot || !lookups) return;
-    renderList(listRoot, lookups, painel);
+    renderList(listRoot, lookups, { painel, plantas, rodape: seletorTamanho, aoMudar: () => refresh() });
     if (contar) carregarContagem();
     atualizarToolbar();
   }
 
+  /** Qualquer mudança feita à mão nos filtros deixa de ser a visão salva. */
+  function mudouFiltro({ contar = true } = {}) {
+    visaoAtiva = null;
+    limparSelecao();
+    page = 1;
+    desenharAbas();
+    refresh({ contar });
+  }
+
+  function quantidadeDaAba(chave) {
+    if (!contagem) return undefined;
+    if (chave === "") return contagem.total;
+    const [tipo, valor] = chave.split(":");
+    return tipo === "garantia" ? contagem.garantia_vencendo : contagem.por_status?.[valor];
+  }
+
   function desenharAbas() {
-    const total = contagem?.total;
-    const porStatus = contagem?.por_status || {};
-    // Status sem nenhum ativo some das abas — a não ser o que está escolhido,
-    // para a pessoa ver onde está e poder voltar.
-    const visiveis = ABAS_STATUS.filter(([valor]) => !contagem || porStatus[valor] > 0 || filtroStatus === valor);
-    abas.replaceChildren(...[["", "Todos", total], ...visiveis.map(([v, r]) => [v, r, porStatus[v]])]
-      .map(([valor, rotulo, quantidade]) => el("button", {
-        type: "button", role: "tab", class: "ativos-aba" + (filtroStatus === valor ? " ativa" : ""),
-        "aria-selected": String(filtroStatus === valor),
+    const atual = visaoAtiva ? null : abaAtual();
+    const eventuais = ABAS_EVENTUAIS.filter(([chave]) => quantidadeDaAba(chave) > 0 || atual === chave);
+    const botaoAba = ([chave, rotulo]) => {
+      const quantidade = quantidadeDaAba(chave);
+      return el("button", {
+        type: "button", role: "tab", class: "ativos-aba" + (atual === chave ? " ativa" : ""),
+        "aria-selected": String(atual === chave),
         onclick: () => {
-          if (filtroStatus === valor) return;
-          filtroStatus = valor;
-          limparSelecao();
-          page = 1;
-          desenharAbas();
-          refresh({ contar: false });
+          if (atual === chave) return;
+          const [tipo, valor = ""] = chave.split(":");
+          filtroStatus = tipo === "status" ? valor : "";
+          filtroGarantia = tipo === "garantia" ? valor : "";
+          mudouFiltro({ contar: false });
         },
-      }, rotulo, quantidade === undefined ? null : el("span", { class: "ativos-aba-qtd" }, String(quantidade)))));
+      }, rotulo, quantidade === undefined ? null : el("span", { class: "ativos-aba-qtd" }, String(quantidade)));
+    };
+    const abasVisao = visoes.map(v => el("span", { class: "ativos-aba-visao" + (visaoAtiva === v.id ? " ativa" : "") },
+      el("button", {
+        type: "button", role: "tab", class: "ativos-aba" + (visaoAtiva === v.id ? " ativa" : ""),
+        "aria-selected": String(visaoAtiva === v.id), onclick: () => aplicarVisao(v),
+      }, v.nome),
+      el("button", { type: "button", class: "ativos-aba-remover", title: `Excluir a visão "${v.nome}"`,
+        "aria-label": `Excluir a visão ${v.nome}`, onclick: () => excluirVisao(v), html: icon("close", 13) })));
+    abas.replaceChildren(
+      ...[["", "Todos"], ...ABAS_FIXAS, ...eventuais].map(botaoAba),
+      ...abasVisao,
+      el("button", { type: "button", class: "ativos-salvar-visao", onclick: salvarVisao, html: icon("add", 17) + " Salvar visão" }),
+    );
   }
 
   async function carregarContagem() {
     const revisao = ++revisaoContagem;
     try {
-      const resposta = await api.get("/ativos/contagem", { dominio: state.dominio, ...filtrosSemStatus() });
+      const resposta = await api.get("/ativos/contagem", { dominio: state.dominio, ...filtrosSemAba() });
       if (revisao !== revisaoContagem || !abas.isConnected) return;
       contagem = resposta;
-      const filtrado = Object.keys(filtrosSemStatus()).length > 0;
-      subtitulo.textContent = `${state.dominioLabel} · ${resposta.total} equipamento${resposta.total === 1 ? "" : "s"}`
-        + (filtrado ? " com os filtros aplicados" : "");
+      const filtrado = Object.keys(filtrosSemAba()).length > 0;
+      const planta = state.plantaAtiva == null
+        ? "todas as plantas"
+        : (plantas.find(p => p.id === state.plantaAtiva)?.sigla || "planta selecionada");
+      const inventario = state.dominioLabel.charAt(0).toLowerCase() + state.dominioLabel.slice(1);
+      subtitulo.textContent = `${resposta.total} equipamento${resposta.total === 1 ? "" : "s"} no ${inventario} · ${planta}`
+        + (filtrado ? " · com filtros" : "");
     } catch {
       // Sem a contagem, as abas continuam funcionando — só sem os números.
       if (revisao !== revisaoContagem) return;
@@ -1242,11 +1598,89 @@ export async function renderAtivos(root) {
     desenharAbas();
   }
 
+  // --- Visões salvas ------------------------------------------------------
+  async function carregarVisoes() {
+    try { visoes = await api.get("/ativos/visoes", { dominio: state.dominio }); }
+    catch { visoes = []; }
+    desenharAbas();
+  }
+
+  function aplicarVisao(visao) {
+    const f = visao.filtros || {};
+    filtroStatus = f.status || "";
+    filtroGarantia = f.garantia || "";
+    filtroCategoria = f.categoria_id ? String(f.categoria_id) : "";
+    filtroDepartamento = f.departamento_id ? String(f.departamento_id) : "";
+    filtroLocalizacao = f.localizacao_id ? String(f.localizacao_id) : "";
+    filtroForma = f.forma_aquisicao || "";
+    filtroSearch = f.search || "";
+    campoBusca.value = filtroSearch;
+    limparSelecao();
+    page = 1;
+    visaoAtiva = visao.id;
+    desenharAbas();
+    refresh();
+  }
+
+  /** Nome sugerido a partir do que está filtrado ("Em uso · Notebook"). */
+  function nomeSugerido() {
+    const partes = [];
+    const aba = [...ABAS_FIXAS, ...ABAS_EVENTUAIS].find(([chave]) => chave === abaAtual());
+    if (aba) partes.push(aba[1]);
+    for (const filtro of FILTROS) {
+      const valor = filtro.obter();
+      if (valor) partes.push(filtro.opcoes().find(([v]) => String(v) === String(valor))?.[1] || valor);
+    }
+    if (filtroSearch) partes.push(`“${filtroSearch}”`);
+    return partes.join(" · ").slice(0, 60);
+  }
+
+  function salvarVisao() {
+    if (!Object.keys(filtrosEmUso()).length) {
+      toast("Escolha uma aba ou aplique um filtro antes de salvar a visão");
+      return;
+    }
+    const nome = el("input", { value: nomeSugerido(), maxlength: 60 });
+    dialog({
+      title: "Salvar visão",
+      body: el("div", {},
+        el("p", { class: "muted", style: "margin-top:0;font-size:13px" },
+          "A combinação atual de aba, filtros e busca vira uma aba própria, guardada na sua conta."),
+        el("div", { class: "field" }, el("label", {}, "Nome da visão"), nome)),
+      actions: [
+        { label: "Cancelar", variant: "text" },
+        { label: "Salvar", variant: "filled", onClick: async (close) => {
+          if (!nome.value.trim()) { toast("Dê um nome para a visão"); nome.focus(); return; }
+          try {
+            const criada = await api.post("/ativos/visoes", { nome: nome.value.trim(), dominio: state.dominio, filtros: filtrosEmUso() });
+            close();
+            visoes = [...visoes, criada];
+            visaoAtiva = criada.id;
+            desenharAbas();
+            toast(`Visão "${criada.nome}" salva`);
+          } catch (e) { mostrarErro(e, "salvar a visão"); }
+        } },
+      ],
+    });
+    setTimeout(() => nome.select(), 50);
+  }
+
+  async function excluirVisao(visao) {
+    if (!await confirmSheet("Excluir visão", `Excluir a visão "${visao.nome}"? Os ativos não mudam.`)) return;
+    try {
+      await api.del(`/ativos/visoes/${visao.id}`);
+      visoes = visoes.filter(v => v.id !== visao.id);
+      if (visaoAtiva === visao.id) visaoAtiva = null;
+      desenharAbas();
+    } catch (e) { mostrarErro(e, "excluir a visão"); }
+  }
+
+  // --- Itens por página ------------------------------------------------------
   const botoesTamanho = [];
-  // Seletor de itens por página. Ao trocar, volta para a primeira página para
-  // não cair num número de página que não existe mais.
-  const seletorTamanho = el("div", { class: "page-size", title: "Itens por página" },
-    el("span", { class: "muted", style: "font-size:12.5px" }, "Itens:"),
+  // Ao trocar, volta para a primeira página para não cair num número de página
+  // que não existe mais.
+  const seletorTamanho = el("div", { class: "page-size ativos-tamanho", title: "Itens por página" },
+    el("span", { class: "muted" }, "Itens por página"),
     ...TAMANHOS_PAGINA.map((n) => {
       const botao = el("button", {
         class: "chip small" + (pageSize === n ? " selected" : ""),
@@ -1263,65 +1697,131 @@ export async function renderAtivos(root) {
     }),
   );
 
+  // --- Busca e filtros -------------------------------------------------------
   const campoBusca = el("input", {
     type: "search",
-    placeholder: "Patrimônio, hostname, modelo ou série",
+    placeholder: "Patrimônio, série, hostname ou pessoa",
     "aria-label": "Buscar ativos",
     value: filtroSearch,
     oninput: (e) => {
       filtroSearch = e.target.value;
-      limparSelecao();
-      page = 1;
       // Espera a pessoa parar de digitar: sem isso, cada letra disparava a
       // lista e a contagem.
       clearTimeout(esperaBusca);
-      esperaBusca = setTimeout(() => refresh(), 250);
+      esperaBusca = setTimeout(() => mudouFiltro(), 250);
     },
   });
 
-  const trocarFiltro = atualizar => ev => {
-    atualizar(ev.target.value);
+  const opcoesDe = (itens) => (itens || []).map(item => [item.id, item.nome]);
+  const FILTROS = [
+    { rotulo: "Categoria", icone: "tag", opcoes: () => opcoesDe(lookups?.categorias),
+      obter: () => filtroCategoria, definir: (v) => { filtroCategoria = v; } },
+    { rotulo: "Departamento", icone: "building", opcoes: () => opcoesDe(lookups?.departamentos),
+      obter: () => filtroDepartamento, definir: (v) => { filtroDepartamento = v; } },
+    { rotulo: "Localização", icone: "mapPin", opcoes: () => opcoesDe(lookups?.localizacoes),
+      obter: () => filtroLocalizacao, definir: (v) => { filtroLocalizacao = v; } },
+    { rotulo: "Aquisição", icone: "wallet", opcoes: () => [["comprado", "Comprados"], ["locado", "Locados"]],
+      obter: () => filtroForma, definir: (v) => { filtroForma = v; } },
+  ];
+
+  // Trocar um filtro atualiza a lista E as contagens, e limpa a seleção em lote.
+  const trocarFiltro = filtro => valor => {
+    filtro.definir(valor);
+    visaoAtiva = null;
     limparSelecao();
     page = 1;
     refresh();
   };
-  const criarSeletor = (rotulo, inicial, atualizar) => el("select", {
-    class: "ativos-filtro", "aria-label": rotulo, onchange: trocarFiltro(atualizar),
-  }, el("option", { value: "" }, inicial));
-  const departamentos = criarSeletor("Departamento", "Departamento: todos", valor => { filtroDepartamento = valor; });
-  const categorias = criarSeletor("Categoria", "Categoria: todas", valor => { filtroCategoria = valor; });
-  const aquisicao = criarSeletor("Aquisição", "Aquisição: todas", valor => { filtroForma = valor; });
-  aquisicao.append(el("option", { value: "comprado" }, "Comprados"), el("option", { value: "locado" }, "Locados"));
-  aquisicao.value = filtroForma;
+
+  /**
+   * Filtro em chip: tracejado com "+" quando livre; preenchido com o valor e
+   * um "×" para tirar quando em uso.
+   */
+  function desenharChips() {
+    if (!lookups) return;
+    chips.replaceChildren(...FILTROS.map((filtro) => {
+      const valor = filtro.obter();
+      const escolher = trocarFiltro(filtro);
+      const abrir = (ev) => menuDeOpcoes(ev.currentTarget.closest(".ativos-chip"), filtro.opcoes(), valor, (novo) => { escolher(novo); desenharAbas(); });
+      if (!valor) {
+        return el("button", { type: "button", class: "ativos-chip", "aria-haspopup": "menu", onclick: abrir,
+          html: icon("add", 16) + ` ${filtro.rotulo}` });
+      }
+      const rotuloValor = filtro.opcoes().find(([v]) => String(v) === String(valor))?.[1] || valor;
+      return el("span", { class: "ativos-chip em-uso" },
+        el("button", { type: "button", class: "ativos-chip-valor", "aria-haspopup": "menu", onclick: abrir,
+          html: icon(filtro.icone, 16) + ` ${esc(filtro.rotulo)}: ${esc(rotuloValor)}` }),
+        el("button", { type: "button", class: "ativos-chip-tirar", title: `Tirar o filtro de ${filtro.rotulo.toLowerCase()}`,
+          "aria-label": `Tirar o filtro de ${filtro.rotulo.toLowerCase()}`,
+          onclick: () => { escolher(""); desenharAbas(); }, html: icon("close", 14) }));
+    }));
+  }
 
   const limpar = el("button", {
     type: "button", class: "btn text small", hidden: true,
     onclick: () => {
-      filtroSearch = ""; filtroDepartamento = ""; filtroCategoria = ""; filtroForma = "";
-      campoBusca.value = ""; departamentos.value = ""; categorias.value = ""; aquisicao.value = "";
-      limparSelecao();
-      page = 1;
-      refresh();
+      filtroSearch = ""; filtroDepartamento = ""; filtroCategoria = ""; filtroForma = ""; filtroLocalizacao = "";
+      campoBusca.value = "";
+      mudouFiltro();
     },
   }, "Limpar filtros");
 
   /**
    * Sincroniza a marcação visual com os filtros: o refresh redesenha só a
-   * lista, então sem isto o botão de tamanho e o destaque dos filtros ficavam
-   * na opção anterior.
+   * lista, então sem isto o botão de tamanho e os chips ficavam na opção
+   * anterior.
    */
   function atualizarToolbar() {
     botoesTamanho.forEach(([valor, botao]) => botao.classList.toggle("selected", pageSize === valor));
-    for (const seletor of [departamentos, categorias, aquisicao]) seletor.classList.toggle("em-uso", Boolean(seletor.value));
-    limpar.hidden = !(filtroSearch || filtroDepartamento || filtroCategoria || filtroForma);
+    desenharChips();
+    limpar.hidden = !(filtroSearch || filtroDepartamento || filtroCategoria || filtroForma || filtroLocalizacao);
   }
+
+  const botaoColunas = el("button", {
+    type: "button", class: "ativos-chip ativos-colunas", "aria-haspopup": "menu",
+    html: icon("colunas", 16) + " Colunas",
+    onclick: (ev) => {
+      const ocultas = colunasOcultas();
+      const caixas = COLUNAS.map(([chave, rotulo]) => {
+        const caixa = el("input", { type: "checkbox", checked: !ocultas.has(chave) });
+        caixa.addEventListener("change", () => {
+          if (caixa.checked) ocultas.delete(chave); else ocultas.add(chave);
+          guardarColunasOcultas(ocultas);
+          refresh({ contar: false });
+        });
+        return el("label", { class: "ativos-menu-item" }, caixa, el("span", {}, rotulo));
+      });
+      abrirMenu(ev.currentTarget, el("div", { class: "ativos-menu-lista" },
+        el("p", { class: "muted ativos-menu-titulo" }, "Colunas visíveis"),
+        el("label", { class: "ativos-menu-item desativado" }, el("input", { type: "checkbox", checked: true, disabled: true }), el("span", {}, "Patrimônio")),
+        ...caixas), { largura: 220 });
+    },
+  });
 
   const filtros = el("div", { class: "ativos-filtros" },
     el("label", { class: "ativos-busca" }, el("span", { html: icon("search", 18), "aria-hidden": "true" }), campoBusca),
-    departamentos, categorias, aquisicao, limpar,
-    el("span", { class: "spacer" }),
-    seletorTamanho,
+    el("div", { class: "ativos-chips-grupo" }, chips, limpar),
+    botaoColunas,
   );
+
+  // --- Exportar -------------------------------------------------------------
+  async function exportar(formato) {
+    const query = new URLSearchParams({ dominio: state.dominio, formato, ...filtrosEmUso() });
+    try {
+      const a = document.createElement("a");
+      a.href = await api.blob(`/ativos/exportar?${query}`);
+      a.download = `ativos.${formato}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    } catch (e) { mostrarErro(e, "exportar os ativos"); }
+  }
+  const botaoExportar = el("button", {
+    class: "btn outline", type: "button", "aria-haspopup": "menu", html: icon("download", 18) + " Exportar",
+    onclick: (ev) => menuDeAcoes(ev.currentTarget, [
+      ["Planilha (CSV)", "grade", () => exportar("csv")],
+      ["PDF", "doc", () => exportar("pdf")],
+    ]),
+  });
 
   root.innerHTML = "";
   root.append(
@@ -1332,7 +1832,8 @@ export async function renderAtivos(root) {
           ? el("button", { class: "btn outline", type: "button", "aria-haspopup": "dialog",
             onclick: ev => abrirColetaAgenteLote(ev.currentTarget), html: icon("refresh", 18) + " Coleta em lote" }) : null,
         state.isAdmin ? el("button", { class: "btn outline", id: "ativos-importar",
-          onclick: () => importarAtivos(refresh), html: icon("download", 18) + " Importar CSV" }) : null,
+          onclick: () => importarAtivos(refresh), html: icon("upload", 18) + " Importar" }) : null,
+        botaoExportar,
         state.canWrite ? el("button", { class: "btn filled ativos-novo", type: "button", disabled: true,
           onclick: () => openForm(null, lookups), html: icon("add", 18) + " Novo ativo" }) : null)),
     abas,
@@ -1351,19 +1852,16 @@ export async function renderAtivos(root) {
   });
 
   listRoot = root.querySelector("#ativos-list");
-  lookups = await loadLookups();
+  [lookups, plantas] = await Promise.all([loadLookups(), api.get("/plantas/opcoes").catch(() => [])]);
   if (!listRoot.isConnected) return;
-  for (const [seletor, itens, valor] of [
-    [departamentos, lookups.departamentos, filtroDepartamento],
-    [categorias, lookups.categorias, filtroCategoria],
-  ]) {
-    seletor.append(...(itens || []).map(item => el("option", { value: item.id }, item.nome)));
-    seletor.value = [...seletor.options].some(opcao => opcao.value === valor) ? valor : "";
-  }
-  filtroDepartamento = departamentos.value;
-  filtroCategoria = categorias.value;
+  // Um filtro guardado que não existe mais nesta planta é descartado.
+  const existe = (itens, valor) => (itens || []).some(item => String(item.id) === String(valor));
+  if (!existe(lookups.departamentos, filtroDepartamento)) filtroDepartamento = "";
+  if (!existe(lookups.categorias, filtroCategoria)) filtroCategoria = "";
+  if (!existe(lookups.localizacoes, filtroLocalizacao)) filtroLocalizacao = "";
   const novo = root.querySelector(".ativos-novo");
   if (novo) novo.disabled = false;
   ctx.setFab(state.canWrite ? { label: "Novo Ativo", icon: "add", onClick: () => openForm(null, lookups) } : null);
+  carregarVisoes();
   refresh();
 }
