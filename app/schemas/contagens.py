@@ -1,7 +1,7 @@
 """Schemas do inventário cíclico (contagem)."""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -17,6 +17,8 @@ class ContagemCreate(BaseModel):
     categoria_id: int | None = None
     localizacao_id: int | None = None
     observacoes: str | None = None
+    # Agendar para um dia: a conferência nasce aberta, à espera da data.
+    agendada_para: date | None = None
 
 
 class LeituraIn(BaseModel):
@@ -77,6 +79,7 @@ class ContagemOut(DatasComFuso):
     finalizada_em: datetime | None
     aprovada_em: datetime | None
     baixados: int
+    agendada_para: date | None = None
     lidos: int = 0
     nao_cadastrados: int = 0
     # Quantos ativos o escopo abrange. O técnico sabe o tamanho do trabalho

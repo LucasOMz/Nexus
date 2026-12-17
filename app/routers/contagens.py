@@ -12,13 +12,14 @@ O fluxo que este módulo atende:
 """
 from __future__ import annotations
 
+import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
-from app.core.deps import get_current_user, require_admin, require_module, require_write
+from app.core.deps import eh_admin, get_current_user, require_admin, require_module, require_write
 from app.core.pagination import paginate
 from app.core.planta import aplicar_filtro, planta_ativa
 from app.database import get_db
@@ -29,7 +30,6 @@ from app.models.contagem import (
     StatusContagem,
 )
 from app.models.core import Ativo, Localizacao, Planta, Usuario
-from app.models.enums import Dominio
 from app.models.ti import AtivoTI
 from app.schemas.common import Page
 from app.schemas.contagens import (
@@ -41,6 +41,7 @@ from app.schemas.contagens import (
     LeituraIn,
     LeituraOut,
 )
+from app.services import conferencias
 from app.services.audit_service import audit
 from app.services.qr_service import resolver_codigo
 
@@ -104,17 +105,8 @@ def _resolver_por_codigo(db: Session, codigo: str) -> Ativo | None:
 
 
 def _esperados(db: Session, contagem: Contagem, planta_id: int | None) -> list[Ativo]:
-    """Ativos que DEVERIAM estar no escopo desta contagem."""
-    q = db.query(Ativo).filter(Ativo.deleted_at.is_(None))
-    # A contagem manda na planta; sem planta definida, usa a de quem consulta.
-    q = aplicar_filtro(q, Ativo, contagem.planta_id or planta_id)
-    if contagem.dominio:
-        q = q.filter(Ativo.dominio == Dominio(contagem.dominio))
-    if contagem.categoria_id:
-        q = q.filter(Ativo.categoria_id == contagem.categoria_id)
-    if contagem.localizacao_id:
-        q = q.filter(Ativo.localizacao_id == contagem.localizacao_id)
-    return q.all()
+    """Ativos que DEVERIAM estar no escopo desta contagem (ver ``services/conferencias``)."""
+    return conferencias.esperados(db, contagem, planta_id)
 
 
 def _resumo(db: Session, contagem: Contagem, planta_id: int | None) -> dict:
@@ -147,6 +139,17 @@ def listar(
     return Page[ContagemOut](**result)
 
 
+@router.get("/quadro", response_model=dict)
+def quadro(
+    aba: str = Query(default="abertas", pattern="^(abertas|aprovadas|canceladas)$"),
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(get_current_user),
+    planta_id: int | None = Depends(planta_ativa),
+) -> dict:
+    """A tela de Conferências: indicadores, a lista da aba, divergências e salas atrasadas."""
+    return conferencias.quadro(db, planta_id, aba, eh_admin(user))
+
+
 @router.post("", response_model=ContagemOut, status_code=201)
 def criar(
     body: ContagemCreate,
@@ -170,6 +173,7 @@ def criar(
         planta_id = sala.planta_id if sala is not None else None
 
     contagem = Contagem(
+        agendada_para=body.agendada_para,
         nome=body.nome.strip(),
         planta_id=planta_id,
         dominio=body.dominio,
@@ -481,9 +485,14 @@ def corrigir_local(
     user: Usuario = Depends(require_write),
     planta_id: int | None = Depends(planta_ativa),
 ) -> dict:
-    """O equipamento foi achado nesta sala: passa a constar cadastrado nela."""
+    """O equipamento foi achado nesta sala: passa a constar cadastrado nela.
+
+    Vale também na conferência finalizada, à espera de aprovação: é ali que a
+    TI decide o que fazer com cada divergência.
+    """
     contagem = _buscar(db, contagem_id, planta_id)
-    _exigir_aberta(contagem, "corrigir o local")
+    if contagem.status not in (*ABERTAS, StatusContagem.FINALIZADA):
+        raise HTTPException(400, f"Não é possível corrigir o local: a contagem está '{contagem.status.value}'.")
     if contagem.localizacao_id is None:
         raise HTTPException(400, "Esta contagem não é de uma sala: não há local para onde corrigir.")
     lido = db.query(ContagemItem).filter(
@@ -500,12 +509,50 @@ def corrigir_local(
             400, "O equipamento é de outra planta: use uma transferência para trazê-lo para cá.")
     antes = ativo.localizacao_id
     ativo.localizacao_id = contagem.localizacao_id
+    diff = {"contagem": contagem.id, "de": antes, "para": contagem.localizacao_id}
+    sala = db.get(Localizacao, contagem.localizacao_id)
+    if sala is not None and sala.departamento_id is not None:
+        # A sala é um departamento (Mapa 3D): estar nela é ser dele.
+        diff["departamento"] = [ativo.departamento_id, sala.departamento_id]
+        ativo.departamento_id = sala.departamento_id
     audit(db, user, "corrigir_local", "ativo", ativo.id,
-          ip=request.client.host if request.client else None,
-          diff={"contagem": contagem.id, "de": antes, "para": contagem.localizacao_id})
+          ip=request.client.host if request.client else None, diff=diff)
     db.commit()
     local = db.get(Localizacao, contagem.localizacao_id)
     return {"ok": True, "ativo_id": ativo.id, "localizacao": local.nome if local else None}
+
+
+@router.post("/{contagem_id}/extraviado/{ativo_id}", response_model=dict)
+def marcar_extraviado(
+    contagem_id: int,
+    ativo_id: int,
+    request: Request,
+    extraviado: bool = Body(default=True, embed=True),
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(require_write),
+    planta_id: int | None = Depends(planta_ativa),
+) -> dict:
+    """Marca (ou desmarca) um não encontrado como extraviado.
+
+    A baixa só acontece na aprovação: até lá é uma decisão registrada, que
+    ainda pode ser desfeita se o equipamento aparecer.
+    """
+    contagem = _buscar(db, contagem_id, planta_id)
+    if contagem.status != StatusContagem.FINALIZADA:
+        raise HTTPException(400, "Finalize a conferência antes de marcar extraviados.")
+    nao_encontrados = {a.id for a in conferencias.situacao(db, contagem, planta_id)["nao_encontrados"]}
+    if ativo_id not in nao_encontrados:
+        raise HTTPException(404, "Este ativo não está entre os não encontrados desta conferência.")
+    marcados = conferencias.extraviados(contagem)
+    if extraviado:
+        marcados.add(ativo_id)
+    else:
+        marcados.discard(ativo_id)
+    contagem.extraviados = json.dumps(sorted(marcados))
+    audit(db, user, "marcar_extraviado" if extraviado else "desmarcar_extraviado", "contagem", contagem.id,
+          ip=request.client.host if request.client else None, diff={"ativo": ativo_id})
+    db.commit()
+    return {"ok": True, "extraviados": len(marcados)}
 
 
 @router.post("/{contagem_id}/finalizar", response_model=ContagemOut)
@@ -519,8 +566,11 @@ def finalizar(
     contagem = _buscar(db, contagem_id, planta_id)
     _exigir_aberta(contagem, "finalizar")
 
+    situacao = conferencias.situacao(db, contagem, planta_id)
     contagem.status = StatusContagem.FINALIZADA
     contagem.finalizada_em = datetime.now(timezone.utc)
+    contagem.esperados_final = situacao["esperados"]
+    contagem.conferidos_final = situacao["conferidos"]
     db.commit()
     db.refresh(contagem)
 
@@ -556,13 +606,18 @@ def aprovar(
         )
 
     baixados = 0
-    if body.baixar_nao_encontrados:
-        lidos_ids = {i.ativo_id for i in contagem.itens if i.ativo_id is not None}
-        for ativo in _esperados(db, contagem, planta_id):
-            if ativo.id not in lidos_ids:
-                # Soft delete: sai das listas e relatórios, o histórico fica.
-                ativo.deleted_at = datetime.now(timezone.utc)
-                baixados += 1
+    marcados = conferencias.extraviados(contagem)
+    lidos_ids = {i.ativo_id for i in contagem.itens if i.ativo_id is not None}
+    for ativo in _esperados(db, contagem, planta_id):
+        if ativo.id in lidos_ids:
+            continue
+        if body.baixar_nao_encontrados or ativo.id in marcados:
+            # Soft delete: sai das listas e relatórios, o histórico fica.
+            ativo.deleted_at = datetime.now(timezone.utc)
+            baixados += 1
+            if ativo.id in marcados:
+                audit(db, user, "extraviado", "ativo", ativo.id,
+                      ip=request.client.host if request.client else None, diff={"contagem": contagem.id})
 
     contagem.baixados = baixados
     contagem.status = StatusContagem.APROVADA

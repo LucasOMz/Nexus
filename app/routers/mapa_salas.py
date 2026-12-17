@@ -29,8 +29,8 @@ from app.routers.mapa import (
     _usuario_mapa,
     _verificar_planta,
 )
+from app.services import conferencias, salas_departamento
 from app.services import monitor_impressoras as monitor
-from app.services import salas_departamento
 from app.services.audit_service import audit
 
 router = APIRouter(prefix="/mapas", tags=["mapa 3d"])
@@ -99,16 +99,17 @@ def _ultima_conferencia(db: Session, sala_ids: list[int]) -> dict[int, Contagem]
     return ultima
 
 
-def _sala_do_ativo(ativo: Ativo, sala_do_departamento: dict[int, int]) -> int | None:
-    """O departamento manda: o ativo do Financeiro está na sala do Financeiro.
-
-    Sem departamento (ou com um que não tem sala), vale a localização.
-    """
-    return sala_do_departamento.get(ativo.departamento_id) or ativo.localizacao_id
+def _sala_do_ativo(ativo: Ativo, sala_do_departamento: dict[int, int], avulsas: set[int]) -> int | None:
+    """Sala avulsa escolhida vale; fora isso, a do departamento (ver ``conferencias.sala_do_ativo``)."""
+    return conferencias.sala_do_ativo(ativo.localizacao_id, ativo.departamento_id, sala_do_departamento, avulsas)
 
 
 def _salas_por_departamento(locais: list[Localizacao]) -> dict[int, int]:
     return {s.departamento_id: s.id for s in locais if s.departamento_id is not None}
+
+
+def _avulsas(locais: list[Localizacao]) -> set[int]:
+    return {s.id for s in locais if s.departamento_id is None}
 
 
 def _fora_do_lugar(db: Session, contagem: Contagem, planta_id: int) -> list[Ativo]:
@@ -123,10 +124,9 @@ def _fora_do_lugar(db: Session, contagem: Contagem, planta_id: int) -> list[Ativ
         .filter(Ativo.id.in_(ids), Ativo.deleted_at.is_(None), Ativo.planta_id == planta_id)
         .all()
     )
-    salas = _salas_por_departamento(
-        db.query(Localizacao).filter(Localizacao.planta_id == planta_id, Localizacao.deleted_at.is_(None),
-                                     Localizacao.departamento_id.isnot(None)).all())
-    return [a for a in lidos if _sala_do_ativo(a, salas) != contagem.localizacao_id]
+    locais = db.query(Localizacao).filter(Localizacao.planta_id == planta_id, Localizacao.deleted_at.is_(None)).all()
+    salas, avulsas = _salas_por_departamento(locais), _avulsas(locais)
+    return [a for a in lidos if _sala_do_ativo(a, salas, avulsas) != contagem.localizacao_id]
 
 
 @router.get("/{planta_id}/salas")
@@ -150,9 +150,10 @@ def salas(
     )
     locais = _salas_da_planta(db, planta_id, {a.localizacao_id for a in ativos if a.localizacao_id})
     sala_do_departamento = _salas_por_departamento(locais)
+    avulsas = _avulsas(locais)
     por_sala: dict[int | None, list[Ativo]] = defaultdict(list)
     for a in ativos:
-        por_sala[_sala_do_ativo(a, sala_do_departamento)].append(a)
+        por_sala[_sala_do_ativo(a, sala_do_departamento, avulsas)].append(a)
     if sala_do_departamento:
         # Com departamentos, eles são as salas. Uma localização avulsa só
         # aparece se ainda guarda algum ativo — senão o mapa fica com salas

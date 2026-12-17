@@ -16,10 +16,10 @@ existe (ativos, plantas, categorias, localizações).
 from __future__ import annotations
 
 import enum
-from datetime import datetime
+from datetime import date, datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, BaseModel, sa_enum
@@ -79,6 +79,19 @@ class Contagem(BaseModel, Base):
 
     # Quantos ativos foram baixados na aprovação (guarda o rastro da decisão).
     baixados: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+
+    # Agenda: a conferência fica "aberta", à espera do dia marcado.
+    agendada_para: Mapped[date | None] = mapped_column(Date, index=True)
+
+    # Fotografia do resultado no fim da leitura. A acuracidade do inventário
+    # é medida sobre ela: o cadastro muda depois (correções, baixas) e
+    # recalcular hoje mostraria um número que não foi o da conferência.
+    esperados_final: Mapped[int | None] = mapped_column(Integer)
+    conferidos_final: Mapped[int | None] = mapped_column(Integer)
+
+    # Ativos não encontrados que a TI já marcou como extraviados (JSON com os
+    # ids). Só recebem baixa quando a conferência é aprovada.
+    extraviados: Mapped[str | None] = mapped_column(Text)
 
     planta: Mapped[Planta | None] = relationship()
     categoria: Mapped[Categoria | None] = relationship()
