@@ -1,9 +1,13 @@
 /**
- * Empréstimos — o ciclo na prática.
+ * Empréstimos — a agenda dos equipamentos de reserva.
  *
  * Reserva → Retirada (termo + conferência) → Uso → Devolução (conferência)
- * → Vistoria. A tela não decide nada: pergunta ao servidor quais passos são
- * válidos e mostra o motivo quando não são.
+ * → Vistoria. A agenda mostra a semana de cada equipamento; arrastar uma
+ * reserva remarca as datas, e clicar num dia vazio já abre a reserva dele.
+ * Os painéis do lado trazem o que pede ação: quem atrasou e quem devolve hoje.
+ *
+ * A tela não decide o ciclo: pergunta ao servidor quais passos são válidos e
+ * mostra o motivo quando não são.
  *
  * @module views/emprestimos
  */
@@ -11,308 +15,631 @@ import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtDate, mostrarErro } from "../ui.js";
-
-const PAGE_SIZE = 20;
-let page = 1;
-let filtro = "";
-// O termo fica no módulo, e não no input: a tela é reconstruída a cada troca
-// de filtro, e sem isto a busca se apagaria ao clicar num chip.
-let busca = "";
+import { menuDeAcoes } from "./ativos.js";
 
 const ROTULO = {
   reservado: "Reservado", retirado: "Em uso", devolvido: "Aguardando vistoria",
   vistoriado: "Concluído", cancelado: "Cancelado",
 };
-const COR = {
-  reservado: "chip", retirado: "chip aviso", devolvido: "chip info",
-  vistoriado: "chip ok", cancelado: "chip neutro",
-};
+const TOM = { reservado: "reservado", retirado: "retirado", devolvido: "devolvido", vistoriado: "ok", cancelado: "" };
+const DIA = 86400000;
 
+// O estado fica no módulo: a tela é redesenhada a cada ação e não pode
+// perder a aba, a semana nem a busca.
+let abaAtual = "agenda";
+let semanaAtual = null;          // segunda-feira (YYYY-MM-DD); null = esta semana
+let buscaAtual = "";
+let raiz = null;
+
+// --- datas ---------------------------------------------------------------
+const pad = (n) => String(n).padStart(2, "0");
+const iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const local = (s) => new Date(String(s).slice(0, 10) + "T12:00");
+const somar = (d, dias) => new Date(d.getTime() + dias * DIA);
+const diasEntre = (a, b) => Math.round((local(b) - local(a)) / DIA);
+const paraApi = (s) => (s ? `${s}T12:00:00Z` : null);
+const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
+
+function rotuloSemana(inicio) {
+  const a = local(inicio), b = somar(a, 6);
+  const mes = (d) => d.toLocaleDateString("pt-BR", { month: "long" });
+  if (a.getMonth() === b.getMonth()) return `${a.getDate()} – ${b.getDate()} de ${mes(b)}`;
+  return `${a.getDate()} de ${mes(a).slice(0, 3)} – ${b.getDate()} de ${mes(b).slice(0, 3)}`;
+}
+
+function quandoVolta(item, hoje) {
+  if (!item.devolucao_prevista) return "sem prazo";
+  const d = diasEntre(hoje, item.devolucao_prevista);
+  if (d === 0) return "devolve hoje";
+  if (d === 1) return "devolve amanhã";
+  const dia = local(item.devolucao_prevista).toLocaleDateString("pt-BR", d > -7 && d < 7 ? { weekday: "long" } : { day: "2-digit", month: "2-digit" });
+  return d < 0 ? `devia voltar ${dia.replace("-feira", "")}` : `devolve ${dia.replace("-feira", "")}`;
+}
+
+/** Redesenha depois de uma ação, sem perder o ponto da página onde se estava. */
+async function recarregar() {
+  if (!raiz?.isConnected) return;
+  const y = window.scrollY;
+  await renderEmprestimos(raiz);
+  window.scrollTo(0, y);
+}
+
+// =========================================================================
 export async function renderEmprestimos(root) {
+  raiz = root;
   ctx.setTitle("Empréstimos");
-  ctx.setFab(state.canWrite
-    ? { label: "Novo empréstimo", icon: "plus", onClick: () => abrirReserva(root) }
-    : null);
+  ctx.setFab(null);
 
-  root.innerHTML = "";
-  root.append(
-    el("h1", { class: "page-title" }, "Empréstimos"),
-    el("p", { class: "muted", style: "margin:0 0 16px" },
-      "Reserva, retirada com termo e conferência, devolução e vistoria."),
+  const corpo = el("div", {}, skeleton(4));
+  root.replaceChildren(
+    el("div", { class: "ativos-topo row between wrap" },
+      el("div", {}, el("h1", { class: "page-title" }, "Empréstimos"),
+        el("p", { class: "page-sub" }, "Equipamentos de reserva · retirada, devolução e vistoria")),
+      el("div", { class: "row wrap ativos-topo-acoes" },
+        el("button", { class: "btn outline", type: "button", onclick: verChecklist, html: icon("contagens", 18) + " Checklist" }),
+        state.canWrite ? el("button", { class: "btn filled", type: "button", onclick: () => abrirReserva(),
+          html: icon("add", 18) + " Novo empréstimo" }) : null)),
+    corpo,
   );
 
-  // --- busca no histórico ---------------------------------------------
-  //
-  // Responde as duas perguntas de quem audita: "o que a Ana já levou?" e
-  // "por quais mãos este notebook passou?". O servidor procura em patrimônio,
-  // número de série, nome e e-mail do usuário, nome digitado livremente e
-  // número do chamado — é o que alguém tem à mão quando procura.
-  const campoBusca = el("input", {
-    type: "search",
-    class: "search-input",
-    placeholder: "Buscar por equipamento, pessoa ou chamado…",
-    value: busca,
-    autocomplete: "off",
-  });
-
-  let timerBusca = null;
-  campoBusca.addEventListener("input", () => {
-    clearTimeout(timerBusca);
-    timerBusca = setTimeout(() => {
-      const novo = campoBusca.value.trim();
-      if (novo === busca) return;
-      busca = novo;
-      page = 1;
-      renderEmprestimos(root);
-    }, 320);
-  });
-
-  root.append(el("div", { class: "field", style: "margin-bottom:12px" }, campoBusca));
-
-  const filtros = el("div", { class: "row wrap", style: "gap:8px;margin-bottom:16px" });
-  for (const [v, r] of [["", "Todos"], ["reservado", "Reservados"], ["retirado", "Em uso"],
-                        ["devolvido", "Aguardando vistoria"], ["vistoriado", "Concluídos"]]) {
-    filtros.append(el("button", {
-      class: `chip${filtro === v ? " selected" : ""}`,
-      onclick: () => { filtro = v; page = 1; renderEmprestimos(root); },
-    }, r));
-  }
-  root.append(filtros);
-
-  const lista = el("div", {}, skeleton(4));
-  root.append(lista);
-
-  let dados;
+  let dados, checklist;
   try {
-    const q = { page, size: PAGE_SIZE };
-    if (filtro) q.situacao = filtro;
-    if (busca) q.search = busca;
-    dados = await api.get("/emprestimos", q);
+    [dados, checklist] = await Promise.all([
+      api.get("/emprestimos/painel", { dominio: state.dominio, ...(semanaAtual ? { inicio: semanaAtual } : {}) }),
+      carregarChecklist("devolucao").catch(() => []),
+    ]);
   } catch (e) {
-    lista.innerHTML = "";
-    lista.append(el("p", { class: "text-error" }, e.message));
+    corpo.replaceChildren(el("p", { class: "text-error" }, e.message));
+    return;
+  }
+  if (!corpo.isConnected) return;
+  if (!dados.equipamentos.length) {
+    corpo.replaceChildren(emptyState("loan", "Nenhum equipamento de reserva ainda",
+      "Registre o primeiro empréstimo: o equipamento entra na agenda e a retirada, a devolução e a vistoria ficam acompanhadas aqui."));
     return;
   }
 
-  lista.innerHTML = "";
-  if (!dados.items?.length) {
-    lista.append(emptyState("Nenhum empréstimo",
-      filtro ? "Nenhum empréstimo nesta situação." : "Use o botão + para registrar o primeiro."));
-    return;
-  }
-  lista.append(el("div", { class: "cartoes" },
-    ...dados.items.map((e) => cartao(e, root))));
+  const principal = el("div", { class: "ct-principal" });
+  corpo.replaceChildren(
+    indicadores(dados),
+    el("div", { class: "ct-layout emp-layout" },
+      principal,
+      el("aside", { class: "ct-lateral" }, painelAtrasados(dados), painelHoje(dados, checklist))),
+  );
+  desenharPrincipal(principal, dados);
 }
 
-function cartao(e, root) {
-  const alerta = e.alerta || {};
-  return el("div", { class: "cartao-contagem" },
-    el("div", { class: "row between wrap", style: "gap:10px" },
-      el("b", { style: "font-size:15px" }, e.ativo_patrimonio || `Ativo #${e.ativo_id}`),
-      el("span", { class: COR[e.situacao] || "chip" }, ROTULO[e.situacao] || e.situacao)),
+// --- indicadores ---------------------------------------------------------
+function kpi(rotulo, valor, sub, tom = "") {
+  return el("div", { class: "card mon-kpi " + tom },
+    el("div", { class: "mon-kpi-rotulo" }, rotulo),
+    el("div", { class: "mon-kpi-valor" }, valor),
+    el("div", { class: "mon-kpi-sub" }, ...[sub].flat().filter((v) => v !== null && v !== "")));
+}
 
-    el("div", { class: "muted", style: "font-size:12.5px;margin-top:4px" },
-      [e.retirado_por ? `Para ${e.retirado_por}` : null,
-       e.reservado_em ? `reservado ${fmtDate(e.reservado_em, true)}` : null,
-       e.devolucao_prevista ? `devolver até ${fmtDate(e.devolucao_prevista)}` : null,
-      ].filter(Boolean).join(" · ")),
-
-    alerta.nivel > 0
-      ? el("div", { class: `recado ${alerta.nivel >= 3 ? "erro" : "info"}`, style: "margin-top:10px" },
-          alerta.mensagem)
-      : null,
-
-    e.tem_avaria
-      ? el("div", { class: "recado erro", style: "margin-top:8px" },
-          "Avaria registrada na devolução.")
-      : null,
-
-    e.pendencias?.length
-      ? el("div", { class: "muted", style: "font-size:12.5px;margin-top:8px" },
-          `Pendente: ${e.pendencias.join(" · ")}`)
-      : null,
-
-    el("div", { class: "row wrap", style: "gap:8px;margin-top:12px" },
-      ...(e.proximos_passos || []).map((p) => {
-        const principal = p.situacao === "retirado" || p.situacao === "devolvido";
-        const bloqueado = !state.canWrite;
-        return el("button", {
-          class: `btn ${principal ? "filled" : "tonal"}`,
-          disabled: bloqueado,
-          onclick: () => passo(e, p, root),
-        }, p.rotulo);
-      }),
-    ),
+function indicadores(dados) {
+  const r = dados.resumo;
+  const tipos = Object.entries(r.por_categoria).sort((a, b) => b[1] - a[1]).map(([nome, n]) => `${n} ${nome}`);
+  const primeiro = dados.atrasados[0];
+  const hora = r.lembrete_em ? new Date(r.lembrete_em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : null;
+  return el("div", { class: "mon-kpis" },
+    kpi("Com alguém agora", String(r.com_alguem),
+      r.com_alguem ? tipos.slice(0, 3).join(" · ") : (r.reservados ? `${plural(r.reservados, "reserva marcada", "reservas marcadas")}` : "Todos os equipamentos na TI")),
+    kpi("Atrasados", String(r.atrasados),
+      primeiro ? `${primeiro.patrimonio} · ${plural(primeiro.dias_atraso, "dia", "dias")} · ${primeiro.pessoa}` : "Nenhuma devolução atrasada",
+      r.atrasados ? "erro" : ""),
+    kpi("Devolvem hoje", String(r.devolvem_hoje),
+      !r.devolvem_hoje ? "Nenhuma devolução para hoje" : hora ? `lembrete enviado às ${hora}` : "lembrete automático por e-mail"),
+    kpi("Disponíveis para retirar", String(r.disponiveis), `de ${plural(r.total_reserva, "equipamento de reserva", "equipamentos de reserva")}`),
   );
 }
 
-async function passo(e, p, root) {
-  if (p.situacao === "cancelado") {
-    if (!(await confirmSheet("Cancelar reserva", `Descartar a reserva de ${e.ativo_patrimonio}?`))) return;
-    try {
-      await api.post(`/emprestimos/${e.id}/cancelar`, {});
-      toast("Reserva cancelada"); renderEmprestimos(root);
-    } catch (err) { mostrarErro(err); }
-    return;
-  }
+// --- abas e conteúdo principal ------------------------------------------
+function desenharPrincipal(principal, dados) {
+  const abas = el("div", { class: "ativos-abas mon-abas", role: "tablist", "aria-label": "Visão dos empréstimos" },
+    ...[["agenda", "Agenda", null], ["lista", "Lista", dados.abertos.length], ["historico", "Histórico", null]].map(([chave, rotulo, qtd]) =>
+      el("button", { type: "button", role: "tab", class: "ativos-aba" + (abaAtual === chave ? " ativa" : ""),
+        "aria-selected": String(abaAtual === chave), onclick: () => { abaAtual = chave; desenharPrincipal(principal, dados); } },
+      rotulo, qtd != null ? el("span", { class: "ativos-aba-qtd" }, String(qtd)) : null)));
 
-  if (p.situacao === "vistoriado") {
-    return vistoriar(e, root);
+  let direita;
+  const conteudo = el("div");
+  if (abaAtual === "agenda") {
+    const mudar = (dias) => { semanaAtual = iso(somar(local(dados.semana.inicio), dias)); recarregar(); };
+    const ehEsta = dados.semana.inicio <= dados.semana.hoje && dados.semana.hoje <= dados.semana.fim;
+    direita = el("div", { class: "mon-barra-direita emp-semana" },
+      el("div", { class: "emp-semana-nav" },
+        el("button", { type: "button", class: "icon-btn", "aria-label": "Semana anterior", onclick: () => mudar(-7), html: icon("chevL", 18) }),
+        el("span", {}, rotuloSemana(dados.semana.inicio)),
+        el("button", { type: "button", class: "icon-btn", "aria-label": "Próxima semana", onclick: () => mudar(7), html: icon("chevR", 18) })),
+      el("button", { type: "button", class: "btn outline small", disabled: ehEsta, onclick: () => { semanaAtual = null; recarregar(); } }, "Hoje"));
+    conteudo.append(agenda(dados));
+  } else {
+    const campo = el("input", { type: "search", placeholder: "Equipamento ou pessoa", "aria-label": "Buscar empréstimo", value: buscaAtual });
+    direita = el("div", { class: "mon-barra-direita" },
+      el("label", { class: "ativos-busca mon-busca" }, el("span", { html: icon("search", 18) }), campo));
+    if (abaAtual === "lista") {
+      const pintar = () => conteudo.replaceChildren(listaAbertos(dados));
+      let t = null;
+      campo.addEventListener("input", () => { buscaAtual = campo.value; clearTimeout(t); t = setTimeout(pintar, 150); });
+      pintar();
+    } else {
+      let t = null;
+      campo.addEventListener("input", () => { buscaAtual = campo.value; clearTimeout(t); t = setTimeout(() => historico(conteudo), 320); });
+      historico(conteudo);
+    }
   }
+  principal.replaceChildren(el("div", { class: "mon-barra" }, abas, direita), conteudo);
+}
 
-  // Retirada e devolução usam o mesmo checklist.
-  const momento = p.situacao === "retirado" ? "entrega" : "devolucao";
-  const itens = await carregarChecklist(momento);
-  if (!itens.length) {
-    mostrarErro(new Error(
-      "Nenhum item de checklist cadastrado. Cadastre em Administração antes de conferir."));
-    return;
-  }
+// --- agenda --------------------------------------------------------------
+function rotuloFaixa(f) {
+  if (f.atrasado) return `Atrasado ${plural(f.dias_atraso, "dia", "dias")} · ${f.pessoa}`;
+  if (f.situacao === "devolvido") return `${f.pessoa} · devolvido`;
+  return f.finalidade ? `${f.pessoa} · ${f.finalidade}` : f.pessoa;
+}
 
-  const marcados = {};
-  const linhas = itens.map((i) => {
-    const cb = el("input", { type: "checkbox" });
-    cb.checked = true;
-    marcados[i.rotulo] = cb;
-    return el("label", { class: "opcao" },
-      cb,
-      el("span", { class: "opcao-texto" },
-        el("span", { class: "opcao-titulo" }, i.rotulo),
-        i.ajuda ? el("span", { class: "opcao-dica" }, i.ajuda) : null));
+function agenda(dados) {
+  const { inicio, hoje } = dados.semana;
+  const dias = [...Array(7)].map((_, i) => iso(somar(local(inicio), i)));
+  const colHoje = dias.indexOf(hoje);
+
+  const cabeca = el("div", { class: "emp-linha emp-cabeca" },
+    el("div", { class: "emp-nome" }, "Equipamento"),
+    ...dias.map((d, i) => {
+      const data = local(d);
+      return el("div", { class: "emp-dia" + (i === colHoje ? " hoje" : ""), style: `grid-column:${i + 2}` },
+        `${data.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "")} ${data.getDate()}`);
+    }));
+
+  const linhas = dados.equipamentos.map((eq) => {
+    const linha = el("div", { class: "emp-linha" },
+      el("div", { class: "emp-nome" }, el("b", {}, eq.nome), el("span", { class: "muted" }, eq.patrimonio || "—")));
+    dias.forEach((d, i) => {
+      const livre = !eq.faixas.some((f) => f.inicio <= d && d <= f.fim);
+      const celula = el(state.canWrite && livre && d >= hoje ? "button" : "div", {
+        class: "emp-celula" + (i === colHoje ? " hoje" : ""), style: `grid-column:${i + 2}`,
+      });
+      if (celula.tagName === "BUTTON") {
+        celula.type = "button";
+        celula.title = `Reservar ${eq.patrimonio || eq.nome} a partir de ${local(d).toLocaleDateString("pt-BR")}`;
+        celula.setAttribute("aria-label", celula.title);
+        celula.addEventListener("click", () => abrirReserva({ ativo: { id: eq.ativo_id, patrimonio: eq.patrimonio, nome: eq.nome }, dia: d }));
+      }
+      linha.append(celula);
+    });
+    for (const f of eq.faixas) linha.append(faixa(f, dias, linha));
+    return linha;
   });
 
-  const termoCb = el("input", { type: "checkbox" });
-  const comTermo = momento === "entrega" && !e.termo_id;
+  return el("div", { class: "card emp-agenda" },
+    el("div", { class: "emp-grade" }, cabeca, ...linhas),
+    el("div", { class: "emp-legenda" },
+      el("span", { class: "emp-chave retirado" }, "Retirado"),
+      el("span", { class: "emp-chave reservado" }, "Reservado"),
+      el("span", { class: "emp-chave atrasado" }, "Atrasado"),
+      el("span", { class: "emp-chave devolvido" }, "Devolvido"),
+      state.canWrite ? el("span", { class: "muted emp-legenda-dica" }, "Arraste para remarcar uma reserva · clique num dia livre para reservar") : null));
+}
 
-  dialog({
-    title: momento === "entrega"
-      ? `Retirada — ${e.ativo_patrimonio}`
-      : `Devolução — ${e.ativo_patrimonio}`,
-    wide: true,
+function faixa(f, dias, linha) {
+  const ini = Math.max(0, diasEntre(dias[0], f.inicio));
+  const fim = Math.min(6, diasEntre(dias[0], f.fim));
+  const tom = f.atrasado ? "atrasado" : TOM[f.situacao] || "";
+  const arrasta = state.canWrite && f.situacao === "reservado";
+  const b = el("button", {
+    type: "button",
+    class: `emp-faixa ${tom}` + (f.inicio < dias[0] ? " corta-ini" : "") + (f.fim > dias[6] ? " corta-fim" : "") + (arrasta ? " arrasta" : ""),
+    style: `grid-column:${ini + 2} / ${fim + 3}`,
+    title: `${f.patrimonio} · ${f.pessoa} · ${local(f.inicio).toLocaleDateString("pt-BR")} a ${local(f.fim).toLocaleDateString("pt-BR")}`,
+  }, rotuloFaixa(f));
+
+  if (!arrasta) {
+    b.addEventListener("click", () => abrirDetalhe(f));
+    return b;
+  }
+  // Arrastar na horizontal remarca a reserva; um toque sem arrastar abre o detalhe.
+  let x0 = null, largura = 0, moveu = 0;
+  b.addEventListener("pointerdown", (ev) => {
+    if (ev.button !== 0) return;
+    x0 = ev.clientX; moveu = 0;
+    largura = (linha.clientWidth - linha.firstChild.offsetWidth) / 7;
+    b.setPointerCapture(ev.pointerId);
+  });
+  b.addEventListener("pointermove", (ev) => {
+    if (x0 == null) return;
+    moveu = ev.clientX - x0;
+    if (Math.abs(moveu) > 4) { b.classList.add("arrastando"); b.style.transform = `translateX(${moveu}px)`; }
+  });
+  const soltar = async (ev, cancelado) => {
+    if (x0 == null) return;
+    x0 = null;
+    b.classList.remove("arrastando");
+    b.style.transform = "";
+    if (cancelado) return;
+    if (Math.abs(moveu) <= 4) { abrirDetalhe(f); return; }
+    const delta = Math.round(moveu / largura);
+    if (!delta) return;
+    const ret = iso(somar(local(f.retirada_prevista || f.inicio), delta));
+    const dev = iso(somar(local(f.devolucao_prevista || f.fim), delta));
+    if (ret < dias[0] && ret < iso(new Date())) { toast("A reserva não pode começar no passado"); return; }
+    try {
+      await api.post(`/emprestimos/${f.id}/datas`, { retirada_prevista: paraApi(ret), devolucao_prevista: paraApi(dev) });
+      toast(`Reserva remarcada para ${local(ret).toLocaleDateString("pt-BR")}`);
+      recarregar();
+    } catch (e) { mostrarErro(e, "remarcar a reserva"); }
+  };
+  b.addEventListener("pointerup", (ev) => soltar(ev, false));
+  b.addEventListener("pointercancel", (ev) => soltar(ev, true));
+  b.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); abrirDetalhe(f); } });
+  return b;
+}
+
+// --- lista dos abertos ---------------------------------------------------
+const normalizar = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+
+function seloSituacao(item) {
+  if (item.atrasado) return el("span", { class: "emp-selo atrasado" }, `Atrasado ${plural(item.dias_atraso, "dia", "dias")}`);
+  return el("span", { class: "emp-selo " + (TOM[item.situacao] || "") }, ROTULO[item.situacao] || item.situacao);
+}
+
+function listaAbertos(dados) {
+  const termo = normalizar(buscaAtual);
+  const itens = dados.abertos.filter((i) => !termo || normalizar(`${i.patrimonio} ${i.modelo} ${i.pessoa} ${i.finalidade}`).includes(termo));
+  if (!itens.length) return el("p", { class: "muted", style: "padding:24px 4px" }, termo ? "Nenhum empréstimo com essa busca." : "Nenhum empréstimo em aberto.");
+  const hoje = dados.semana.hoje;
+  return el("div", { class: "card ativos-tabela-caixa mon-tabela-caixa" },
+    el("table", { class: "data ativos-tabela emp-tabela" },
+      el("thead", {}, el("tr", {}, ...["Equipamento", "Com quem", "Situação", "Saída", "Devolução", ""].map((c) => el("th", {}, c)))),
+      el("tbody", {}, ...itens.map((i) => el("tr", { tabindex: 0, onclick: (ev) => { if (!ev.target.closest(".emp-mais")) abrirDetalhe(i); },
+        onkeydown: (ev) => { if (ev.key === "Enter") abrirDetalhe(i); } },
+        el("td", {}, el("b", {}, i.patrimonio || "—"), el("div", { class: "muted mon-tabela-sub" }, i.modelo || i.categoria || "—")),
+        el("td", {}, i.pessoa, i.finalidade ? el("div", { class: "muted mon-tabela-sub" }, i.finalidade) : null),
+        el("td", {}, seloSituacao(i)),
+        el("td", { class: "emp-col-data" }, fmtDate(i.retirado_em || i.retirada_prevista || i.inicio + "T12:00")),
+        el("td", { class: "emp-col-data" + (i.atrasado ? " ativos-erro" : "") },
+          i.situacao === "devolvido" ? "devolvido" : i.devolucao_prevista ? fmtDate(i.devolucao_prevista) : "sem prazo",
+          i.situacao === "retirado" && i.devolucao_prevista ? el("div", { class: "muted mon-tabela-sub" }, quandoVolta(i, hoje)) : null),
+        el("td", { class: "emp-col-acao" }, state.canWrite ? el("button", { type: "button", class: "icon-btn emp-mais", "aria-label": "Ações",
+          html: icon("dotsV", 18), onclick: (ev) => menuDeAcoes(ev.currentTarget, acoesDe(i)) }) : null))))));
+}
+
+function acoesDe(i) {
+  const lista = [];
+  if (i.situacao === "reservado") lista.push(["Registrar retirada", "loan", () => retirar(i)], ["Remarcar", "calendario", () => mudarDatas(i)]);
+  if (i.situacao === "retirado") lista.push(["Receber e vistoriar", "check", () => receber(i)], ["Estender prazo", "calendario", () => mudarDatas(i)],
+    ["Cobrar devolução", "enviar", () => cobrar(i)]);
+  if (i.situacao === "devolvido") lista.push(["Vistoriar", "check", () => vistoriar(i)]);
+  lista.push(["Ver detalhes", "info", () => abrirDetalhe(i)]);
+  if (i.situacao === "reservado") lista.push(["Cancelar reserva", "close", () => cancelar(i), true]);
+  return lista;
+}
+
+// --- histórico -----------------------------------------------------------
+async function historico(caixa, pagina = 1, anteriores = []) {
+  if (pagina === 1) caixa.replaceChildren(skeleton(3));
+  let r;
+  try {
+    r = await api.get("/emprestimos", { encerrados: true, page: pagina, size: 30, ...(buscaAtual.trim() ? { search: buscaAtual.trim() } : {}) });
+  } catch (e) { caixa.replaceChildren(el("p", { class: "text-error" }, e.message)); return; }
+  const itens = [...anteriores, ...r.items];
+  if (!itens.length) {
+    caixa.replaceChildren(el("p", { class: "muted", style: "padding:24px 4px" }, buscaAtual ? "Nada no histórico com essa busca." : "Nenhum empréstimo encerrado ainda."));
+    return;
+  }
+  const periodo = (i) => i.situacao === "cancelado" ? "não saiu"
+    : `${fmtDate(i.retirado_em)} → ${fmtDate(i.devolvido_em)}`;
+  caixa.replaceChildren(
+    el("div", { class: "card ativos-tabela-caixa mon-tabela-caixa" },
+      el("table", { class: "data ativos-tabela emp-tabela" },
+        el("thead", {}, el("tr", {}, ...["Equipamento", "Com quem", "Período", "Resultado"].map((c) => el("th", {}, c)))),
+        el("tbody", {}, ...itens.map((i) => el("tr", {},
+          el("td", {}, el("b", {}, i.ativo_patrimonio || `#${i.ativo_id}`), i.finalidade ? el("div", { class: "muted mon-tabela-sub" }, i.finalidade) : null),
+          el("td", {}, i.retirado_por || "—"),
+          el("td", { class: "emp-col-data" }, periodo(i)),
+          el("td", {}, i.situacao === "cancelado" ? el("span", { class: "emp-selo" }, "Cancelado")
+            : i.tem_avaria ? el("span", { class: "emp-selo atrasado" }, "Voltou com avaria") : el("span", { class: "emp-selo ok" }, "Voltou sem avaria"))))))),
+    itens.length < r.total
+      ? el("div", { class: "row", style: "justify-content:center;margin-top:12px" },
+        el("button", { type: "button", class: "btn outline", onclick: () => historico(caixa, pagina + 1, itens) }, `Carregar mais (${r.total - itens.length})`))
+      : "",
+  );
+}
+
+// --- painéis do lado -----------------------------------------------------
+function painelAtrasados(dados) {
+  const itens = dados.atrasados;
+  const hoje = dados.semana.hoje;
+  return el("section", { class: "card ct-painel" },
+    el("h2", { class: "ct-painel-titulo" }, itens.length > 1 ? `Atrasados (${itens.length})` : "Atrasado"),
+    ...(itens.length ? itens.slice(0, 4).map((i) => el("div", { class: "ct-decidir" },
+      el("span", { class: "ct-decidir-icone erro", html: icon("historico", 19) }),
+      el("div", { class: "ct-decidir-texto" },
+        el("button", { type: "button", class: "ct-decidir-nome", onclick: () => abrirDetalhe(i) }, `${i.patrimonio}${i.modelo ? " · " + i.modelo : ""}`),
+        el("div", { class: "muted" }, `${i.pessoa} · ${quandoVolta(i, hoje)}`),
+        i.ultima_cobranca_em ? el("div", { class: "muted emp-cobrado" }, `cobrado em ${fmtDate(i.ultima_cobranca_em, true)}`) : null,
+        state.canWrite ? el("div", { class: "ct-decidir-acoes" },
+          el("button", { type: "button", class: "btn filled small", onclick: () => cobrar(i), html: icon("enviar", 16) + " Cobrar" }),
+          el("button", { type: "button", class: "btn outline small", onclick: () => mudarDatas(i) }, "Estender"),
+          el("button", { type: "button", class: "btn outline small", onclick: () => receber(i) }, "Receber")) : null)))
+      : [el("p", { class: "ativos-ok emp-vazio" }, "Nenhuma devolução atrasada.")]),
+    itens.length > 4 ? el("p", { class: "muted ct-painel-nota" }, `E mais ${itens.length - 4} na aba Lista.`) : null);
+}
+
+function painelHoje(dados, checklist) {
+  const hoje = dados.semana.hoje;
+  const paraVistoriar = dados.abertos.filter((i) => i.situacao === "devolvido");
+  const itens = [...dados.devolvem_hoje, ...paraVistoriar];
+  const nomes = checklist.map((c) => c.rotulo.toLowerCase());
+  return el("section", { class: "card ct-painel" },
+    el("h2", { class: "ct-painel-titulo" }, "Devolução de hoje"),
+    ...(itens.length ? itens.slice(0, 5).map((i) => el("div", { class: "ct-decidir emp-hoje" },
+      el("span", { class: "ct-decidir-icone ok", html: icon(i.situacao === "devolvido" ? "check" : "ativos", 19) }),
+      el("div", { class: "ct-decidir-texto" },
+        el("button", { type: "button", class: "ct-decidir-nome", onclick: () => abrirDetalhe(i) }, `${i.patrimonio}${i.modelo ? " · " + i.modelo : ""}`),
+        el("div", { class: "muted" }, `${i.pessoa} · ${i.situacao === "devolvido" ? "já devolveu, falta vistoriar" : quandoVolta(i, hoje)}`)),
+      state.canWrite ? el("button", { type: "button", class: "btn outline small emp-hoje-acao",
+        onclick: () => (i.situacao === "devolvido" ? vistoriar(i) : receber(i)) }, "Vistoriar") : null))
+      : [el("p", { class: "muted emp-vazio" }, "Nada para receber hoje.")]),
+    el("p", { class: "muted ct-painel-nota emp-nota", html: icon("contagens", 16) },
+      nomes.length ? `A vistoria usa o checklist: ${nomes.slice(0, 4).join(", ")}${nomes.length > 4 ? "…" : "."}`
+        : "Sem checklist de devolução: cadastre os itens em Administração."));
+}
+
+// --- detalhe -------------------------------------------------------------
+async function abrirDetalhe(item) {
+  let e;
+  try { e = await api.get(`/emprestimos/${item.id}`); } catch (err) { mostrarErro(err); return; }
+  const linha = (rotulo, valor) => valor ? el("div", { class: "emp-det-linha" }, el("span", { class: "muted" }, rotulo), el("span", {}, valor)) : null;
+  const alerta = e.alerta || {};
+  const passos = state.canWrite ? acoesDe({ ...item, situacao: e.situacao }).filter(([r]) => r !== "Ver detalhes") : [];
+  const d = dialog({
+    title: `${item.patrimonio || e.ativo_patrimonio}${item.modelo ? " · " + item.modelo : ""}`,
     body: el("div", {},
-      el("p", { class: "muted", style: "margin:0 0 12px" },
-        momento === "entrega"
-          ? "Confira o estado do equipamento ao entregar. É esta conferência que permite cobrar depois."
-          : "Confira o que voltou. Itens que estavam OK na entrega e voltaram com problema contam como avaria."),
-      ...linhas,
-      comTermo
-        ? el("label", { class: "opcao", style: "margin-top:12px" },
-            termoCb,
-            el("span", { class: "opcao-texto" },
-              el("span", { class: "opcao-titulo" }, "Termo de responsabilidade assinado"),
-              el("span", { class: "opcao-dica" },
-                "Ao marcar, o sistema registra o termo com data e assinatura digital.")))
-        : null,
-    ),
+      el("div", { class: "row", style: "gap:8px;margin-bottom:12px" }, seloSituacao({ ...item, situacao: e.situacao })),
+      linha(e.situacao === "reservado" ? "Para" : "Com", e.retirado_por),
+      linha("Finalidade", e.finalidade),
+      linha("Reservado em", fmtDate(e.reservado_em, true)),
+      linha(e.retirado_em ? "Retirado em" : "Retirada prevista", e.retirado_em ? fmtDate(e.retirado_em, true) : e.retirada_prevista ? fmtDate(e.retirada_prevista) : "assim que reservado"),
+      linha("Devolução prevista", e.devolucao_prevista ? fmtDate(e.devolucao_prevista) : "sem prazo"),
+      linha("Devolvido em", e.devolvido_em ? fmtDate(e.devolvido_em, true) : null),
+      item.ultima_cobranca_em ? linha("Última cobrança", fmtDate(item.ultima_cobranca_em, true)) : null,
+      alerta.nivel > 0 ? el("div", { class: `recado ${alerta.nivel >= 3 ? "erro" : "info"}`, style: "margin-top:12px" }, alerta.mensagem) : null,
+      e.tem_avaria ? el("div", { class: "recado erro", style: "margin-top:8px" }, "Avaria registrada na devolução.") : null,
+      e.pendencias?.length ? el("p", { class: "muted", style: "margin:12px 0 0;font-size:.85rem" }, `Pendente: ${e.pendencias.join(" · ")}`) : null),
+    actions: [
+      ...passos.map(([rotulo, , acao, perigo], n) => ({
+        label: rotulo, variant: perigo ? "text" : n === 0 ? "filled" : "outline", onClick: (close) => { close(); acao(); },
+      })),
+      { label: "Fechar", variant: "text" },
+    ],
+  });
+  return d;
+}
+
+// --- ações ---------------------------------------------------------------
+async function cobrar(i) {
+  try {
+    const r = await api.post(`/emprestimos/${i.id}/cobrar`, {});
+    toast(`Cobrança enviada para ${r.para}`);
+    recarregar();
+  } catch (e) { mostrarErro(e, "enviar a cobrança"); }
+}
+
+async function cancelar(i) {
+  if (!(await confirmSheet("Cancelar reserva", `Descartar a reserva de ${i.patrimonio} para ${i.pessoa}?`, { confirmLabel: "Cancelar reserva", danger: true }))) return;
+  try {
+    await api.post(`/emprestimos/${i.id}/cancelar`, {});
+    toast("Reserva cancelada");
+    recarregar();
+  } catch (e) { mostrarErro(e); }
+}
+
+/** Estende o prazo (em uso) ou remarca as duas datas (reservado). */
+function mudarDatas(i) {
+  const reservado = i.situacao === "reservado";
+  const hoje = iso(new Date());
+  const prevista = i.devolucao_prevista ? String(i.devolucao_prevista).slice(0, 10) : null;
+  const sugestao = iso(somar(local(prevista && prevista > hoje ? prevista : hoje), 7));
+  const retirada = el("input", { type: "date", min: hoje, value: (i.retirada_prevista ? String(i.retirada_prevista).slice(0, 10) : i.inicio) || hoje });
+  const devolucao = el("input", { type: "date", min: hoje, value: reservado ? (prevista || "") : sugestao });
+  const atalhos = reservado ? null : el("div", { class: "row wrap", style: "gap:6px;margin-top:8px" },
+    ...[[3, "+3 dias"], [7, "+1 semana"], [14, "+2 semanas"]].map(([n, r]) => el("button", { type: "button", class: "chip",
+      onclick: () => { devolucao.value = iso(somar(local(prevista && prevista > hoje ? prevista : hoje), n)); } }, r)));
+  dialog({
+    title: reservado ? `Remarcar reserva — ${i.patrimonio}` : `Estender prazo — ${i.patrimonio}`,
+    body: el("div", {},
+      el("p", { class: "muted", style: "margin-top:0" }, reservado
+        ? `Reserva de ${i.pessoa}. As datas não podem cruzar com outro empréstimo do equipamento.`
+        : `${i.pessoa} está com o equipamento${prevista ? ` desde ${fmtDate(i.retirado_em)}; o prazo era ${fmtDate(prevista + "T12:00")}` : ""}.`),
+      reservado ? el("div", { class: "field" }, el("label", {}, "Retirada"), retirada) : null,
+      el("div", { class: "field" }, el("label", {}, reservado ? "Devolução prevista" : "Novo prazo de devolução"), devolucao, atalhos)),
     actions: [
       { label: "Cancelar", variant: "text" },
-      { label: "Registrar", variant: "filled", onClick: async (close) => {
-        const corpo = {
-          itens: itens.map((i) => ({ rotulo: i.rotulo, ok: marcados[i.rotulo].checked })),
-          confirmar_termo: comTermo ? termoCb.checked : false,
-        };
+      { label: reservado ? "Remarcar" : "Estender", variant: "filled", onClick: async (close) => {
+        if (!devolucao.value && !reservado) { mostrarErro(new Error("Escolha o novo prazo.")); return; }
+        const corpo = { devolucao_prevista: paraApi(devolucao.value) };
+        if (reservado) corpo.retirada_prevista = paraApi(retirada.value);
         try {
-          const r = await api.post(`/emprestimos/${e.id}/${momento === "entrega" ? "retirar" : "devolver"}`, corpo);
+          await api.post(`/emprestimos/${i.id}/datas`, corpo);
           close();
-          if (r.laudo?.avarias?.length) {
-            toast(`${r.laudo.avarias.length} avaria(s) registrada(s)`);
-          } else {
-            toast(momento === "entrega" ? "Retirada registrada" : "Devolução registrada");
-          }
-          renderEmprestimos(root);
-        } catch (err) { mostrarErro(err); }
+          toast(reservado ? "Reserva remarcada" : `Prazo estendido até ${local(devolucao.value).toLocaleDateString("pt-BR")}`);
+          recarregar();
+        } catch (e) { mostrarErro(e); }
       } },
     ],
   });
 }
 
-async function vistoriar(e, root) {
-  const cb = el("input", { type: "checkbox" });
-  dialog({
-    title: `Vistoria — ${e.ativo_patrimonio}`,
-    body: el("div", {},
-      el("p", { class: "muted", style: "margin:0 0 12px" },
-        "Concluir o ciclo deste empréstimo?"),
-      e.tem_avaria
-        ? el("label", { class: "opcao" },
-            cb,
-            el("span", { class: "opcao-texto" },
-              el("span", { class: "opcao-titulo" }, "Abrir manutenção"),
-              el("span", { class: "opcao-dica" },
-                "Cria a ordem de serviço com a descrição da avaria já preenchida.")))
-        : el("div", { class: "recado info" }, "Nenhuma avaria — nada a consertar."),
-    ),
-    actions: [
-      { label: "Cancelar", variant: "text" },
-      { label: "Concluir", variant: "filled", onClick: async (close) => {
-        try {
-          const r = await api.post(`/emprestimos/${e.id}/vistoriar`, { abrir_manutencao: cb.checked });
-          close();
-          toast(r.manutencao_id ? "Concluído — manutenção aberta" : "Empréstimo concluído");
-          renderEmprestimos(root);
-        } catch (err) { mostrarErro(err); }
-      } },
-    ],
-  });
+const retirar = (i) => conferir(i, "entrega").then((r) => { if (r) recarregar(); });
+
+/** Recebe de volta (checklist da devolução) e já segue para a vistoria. */
+async function receber(i) {
+  const r = await conferir(i, "devolucao");
+  if (!r) return;
+  recarregar();
+  vistoriar({ ...i, tem_avaria: r.tem_avaria, situacao: "devolvido" });
 }
 
 async function carregarChecklist(momento) {
-  const r = await api.get("/emprestimos/checklist/modelo", {});
+  const r = await api.get("/emprestimos/checklist/modelo", state.dominio ? { dominio: state.dominio } : {});
   return (r || []).filter((i) => (momento === "entrega" ? i.na_entrega : i.na_devolucao));
 }
 
-/** Baixa a caixa e tira acentos, para comparar nomes. */
-function normalizarTexto(texto) {
-  return String(texto || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
+/** Conferência da retirada ou da devolução. Resolve com o empréstimo atualizado, ou null. */
+async function conferir(i, momento) {
+  let itens;
+  try { itens = await carregarChecklist(momento); } catch (e) { mostrarErro(e); return null; }
+  if (!itens.length) {
+    mostrarErro(new Error("Nenhum item de checklist cadastrado. Cadastre em Administração antes de conferir."));
+    return null;
+  }
+  const entrega = momento === "entrega";
+  const marcados = {};
+  const linhas = itens.map((c) => {
+    const cb = el("input", { type: "checkbox" });
+    cb.checked = true;
+    marcados[c.rotulo] = cb;
+    return el("label", { class: "opcao" }, cb,
+      el("span", { class: "opcao-texto" },
+        el("span", { class: "opcao-titulo" }, c.rotulo),
+        c.ajuda ? el("span", { class: "opcao-dica" }, c.ajuda) : null));
+  });
+  const termo = el("input", { type: "checkbox" });
+  const obs = el("textarea", { rows: 2, placeholder: entrega ? "Ex.: com capa e mouse" : "Ex.: tela com risco no canto" });
+
+  return new Promise((resolver) => {
+    let feito = null;
+    const d = dialog({
+      title: entrega ? `Retirada — ${i.patrimonio}` : `Devolução — ${i.patrimonio}`,
+      wide: true,
+      body: el("div", {},
+        el("p", { class: "muted", style: "margin:0 0 12px" }, entrega
+          ? `Entregando para ${i.pessoa}. Confira o estado do equipamento: é esta conferência que permite cobrar depois.`
+          : `Recebendo de ${i.pessoa}. Desmarque o que voltou com problema: o que estava bom na entrega e voltou pior conta como avaria.`),
+        ...linhas,
+        el("div", { class: "field", style: "margin-top:10px" }, el("label", {}, "Observações"), obs),
+        entrega ? el("label", { class: "opcao", style: "margin-top:12px" }, termo,
+          el("span", { class: "opcao-texto" },
+            el("span", { class: "opcao-titulo" }, "Termo de responsabilidade assinado"),
+            el("span", { class: "opcao-dica" }, "Ao marcar, o sistema registra o termo com data e assinatura digital."))) : null),
+      actions: [
+        { label: "Cancelar", variant: "text" },
+        { label: entrega ? "Registrar retirada" : "Registrar devolução", variant: "filled", onClick: async (close) => {
+          const corpo = {
+            itens: itens.map((c) => ({ rotulo: c.rotulo, ok: marcados[c.rotulo].checked })),
+            observacoes: obs.value.trim() || null,
+            confirmar_termo: entrega ? termo.checked : false,
+          };
+          try {
+            const r = await api.post(`/emprestimos/${i.id}/${entrega ? "retirar" : "devolver"}`, corpo);
+            feito = r;
+            if (r.laudo?.avarias?.length) toast(`${plural(r.laudo.avarias.length, "avaria registrada", "avarias registradas")}`);
+            else toast(entrega ? "Retirada registrada" : "Devolução registrada");
+            close();
+          } catch (e) { mostrarErro(e); }
+        } },
+      ],
+    });
+    // Fechou sem registrar (fora da caixa ou em Cancelar): resolve com null.
+    const vigia = new MutationObserver(() => {
+      if (!d.overlay.isConnected) { vigia.disconnect(); resolver(feito); }
+    });
+    vigia.observe(document.body, { childList: true });
+  });
 }
 
-async function abrirReserva(root) {
-  // --- equipamento ------------------------------------------------------
-  //
-  // A busca do servidor já cobre patrimônio, número de série, modelo, marca,
-  // hostname, IP e MAC. O texto do campo é que estava desatualizado: dizia
-  // só "Patrimônio ou hostname", e quem tem o número de série na mão não
-  // sabia que podia digitar aquilo.
+function vistoriar(i) {
+  const cb = el("input", { type: "checkbox" });
+  cb.checked = !!i.tem_avaria;
+  dialog({
+    title: `Vistoria — ${i.patrimonio}`,
+    body: el("div", {},
+      el("p", { class: "muted", style: "margin:0 0 12px" }, "Concluir o ciclo deste empréstimo? O equipamento volta a ficar disponível para reserva."),
+      i.tem_avaria
+        ? el("label", { class: "opcao" }, cb,
+          el("span", { class: "opcao-texto" },
+            el("span", { class: "opcao-titulo" }, "Abrir manutenção"),
+            el("span", { class: "opcao-dica" }, "A devolução apontou avaria. Cria a ordem de serviço com a descrição já preenchida.")))
+        : el("div", { class: "recado info" }, "Nenhuma avaria na devolução — nada a consertar.")),
+    actions: [
+      { label: "Depois", variant: "text" },
+      { label: "Concluir vistoria", variant: "filled", onClick: async (close) => {
+        try {
+          const r = await api.post(`/emprestimos/${i.id}/vistoriar`, { abrir_manutencao: !!i.tem_avaria && cb.checked });
+          close();
+          toast(r.manutencao_id ? "Concluído — manutenção aberta" : "Empréstimo concluído");
+          recarregar();
+        } catch (e) { mostrarErro(e); }
+      } },
+    ],
+  });
+}
+
+async function verChecklist() {
+  let entrega, devolucao;
+  try { [entrega, devolucao] = await Promise.all([carregarChecklist("entrega"), carregarChecklist("devolucao")]); } catch (e) { mostrarErro(e); return; }
+  const bloco = (titulo, itens) => el("div", { class: "emp-check-bloco" },
+    el("h3", {}, titulo),
+    itens.length ? el("ol", {}, ...itens.map((c) => el("li", {}, c.rotulo, c.ajuda ? el("div", { class: "muted" }, c.ajuda) : null)))
+      : el("p", { class: "muted" }, "Nenhum item."));
+  dialog({
+    title: "Checklist de empréstimo",
+    body: el("div", {},
+      el("p", { class: "muted", style: "margin-top:0" }, "O que se confere com a pessoa na retirada e na devolução. Comparar as duas é o que revela a avaria."),
+      el("div", { class: "emp-check" }, bloco("Na retirada", entrega), bloco("Na devolução", devolucao))),
+    actions: [
+      { label: "Fechar", variant: "text" },
+      state.isAdmin ? { label: "Editar itens", variant: "filled", onClick: (close) => { close(); location.hash = "#/admin?aba=checklist"; } } : null,
+    ].filter(Boolean),
+  });
+}
+
+// --- nova reserva --------------------------------------------------------
+/**
+ * @param {{ativo?: {id:number, patrimonio:string, nome:string}, dia?: string}} [preset]
+ *   Vindo da agenda: o equipamento e o dia já escolhidos.
+ */
+function abrirReserva(preset = {}) {
+  const hoje = iso(new Date());
+  // --- equipamento ---------------------------------------------------------
+  // A busca do servidor cobre patrimônio, nº de série, modelo, marca, hostname e IP.
   const busca = el("input", { placeholder: "Patrimônio, nº de série, hostname ou IP" });
   const resultados = el("div", { class: "busca-ativos" });
   const escolhido = el("div", { class: "ativo-escolhido oculto" });
 
-  // --- pessoa -----------------------------------------------------------
-  //
-  // Antes era texto livre puro. Texto livre não erra, mas também não liga o
-  // empréstimo a um usuário do sistema — então o histórico de quem levou o
-  // quê não existia, e a cobrança de atraso não tinha a quem se dirigir.
-  //
-  // Agora procura na lista de usuários (nome ou e-mail) e, se não achar,
-  // aceita o nome digitado como antes. Os dois casos continuam válidos:
+  // --- pessoa ----------------------------------------------------------------
+  // Procura nos usuários (nome ou e-mail); sem achar, vale o nome digitado —
   // nem todo mundo que leva um equipamento tem conta no sistema.
   const buscaPessoa = el("input", { placeholder: "Nome ou e-mail — ou digite um nome livre" });
   const listaPessoas = el("div", { class: "busca-ativos" });
   const pessoaEscolhida = el("div", { class: "ativo-escolhido oculto" });
 
-  const fim = el("input", { type: "date" });
+  const inicio = el("input", { type: "date", min: hoje, value: preset.dia && preset.dia > hoje ? preset.dia : hoje });
+  const fim = el("input", { type: "date", min: hoje });
+  const finalidade = el("input", { maxlength: 200, placeholder: "Ex.: visita a cliente, treinamento, viagem" });
+  inicio.addEventListener("change", () => { fim.min = inicio.value || hoje; if (fim.value && fim.value < inicio.value) fim.value = inicio.value; });
 
   let ativo = null;
-  let pessoa = null;        // usuário do sistema, quando escolhido
+  let pessoa = null;
   let seq = 0;
   let timer = null;
-
-  // Carrega os usuários uma vez. São poucos: cabe filtrar no cliente, e
-  // assim a busca responde a cada tecla sem ir ao servidor.
   let usuarios = [];
   api.get("/usuarios").then((r) => { usuarios = r || []; }).catch(() => {});
 
-  function limparAtivo() {
-    ativo = null;
-    escolhido.classList.add("oculto");
+  function mostrarAtivo(a, host, detalhe) {
+    ativo = a;
+    escolhido.classList.remove("oculto");
+    escolhido.replaceChildren(
+      el("span", { class: "chip" }, a.patrimonio || a.numero_serie || `#${a.id}`),
+      el("span", { class: "muted", style: "font-size:12.5px;margin-left:8px" }, detalhe || ""),
+      preset.ativo ? "" : el("button", { type: "button", class: "btn text small", style: "margin-left:auto",
+        onclick: () => { ativo = null; escolhido.classList.add("oculto"); busca.classList.remove("oculto"); busca.focus(); } }, "Trocar"));
+    busca.classList.add("oculto");
   }
+  if (preset.ativo) mostrarAtivo(preset.ativo, "", preset.ativo.nome);
 
   busca.addEventListener("input", () => {
-    limparAtivo();
     clearTimeout(timer);
     const termo = busca.value.trim();
     if (termo.length < 2) { resultados.innerHTML = ""; resultados.classList.remove("aberto"); return; }
@@ -323,31 +650,21 @@ async function abrirReserva(root) {
         if (meu !== seq) return;
         resultados.innerHTML = "";
         resultados.classList.add("aberto");
-        if (!r.items?.length) {
-          resultados.append(el("div", { class: "busca-vazia" }, "Nenhum ativo encontrado."));
-          return;
-        }
+        if (!r.items?.length) { resultados.append(el("div", { class: "busca-vazia" }, "Nenhum ativo encontrado.")); return; }
         for (const a of r.items) {
           const host = a.ti?.hostname || a.hostname || "";
+          const modelo = [a.marca, a.modelo].filter(Boolean).join(" ");
           resultados.append(el("button", {
             type: "button", class: "busca-item",
             onclick: () => {
-              ativo = a;
               busca.value = "";
               resultados.innerHTML = "";
               resultados.classList.remove("aberto");
-              escolhido.classList.remove("oculto");
-              escolhido.innerHTML = "";
-              escolhido.append(
-                el("span", { class: "chip" }, a.patrimonio || a.numero_serie || `#${a.id}`),
-                el("span", { class: "muted", style: "font-size:12.5px;margin-left:8px" },
-                  [a.numero_serie, host, [a.marca, a.modelo].filter(Boolean).join(" ")]
-                    .filter(Boolean).join(" · ")),
-              );
+              mostrarAtivo(a, host, [a.numero_serie, host, modelo].filter(Boolean).join(" · "));
             },
           }, el("b", {}, a.patrimonio || a.numero_serie || "(sem identificação)"),
-             host ? el("span", { class: "busca-host" }, host) : null,
-             el("span", { class: "busca-modelo" }, [a.marca, a.modelo].filter(Boolean).join(" "))));
+          host ? el("span", { class: "busca-host" }, host) : null,
+          el("span", { class: "busca-modelo" }, modelo)));
         }
       } catch { /* busca auxiliar */ }
     }, 250);
@@ -356,21 +673,13 @@ async function abrirReserva(root) {
   buscaPessoa.addEventListener("input", () => {
     pessoa = null;
     pessoaEscolhida.classList.add("oculto");
-    const termo = buscaPessoa.value.trim();
-    const alvo = normalizarTexto(termo);
+    const alvo = normalizar(buscaPessoa.value);
     if (alvo.length < 2) { listaPessoas.innerHTML = ""; listaPessoas.classList.remove("aberto"); return; }
-
-    const achados = usuarios
-      .filter((u) => normalizarTexto(u.nome).includes(alvo)
-                  || normalizarTexto(u.email).includes(alvo))
-      .slice(0, 8);
-
+    const achados = usuarios.filter((u) => normalizar(u.nome).includes(alvo) || normalizar(u.email).includes(alvo)).slice(0, 8);
     listaPessoas.innerHTML = "";
     listaPessoas.classList.add("aberto");
     if (!achados.length) {
-      // Não é erro: pode ser alguém de fora do sistema. O nome digitado vale.
-      listaPessoas.append(el("div", { class: "busca-vazia" },
-        "Nenhum usuário com esse nome. O texto digitado será usado como está."));
+      listaPessoas.append(el("div", { class: "busca-vazia" }, "Nenhum usuário com esse nome. O texto digitado será usado como está."));
       return;
     }
     for (const u of achados) {
@@ -381,12 +690,8 @@ async function abrirReserva(root) {
           listaPessoas.innerHTML = "";
           listaPessoas.classList.remove("aberto");
           pessoaEscolhida.classList.remove("oculto");
-          pessoaEscolhida.innerHTML = "";
-          pessoaEscolhida.append(
-            el("span", { class: "chip" }, u.nome),
-            el("span", { class: "muted", style: "font-size:12.5px;margin-left:8px" },
-              u.email || ""),
-          );
+          pessoaEscolhida.replaceChildren(el("span", { class: "chip" }, u.nome),
+            el("span", { class: "muted", style: "font-size:12.5px;margin-left:8px" }, u.email || ""));
         },
       }, el("b", {}, u.nome), el("span", { class: "busca-modelo" }, u.email || "")));
     }
@@ -396,36 +701,34 @@ async function abrirReserva(root) {
     title: "Novo empréstimo",
     wide: true,
     body: el("div", {},
-      el("div", { class: "field" },
-        el("label", {}, "Equipamento"), busca, escolhido, resultados),
-      el("div", { class: "field" },
-        el("label", {}, "Para quem"), buscaPessoa, pessoaEscolhida, listaPessoas),
-      el("div", { class: "field" }, el("label", {}, "Devolução prevista"), fim),
+      el("div", { class: "field" }, el("label", {}, "Equipamento"), busca, escolhido, resultados),
+      el("div", { class: "field" }, el("label", {}, "Para quem"), buscaPessoa, pessoaEscolhida, listaPessoas),
+      el("div", { class: "emp-datas" },
+        el("div", { class: "field" }, el("label", {}, "Retirada"), inicio),
+        el("div", { class: "field" }, el("label", {}, "Devolução prevista"), fim)),
+      el("div", { class: "field" }, el("label", {}, "Finalidade"), finalidade),
       el("p", { class: "dica" },
-        "A retirada é registrada depois, com o termo e a conferência. "
-        + "Escolher um usuário da lista liga o empréstimo ao histórico dele."),
-    ),
+        "A retirada é registrada depois, com o termo e a conferência. Com data futura, dá para reservar um equipamento "
+        + "que ainda está com outra pessoa, desde que as datas não se cruzem. Um usuário da lista recebe a cobrança por e-mail.")),
     actions: [
       { label: "Cancelar", variant: "text" },
       { label: "Reservar", variant: "filled", onClick: async (close) => {
         if (!ativo) { mostrarErro(new Error("Escolha o equipamento na lista.")); return; }
         const nomeLivre = buscaPessoa.value.trim();
-        if (!pessoa && !nomeLivre) {
-          mostrarErro(new Error("Informe para quem é o empréstimo."));
-          return;
-        }
+        if (!pessoa && !nomeLivre) { mostrarErro(new Error("Informe para quem é o empréstimo.")); return; }
         try {
           await api.post("/emprestimos", {
             ativo_id: ativo.id,
-            // Usuário do sistema E nome: o nome fica no registro mesmo que a
-            // conta seja removida depois, e o id liga ao histórico.
+            // Id E nome: o nome fica no registro mesmo se a conta for removida.
             usuario_id: pessoa?.id ?? null,
             retirado_por_nome: pessoa ? pessoa.nome : nomeLivre,
-            devolucao_prevista: fim.value ? `${fim.value}T12:00:00Z` : null,
+            finalidade: finalidade.value.trim() || null,
+            retirada_prevista: inicio.value && inicio.value > hoje ? paraApi(inicio.value) : null,
+            devolucao_prevista: paraApi(fim.value),
           });
           close();
           toast("Empréstimo reservado");
-          renderEmprestimos(root);
+          recarregar();
         } catch (e) { mostrarErro(e); }
       } },
     ],

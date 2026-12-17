@@ -19,6 +19,9 @@ class ManutencaoCreate(SemVazios):
     custo: float | None = Field(default=None, ge=0)
     tecnico: str | None = Field(default=None, max_length=160)
     observacoes: str | None = None
+    prazo_dias: int | None = Field(default=None, ge=1, le=365)
+    em_garantia: bool | None = None
+    orcamento: float | None = Field(default=None, ge=0)
 
 
 class ManutencaoUpdate(SemVazios):
@@ -33,6 +36,9 @@ class ManutencaoUpdate(SemVazios):
     data_conclusao: datetime | None = None
     # Comentário obrigatório para concluir a ordem.
     comentario_conclusao: str | None = None
+    prazo_dias: int | None = Field(default=None, ge=1, le=365)
+    em_garantia: bool | None = None
+    orcamento: float | None = Field(default=None, ge=0)
 
 
 class ManutencaoOut(DatasComFuso):
@@ -53,3 +59,7 @@ class ManutencaoOut(DatasComFuso):
     concluido_por_nome: str | None = None
     # Comentário digitado por quem concluiu.
     comentario_conclusao: str | None = None
+    prazo_dias: int | None = None
+    em_garantia: bool | None = None
+    orcamento: float | None = None
+    orcamento_status: str | None = None

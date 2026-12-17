@@ -873,7 +873,7 @@ async function abrirTransferencia(ativos, lookups, plantas, aoConcluir) {
     campoDetalhe,
     semAprovacao ? el("label", { class: "row", style: "gap:8px;font-size:13.5px" }, semAprovacao, "Transferir agora, sem aprovação") : null,
     el("p", { class: "muted", style: "font-size:12.5px;margin:6px 0 0" },
-      "Cada equipamento muda de planta depois da aprovação de quem recebe e do administrador."));
+      "Depois da aprovação de quem recebe e do administrador, a origem envia; cada equipamento muda de planta quando o destino confere a chegada."));
   const escolherModo = (novo) => {
     modo = novo;
     blocoPlanta.hidden = modo !== "planta";
@@ -909,6 +909,8 @@ async function abrirTransferencia(ativos, lookups, plantas, aoConcluir) {
         close();
         let ok = 0;
         const falhas = [];
+        // Pedidos feitos juntos viajam juntos: o lote agrupa no quadro de transferências.
+        const lote = ativos.length > 1 ? `L-${Date.now().toString(36)}` : "";
         for (const ativo of ativos) {
           const dados = new FormData();
           dados.append("ativo_id", ativo.id);
@@ -916,6 +918,7 @@ async function abrirTransferencia(ativos, lookups, plantas, aoConcluir) {
           dados.append("motivo", motivo.value);
           if (detalhe.value.trim()) dados.append("motivo_detalhe", detalhe.value.trim());
           if (semAprovacao) dados.append("exigir_aprovacao", String(!semAprovacao.checked));
+          if (lote) dados.append("lote", lote);
           try { await api.postForm("/transferencias", dados); ok++; }
           catch (e) { falhas.push(`${ativo.patrimonio || ativo.numero_serie}: ${e.message}`); }
         }

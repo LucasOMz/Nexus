@@ -1,8 +1,8 @@
 """Transferência de equipamentos entre plantas, com dupla aprovação.
 
 Fluxo: técnico da origem solicita → **quem recebe aprova** → **administrador
-aprova** → o ativo muda de planta. Os pendentes aparecem no sino de quem
-precisa decidir.
+aprova** → a origem envia → o destino confere a chegada e só então o ativo muda
+de planta. Os pendentes aparecem no sino de quem precisa decidir.
 """
 from __future__ import annotations
 
@@ -110,7 +110,7 @@ class TestFluxoDeDuplaAprovacao:
         assert r.status_code == 403, r.text
         assert client.get(f"/api/v1/ativos/{ativo['id']}", headers=auth_headers).json()["planta_id"] == a
 
-    def test_aprovacao_do_admin_muda_a_planta_do_ativo(self, client, auth_headers):
+    def test_ativo_muda_de_planta_so_na_conferencia(self, client, auth_headers):
         a, b, ha, hb, ativo = self._cenario(client, auth_headers)
         posicionado = client.patch(
             f"/api/v1/mapas/ativos/{ativo['id']}/posicao",
@@ -124,9 +124,16 @@ class TestFluxoDeDuplaAprovacao:
         r = client.post(f"/api/v1/transferencias/{tid}/aprovar", headers=auth_headers)
         assert r.status_code == 200, r.text
         assert r.json()["status"] == "aprovada"
+        # Aprovado, mas ainda não saiu: continua na origem.
+        assert client.get(f"/api/v1/ativos/{ativo['id']}", headers=auth_headers).json()["planta_id"] == a
+
+        client.post(f"/api/v1/transferencias/{tid}/enviar", data={"transporte": "Malote"}, headers=ha)
+        assert client.get(f"/api/v1/ativos/{ativo['id']}", headers=auth_headers).json()["planta_id"] == a
+        r = client.post(f"/api/v1/transferencias/{tid}/receber", data={"conferido_qr": "true"}, headers=hb)
+        assert r.status_code == 200, r.text
 
         depois = client.get(f"/api/v1/ativos/{ativo['id']}", headers=auth_headers).json()
-        assert depois["planta_id"] == b, "o ativo deveria ter mudado de planta"
+        assert depois["planta_id"] == b, "o ativo deveria ter mudado de planta na conferência"
         mapa_destino = client.get(f"/api/v1/mapas/{b}/ativos", headers=auth_headers).json()
         assert mapa_destino["posicionados"] == []
         assert [item["id"] for item in mapa_destino["pendentes"]] == [ativo["id"]]

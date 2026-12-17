@@ -7,7 +7,12 @@ Fluxo:
 2. **Quem vai receber** aprova — qualquer técnico ou administrador da planta de
    destino. O primeiro que decidir move o processo.
 3. Aprovado pelo destino, vai para o **administrador** dar a palavra final.
-4. Com as duas aprovações, o ativo muda de planta.
+4. Com as duas aprovações, a origem **envia** (transporte e nota).
+5. Quem recebe **confere** a chegada, pelo QR ou à mão: só então o ativo muda
+   de planta. Se chegou com avaria, dá para abrir a manutenção dali.
+
+Pedidos abertos antes da etapa de envio existir (`requer_envio` nulo) mantêm
+a regra antiga: mudam de planta na aprovação do administrador.
 
 Em qualquer etapa alguém com poder de decisão pode **recusar**, com justificativa.
 """
@@ -19,11 +24,12 @@ from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
-from app.core.deps import get_current_user
+from app.core.deps import get_current_user, require_write
 from app.core.permissoes import acessa_todas_as_plantas
 from app.core.planta import planta_ativa
 from app.database import get_db
-from app.models.core import Ativo, Planta, Transferencia, Usuario
+from app.models.core import Ativo, Manutencao, Planta, Transferencia, Usuario
+from app.models.enums import StatusAtivo
 from app.services.audit_service import audit
 
 router = APIRouter(prefix="/transferencias", tags=["transferencias"])
@@ -36,7 +42,9 @@ MOTIVOS = {
 STATUS_ROTULO = {
     "aguardando_destino": "Aguardando aprovação de quem recebe",
     "aguardando_admin": "Aguardando aprovação do administrador",
-    "aprovada": "Aprovada",
+    "aprovada": "Aprovada · aguardando envio",
+    "em_transito": "Em trânsito",
+    "recebida": "Recebida e conferida",
     "transferida_direta": "Transferida sem aprovação",
     "recusada": "Recusada",
     "cancelada": "Cancelada",
@@ -44,6 +52,17 @@ STATUS_ROTULO = {
 
 # Situações em que a transferência ainda está em andamento.
 PENDENTES = ("aguardando_destino", "aguardando_admin")
+
+
+def _em_andamento(t: Transferencia) -> bool:
+    """Ainda não chegou: em decisão, esperando envio ou a caminho."""
+    return t.status in PENDENTES or t.status == "em_transito" or (t.status == "aprovada" and bool(t.requer_envio))
+
+
+def _iso(d: datetime | None) -> str | None:
+    if d is None:
+        return None
+    return d.isoformat() + ("" if d.tzinfo else "+00:00")
 
 
 def _papel(user: Usuario) -> str:
@@ -67,13 +86,26 @@ def _serializar(t: Transferencia) -> dict:
         "status": t.status,
         "status_rotulo": STATUS_ROTULO.get(t.status, t.status),
         "solicitado_por": t.solicitado_por.nome if t.solicitado_por else None,
-        "criado_em": (t.created_at.isoformat() + ("" if t.created_at.tzinfo else "+00:00")) if t.created_at else None,
+        "solicitado_por_id": t.solicitado_por_id,
+        "criado_em": _iso(t.created_at),
         "aprovado_destino_por": t.aprovado_destino_por.nome if t.aprovado_destino_por else None,
         "aprovado_destino_em": t.aprovado_destino_em.isoformat() if t.aprovado_destino_em else None,
         "aprovado_admin_por": t.aprovado_admin_por.nome if t.aprovado_admin_por else None,
         "aprovado_admin_em": t.aprovado_admin_em.isoformat() if t.aprovado_admin_em else None,
         "recusado_por": t.recusado_por.nome if t.recusado_por else None,
         "motivo_recusa": t.motivo_recusa,
+        "requer_envio": bool(t.requer_envio),
+        "lote": t.lote,
+        "transporte": t.transporte,
+        "nota": t.nota,
+        "enviado_por": t.enviado_por.nome if t.enviado_por else None,
+        "enviado_em": _iso(t.enviado_em),
+        "recebido_por": t.recebido_por.nome if t.recebido_por else None,
+        "recebido_em": _iso(t.recebido_em),
+        "conferido_qr": bool(t.conferido_qr),
+        "avaria": t.avaria,
+        "avaria_pendente": bool(t.avaria) and t.avaria_resolvida_em is None,
+        "manutencao_id": t.manutencao_id,
     }
 
 
@@ -88,6 +120,8 @@ def _carregar(db: Session, transferencia_id: int) -> Transferencia:
             selectinload(Transferencia.aprovado_destino_por),
             selectinload(Transferencia.aprovado_admin_por),
             selectinload(Transferencia.recusado_por),
+            selectinload(Transferencia.enviado_por),
+            selectinload(Transferencia.recebido_por),
         )
         .filter(Transferencia.id == transferencia_id)
         .first()
@@ -166,6 +200,8 @@ def listar(
         selectinload(Transferencia.aprovado_destino_por),
         selectinload(Transferencia.aprovado_admin_por),
         selectinload(Transferencia.recusado_por),
+        selectinload(Transferencia.enviado_por),
+        selectinload(Transferencia.recebido_por),
     )
 
     if not acessa_todas_as_plantas(user):
@@ -192,6 +228,7 @@ def listar(
     return {
         "total": len(itens),
         "pendentes": sum(1 for t in itens if t.status in PENDENTES),
+        "em_andamento": sum(1 for t in itens if _em_andamento(t)),
         "itens": [_serializar(t) for t in itens],
     }
 
@@ -205,6 +242,7 @@ def solicitar(
     motivo_detalhe: str | None = Form(default=None),
     observacoes: str | None = Form(default=None),
     exigir_aprovacao: bool = Form(default=True),
+    lote: str | None = Form(default=None, max_length=40),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
 ) -> dict:
@@ -231,12 +269,13 @@ def solicitar(
     if destino.id == ativo.planta_id:
         raise HTTPException(400, "O ativo já está nesta planta.")
 
-    # Um ativo não pode ter duas transferências em andamento ao mesmo tempo.
-    em_curso = (
-        db.query(Transferencia)
-        .filter(Transferencia.ativo_id == ativo.id, Transferencia.status.in_(PENDENTES))
-        .first()
-    )
+    # Um ativo não pode ter duas transferências em andamento ao mesmo tempo
+    # (nem uma nova enquanto a anterior ainda não chegou).
+    em_curso = next((
+        x for x in db.query(Transferencia).filter(
+            Transferencia.ativo_id == ativo.id,
+            Transferencia.status.in_((*PENDENTES, "aprovada", "em_transito")),
+        ) if _em_andamento(x)), None)
     if em_curso:
         raise HTTPException(
             409,
@@ -253,6 +292,8 @@ def solicitar(
         observacoes=(observacoes or "").strip() or None,
         solicitado_por_id=user.id,
         status="aguardando_destino" if exigir_aprovacao else "transferida_direta",
+        requer_envio=exigir_aprovacao,
+        lote=(lote or "").strip() or None,
     )
     db.add(t)
     db.flush()
@@ -296,13 +337,15 @@ def aprovar(
     if t.status == "aguardando_admin":
         if _papel(user) != "admin":
             raise HTTPException(403, "Esta etapa é do administrador.")
-        # Aprovação final: o ativo muda de planta e o histórico é registrado.
+        # Aprovação final: libera o envio. O ativo só muda de planta quando o
+        # destino conferir a chegada (pedidos antigos: muda já aqui).
         ativo = db.get(Ativo, t.ativo_id, populate_existing=True, with_for_update={"of": Ativo})
         if ativo is None or ativo.deleted_at is not None:
             raise HTTPException(404, "O ativo desta transferência não existe mais.")
 
         origem = t.planta_origem_id
-        _mover_ativo(ativo, t.planta_destino_id)
+        if not t.requer_envio:
+            _mover_ativo(ativo, t.planta_destino_id)
         t.status = "aprovada"
         t.aprovado_admin_por = user
         t.aprovado_admin_em = agora
@@ -363,5 +406,106 @@ def cancelar(
     t.status = "cancelada"
     audit(db, user, "transferencia_cancelada", "transferencia", t.id,
           ip=request.client.host if request.client else None)
+    db.commit()
+    return _serializar(_carregar(db, t.id))
+
+
+def _pode_agir_na_origem(t: Transferencia, user: Usuario) -> bool:
+    return acessa_todas_as_plantas(user) or user.planta_id == t.planta_origem_id
+
+
+@router.post("/{transferencia_id}/enviar")
+def enviar(
+    transferencia_id: int,
+    request: Request,
+    transporte: str = Form(..., min_length=2, max_length=60),
+    nota: str | None = Form(default=None, max_length=80),
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(require_write),
+) -> dict:
+    """A origem despacha o equipamento aprovado: começa o trânsito."""
+    t = _carregar(db, transferencia_id)
+    if t.status != "aprovada" or not t.requer_envio:
+        raise HTTPException(400, "Só dá para enviar uma transferência aprovada que ainda não saiu.")
+    if not _pode_agir_na_origem(t, user):
+        raise HTTPException(403, "Só a planta de origem registra o envio.")
+    t.status = "em_transito"
+    t.transporte = transporte.strip()
+    t.nota = (nota or "").strip() or None
+    t.enviado_por = user
+    t.enviado_em = datetime.now(timezone.utc)
+    audit(db, user, "transferencia_enviada", "transferencia", t.id,
+          ip=request.client.host if request.client else None,
+          diff={"transporte": t.transporte, "nota": t.nota})
+    db.commit()
+    return _serializar(_carregar(db, t.id))
+
+
+@router.post("/{transferencia_id}/receber")
+def receber(
+    transferencia_id: int,
+    request: Request,
+    conferido_qr: bool = Form(default=False),
+    avaria: str | None = Form(default=None, max_length=500),
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(require_write),
+) -> dict:
+    """Quem recebe confere a chegada (pelo QR ou à mão) e aponta avaria, se houver.
+
+    Uma transferência aprovada que chegou em mãos, sem envio registrado, também
+    pode ser recebida direto.
+    """
+    t = _carregar(db, transferencia_id)
+    if not (t.status == "em_transito" or (t.status == "aprovada" and t.requer_envio)):
+        raise HTTPException(400, "Esta transferência não está a caminho.")
+    if not _pode_aprovar_destino(t, user):
+        raise HTTPException(403, "Só a planta de destino confere o recebimento.")
+    ativo = db.get(Ativo, t.ativo_id, populate_existing=True, with_for_update={"of": Ativo})
+    if ativo is None or ativo.deleted_at is not None:
+        raise HTTPException(404, "O ativo desta transferência não existe mais.")
+    # Chegou e foi conferido: agora o equipamento é da planta de destino.
+    _mover_ativo(ativo, t.planta_destino_id)
+    t.status = "recebida"
+    t.recebido_por = user
+    t.recebido_em = datetime.now(timezone.utc)
+    t.conferido_qr = conferido_qr
+    t.avaria = (avaria or "").strip() or None
+    audit(db, user, "transferencia_recebida", "transferencia", t.id,
+          ip=request.client.host if request.client else None,
+          diff={"ativo": ativo.patrimonio, "de": t.planta_origem_id, "para": t.planta_destino_id,
+                "conferido_qr": conferido_qr, "avaria": t.avaria})
+    db.commit()
+    return _serializar(_carregar(db, t.id))
+
+
+@router.post("/{transferencia_id}/avaria")
+def tratar_avaria(
+    transferencia_id: int,
+    request: Request,
+    acao: str = Form(..., pattern="^(manutencao|ignorar)$"),
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(require_write),
+) -> dict:
+    """Avaria apontada na chegada: abre a manutenção do ativo ou dispensa o aviso."""
+    t = _carregar(db, transferencia_id)
+    if not t.avaria or t.avaria_resolvida_em is not None:
+        raise HTTPException(400, "Não há avaria pendente nesta transferência.")
+    if not _pode_aprovar_destino(t, user):
+        raise HTTPException(403, "Só a planta de destino trata a avaria.")
+    ip = request.client.host if request.client else None
+    if acao == "manutencao":
+        ativo = db.get(Ativo, t.ativo_id)
+        if ativo is None or ativo.deleted_at is not None:
+            raise HTTPException(404, "O ativo desta transferência não existe mais.")
+        if ativo.status == StatusAtivo.DESCARTADO:
+            raise HTTPException(400, "Ativo descartado não pode ir para manutenção.")
+        manut = Manutencao(ativo_id=ativo.id, descricao=f"Recebido com avaria na transferência #{t.id}: {t.avaria}")
+        db.add(manut)
+        db.flush()
+        ativo.status = StatusAtivo.MANUTENCAO
+        t.manutencao_id = manut.id
+        audit(db, user, "create", "manutencao", manut.id, ip=ip, diff={"transferencia": t.id, "avaria": t.avaria})
+    t.avaria_resolvida_em = datetime.now(timezone.utc)
+    audit(db, user, "transferencia_avaria_" + acao, "transferencia", t.id, ip=ip)
     db.commit()
     return _serializar(_carregar(db, t.id))

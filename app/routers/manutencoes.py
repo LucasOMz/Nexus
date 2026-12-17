@@ -7,14 +7,14 @@ senão estoque) — reflete os triggers documentados em schema.sql.
 from __future__ import annotations
 
 import os
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
 from app.core.deps import get_current_user, require_delete, require_write
@@ -29,6 +29,12 @@ from app.schemas.manutencoes import ManutencaoCreate, ManutencaoOut, ManutencaoU
 from app.services.audit_service import audit
 
 router = APIRouter(prefix="/manutencoes", tags=["manutencoes"])
+
+# Prazo padrão de uma ordem, em dias úteis, quando não se combinou outro.
+SLA_DIAS_UTEIS = 5
+# Reparo somado ao histórico de 12 meses a partir desta fração do valor pago:
+# vale avaliar a troca antes de aprovar mais um conserto.
+LIMITE_TROCA = 0.5
 
 
 def _ip(request: Request) -> str | None:
@@ -89,6 +95,166 @@ def list_manutencoes(
     return Page[ManutencaoOut](**result)
 
 
+def _dias_uteis(inicio: date, fim: date) -> int:
+    """Dias úteis (segunda a sexta) depois de `inicio` até `fim`."""
+    if fim <= inicio:
+        return 0
+    semanas, resto = divmod((fim - inicio).days, 7)
+    dias = semanas * 5
+    for i in range(1, resto + 1):
+        if (inicio + timedelta(days=i)).weekday() < 5:
+            dias += 1
+    return dias
+
+
+def _data(d: datetime | None) -> date | None:
+    return d.date() if d is not None else None
+
+
+def _iso(d: datetime | date | None) -> str | None:
+    if d is None:
+        return None
+    if isinstance(d, datetime) and d.tzinfo is None:
+        d = d.replace(tzinfo=timezone.utc)
+    return d.isoformat()
+
+
+@router.get("/painel")
+def painel(
+    dominio: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    _: Usuario = Depends(get_current_user),
+    planta: int | None = Depends(planta_ativa_obrigatoria),
+) -> dict:
+    """Ordens com prazo, garantia e histórico de reparo do equipamento.
+
+    Tudo o que a tela de manutenções mostra num pedido só: a lista com o
+    atraso já calculado em dias úteis, os indicadores do mês e os reparos
+    que a garantia ainda cobre.
+    """
+    q = _consulta_manutencoes(db, planta).options(
+        selectinload(Manutencao.ativo), selectinload(Manutencao.fornecedor),
+    )
+    if dominio:
+        q = q.filter(Manutencao.ativo_id.in_(select(Ativo.id).where(Ativo.dominio == dominio)))
+    ordens = q.order_by(Manutencao.data_abertura.desc()).all()
+
+    hoje = date.today()
+    ano_atras = hoje - timedelta(days=365)
+    inicio_mes = hoje.replace(day=1)
+    # Histórico por equipamento: quantos reparos e quanto custaram em 12 meses.
+    reparos: dict[int, list[Manutencao]] = {}
+    for m in ordens:
+        if m.status != StatusManut.CANCELADA and _data(m.data_abertura) >= ano_atras:
+            reparos.setdefault(m.ativo_id, []).append(m)
+
+    abertas = (StatusManut.ABERTA, StatusManut.EM_ANDAMENTO)
+    itens = []
+    for m in ordens:
+        a = m.ativo
+        aberta = m.status in abertas
+        fim = hoje if aberta else (_data(m.data_conclusao) or hoje)
+        dias = _dias_uteis(_data(m.data_abertura), fim)
+        prazo = m.prazo_dias or SLA_DIAS_UTEIS
+        historico = reparos.get(m.ativo_id, [])
+        custo_12m = sum(float(x.custo or 0) for x in historico if x.id != m.id)
+        pendente = float(m.orcamento or 0) if m.orcamento_status == "pendente" else float(m.custo or 0)
+        valor = float(a.valor) if a is not None and a.valor else None
+        garantia = a.data_garantia if a is not None else None
+        itens.append({
+            "id": m.id,
+            "os": f"OS-{m.id:04d}",
+            "ativo_id": m.ativo_id,
+            "patrimonio": a.patrimonio if a else None,
+            "numero_serie": a.numero_serie if a else None,
+            "modelo": " ".join(filter(None, [a.marca, a.modelo])) if a else None,
+            "descricao": m.descricao,
+            "fornecedor_id": m.fornecedor_id,
+            "fornecedor_nome": m.fornecedor.nome if m.fornecedor else None,
+            "tecnico": m.tecnico,
+            "em_garantia": bool(m.em_garantia),
+            "status": m.status.value,
+            "data_abertura": _iso(m.data_abertura),
+            "data_conclusao": _iso(m.data_conclusao),
+            "dias_uteis": dias,
+            "prazo_dias": prazo,
+            "fora_prazo": aberta and dias > prazo,
+            "custo": float(m.custo) if m.custo is not None else None,
+            "orcamento": float(m.orcamento) if m.orcamento is not None else None,
+            "orcamento_status": m.orcamento_status,
+            "garantia_fim": _iso(garantia),
+            "garantia_vigente": garantia is not None and garantia >= hoje,
+            "reparos_12m": len(historico),
+            "custo_12m": round(custo_12m + pendente, 2),
+            "valor_ativo": valor,
+            "percentual_valor": round((custo_12m + pendente) / valor * 100) if valor else None,
+            "avaliar_troca": bool(valor) and (custo_12m + pendente) >= valor * LIMITE_TROCA,
+            "comentario_conclusao": m.comentario_conclusao,
+            "concluido_por_nome": m.concluido_por_nome,
+        })
+
+    em_aberto = [i for i in itens if i["status"] in ("aberta", "em_andamento")]
+
+    def no_mes(i: dict) -> bool:
+        return i["status"] == "concluida" and i["data_conclusao"] is not None             and date.fromisoformat(i["data_conclusao"][:10]) >= inicio_mes
+
+    def media_reparo(de: int, ate: int) -> float | None:
+        prazos = [
+            (m.data_conclusao - m.data_abertura).total_seconds() / 86400
+            for m in ordens
+            if m.status == StatusManut.CONCLUIDA and m.data_conclusao is not None
+            and de <= (hoje - m.data_conclusao.date()).days < ate
+        ]
+        return round(sum(prazos) / len(prazos), 1) if prazos else None
+
+    return {
+        "sla_dias": SLA_DIAS_UTEIS,
+        "limite_troca": int(LIMITE_TROCA * 100),
+        "resumo": {
+            "abertas": len(em_aberto),
+            "com_fornecedor": sum(1 for i in em_aberto if i["fornecedor_id"]),
+            "com_equipe": sum(1 for i in em_aberto if not i["fornecedor_id"]),
+            "fora_prazo": sum(1 for i in em_aberto if i["fora_prazo"]),
+            "orcamentos_pendentes": sum(1 for i in em_aberto if i["orcamento_status"] == "pendente"),
+            "custo_mes": round(sum(i["custo"] or 0 for i in itens if no_mes(i)), 2),
+            "evitado_garantia_mes": round(sum(i["orcamento"] or 0 for i in itens if no_mes(i) and i["em_garantia"]), 2),
+            "tempo_medio_dias": media_reparo(0, 90),
+            "tempo_medio_anterior": media_reparo(90, 180),
+        },
+        "itens": itens,
+        # Em conserto pago enquanto a garantia do fabricante ainda vale.
+        "na_garantia": [i for i in em_aberto if i["garantia_vigente"] and not i["em_garantia"]],
+    }
+
+
+@router.post("/{manut_id}/orcamento")
+def decidir_orcamento(
+    manut_id: int,
+    request: Request,
+    aprovar: bool = Body(..., embed=True),
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(require_write),
+    planta: int | None = Depends(planta_ativa_obrigatoria),
+) -> dict:
+    """Aprova o orçamento (vira o custo e a ordem segue) ou recusa."""
+    manut = _buscar_manutencao(db, manut_id, planta)
+    if manut.orcamento_status != "pendente":
+        raise HTTPException(400, "Não há orçamento esperando decisão nesta ordem.")
+    if manut.status not in (StatusManut.ABERTA, StatusManut.EM_ANDAMENTO):
+        raise HTTPException(400, "A ordem já foi encerrada.")
+    manut.orcamento_status = "aprovado" if aprovar else "recusado"
+    manut.orcamento_decidido_por_id = user.id
+    manut.orcamento_decidido_em = datetime.now(timezone.utc)
+    if aprovar:
+        manut.custo = 0 if manut.em_garantia else manut.orcamento
+        manut.status = StatusManut.EM_ANDAMENTO
+    audit(db, user, "orcamento_" + manut.orcamento_status, "manutencao", manut.id, ip=_ip(request),
+          diff={"orcamento": float(manut.orcamento or 0)})
+    db.commit()
+    return {"id": manut.id, "orcamento_status": manut.orcamento_status, "status": manut.status.value,
+            "custo": float(manut.custo) if manut.custo is not None else None}
+
+
 @router.get("/{manut_id}", response_model=ManutencaoOut)
 def get_manutencao(
     manut_id: int, db: Session = Depends(get_db), _: Usuario = Depends(get_current_user),
@@ -110,6 +276,8 @@ def create_manutencao(
         raise HTTPException(400, "Ativo descartado não pode ir para manutenção")
 
     manut = Manutencao(**body.model_dump())
+    if manut.orcamento is not None:
+        manut.orcamento_status = "pendente"
     db.add(manut)
     db.flush()
     # Abrir manutenção → status do ativo vira manutencao.
@@ -139,6 +307,14 @@ def update_manutencao(
                 "Informe um comentário do que foi feito para concluir a manutenção.",
             )
         data["comentario_conclusao"] = comentario
+
+    # Orçamento novo (ou outro valor) volta a esperar a decisão.
+    if data.get("orcamento") is not None and (
+        manut.orcamento is None or float(manut.orcamento) != float(data["orcamento"])
+    ):
+        manut.orcamento_status = "pendente"
+        manut.orcamento_decidido_por_id = None
+        manut.orcamento_decidido_em = None
 
     for k, v in data.items():
         setattr(manut, k, v)

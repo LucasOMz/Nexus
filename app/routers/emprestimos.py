@@ -8,11 +8,11 @@ devolve o que precisa ser feito — a tela não precisa saber a regra.
 """
 from __future__ import annotations
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user, require_write
@@ -28,7 +28,9 @@ from app.models.emprestimo import (
     SituacaoEmprestimo,
 )
 from app.models.enums import StatusAtivo
+from app.models.notificacao import EmailEnviado
 from app.schemas.common import Page
+from app.services import email_service
 from app.services import emprestimo_service as svc
 from app.services.audit_service import audit
 
@@ -47,6 +49,17 @@ class ReservaIn(BaseModel):
     departamento_id: int | None = None
     finalidade: str | None = Field(default=None, max_length=200)
     observacoes: str | None = None
+    devolucao_prevista: datetime | None = None
+    # Quando vai sair. Sem ela, a reserva é para já; com ela, dá para reservar
+    # um equipamento que ainda está com outra pessoa, desde que as datas não
+    # se cruzem.
+    retirada_prevista: datetime | None = None
+
+
+class DatasIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    retirada_prevista: datetime | None = None
     devolucao_prevista: datetime | None = None
 
 
@@ -137,6 +150,71 @@ def _bloqueio_por_atraso(db: Session, usuario_id: int | None) -> tuple[Emprestim
     return None
 
 
+ABERTAS = (SituacaoEmprestimo.RESERVADO, SituacaoEmprestimo.RETIRADO)
+ENCERRADAS = (SituacaoEmprestimo.VISTORIADO, SituacaoEmprestimo.CANCELADO)
+
+
+def _dia(valor) -> date | None:
+    if valor is None:
+        return None
+    return valor.date() if isinstance(valor, datetime) else valor
+
+
+def _abertos_do_ativo(db: Session, ativo_id: int, exceto: int | None = None) -> list[Emprestimo]:
+    q = db.query(Emprestimo).filter(
+        Emprestimo.ativo_id == ativo_id,
+        Emprestimo.deleted_at.is_(None),
+        Emprestimo.situacao.in_(ABERTAS),
+    )
+    if exceto is not None:
+        q = q.filter(Emprestimo.id != exceto)
+    return q.order_by(Emprestimo.id).all()
+
+
+def _periodo(emp: Emprestimo, hoje: date | None = None) -> tuple[date, date]:
+    """De que dia a que dia o empréstimo ocupa o equipamento na agenda."""
+    hoje = hoje or date.today()
+    if emp.situacao == SituacaoEmprestimo.RESERVADO:
+        inicio = _dia(emp.retirada_prevista) or _dia(emp.reservado_em) or hoje
+    else:
+        inicio = _dia(emp.retirado_em) or _dia(emp.reservado_em) or hoje
+    if emp.situacao in (SituacaoEmprestimo.DEVOLVIDO, SituacaoEmprestimo.VISTORIADO):
+        fim = _dia(emp.devolvido_em) or inicio
+    elif emp.situacao == SituacaoEmprestimo.CANCELADO:
+        fim = _dia(emp.cancelado_em) or inicio
+    else:
+        prevista = _dia(emp.devolucao_prevista)
+        fim = prevista or inicio
+        # Atrasado: a faixa vai até hoje, que é até onde ele de fato ocupou.
+        if emp.situacao == SituacaoEmprestimo.RETIRADO and prevista and prevista < hoje:
+            fim = hoje
+    return inicio, max(fim, inicio)
+
+
+def _conferir_datas(retirada: datetime | None, devolucao: datetime | None) -> None:
+    if retirada and devolucao and _dia(devolucao) < _dia(retirada):
+        raise HTTPException(400, "A devolução não pode ser antes da retirada.")
+
+
+def _cruza_com(abertos: list[Emprestimo], retirada: datetime | None,
+               devolucao: datetime | None) -> Emprestimo | None:
+    """O primeiro empréstimo em aberto cujas datas cruzam com as informadas."""
+    if not abertos:
+        return None
+    hoje = date.today()
+    ini = _dia(retirada) or hoje
+    # Sem devolução prevista, a reserva fica de pé só no dia da retirada.
+    fim = _dia(devolucao) or ini
+    for e in abertos:
+        a, b = _periodo(e, hoje)
+        # Em uso e sem prazo: ninguém sabe quando volta — qualquer data cruza.
+        if e.situacao == SituacaoEmprestimo.RETIRADO and e.devolucao_prevista is None:
+            return e
+        if ini <= b and a <= fim:
+            return e
+    return None
+
+
 def _saida(db: Session, emp: Emprestimo) -> dict:
     """Resumo com o que a tela precisa: situação, alerta e próximos passos."""
     resumo = svc.resumo_do_ciclo(
@@ -153,6 +231,7 @@ def _saida(db: Session, emp: Emprestimo) -> dict:
         "retirado_por": emp.retirado_por_nome_final,
         "finalidade": emp.finalidade,
         "reservado_em": emp.reservado_em,
+        "retirada_prevista": emp.retirada_prevista,
         "retirado_em": emp.retirado_em,
         "devolucao_prevista": emp.devolucao_prevista,
         "devolvido_em": emp.devolvido_em,
@@ -170,6 +249,7 @@ def listar(
     situacao: SituacaoEmprestimo | None = Query(default=None),
     ativo_id: int | None = Query(default=None),
     usuario_id: int | None = Query(default=None),
+    encerrados: bool = Query(default=False, description="Só vistoriados e cancelados"),
     search: str | None = Query(default=None, description="Busca por equipamento, pessoa ou chamado"),
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=200),
@@ -205,6 +285,8 @@ def listar(
 
     if situacao is not None:
         q = q.filter(Emprestimo.situacao == situacao)
+    if encerrados:
+        q = q.filter(Emprestimo.situacao.in_(ENCERRADAS))
     if ativo_id is not None:
         q = q.filter(Emprestimo.ativo_id == ativo_id)
     if usuario_id is not None:
@@ -285,6 +367,141 @@ def checklist_modelo(
     ]
 
 
+def _pessoa(emp: Emprestimo) -> str:
+    return emp.retirado_por_nome_final or "sem nome"
+
+
+def _item_painel(emp: Emprestimo, hoje: date) -> dict:
+    inicio, fim = _periodo(emp, hoje)
+    prevista = _dia(emp.devolucao_prevista)
+    atraso = (hoje - prevista).days if (
+        emp.situacao == SituacaoEmprestimo.RETIRADO and prevista and prevista < hoje) else 0
+    a = emp.ativo
+    return {
+        "id": emp.id,
+        "ativo_id": emp.ativo_id,
+        "patrimonio": a.patrimonio if a else None,
+        "modelo": " ".join(x for x in (a.marca, a.modelo) if x) if a else None,
+        "categoria": a.categoria.nome if a and a.categoria else None,
+        "situacao": emp.situacao.value,
+        "pessoa": _pessoa(emp),
+        "usuario_id": emp.usuario_id,
+        "email": emp.usuario.email if emp.usuario else None,
+        "finalidade": emp.finalidade,
+        "inicio": inicio.isoformat(),
+        "fim": fim.isoformat(),
+        "retirada_prevista": emp.retirada_prevista,
+        "devolucao_prevista": emp.devolucao_prevista,
+        "retirado_em": emp.retirado_em,
+        "devolvido_em": emp.devolvido_em,
+        "dias_atraso": atraso,
+        "atrasado": atraso > 0,
+        "tem_avaria": emp.tem_avaria,
+        "ultima_cobranca_em": emp.ultima_cobranca_em,
+    }
+
+
+@router.get("/painel", response_model=dict)
+def painel(
+    inicio: date | None = Query(default=None, description="Segunda-feira da semana da agenda"),
+    dominio: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    _: Usuario = Depends(get_current_user),
+    planta_id: int | None = Depends(planta_ativa),
+) -> dict:
+    """A agenda da semana dos equipamentos de reserva, e o que pede atenção.
+
+    "Equipamento de reserva" é o que já passou por empréstimo nesta planta:
+    não há cadastro à parte, e o primeiro empréstimo já põe o aparelho na
+    agenda.
+    """
+    hoje = date.today()
+    semana = inicio or (hoje - timedelta(days=hoje.weekday()))
+    fim_semana = semana + timedelta(days=6)
+
+    q = db.query(Emprestimo).filter(Emprestimo.deleted_at.is_(None))
+    q = aplicar_filtro(q, Emprestimo, planta_id)
+    if dominio:
+        q = q.filter(Emprestimo.ativo_id.in_(select(Ativo.id).where(Ativo.dominio == dominio)))
+    todos = q.options(
+        selectinload(Emprestimo.ativo).selectinload(Ativo.categoria),
+        selectinload(Emprestimo.usuario),
+    ).all()
+    todos = [e for e in todos if e.ativo is not None and e.ativo.deleted_at is None]
+
+    # --- a agenda: uma linha por equipamento --------------------------------
+    linhas: dict[int, dict] = {}
+    for e in todos:
+        a = e.ativo
+        if a.id not in linhas:
+            linhas[a.id] = {
+                "ativo_id": a.id, "patrimonio": a.patrimonio,
+                "nome": " ".join(x for x in (a.marca, a.modelo) if x) or (a.categoria.nome if a.categoria else "Equipamento"),
+                "categoria": a.categoria.nome if a.categoria else None,
+                "status": a.status.value if a.status else None,
+                "faixas": [],
+            }
+        if e.situacao == SituacaoEmprestimo.CANCELADO:
+            continue
+        ini, fim = _periodo(e, hoje)
+        if ini <= fim_semana and fim >= semana:
+            linhas[a.id]["faixas"].append(_item_painel(e, hoje))
+    equipamentos = sorted(linhas.values(), key=lambda x: (x["nome"] or "", x["patrimonio"] or ""))
+    for linha in equipamentos:
+        linha["faixas"].sort(key=lambda f: f["inicio"])
+
+    # --- indicadores -------------------------------------------------------
+    retirados = [e for e in todos if e.situacao == SituacaoEmprestimo.RETIRADO]
+    atrasados = sorted((_item_painel(e, hoje) for e in retirados
+                        if _dia(e.devolucao_prevista) and _dia(e.devolucao_prevista) < hoje),
+                       key=lambda x: -x["dias_atraso"])
+    devolvem_hoje = [_item_painel(e, hoje) for e in retirados if _dia(e.devolucao_prevista) == hoje]
+    por_categoria: dict[str, int] = {}
+    for e in retirados:
+        nome = (e.ativo.categoria.nome if e.ativo.categoria else "outros").lower()
+        por_categoria[nome] = por_categoria.get(nome, 0) + 1
+
+    ocupados = {e.ativo_id for e in todos if e.situacao in ABERTAS}
+    disponiveis = sum(
+        1 for linha in equipamentos
+        if linha["ativo_id"] not in ocupados and linha["status"] in (StatusAtivo.ESTOQUE.value, None)
+    )
+
+    # Quando saiu o lembrete automático de "devolução é hoje".
+    lembrete = None
+    if devolvem_hoje:
+        lembrete = db.query(func.min(EmailEnviado.enviado_em)).filter(
+            EmailEnviado.chave == "emprestimo_hoje",
+            EmailEnviado.ok.is_(True),
+            EmailEnviado.enviado_em >= datetime.combine(hoje, datetime.min.time()),
+        ).scalar()
+
+    abertos = sorted(
+        (_item_painel(e, hoje) for e in todos
+         if e.situacao in (*ABERTAS, SituacaoEmprestimo.DEVOLVIDO)),
+        key=lambda x: (not x["atrasado"], x["situacao"] != "devolvido", x["fim"]),
+    )
+    return {
+        "semana": {"inicio": semana.isoformat(), "fim": fim_semana.isoformat(), "hoje": hoje.isoformat()},
+        "equipamentos": equipamentos,
+        "abertos": abertos,
+        "atrasados": atrasados,
+        "devolvem_hoje": devolvem_hoje,
+        "resumo": {
+            "com_alguem": len(retirados),
+            "por_categoria": por_categoria,
+            "reservados": sum(1 for e in todos if e.situacao == SituacaoEmprestimo.RESERVADO),
+            "atrasados": len(atrasados),
+            "devolvem_hoje": len(devolvem_hoje),
+            "lembrete_em": lembrete,
+            "disponiveis": disponiveis,
+            "total_reserva": len(equipamentos),
+            "aguardando_vistoria": sum(1 for e in todos if e.situacao == SituacaoEmprestimo.DEVOLVIDO),
+            "encerrados": sum(1 for e in todos if e.situacao in ENCERRADAS),
+        },
+    }
+
+
 @router.get("/{emp_id}", response_model=dict)
 def detalhe(
     emp_id: int,
@@ -308,22 +525,23 @@ def reservar(
     if ativo is None or ativo.deleted_at is not None:
         raise HTTPException(404, "Ativo não encontrado")
 
-    # Já emprestado? Uma segunda reserva só criaria conflito de retirada.
-    em_uso = (
-        db.query(Emprestimo)
-        .filter(
-            Emprestimo.ativo_id == ativo.id,
-            Emprestimo.deleted_at.is_(None),
-            Emprestimo.situacao.in_([SituacaoEmprestimo.RESERVADO,
-                                     SituacaoEmprestimo.RETIRADO]),
-        )
-        .first()
-    )
-    if em_uso is not None:
+    # Já emprestado? Sem data de saída, uma segunda reserva só criaria
+    # conflito de retirada. Com data, vale se não cruzar com as outras.
+    abertos = _abertos_do_ativo(db, ativo.id)
+    if abertos and body.retirada_prevista is None:
+        em_uso = abertos[0]
         raise HTTPException(
             400,
             f"Este ativo já está com empréstimo em aberto (#{em_uso.id}, "
             f"situação '{em_uso.situacao.value}').",
+        )
+    _conferir_datas(body.retirada_prevista, body.devolucao_prevista)
+    conflito = _cruza_com(abertos, body.retirada_prevista, body.devolucao_prevista)
+    if conflito is not None:
+        raise HTTPException(
+            400,
+            f"Estas datas cruzam com o empréstimo #{conflito.id} "
+            f"({conflito.retirado_por_nome_final or 'sem nome'}).",
         )
 
     if body.usuario_id is None and not (body.retirado_por_nome or "").strip():
@@ -348,6 +566,7 @@ def reservar(
         finalidade=body.finalidade,
         observacoes=body.observacoes,
         devolucao_prevista=body.devolucao_prevista,
+        retirada_prevista=body.retirada_prevista,
         reservado_por_id=user.id,
         situacao=SituacaoEmprestimo.RESERVADO,
     )
@@ -379,12 +598,18 @@ def reservar(
     # de dias, e `None` quebraria a interseção da consulta. Na retirada, este
     # campo é reescrito com a data real (`retirado_em`) — então ele nunca
     # mente sobre quando o aparelho saiu de fato.
-    ativo.status = StatusAtivo.RESERVADO
-    ativo.emprestado_em = date.today()
-    ativo.devolucao_prevista = (
-        body.devolucao_prevista.date() if body.devolucao_prevista else None
-    )
-    ativo.emprestado_para_id = body.usuario_id
+    #
+    # Reserva para depois, com o equipamento ainda com outra pessoa: o ativo
+    # continua mostrando quem está com ele agora.
+    if not abertos:
+        ativo.status = StatusAtivo.RESERVADO
+        ativo.emprestado_em = (
+            body.retirada_prevista.date() if body.retirada_prevista else date.today()
+        )
+        ativo.devolucao_prevista = (
+            body.devolucao_prevista.date() if body.devolucao_prevista else None
+        )
+        ativo.emprestado_para_id = body.usuario_id
 
     audit(db, user, "reservar", "emprestimo", emp.id,
           ip=request.client.host if request.client else None,
@@ -409,6 +634,14 @@ def retirar(
     recusada com o motivo.
     """
     emp = _buscar(db, emp_id, planta_id)
+    outro = next((e for e in _abertos_do_ativo(db, emp.ativo_id, exceto=emp.id)
+                  if e.situacao == SituacaoEmprestimo.RETIRADO), None)
+    if outro is not None:
+        raise HTTPException(
+            400,
+            f"O equipamento ainda está com {outro.retirado_por_nome_final or 'outra pessoa'} "
+            f"(empréstimo #{outro.id}). Registre a devolução antes.",
+        )
 
     # Assinar o termo nesta etapa cria o registro e libera a transicao.
     if body.confirmar_termo and emp.termo_id is None:
@@ -530,6 +763,13 @@ def devolver(
         ativo.emprestado_para_id = None
         ativo.devolucao_prevista = None
         ativo.status = StatusAtivo.MANUTENCAO if laudo["abrir_manutencao"] else StatusAtivo.ESTOQUE
+        # Já tem a próxima reserva marcada: o equipamento volta separado para ela.
+        proxima = _abertos_do_ativo(db, ativo.id, exceto=emp.id)
+        if proxima and ativo.status == StatusAtivo.ESTOQUE:
+            ativo.status = StatusAtivo.RESERVADO
+            ativo.emprestado_em = _dia(proxima[0].retirada_prevista) or date.today()
+            ativo.emprestado_para_id = proxima[0].usuario_id
+            ativo.devolucao_prevista = _dia(proxima[0].devolucao_prevista)
 
     audit(db, user, "devolver", "emprestimo", emp.id,
           ip=request.client.host if request.client else None,
@@ -612,6 +852,122 @@ def cancelar(
 
     emp.situacao = SituacaoEmprestimo.CANCELADO
     emp.cancelado_em = _agora()
+    # A reserva tinha tirado o equipamento de circulação; sem outro
+    # empréstimo em aberto, ele volta a ficar disponível.
+    ativo = db.get(Ativo, emp.ativo_id)
+    if (ativo is not None and ativo.status == StatusAtivo.RESERVADO
+            and not _abertos_do_ativo(db, ativo.id, exceto=emp.id)):
+        ativo.status = StatusAtivo.ESTOQUE
+        ativo.emprestado_em = None
+        ativo.emprestado_para_id = None
+        ativo.devolucao_prevista = None
+    audit(db, user, "cancelar", "emprestimo", emp.id,
+          diff={"ativo": emp.ativo_patrimonio})
     db.commit()
     db.refresh(emp)
     return _saida(db, emp)
+
+
+@router.post("/{emp_id}/datas", response_model=dict)
+def mudar_datas(
+    emp_id: int,
+    body: DatasIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(require_write),
+    planta_id: int | None = Depends(planta_ativa),
+):
+    """Estende o prazo de quem está com o equipamento, ou remarca uma reserva.
+
+    Em uso, só a devolução muda (a retirada já aconteceu). Reservado, as duas
+    podem mudar — é o que a agenda faz quando se arrasta a faixa.
+    """
+    emp = _buscar(db, emp_id, planta_id)
+    if emp.situacao not in ABERTAS:
+        raise HTTPException(400, "Só dá para mudar as datas de um empréstimo reservado ou em uso.")
+    if emp.situacao == SituacaoEmprestimo.RETIRADO and body.retirada_prevista is not None:
+        raise HTTPException(400, "O equipamento já saiu: só a devolução pode mudar.")
+    if body.devolucao_prevista is None and body.retirada_prevista is None:
+        raise HTTPException(400, "Informe a nova data.")
+
+    retirada = body.retirada_prevista or emp.retirada_prevista
+    devolucao = body.devolucao_prevista or emp.devolucao_prevista
+    if emp.situacao == SituacaoEmprestimo.RETIRADO:
+        retirada = emp.retirado_em
+    _conferir_datas(retirada, devolucao)
+    if emp.situacao == SituacaoEmprestimo.RETIRADO and devolucao and _dia(devolucao) < date.today():
+        raise HTTPException(400, "O novo prazo não pode ser no passado.")
+
+    outros = _abertos_do_ativo(db, emp.ativo_id, exceto=emp.id)
+    conflito = _cruza_com(outros, retirada, devolucao)
+    if conflito is not None:
+        raise HTTPException(
+            400, f"Estas datas cruzam com o empréstimo #{conflito.id} ({_pessoa(conflito)}).")
+
+    antes = {"retirada": emp.retirada_prevista, "devolucao": emp.devolucao_prevista}
+    if emp.situacao == SituacaoEmprestimo.RESERVADO and body.retirada_prevista is not None:
+        emp.retirada_prevista = body.retirada_prevista
+    if body.devolucao_prevista is not None:
+        emp.devolucao_prevista = body.devolucao_prevista
+
+    # O ativo carrega o prazo do empréstimo que está com ele agora.
+    ativo = db.get(Ativo, emp.ativo_id)
+    if ativo is not None and ativo.status in (StatusAtivo.EMPRESTADO, StatusAtivo.RESERVADO) \
+            and not (emp.situacao == SituacaoEmprestimo.RESERVADO and outros):
+        ativo.devolucao_prevista = _dia(emp.devolucao_prevista)
+        if emp.situacao == SituacaoEmprestimo.RESERVADO and emp.retirada_prevista:
+            ativo.emprestado_em = _dia(emp.retirada_prevista)
+
+    audit(db, user, "remarcar" if emp.situacao == SituacaoEmprestimo.RESERVADO else "estender",
+          "emprestimo", emp.id, ip=request.client.host if request.client else None,
+          diff={"antes": {k: v.isoformat() if v else None for k, v in antes.items()},
+                "retirada": emp.retirada_prevista.isoformat() if emp.retirada_prevista else None,
+                "devolucao": emp.devolucao_prevista.isoformat() if emp.devolucao_prevista else None})
+    db.commit()
+    db.refresh(emp)
+    return _saida(db, emp)
+
+
+@router.post("/{emp_id}/cobrar", response_model=dict)
+def cobrar(
+    emp_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(require_write),
+    planta_id: int | None = Depends(planta_ativa),
+):
+    """Manda à pessoa um e-mail pedindo a devolução."""
+    emp = _buscar(db, emp_id, planta_id)
+    if emp.situacao != SituacaoEmprestimo.RETIRADO:
+        raise HTTPException(400, "Só se cobra a devolução de um equipamento que está com alguém.")
+    destino = emp.usuario.email if emp.usuario is not None else None
+    if not destino:
+        raise HTTPException(
+            400, "Esta pessoa não tem e-mail no sistema: a cobrança precisa ser feita por outro meio.")
+
+    a = emp.ativo
+    modelo = " ".join(x for x in (a.marca, a.modelo) if x) if a else ""
+    prevista = _dia(emp.devolucao_prevista)
+    atraso = (date.today() - prevista).days if prevista else 0
+    prazo = (f"O prazo era {prevista.strftime('%d/%m/%Y')} ({atraso} dia(s) de atraso)."
+             if prevista and atraso > 0 else
+             f"O prazo é {prevista.strftime('%d/%m/%Y')}." if prevista else "")
+    corpo = (
+        f"Olá, {_pessoa(emp)}.\n\n"
+        f"O equipamento {emp.ativo_patrimonio} {modelo} emprestado a você precisa ser devolvido à TI. "
+        f"{prazo}\n\nSe precisar de mais tempo, fale com a equipe para estender o empréstimo.\n\n"
+        f"— {user.nome}"
+    )
+    try:
+        email_service.enviar(db, destino, f"Devolução do equipamento {emp.ativo_patrimonio}", corpo)
+    except email_service.SMTPNaoConfigurado as e:
+        raise HTTPException(400, f"O envio de e-mail não está configurado: {e}") from e
+    except Exception as e:  # noqa: BLE001 — o motivo vai para a tela
+        raise HTTPException(502, f"Não foi possível enviar o e-mail: {e}") from e
+
+    emp.ultima_cobranca_em = _agora()
+    audit(db, user, "cobrar", "emprestimo", emp.id,
+          ip=request.client.host if request.client else None,
+          diff={"para": destino, "dias_atraso": max(atraso, 0)})
+    db.commit()
+    return {"ok": True, "para": destino, "ultima_cobranca_em": emp.ultima_cobranca_em}

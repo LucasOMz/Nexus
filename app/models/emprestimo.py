@@ -124,6 +124,8 @@ class Emprestimo(BaseModel, Base):
     tem_avaria: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     manutencao_id: Mapped[int | None] = mapped_column(ForeignKey("manutencoes.id"))
     bloqueado: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    # Última cobrança de devolução enviada à pessoa (botão "Cobrar").
+    ultima_cobranca_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     ativo: Mapped[Ativo] = relationship()
     planta: Mapped[Planta | None] = relationship()

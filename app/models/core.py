@@ -282,7 +282,8 @@ class Transferencia(CreatedAtModel, Base):
     solicitado_por_id: Mapped[int] = mapped_column(ForeignKey("usuarios.id"), nullable=False)
     solicitado_por: Mapped[Usuario | None] = relationship(foreign_keys=[solicitado_por_id])
 
-    # aguardando_destino | aguardando_admin | aprovada | transferida_direta | recusada | cancelada
+    # aguardando_destino | aguardando_admin | aprovada | em_transito | recebida
+    # | transferida_direta | recusada | cancelada
     status: Mapped[str] = mapped_column(String(30), default="aguardando_destino", nullable=False, index=True)
 
     aprovado_destino_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
@@ -297,6 +298,27 @@ class Transferencia(CreatedAtModel, Base):
     recusado_por: Mapped[Usuario | None] = relationship(foreign_keys=[recusado_por_id])
     recusado_em: Mapped[datetime | None] = mapped_column(DateTime)
     motivo_recusa: Mapped[str | None] = mapped_column(Text)
+
+    # Logística, depois da aprovação: aprovada → em_transito → recebida.
+    # `requer_envio` separa os pedidos novos (que passam por envio e
+    # conferência) dos antigos, aprovados antes desta etapa existir: esses
+    # ficam com NULL e contam como concluídos.
+    requer_envio: Mapped[bool | None] = mapped_column(Boolean, default=True)
+    # Itens pedidos juntos compartilham o lote (um identificador qualquer).
+    lote: Mapped[str | None] = mapped_column(String(40), index=True)
+    transporte: Mapped[str | None] = mapped_column(String(60))
+    nota: Mapped[str | None] = mapped_column(String(80))
+    enviado_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    enviado_por: Mapped[Usuario | None] = relationship(foreign_keys=[enviado_por_id])
+    enviado_em: Mapped[datetime | None] = mapped_column(DateTime)
+    recebido_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    recebido_por: Mapped[Usuario | None] = relationship(foreign_keys=[recebido_por_id])
+    recebido_em: Mapped[datetime | None] = mapped_column(DateTime)
+    conferido_qr: Mapped[bool | None] = mapped_column(Boolean)
+    avaria: Mapped[str | None] = mapped_column(Text)
+    # Quando a avaria vira manutenção ou é dispensada, some do quadro.
+    avaria_resolvida_em: Mapped[datetime | None] = mapped_column(DateTime)
+    manutencao_id: Mapped[int | None] = mapped_column(ForeignKey("manutencoes.id"))
 
 
 class ReporteErro(CreatedAtModel, Base):
@@ -630,6 +652,17 @@ class Manutencao(BaseModel, Base):
     # Comentário obrigatório ao concluir (o que foi feito / laudo).
     # Separado de `observacoes` para não sobrescrever o que já estava lá.
     comentario_conclusao: Mapped[str | None] = mapped_column(Text)
+
+    # Prazo combinado com quem conserta, em dias úteis (sem valor: o SLA padrão).
+    prazo_dias: Mapped[int | None] = mapped_column(Integer)
+    # Coberta pela garantia do fabricante: o custo fica zero e o orçamento
+    # mostra quanto a garantia evitou.
+    em_garantia: Mapped[bool | None] = mapped_column(Boolean, default=False)
+    # Orçamento do fornecedor: pendente → aprovado (vira o custo) ou recusado.
+    orcamento: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    orcamento_status: Mapped[str | None] = mapped_column(String(20))
+    orcamento_decidido_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    orcamento_decidido_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     ativo: Mapped[Ativo] = relationship(back_populates="manutencoes")
     fornecedor: Mapped[Fornecedor | None] = relationship()
