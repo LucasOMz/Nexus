@@ -21,12 +21,13 @@ from app.core.permissoes import acessa_todas_as_plantas
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.contrato import Contrato
-from app.models.core import Ativo, Usuario
-from app.models.enums import FormaAquisicao
+from app.models.core import Ativo, Fornecedor, Usuario
+from app.models.enums import FormaAquisicao, TipoContrato
 from app.schemas.contratos import (
     ContratoIn,
     ContratoOut,
     ExercerCompraIn,
+    RenovarIn,
     VincularAtivosIn,
 )
 from app.services.audit_service import audit
@@ -55,14 +56,19 @@ def _carregar(db: Session, contrato_id: int, planta_id: int | None) -> Contrato:
 
 def _com_derivados(db: Session, c: Contrato) -> ContratoOut:
     """Serializa com os números calculados (contagem, rateio, vencimento)."""
-    vivos = (
-        db.query(func.count(Ativo.id))
+    contagem = (
+        db.query(Ativo.dominio, Ativo.forma_aquisicao, func.count(Ativo.id))
         .filter(Ativo.contrato_id == c.id, Ativo.deleted_at.is_(None))
-        .scalar()
-        or 0
+        .group_by(Ativo.dominio, Ativo.forma_aquisicao)
+        .all()
     )
     out = ContratoOut.model_validate(c)
-    out.total_ativos = vivos
+    out.total_ativos = sum(n for _, _, n in contagem)
+    out.ativos_locados = sum(n for _, forma, n in contagem if forma == FormaAquisicao.LOCADO)
+    for dominio, _, n in contagem:
+        chave = getattr(dominio, "value", dominio)
+        out.ativos_por_dominio[chave] = out.ativos_por_dominio.get(chave, 0) + n
+    out.fornecedor_nome = c.fornecedor.nome if c.fornecedor else None
     out.em_aberto = c.em_aberto
     out.dias_para_vencer = c.dias_para_vencer
     out.valor_mensal_por_ativo = c.valor_mensal_por_ativo
@@ -84,7 +90,9 @@ def listar(
     q = aplicar_filtro(q, Contrato, planta_id)
 
     if busca:
-        q = q.filter(Contrato.numero.ilike(f"%{busca.strip()}%"))
+        termo = f"%{busca.strip()}%"
+        q = q.outerjoin(Fornecedor, Fornecedor.id == Contrato.fornecedor_id).filter(
+            Contrato.numero.ilike(termo) | Fornecedor.nome.ilike(termo))
 
     contratos = q.order_by(Contrato.inicio.desc()).all()
     if apenas_abertos:
@@ -188,6 +196,42 @@ def encerrar(
     c.deleted_at = datetime.now(timezone.utc)
     audit(db, user, "delete", "contrato", c.id, ip=_ip(request))
     db.commit()
+
+
+@router.post("/{contrato_id}/renovar", response_model=ContratoOut)
+def renovar(
+    contrato_id: int,
+    body: RenovarIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(get_current_user),
+    _: Usuario = Depends(require_write),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
+):
+    """Estende o prazo do contrato, com a mensalidade nova se houve reajuste.
+
+    É uma ação própria, e não um "editar": o histórico precisa dizer que o
+    contrato foi renovado, de quando a quando e com que valor — é o que se
+    procura na auditoria quando a fatura muda.
+    """
+    c = _carregar(db, contrato_id, planta_id)
+    if c.tipo == TipoContrato.COMPRA:
+        raise HTTPException(400, "Contrato de compra não se renova.")
+    if body.fim is not None and body.fim <= max(c.fim or c.inicio, c.inicio):
+        raise HTTPException(422, "O novo fim precisa ser depois do fim atual.")
+    if body.valor_mensal is not None and c.tipo == TipoContrato.COMODATO:
+        raise HTTPException(422, "Comodato não tem mensalidade. Se há cobrança, o tipo é locação.")
+    antes = {"fim": c.fim.isoformat() if c.fim else None,
+             "valor_mensal": str(c.valor_mensal) if c.valor_mensal is not None else None}
+    c.fim = body.fim
+    if body.valor_mensal is not None:
+        c.valor_mensal = body.valor_mensal
+    depois = {"fim": c.fim.isoformat() if c.fim else None,
+              "valor_mensal": str(c.valor_mensal) if c.valor_mensal is not None else None}
+    audit(db, user, "renovar", "contrato", c.id, ip=_ip(request), diff={"antes": antes, "depois": depois})
+    db.commit()
+    db.refresh(c)
+    return _com_derivados(db, c)
 
 
 # ===========================================================================

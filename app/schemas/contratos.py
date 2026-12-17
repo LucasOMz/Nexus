@@ -73,6 +73,18 @@ class ContratoOut(BaseModel):
     # partir dele, e ele muda quando alguém devolve um ativo.
     total_ativos: int = 0
     valor_mensal_por_ativo: Decimal | None = None
+    fornecedor_nome: str | None = None
+    # Equipamentos ainda locados: são os que "Exercer compra" pode comprar.
+    ativos_locados: int = 0
+    # Quantos de cada inventário ("6 impressoras", "8 notebooks").
+    ativos_por_dominio: dict[str, int] = Field(default_factory=dict)
+
+
+class RenovarIn(SemVazios):
+    """Renovação: o contrato segue com novo prazo e, se mudou, nova mensalidade."""
+
+    fim: date | None = None
+    valor_mensal: Decimal | None = Field(default=None, gt=0)
 
 
 class VincularAtivosIn(SemVazios):

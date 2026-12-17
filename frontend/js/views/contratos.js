@@ -1,16 +1,20 @@
 /**
- * Contratos de locação — lista, cadastro e exercício da compra.
+ * Contratos de locação, comodato e compra — indicadores, lista, vencimentos
+ * e o que pede decisão.
  *
  * A tela existe para tornar visível o que o financeiro já calcula: quanto
- * cada equipamento custa por mês, quais contratos vencem e o que acontece
- * quando alguém exerce a opção de compra.
+ * se paga por mês, quais contratos vencem e o que acontece quando alguém
+ * exerce a opção de compra.
+ *
+ * Os números do topo saem da mesma lista que a tabela mostra (a da planta
+ * ativa): não há como o indicador dizer uma coisa e a lista outra.
  *
  * @module views/contratos
  */
 import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
-import { el, icon, toast, dialog, confirmSheet, mostrarErro, emptyState } from "../ui.js";
+import { el, icon, toast, dialog, mostrarErro, emptyState, skeleton } from "../ui.js";
 
 const TIPOS = [
   ["locacao", "Locação"],
@@ -18,146 +22,331 @@ const TIPOS = [
   ["compra", "Compra"],
 ];
 const TIPO_ROTULO = Object.fromEntries(TIPOS);
+const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
+const NOME_INVENTARIO = { impressora: ["impressora", "impressoras"], ti: ["equipamento de TI", "equipamentos de TI"] };
 
-const FILTROS = [
-  ["todos", "Todos"],
-  ["abertos", "Em aberto"],
-  ["vencendo", "Vencendo (90 dias)"],
-];
-let filtro = "todos";
+// Aba, busca e recorte sobrevivem a um recarregamento da tela.
+let abaAtual = "todos";
+let buscaAtual = "";
+// Recorte vindo dos indicadores: "vencendo" (90 dias) ou "vencidos".
+let recorte = "";
 
 export async function renderContratos(root) {
   ctx.setTitle("Contratos");
+  ctx.setFab(null);
   root.innerHTML = "";
 
-  const cabeca = el("div", { style: "margin-bottom:14px" },
-    el("p", { class: "muted", style: "margin:0 0 10px" },
-      "Locação, comodato e compra em lote. O custo por equipamento é rateado."),
-    // "Vencendo" é a pergunta que o alerta do sino provoca: o sino avisa que
-    // existe, e a pessoa vem aqui ver QUAIS. Sem o filtro, ela teria de
-    // varrer a lista inteira procurando os chips vermelhos.
-    el("div", { class: "row between wrap", style: "gap:10px;align-items:center" },
-      el("div", { class: "row", style: "gap:6px" },
-        ...FILTROS.map(([v, r]) => el("button", {
-          class: "chip" + (filtro === v ? " selected" : ""),
-          type: "button",
-          onclick: () => { filtro = v; renderContratos(root); },
-        }, r)),
-      ),
-      // Planilha de custo mensal. Existe porque o custo de locação não
-      // aparece em lugar nenhum do financeiro tradicional — ele não é
-      // patrimônio nem deprecia. É o que permite conferir a fatura do
-      // fornecedor contra o que o sistema acha que está contratado.
-      el("button", {
-        class: "btn tonal", type: "button",
-        onclick: async (ev) => {
-          const b = ev.currentTarget;
-          b.disabled = true;
-          try {
-            const url = await api.blob("/financeiro/contratos.csv");
-            const a = document.createElement("a");
-            a.href = url;
-            a.download = "nexus-contratos.csv";
-            a.click();
-            // Sem revogar, a URL temporária fica viva até a página recarregar.
-            setTimeout(() => URL.revokeObjectURL(url), 5000);
-          } catch (e) { mostrarErro(e); }
-          b.disabled = false;
-        },
-      }, "Exportar custos (CSV)"),
-    ),
+  const exportar = el("button", { class: "btn outline", type: "button", html: icon("download", 18) + " Exportar custos",
+    // Planilha de custo mensal. Existe porque o custo de locação não aparece
+    // em lugar nenhum do financeiro tradicional — ele não é patrimônio nem
+    // deprecia. É o que permite conferir a fatura do fornecedor.
+    onclick: async (ev) => {
+      const b = ev.currentTarget;
+      b.disabled = true;
+      try {
+        const url = await api.blob("/financeiro/contratos.csv");
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = "nexus-contratos.csv";
+        a.click();
+        // Sem revogar, a URL temporária fica viva até a página recarregar.
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+      } catch (e) { mostrarErro(e); }
+      b.disabled = false;
+    } });
+
+  const corpo = el("div", {}, skeleton(5));
+  root.append(
+    el("div", { class: "ativos-topo row between wrap" },
+      el("div", {}, el("h1", { class: "page-title" }, "Contratos"),
+        el("p", { class: "page-sub" }, "Locação, comodato e compra · custo mensal e vencimentos")),
+      el("div", { class: "row wrap ativos-topo-acoes" },
+        state.podeModulo("financeiro") ? exportar : null,
+        state.canWrite ? el("button", { class: "btn filled", type: "button", onclick: () => formulario(null, root),
+          html: icon("add", 18) + " Novo contrato" }) : null)),
+    corpo,
   );
-  root.append(cabeca);
 
-  const alvo = el("div", {}, el("p", { class: "muted" }, "Carregando…"));
-  root.append(alvo);
-
-  let contratos = [];
+  let contratos;
   try {
-    const parametro = filtro === "abertos" ? "?apenas_abertos=true" : "";
-    contratos = await api.get(`/contratos${parametro}`);
+    contratos = await api.get("/contratos");
   } catch (e) {
-    alvo.innerHTML = "";
-    alvo.append(el("p", { class: "text-error" }, e.message));
+    corpo.replaceChildren(el("p", { class: "text-error" }, e.message));
+    return;
+  }
+  if (!corpo.isConnected) return;
+  if (!contratos.length) {
+    corpo.replaceChildren(emptyState("relatorios", "Nenhum contrato cadastrado",
+      "Cadastre uma locação para acompanhar o custo mensal e o vencimento."));
     return;
   }
 
-  if (filtro === "vencendo") {
-    // Filtro local: `dias_para_vencer` já vem em cada contrato, e uma
-    // consulta a mais ao servidor só para isso seria desperdício.
-    contratos = contratos
-      .filter((c) => c.dias_para_vencer !== null && c.dias_para_vencer <= 90)
-      .sort((a, b) => a.dias_para_vencer - b.dias_para_vencer);
+  const indicadores = el("div", { class: "mon-kpis ct-kpis" });
+  const abas = el("div", { class: "ativos-abas mon-abas", role: "tablist", "aria-label": "Tipo de contrato" });
+  const campoBusca = el("input", { type: "search", placeholder: "Número ou fornecedor", "aria-label": "Buscar contrato", value: buscaAtual });
+  const lista = el("div");
+  corpo.replaceChildren(
+    indicadores,
+    el("div", { class: "ct-layout" },
+      el("div", { class: "ct-principal" },
+        el("div", { class: "mon-barra" }, abas,
+          el("div", { class: "mon-barra-direita" },
+            el("label", { class: "ativos-busca mon-busca" }, el("span", { html: icon("search", 18) }), campoBusca))),
+        lista),
+      el("aside", { class: "ct-lateral" }, linhaDoTempo(contratos, root), decidirAgora(contratos, root))),
+  );
+  campoBusca.addEventListener("input", () => { buscaAtual = campoBusca.value; desenharLista(); });
+
+  function desenhar() {
+    desenharIndicadores();
+    desenharAbas();
+    desenharLista();
   }
 
-  alvo.innerHTML = "";
-  if (!contratos.length) {
-    // `emptyState` é POSICIONAL: (icone, titulo, texto).
-    //
-    // Aqui estava sendo chamado com um objeto — as outras 22 telas usam a
-    // forma posicional. Com o objeto, `title` chegava `undefined` e a tela
-    // mostrava literalmente a palavra "undefined" no lugar da mensagem.
-    //
-    // Não havia erro no console: `undefined` interpolado numa template
-    // string é uma string válida. O defeito era só visual — e por isso
-    // nenhum guard pegou.
-    alvo.append(emptyState(
-      "relatorios",
-      filtro === "vencendo"
-        ? "Nenhum contrato vencendo nos próximos 90 dias"
-        : filtro === "abertos" ? "Nenhum contrato em aberto" : "Nenhum contrato cadastrado",
-      "Cadastre uma locação para acompanhar o custo mensal e o vencimento.",
-    ));
-  } else {
-    for (const c of contratos) alvo.append(cartao(c, root));
+  function desenharIndicadores() {
+    const locacoes = contratos.filter(c => c.tipo === "locacao" && emVigor(c));
+    const mensal = locacoes.reduce((soma, c) => soma + Number(c.valor_mensal || 0), 0);
+    const porTipo = tipo => contratos.filter(c => c.tipo === tipo && (tipo === "compra" || emVigor(c)))
+      .reduce((soma, c) => soma + c.total_ativos, 0);
+    const vencendo = contratos.filter(venceEm90);
+    const emJogo = vencendo.reduce((soma, c) => soma + Number(c.valor_mensal || 0), 0);
+    const vencidos = contratos.filter(vencidoSemRenovacao);
+    const descobertos = vencidos.reduce((soma, c) => soma + c.total_ativos, 0);
+    const filtro = (chave, cartao) => {
+      cartao.classList.add("ct-kpi-filtro");
+      cartao.classList.toggle("ativo", recorte === chave);
+      cartao.tabIndex = 0;
+      cartao.setAttribute("role", "button");
+      cartao.setAttribute("aria-pressed", String(recorte === chave));
+      const alternar = () => { recorte = recorte === chave ? "" : chave; desenhar(); };
+      cartao.addEventListener("click", alternar);
+      cartao.addEventListener("keydown", ev => { if (["Enter", " "].includes(ev.key)) { ev.preventDefault(); alternar(); } });
+      return cartao;
+    };
+    indicadores.replaceChildren(
+      indicador("Custo mensal", moeda(mensal, 0), `${locacoes.length} contrato${locacoes.length === 1 ? "" : "s"} de locação em vigor`),
+      indicador("Equipamentos em contrato", inteiro(porTipo("locacao") + porTipo("comodato") + porTipo("compra")),
+        `${inteiro(porTipo("locacao"))} locados · ${inteiro(porTipo("comodato"))} comodato · ${inteiro(porTipo("compra"))} comprados`),
+      filtro("vencendo", indicador("Vencem em 90 dias", String(vencendo.length),
+        vencendo.length ? [el("b", { class: "ativos-aviso" }, moeda(emJogo, 0) + "/mês"), " em jogo"] : "Nenhum vencimento próximo",
+        vencendo.length ? "aviso" : "")),
+      filtro("vencidos", indicador("Vencidos sem renovação", String(vencidos.length),
+        vencidos.length ? `${inteiro(descobertos)} equipamento${descobertos === 1 ? "" : "s"} sem cobertura` : "Nenhum contrato vencido com equipamentos",
+        vencidos.length ? "erro" : "")),
+    );
   }
 
-  // Só quem escreve vê o botão de criar.
-  ctx.setFab(state.canWrite
-    ? { label: "Novo contrato", icon: "plus", onClick: () => formulario(null, root) }
-    : null);
+  function desenharAbas() {
+    const opcoes = [["todos", "Todos"], ...TIPOS];
+    abas.replaceChildren(...opcoes.map(([chave, rotulo]) => el("button", {
+      type: "button", role: "tab", class: "ativos-aba" + (abaAtual === chave ? " ativa" : ""),
+      "aria-selected": String(abaAtual === chave),
+      onclick: () => { abaAtual = chave; desenharAbas(); desenharLista(); },
+    }, rotulo, el("span", { class: "ativos-aba-qtd" },
+      String(chave === "todos" ? contratos.length : contratos.filter(c => c.tipo === chave).length)))));
+  }
+
+  function desenharLista() {
+    const termo = normalizar(buscaAtual);
+    let visiveis = contratos.filter(c =>
+      (abaAtual === "todos" || c.tipo === abaAtual)
+      && (!termo || normalizar(`${c.numero} ${c.fornecedor_nome || ""}`).includes(termo))
+      && (recorte !== "vencendo" || venceEm90(c))
+      && (recorte !== "vencidos" || vencidoSemRenovacao(c)));
+    // Com recorte de vencimento, o mais urgente primeiro.
+    if (recorte) visiveis = [...visiveis].sort((a, b) => a.dias_para_vencer - b.dias_para_vencer);
+    const aviso = recorte ? el("div", { class: "ct-recorte" },
+      recorte === "vencendo" ? "Mostrando só os que vencem em 90 dias." : "Mostrando só os vencidos com equipamentos.",
+      el("button", { type: "button", class: "btn text small", onclick: () => { recorte = ""; desenhar(); } }, "Mostrar todos")) : null;
+    if (!visiveis.length) {
+      lista.replaceChildren(...[aviso, el("p", { class: "muted mon-vazio", role: "status" }, "Nenhum contrato corresponde aos filtros.")].filter(Boolean));
+      return;
+    }
+    lista.replaceChildren(...[aviso, tabela(visiveis, root)].filter(Boolean));
+  }
+
+  desenhar();
 }
 
-function cartao(c, root) {
-  const dias = c.dias_para_vencer;
+function emVigor(c) {
+  return c.dias_para_vencer === null || c.dias_para_vencer >= 0;
+}
 
-  // A faixa de vencimento é a informação que a lista precisa dar de longe.
-  let chipVenc = el("span", { class: "chip" }, "Prazo indeterminado");
-  if (dias !== null) {
-    if (dias < 0) chipVenc = el("span", { class: "chip erro" }, `Venceu há ${Math.abs(dias)}d`);
-    else if (dias === 0) chipVenc = el("span", { class: "chip erro" }, "Vence hoje");
-    else if (dias <= 30) chipVenc = el("span", { class: "chip aviso" }, `Vence em ${dias}d`);
-    else if (dias <= 90) chipVenc = el("span", { class: "chip aviso" }, `${dias} dias`);
-    else chipVenc = el("span", { class: "chip ok" }, `${dias} dias`);
+function venceEm90(c) {
+  return c.tipo !== "compra" && c.dias_para_vencer !== null && c.dias_para_vencer >= 0 && c.dias_para_vencer <= 90;
+}
+
+/** Venceu e ainda tem equipamento vinculado: está em uso sem cobertura. */
+function vencidoSemRenovacao(c) {
+  return c.tipo !== "compra" && c.dias_para_vencer !== null && c.dias_para_vencer < 0 && c.total_ativos > 0;
+}
+
+function normalizar(valor) {
+  return valor.normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase().trim();
+}
+
+function indicador(rotulo, valor, sub, tom = "") {
+  return el("div", { class: "card mon-kpi " + tom },
+    el("div", { class: "mon-kpi-rotulo" }, rotulo),
+    el("div", { class: "mon-kpi-valor" }, valor),
+    el("div", { class: "mon-kpi-sub" }, ...[sub].flat()));
+}
+
+function moeda(valor, casas = 2) {
+  return Number(valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL",
+    minimumFractionDigits: casas, maximumFractionDigits: casas });
+}
+
+function inteiro(n) {
+  return Number(n).toLocaleString("pt-BR");
+}
+
+function quantosEquipamentos(c) {
+  const dominios = Object.entries(c.ativos_por_dominio || {});
+  if (dominios.length === 1 && NOME_INVENTARIO[dominios[0][0]]) {
+    const [singular, plural] = NOME_INVENTARIO[dominios[0][0]];
+    return `${c.total_ativos} ${c.total_ativos === 1 ? singular : plural}`;
   }
+  return `${c.total_ativos} equipamento${c.total_ativos === 1 ? "" : "s"}`;
+}
 
-  const rateio = c.valor_mensal_por_ativo;
-  const mensal = c.valor_mensal ? Number(c.valor_mensal) : null;
+/** Texto e tom da coluna Situação. */
+function situacao(c) {
+  const dias = c.dias_para_vencer;
+  if (c.tipo === "compra") return [c.valor_total ? "Pago · " + moeda(c.valor_total) : "Compra registrada", ""];
+  if (dias === null) return ["Prazo indeterminado", ""];
+  if (dias < 0) {
+    const meses = Math.floor(-dias / 30);
+    return [meses >= 1 ? `Vencido há ${meses} ${meses === 1 ? "mês" : "meses"}` : `Vencido há ${-dias} dia${dias === -1 ? "" : "s"}`, "erro"];
+  }
+  if (dias === 0) return ["Vence hoje", "erro"];
+  if (dias <= 90) return [`Vence em ${dias} dia${dias === 1 ? "" : "s"}`, dias <= 30 ? "erro" : "aviso"];
+  return ["Vigente", ""];
+}
 
-  return el("button", {
-    type: "button", class: "cartao-contrato",
-    onclick: () => detalhe(c.id, root),
-  },
-    el("div", { class: "row between wrap", style: "gap:10px" },
-      el("b", { style: "font-size:15px" }, c.numero),
-      el("div", { class: "row", style: "gap:6px" },
-        el("span", { class: "chip" }, TIPO_ROTULO[c.tipo] || c.tipo),
-        chipVenc,
-      ),
-    ),
-    el("div", { class: "muted", style: "font-size:12.5px;margin-top:6px" },
-      `${c.total_ativos} equipamento(s)`
-      + (c.inicio ? ` · desde ${new Date(c.inicio + "T12:00").toLocaleDateString("pt-BR")}` : "")
-      + (c.fim ? ` até ${new Date(c.fim + "T12:00").toLocaleDateString("pt-BR")}` : "")),
-    mensal
-      ? el("div", { style: "margin-top:8px;font-size:13px" },
-          `R$ ${mensal.toLocaleString("pt-BR", { minimumFractionDigits: 2 })}/mês`,
-          rateio
-            ? el("span", { class: "muted" },
-                ` · R$ ${Number(rateio).toLocaleString("pt-BR", { minimumFractionDigits: 2 })} por equipamento`)
-            : null)
-      : null,
-  );
+/** A barra de vigência: quanto do prazo já passou, na cor da urgência. */
+function vigencia(c) {
+  if (c.tipo === "compra") return el("span", { class: "muted ct-vigencia-texto" }, "Compra em " + fmtData(c.inicio));
+  const texto = el("div", { class: "muted ct-vigencia-texto" }, fmtData(c.inicio) + " → " + (c.fim ? fmtData(c.fim) : "indeterminado"));
+  if (!c.fim) return texto;
+  const inicio = new Date(c.inicio + "T12:00").getTime();
+  const fim = new Date(c.fim + "T12:00").getTime();
+  const passado = Math.max(0, Math.min(100, ((Date.now() - inicio) / Math.max(1, fim - inicio)) * 100));
+  const [, tom] = situacao(c);
+  return el("div", {}, texto,
+    el("div", { class: "ct-vigencia" }, el("span", { class: tom ? "tom-" + tom : "", style: `width:${passado}%` })));
+}
+
+function tabela(contratos, root) {
+  return el("div", { class: "card ativos-tabela-caixa mon-tabela-caixa" },
+    el("table", { class: "data ativos-tabela ct-tabela" },
+      el("thead", {}, el("tr", {}, ...["Contrato", "Tipo", "Equipamentos", "Valor mensal", "Vigência", "Situação", ""]
+        .map(t => el("th", {}, t)))),
+      el("tbody", {}, ...contratos.map(c => {
+        const [texto, tom] = situacao(c);
+        const abrir = () => detalhe(c.id, root);
+        return el("tr", { tabindex: 0, onclick: abrir,
+          onkeydown: ev => { if (ev.target === ev.currentTarget && ["Enter", " "].includes(ev.key)) { ev.preventDefault(); abrir(); } } },
+          el("td", {}, el("b", {}, c.numero), el("div", { class: "muted mon-tabela-sub" }, c.fornecedor_nome || "Sem fornecedor")),
+          el("td", {}, el("span", { class: "badge ct-tipo " + c.tipo }, el("span", { class: "dot" }), TIPO_ROTULO[c.tipo] || c.tipo)),
+          el("td", {}, `${inteiro(c.total_ativos)} equip.`),
+          el("td", { class: "num" }, c.tipo === "compra" ? "—" : moeda(c.valor_mensal || 0)),
+          el("td", { class: "ct-vigencia-celula" }, vigencia(c)),
+          el("td", { class: tom ? "ativos-" + tom : "" }, texto),
+          el("td", { class: "ct-seta", html: icon("chevR", 18) }));
+      }))));
+}
+
+/** Uma linha por mês, dos próximos 12: cada bloco é um contrato que termina nele. */
+function linhaDoTempo(contratos, root) {
+  const hoje = new Date();
+  const meses = Array.from({ length: 12 }, (_, i) => new Date(hoje.getFullYear(), hoje.getMonth() + i, 1));
+  const colunas = meses.map(mes => {
+    const doMes = contratos.filter(c => c.tipo !== "compra" && c.fim && c.dias_para_vencer >= 0
+      && new Date(c.fim + "T12:00").getMonth() === mes.getMonth()
+      && new Date(c.fim + "T12:00").getFullYear() === mes.getFullYear());
+    return el("div", { class: "ct-mes" },
+      el("div", { class: "ct-mes-blocos" }, ...doMes.map(c => el("button", {
+        type: "button", class: "ct-bloco " + (c.dias_para_vencer <= 30 ? "erro" : c.dias_para_vencer <= 90 ? "aviso" : ""),
+        title: `${c.numero} · vence em ${fmtData(c.fim)}`, "aria-label": `${c.numero}, vence em ${fmtData(c.fim)}`,
+        onclick: () => detalhe(c.id, root) }))),
+      el("span", { class: "ct-mes-nome" }, MESES[mes.getMonth()]));
+  });
+  const ano = meses[0].getFullYear() === meses[11].getFullYear() ? String(meses[0].getFullYear())
+    : `${MESES[meses[0].getMonth()]}/${String(meses[0].getFullYear()).slice(2)} a ${MESES[meses[11].getMonth()]}/${String(meses[11].getFullYear()).slice(2)}`;
+  return el("div", { class: "card ct-painel" },
+    el("h2", { class: "ct-painel-titulo" }, "Vencimentos · " + ano),
+    el("div", { class: "ct-meses" }, ...colunas),
+    el("p", { class: "muted ct-painel-nota" }, "Cada bloco é um contrato que termina no mês. Vermelho: em até 30 dias."));
+}
+
+/** O que precisa de alguém: vencendo em 90 dias e vencidos com equipamento. */
+function decidirAgora(contratos, root) {
+  const itens = [...contratos.filter(vencidoSemRenovacao), ...contratos.filter(venceEm90)]
+    .sort((a, b) => a.dias_para_vencer - b.dias_para_vencer);
+  const caixa = el("div", { class: "card ct-painel" }, el("h2", { class: "ct-painel-titulo" }, "Decidir agora"));
+  if (!itens.length) {
+    caixa.append(el("p", { class: "muted ct-painel-nota" }, "Nenhum contrato vencendo nos próximos 90 dias."));
+    return caixa;
+  }
+  for (const c of itens) {
+    const vencido = c.dias_para_vencer < 0;
+    const tom = vencido || c.dias_para_vencer <= 30 ? "erro" : "aviso";
+    const sub = vencido
+      ? `Vencido · ${quantosEquipamentos(c)} ainda vinculado${c.total_ativos === 1 ? "" : "s"}`
+      : `${situacao(c)[0]} · ${quantosEquipamentos(c)}`;
+    const acoes = state.canWrite ? el("div", { class: "ct-decidir-acoes" },
+      el("button", { type: "button", class: "btn outline small", onclick: () => renovar(c, root) }, "Renovar"),
+      c.tipo === "locacao" && c.ativos_locados
+        ? el("button", { type: "button", class: "btn outline small", onclick: () => detalhe(c.id, root) }, "Exercer compra")
+        : null) : null;
+    caixa.append(el("div", { class: "ct-decidir" },
+      el("span", { class: "ct-decidir-icone " + tom, html: icon(vencido ? "reporte" : "calendario", 19) }),
+      el("div", { class: "ct-decidir-texto" },
+        el("button", { type: "button", class: "ct-decidir-nome", onclick: () => detalhe(c.id, root) },
+          c.numero + (c.fornecedor_nome ? " · " + c.fornecedor_nome : "")),
+        el("div", { class: "muted" }, sub),
+        acoes)));
+  }
+  return caixa;
+}
+
+/** Renovar: novo fim e, se houve reajuste, nova mensalidade. */
+function renovar(c, root) {
+  const fimAtual = c.fim ? new Date(c.fim + "T12:00") : new Date();
+  const duracao = c.fim ? new Date(c.fim + "T12:00").getFullYear() - new Date(c.inicio + "T12:00").getFullYear() : 1;
+  // Sugestão: o mesmo prazo de novo, a partir do fim atual.
+  const sugerido = new Date(fimAtual);
+  sugerido.setFullYear(sugerido.getFullYear() + Math.max(1, duracao));
+  const fim = el("input", { type: "date", value: sugerido.toISOString().slice(0, 10) });
+  const valor = el("input", { inputmode: "decimal", placeholder: c.valor_mensal ? String(c.valor_mensal) : "",
+    value: c.valor_mensal ? String(c.valor_mensal) : "" });
+  dialog({
+    title: "Renovar " + c.numero,
+    body: el("div", {},
+      el("p", { class: "muted", style: "margin:0 0 12px;font-size:13px" },
+        (c.fim ? `Hoje termina em ${fmtData(c.fim)}. ` : "")
+        + "A renovação fica registrada na auditoria com o prazo e o valor anteriores."),
+      el("div", { class: "grade" },
+        el("div", { class: "field" }, el("label", {}, "Novo fim"), fim,
+          el("span", { class: "dica" }, "Em branco = prazo indeterminado.")),
+        c.tipo === "locacao" ? el("div", { class: "field" }, el("label", {}, "Valor mensal (R$)"), valor,
+          el("span", { class: "dica" }, "Mude só se houve reajuste.")) : null)),
+    actions: [
+      { label: "Cancelar", variant: "text" },
+      { label: "Renovar", variant: "filled", onClick: async (close) => {
+        const corpo = { fim: fim.value || null };
+        const novoValor = valor.value.trim().replace(",", ".");
+        if (c.tipo === "locacao" && novoValor && Number(novoValor) !== Number(c.valor_mensal)) corpo.valor_mensal = novoValor;
+        try {
+          await api.post(`/contratos/${c.id}/renovar`, corpo);
+          close();
+          toast("Contrato renovado");
+          renderContratos(root);
+        } catch (e) { mostrarErro(e); }
+      } },
+    ],
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -178,7 +367,7 @@ async function detalhe(id, root) {
       el("div", {},
         el("b", { style: "font-size:16px" }, c.numero),
         el("div", { class: "muted", style: "font-size:12.5px" },
-          TIPO_ROTULO[c.tipo] || c.tipo)),
+          [TIPO_ROTULO[c.tipo] || c.tipo, c.fornecedor_nome].filter(Boolean).join(" · "))),
       c.valor_mensal
         ? el("div", { style: "text-align:right" },
             el("b", {}, `R$ ${Number(c.valor_mensal).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`),
@@ -218,7 +407,9 @@ async function detalhe(id, root) {
     wide: true,
     body: corpo,
     actions: [
-      { label: "Editar", variant: "text", onClick: () => formulario(c, root) },
+      ...(state.canWrite && c.tipo !== "compra"
+        ? [{ label: "Renovar", variant: "text", onClick: (close) => { close(); renovar(c, root); } }] : []),
+      ...(state.canWrite ? [{ label: "Editar", variant: "text", onClick: () => formulario(c, root) }] : []),
       { label: "Fechar", variant: "filled" },
     ],
   });
@@ -251,7 +442,9 @@ function fmtData(iso) {
 }
 
 // ---------------------------------------------------------------------------
-function formulario(c, root) {
+async function formulario(c, root) {
+  let fornecedores = [];
+  try { fornecedores = await api.get("/fornecedores"); } catch { /* o campo fica só com "sem fornecedor" */ }
   const v = (nome, valor = "") => el("input", { name: nome, value: valor });
   const campos = {
     numero: v("numero", c?.numero || ""),
@@ -261,6 +454,10 @@ function formulario(c, root) {
     fim: el("input", { type: "date", name: "fim", value: c?.fim || "" }),
     valor_mensal: el("input", { name: "valor_mensal", inputmode: "decimal",
       value: c?.valor_mensal ? String(c.valor_mensal) : "" }),
+    fornecedor_id: el("select", { name: "fornecedor_id" }, el("option", { value: "" }, "Sem fornecedor"),
+      ...fornecedores.map(f => el("option", { value: f.id, selected: c?.fornecedor_id === f.id ? "selected" : null }, f.nome))),
+    valor_total: el("input", { name: "valor_total", inputmode: "decimal",
+      value: c?.valor_total ? String(c.valor_total) : "" }),
     dia_vencimento: el("input", { name: "dia_vencimento", type: "number", min: "1", max: "31",
       value: c?.dia_vencimento ? String(c.dia_vencimento) : "" }),
     observacoes: el("textarea", { name: "observacoes", rows: "3" }, c?.observacoes || ""),
@@ -271,9 +468,12 @@ function formulario(c, root) {
   const campoMensal = el("div", { class: "field" },
     el("label", {}, "Valor mensal (R$)"), campos.valor_mensal,
     el("span", { class: "dica" }, "O valor do CONTRATO, não de cada equipamento."));
+  const campoTotal = el("div", { class: "field" },
+    el("label", {}, "Valor pago (R$)"), campos.valor_total);
   const atualizarTipo = () => {
     const t = campos.tipo.value;
     campoMensal.classList.toggle("oculto", t === "comodato" || t === "compra");
+    campoTotal.classList.toggle("oculto", t !== "compra");
     campos.valor_mensal.required = t === "locacao";
   };
   campos.tipo.addEventListener("change", atualizarTipo);
@@ -285,11 +485,13 @@ function formulario(c, root) {
     body: el("div", { class: "grade" },
       el("div", { class: "field" }, el("label", {}, "Número *"), campos.numero),
       el("div", { class: "field" }, el("label", {}, "Tipo"), campos.tipo),
+      el("div", { class: "field" }, el("label", {}, "Fornecedor"), campos.fornecedor_id),
       el("div", { class: "field" }, el("label", {}, "Início *"), campos.inicio),
       el("div", { class: "field" }, el("label", {}, "Fim"),
         campos.fim,
         el("span", { class: "dica" }, "Em branco = prazo indeterminado.")),
       campoMensal,
+      campoTotal,
       el("div", { class: "field" }, el("label", {}, "Dia do vencimento"), campos.dia_vencimento),
       el("div", { class: "field", style: "grid-column:1/-1" },
         el("label", {}, "Observações"), campos.observacoes),
@@ -302,7 +504,11 @@ function formulario(c, root) {
           tipo: campos.tipo.value,
           inicio: campos.inicio.value,
           fim: campos.fim.value || null,
-          valor_mensal: campos.valor_mensal.value || null,
+          fornecedor_id: campos.fornecedor_id.value ? Number(campos.fornecedor_id.value) : null,
+          // O valor que não vale para o tipo vai vazio: o servidor recusaria
+          // mensalidade em comodato, e o campo escondido pode ter sobrado.
+          valor_mensal: campos.tipo.value === "locacao" ? campos.valor_mensal.value || null : null,
+          valor_total: campos.tipo.value === "compra" ? campos.valor_total.value || null : null,
           dia_vencimento: campos.dia_vencimento.value || null,
           observacoes: campos.observacoes.value.trim() || null,
         };
