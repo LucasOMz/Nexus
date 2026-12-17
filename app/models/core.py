@@ -112,6 +112,11 @@ class Localizacao(BaseModel, Base):
     nome: Mapped[str] = mapped_column(String(120), nullable=False)
     descricao: Mapped[str | None] = mapped_column(Text)
 
+    # Sala que representa um departamento no mapa 3D. Cada departamento da
+    # planta vira uma sala (ver `services/salas_departamento.py`); nulo = sala
+    # avulsa, cadastrada à mão.
+    departamento_id: Mapped[int | None] = mapped_column(ForeignKey("departamentos.id"), index=True)
+
     # Mapa por salas: o andar e o retângulo da sala na planta do andar, em
     # metros. Sem retângulo, o mapa encaixa a sala sozinho.
     andar: Mapped[str | None] = mapped_column(String(40))

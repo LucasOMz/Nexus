@@ -1,7 +1,8 @@
 """Mapa 3D por salas: cada andar da planta, sala por sala.
 
 O mapa detalhado (paredes e posição de cada equipamento, em ``mapa.py``) pede
-que alguém desenhe a planta. Este não: parte das **salas cadastradas** e do
+que alguém desenhe a planta. Este não: cada **departamento** da planta é uma
+sala (``services/salas_departamento.py``), e o mapa parte delas e do
 que já se sabe delas — quantos ativos, quem usa, como estão as impressoras e o
 que a última conferência achou fora do lugar. Sem desenho, o mapa encaixa as
 salas sozinho; a TI pode depois arrastá-las para a posição real.
@@ -29,6 +30,7 @@ from app.routers.mapa import (
     _verificar_planta,
 )
 from app.services import monitor_impressoras as monitor
+from app.services import salas_departamento
 from app.services.audit_service import audit
 
 router = APIRouter(prefix="/mapas", tags=["mapa 3d"])
@@ -97,6 +99,18 @@ def _ultima_conferencia(db: Session, sala_ids: list[int]) -> dict[int, Contagem]
     return ultima
 
 
+def _sala_do_ativo(ativo: Ativo, sala_do_departamento: dict[int, int]) -> int | None:
+    """O departamento manda: o ativo do Financeiro está na sala do Financeiro.
+
+    Sem departamento (ou com um que não tem sala), vale a localização.
+    """
+    return sala_do_departamento.get(ativo.departamento_id) or ativo.localizacao_id
+
+
+def _salas_por_departamento(locais: list[Localizacao]) -> dict[int, int]:
+    return {s.departamento_id: s.id for s in locais if s.departamento_id is not None}
+
+
 def _fora_do_lugar(db: Session, contagem: Contagem, planta_id: int) -> list[Ativo]:
     """Lidos na sala pela conferência e ainda cadastrados em outro lugar da mesma planta."""
     ids = {i.ativo_id for i in db.query(ContagemItem.ativo_id)
@@ -104,12 +118,15 @@ def _fora_do_lugar(db: Session, contagem: Contagem, planta_id: int) -> list[Ativ
                    ContagemItem.deleted_at.is_(None))}
     if not ids:
         return []
-    return (
+    lidos = (
         db.query(Ativo)
-        .filter(Ativo.id.in_(ids), Ativo.deleted_at.is_(None), Ativo.planta_id == planta_id,
-                (Ativo.localizacao_id != contagem.localizacao_id) | Ativo.localizacao_id.is_(None))
+        .filter(Ativo.id.in_(ids), Ativo.deleted_at.is_(None), Ativo.planta_id == planta_id)
         .all()
     )
+    salas = _salas_por_departamento(
+        db.query(Localizacao).filter(Localizacao.planta_id == planta_id, Localizacao.deleted_at.is_(None),
+                                     Localizacao.departamento_id.isnot(None)).all())
+    return [a for a in lidos if _sala_do_ativo(a, salas) != contagem.localizacao_id]
 
 
 @router.get("/{planta_id}/salas")
@@ -122,6 +139,8 @@ def salas(
     """As salas da planta com os ativos, as impressoras e as divergências de cada uma."""
     _verificar_planta(db, planta_id, planta)
     _exigir_consulta_completa(user)
+    if salas_departamento.sincronizar(db, planta_id):
+        db.commit()
 
     ativos = (
         _ativos_autorizados(db, user, planta_id)
@@ -130,9 +149,15 @@ def salas(
         .all()
     )
     locais = _salas_da_planta(db, planta_id, {a.localizacao_id for a in ativos if a.localizacao_id})
+    sala_do_departamento = _salas_por_departamento(locais)
     por_sala: dict[int | None, list[Ativo]] = defaultdict(list)
     for a in ativos:
-        por_sala[a.localizacao_id].append(a)
+        por_sala[_sala_do_ativo(a, sala_do_departamento)].append(a)
+    if sala_do_departamento:
+        # Com departamentos, eles são as salas. Uma localização avulsa só
+        # aparece se ainda guarda algum ativo — senão o mapa fica com salas
+        # fantasmas ao lado das de verdade.
+        locais = [s for s in locais if s.departamento_id is not None or por_sala.get(s.id)]
 
     impressoras = [a for a in ativos if a.dominio == Dominio.IMPRESSORA]
     estados = {e.ativo_id: e for e in db.query(EstadoMonitorImpressora)
@@ -169,6 +194,7 @@ def salas(
         saida.append({
             "id": sala.id,
             "nome": sala.nome,
+            "departamento_id": sala.departamento_id,
             "andar": sala.andar,
             "x": sala.mapa_x, "y": sala.mapa_y, "largura": sala.mapa_largura, "altura": sala.mapa_altura,
             "ativos": len(itens),
@@ -285,8 +311,12 @@ def corrigir_sala(
     fora = [a for a in _fora_do_lugar(db, conferencia, planta_id)
             if a.dominio.value in _dominios(user)]
     for a in fora:
-        audit(db, user, "corrigir_local", "ativo", a.id, ip=request.client.host if request.client else None,
-              diff={"localizacao_id": [a.localizacao_id, sala.id], "contagem_id": conferencia.id})
+        diff = {"localizacao_id": [a.localizacao_id, sala.id], "contagem_id": conferencia.id}
+        if sala.departamento_id is not None:
+            # A sala é o departamento: estar nela é ser dele.
+            diff["departamento_id"] = [a.departamento_id, sala.departamento_id]
+            a.departamento_id = sala.departamento_id
+        audit(db, user, "corrigir_local", "ativo", a.id, ip=request.client.host if request.client else None, diff=diff)
         a.localizacao_id = sala.id
     db.commit()
     return {"corrigidos": len(fora), "sala": sala.nome}

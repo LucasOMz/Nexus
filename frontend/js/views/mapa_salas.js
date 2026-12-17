@@ -1,7 +1,7 @@
 /**
  * Mapa 3D por salas: cada andar da planta em perspectiva isométrica.
  *
- * Parte das salas cadastradas — não precisa de desenho. Mostra onde está cada
+ * Cada departamento da planta é uma sala — não precisa de desenho. Mostra onde está cada
  * equipamento, como estão as impressoras e o que a última conferência achou
  * fora do lugar. Sem retângulo gravado, a sala é encaixada sozinha; em
  * "Editar planta" a TI arrasta e redimensiona as salas e define o andar.
@@ -9,7 +9,7 @@
 import { api } from "../api.js";
 import { ctx } from "../context.js";
 import { state } from "../state.js";
-import { confirmSheet, el, emptyState, icon, mostrarErro, toast } from "../ui.js";
+import { confirmSheet, dialog, el, emptyState, icon, mostrarErro, toast } from "../ui.js";
 import { abrirMonitoramentoImpressora } from "./monitor_impressoras.js";
 
 const NS = "http://www.w3.org/2000/svg";
@@ -172,6 +172,8 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
         title: "Paredes, planta baixa e a posição de cada equipamento", onclick: abrirDetalhada }),
       dados.editar && !editando ? el("button", { type: "button", class: "btn outline", html: icon("edit", 17) + " Editar planta",
         onclick: iniciarEdicao }) : null,
+      dados.editar && !editando ? el("button", { type: "button", class: "btn filled", html: icon("plus", 17) + " Nova sala",
+        title: "Cada sala é um departamento da planta", onclick: novaSala }) : null,
       editando ? el("button", { type: "button", class: "btn text", onclick: cancelarEdicao }, "Cancelar") : null,
       editando ? el("button", { type: "button", class: "btn filled", html: icon("check", 17) + " Salvar planta", onclick: salvarEdicao }) : null);
     const sub = ["Onde está cada equipamento", nomePlanta, listaAndares().length > 1 || dados.andares.length ? nomeAndar(andar) : null]
@@ -186,8 +188,9 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
   function desenhar() {
     if (signal.aborted || !root.isConnected) return;
     if (!dados.salas.length) {
-      root.replaceChildren(cabecalho(), el("div", { class: "card" }, emptyState("porta", "Nenhuma sala cadastrada",
-        "Cadastre as salas (localizações) em Administração e vincule os ativos a elas: o mapa monta os andares sozinho.")));
+      root.replaceChildren(cabecalho(), el("div", { class: "card" }, emptyState("porta", "Nenhuma sala ainda",
+        "Cada departamento da planta é uma sala do mapa. Crie a primeira em “Nova sala” — ou cadastre os departamentos "
+        + "em Administração — e os ativos do departamento aparecem nela.")));
       return;
     }
     const salas = salasDoAndar();
@@ -354,6 +357,49 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
       vista = null;
       await carregar();
     } catch (e) { mostrarErro(e, "salvar a planta"); }
+  }
+
+  /** Nova sala = novo departamento da planta; o mapa cria a sala dele ao recarregar. */
+  function novaSala() {
+    const nome = el("input", { maxlength: "120", placeholder: "Ex.: Financeiro", required: true });
+    const sigla = el("input", { maxlength: "20", placeholder: "Ex.: FIN" });
+    const andares = dados.andares;
+    const andarSala = el("input", { maxlength: "40", placeholder: "Ex.: Térreo, 1º andar", list: "map-andares",
+      value: andar && andar !== SEM_ANDAR ? andar : "" });
+    dialog({
+      title: "Nova sala",
+      body: el("div", {},
+        el("p", { class: "muted", style: "margin:0 0 12px" },
+          `A sala é um departamento de ${nomePlanta}: os ativos ligados a ele aparecem dentro dela.`),
+        el("div", { class: "field" }, el("label", {}, "Departamento"), nome),
+        el("div", { class: "field" }, el("label", {}, "Sigla (opcional)"), sigla),
+        el("div", { class: "field" }, el("label", {}, "Andar"), andarSala,
+          el("datalist", { id: "map-andares" }, ...andares.map((a) => el("option", { value: a })))),
+      ),
+      actions: [
+        { label: "Cancelar", variant: "text" },
+        { label: "Criar sala", variant: "filled", onClick: async (fechar) => {
+          const texto = nome.value.trim();
+          if (!texto) { nome.focus(); return; }
+          try {
+            const dep = await api.post("/departamentos", { nome: texto, sigla: sigla.value.trim() || null });
+            const atual = await api.get(`/mapas/${planta}/salas`);
+            const sala = atual.salas.find((s) => s.departamento_id === dep.id);
+            const andarEscolhido = andarSala.value.trim();
+            if (sala && andarEscolhido) {
+              await api.put(`/mapas/${planta}/salas`, { salas: [{ id: sala.id, andar: andarEscolhido }] });
+              andar = andarEscolhido;
+              localStorage.setItem(chaveAndar, andar);
+            }
+            selecionada = sala?.id ?? null;
+            fechar();
+            toast(`Sala ${texto} criada`);
+            await carregar();
+          } catch (e) { mostrarErro(e, "criar a sala"); }
+        } },
+      ],
+    });
+    setTimeout(() => nome.focus(), 50);
   }
 
   const arredondar = (g) => Object.fromEntries(Object.entries(g).map(([k, v]) => [k, Math.round(v * 2) / 2]));
