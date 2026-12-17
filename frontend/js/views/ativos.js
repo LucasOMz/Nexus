@@ -36,7 +36,17 @@ let destaqueId = null;
 function aplicarDestaqueDaUrl() {
   const alvo = /[?&]destaque=(\d+)/.exec(location.hash);
   const busca = /[?&]busca=([^&]+)/.exec(location.hash);
-  if (!alvo && !busca) return;
+  // Vindo do mapa: a sala (e a categoria) já filtradas.
+  const local = /[?&]local=(\d+)/.exec(location.hash);
+  const categoria = /[?&]categoria=(\d+)/.exec(location.hash);
+  if (!alvo && !busca && !local && !categoria) return;
+  if (local || categoria) {
+    filtroLocalizacao = local ? local[1] : "";
+    filtroCategoria = categoria ? categoria[1] : "";
+    filtroSearch = "";
+    filtroStatus = filtroGarantia = filtroForma = filtroDepartamento = "";
+    page = 1;
+  }
   if (busca) filtroSearch = decodeURIComponent(busca[1]);
   if (alvo) destaqueId = Number(alvo[1]);
   history.replaceState(null, "", "#/ativos");
@@ -201,6 +211,11 @@ async function openForm(ativo, lookups, opcoes = {}) {
   try { fotos = await api.get("/admin/fotos", { dominio: state.dominio }); } catch { fotos = []; }
 
   const form = el("form", { html: commonFields(ativo, lookups, fotos) + extFields(state.dominio, ativo) });
+  // Vindo da leitura: o que já se sabe do equipamento entra preenchido.
+  for (const [campo, valor] of Object.entries(opcoes.preencher || {})) {
+    const entrada = form.querySelector(`[name="${campo}"]`);
+    if (entrada && valor != null) entrada.value = valor;
+  }
   if (isEdit) {
     form.querySelector('[name="categoria_id"]').value = ativo.categoria_id || "";
     form.querySelector('[name="localizacao_id"]').value = ativo.localizacao_id || "";
@@ -264,6 +279,17 @@ function refreshView() {
  * @param {string} codigo - código curto, só para exibir
  * @param {(ativo: object) => void} [onSaved]
  */
+/**
+ * Cadastro de ativo com campos já preenchidos (ex.: o nº de série lido numa
+ * conferência de sala que não estava no inventário).
+ * @param {Record<string, string|number>} preencher - nome do campo → valor
+ * @param {(ativo: object) => void} [onSaved]
+ */
+export async function abrirNovoAtivo(preencher, onSaved) {
+  const lookups = await loadLookups();
+  openForm(null, lookups, { preencher, onSaved, semAtualizar: true });
+}
+
 export async function abrirNovoAtivoComQR(qrPayload, codigo, onSaved) {
   const lookups = await loadLookups();
   openForm(null, lookups, { qrPayload, codigo, onSaved, semAtualizar: true });
@@ -843,7 +869,7 @@ function alterarStatusEmLote(ativos, aoConcluir) {
  * segue o fluxo de transferência com aprovação da planta de destino e do
  * administrador — o mesmo da tela de Movimentações.
  */
-async function abrirTransferencia(ativos, lookups, plantas, aoConcluir) {
+export async function abrirTransferencia(ativos, lookups, plantas, aoConcluir) {
   const opcoes = (itens, vazio) => [el("option", { value: "" }, vazio),
     ...(itens || []).map(item => el("option", { value: item.id }, item.nome))];
   const departamento = el("select", {}, ...opcoes(lookups.departamentos, "Manter o atual"));

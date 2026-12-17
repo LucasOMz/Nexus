@@ -5,12 +5,22 @@ import { criarPlantaConsulta } from "../mapa_planta.js";
 import { state } from "../state.js";
 import { dialog, el, icon, mostrarErro, skeleton, STATUS_LABEL as statusAtivo, toast } from "../ui.js";
 import { abrirDetalhes } from "./ativo_detalhes.js";
+import { renderMapaSalas } from "./mapa_salas.js";
 import { abrirMonitoramentoImpressora, barraSuprimento, comunicacaoImpressora, consultarSituacaoImpressora } from "./monitor_impressoras.js";
 
 const tipoAtivo = { ti: "TI", impressora: "Impressora" };
 const passoLista = 60;
 const formatar = (valor, casas = 1) =>
   Number(valor).toLocaleString("pt-BR", { maximumFractionDigits: casas });
+// O mapa por salas é a entrada; a planta detalhada (paredes e posições) fica
+// a um clique. O perfil leitor só tem a detalhada: ela filtra pelo departamento.
+const CHAVE_VISAO = "nexus.mapa.visao";
+const temMapaPorSalas = () => state.user?.papel !== "leitor";
+const visaoMapa = () => temMapaPorSalas() && localStorage.getItem(CHAVE_VISAO) !== "detalhada" ? "salas" : "detalhada";
+function trocarVisao(visao) {
+  localStorage.setItem(CHAVE_VISAO, visao);
+  ctx.rerender();
+}
 const normalizar = valor => String(valor ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 function botao(rotulo, acao, { classe = "", icone, titulo } = {}) {
@@ -69,6 +79,12 @@ export async function renderMapa(root) {
           }, { icone: "grade" }))) : null),
     );
     return;
+  }
+
+  if (visaoMapa() === "salas") {
+    const plantas = await opcoes;
+    if (signal.aborted) return;
+    return renderMapaSalas(root, planta, { plantas, abrirDetalhada: () => trocarVisao("detalhada") });
   }
 
   try {
@@ -213,7 +229,8 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
   const tentarSalvar = botao("Tentar salvar", () => store.flushSave().catch(() => {}), { classe: "mapa-button-quiet" });
   tentarSalvar.hidden = true;
   const editar = botao("Editar mapa", alternarEdicao, { classe: "mapa-button-primary", icone: "edit" });
-  const cabAcoes = el("div", { class: "mapa-cab-acoes" }, estado, tentarSalvar, canWrite ? editar : null);
+  const porSalas = temMapaPorSalas() ? botao("Mapa por salas", () => trocarVisao("salas"), { icone: "porta" }) : null;
+  const cabAcoes = el("div", { class: "mapa-cab-acoes" }, estado, tentarSalvar, porSalas, canWrite ? editar : null);
 
   const busca = el("input", { type: "search", placeholder: "Buscar patrimônio, nome ou modelo", "aria-label": "Buscar equipamentos" });
   const dominios = filtro("Tipo de ativo", [["", "Todos os tipos"], ["ti", "TI"], ["impressora", "Impressoras"]], refiltrar);

@@ -28,7 +28,7 @@ from app.models.contagem import (
     ResultadoItem,
     StatusContagem,
 )
-from app.models.core import Ativo, Usuario
+from app.models.core import Ativo, Localizacao, Planta, Usuario
 from app.models.enums import Dominio
 from app.models.ti import AtivoTI
 from app.schemas.common import Page
@@ -42,6 +42,7 @@ from app.schemas.contagens import (
     LeituraOut,
 )
 from app.services.audit_service import audit
+from app.services.qr_service import resolver_codigo
 
 router = APIRouter(
     prefix="/contagens",
@@ -82,6 +83,11 @@ def _resolver_por_codigo(db: Session, codigo: str) -> Ativo | None:
     termo = (codigo or "").strip()
     if not termo:
         return None
+    # QR da etiqueta (lido pela câmera ou pelo leitor): o id vem no payload.
+    if ":" in termo:
+        ativo_id, _assinatura = resolver_codigo(termo)
+        if ativo_id is not None:
+            return db.query(Ativo).filter(Ativo.id == ativo_id, Ativo.deleted_at.is_(None)).first()
     return (
         db.query(Ativo)
         .outerjoin(AtivoTI, AtivoTI.ativo_id == Ativo.id)
@@ -156,6 +162,12 @@ def criar(
     """
     if body.dominio and body.dominio not in ("ti", "impressora"):
         raise HTTPException(400, "O domínio deve ser 'ti' ou 'impressora'.")
+
+    # Conferência de uma sala: a planta é a da sala, mesmo para quem está
+    # vendo "todas as plantas" (senão o escopo pegaria a sala de todas).
+    if planta_id is None and body.localizacao_id is not None:
+        sala = db.get(Localizacao, body.localizacao_id)
+        planta_id = sala.planta_id if sala is not None else None
 
     contagem = Contagem(
         nome=body.nome.strip(),
@@ -360,6 +372,140 @@ def divergencias(
         conformes=conformes,
         percentual=percentual,
     )
+
+
+def _local_de(ativo: Ativo) -> str:
+    local = ativo.localizacao.nome if ativo.localizacao else None
+    planta = ativo.planta.nome if ativo.planta else None
+    return " · ".join(x for x in (planta, local) if x) or "sem local cadastrado"
+
+
+def _planta_da_contagem(contagem: Contagem) -> int | None:
+    if contagem.planta_id is not None:
+        return contagem.planta_id
+    return contagem.localizacao.planta_id if contagem.localizacao else None
+
+
+def _quem(ativo: Ativo) -> str | None:
+    return ativo.emprestado_para_nome or ativo.ultimo_usuario
+
+
+@router.get("/{contagem_id}/painel", response_model=dict)
+def painel(
+    contagem_id: int,
+    db: Session = Depends(get_db),
+    _: Usuario = Depends(get_current_user),
+    planta_id: int | None = Depends(planta_ativa),
+) -> dict:
+    """A conferência de sala na tela de Leitura: o que foi lido e o que falta.
+
+    Cada equipamento aparece uma vez (a leitura mais recente), classificado:
+
+    * **encontrado** — cadastrado nesta sala e lido aqui
+    * **outro_local** — é um ativo do sistema, mas está cadastrado em outro
+      lugar (a tela oferece corrigir o local)
+    * **nao_cadastrado** — o código lido não é de ativo nenhum
+    """
+    contagem = _buscar(db, contagem_id, planta_id)
+    esperados = _esperados(db, contagem, planta_id)
+    ids_esperados = {a.id for a in esperados}
+    planta_ref = _planta_da_contagem(contagem)
+
+    itens = (
+        db.query(ContagemItem)
+        .filter(ContagemItem.contagem_id == contagem.id, ContagemItem.deleted_at.is_(None))
+        .options(selectinload(ContagemItem.ativo).selectinload(Ativo.localizacao),
+                 selectinload(ContagemItem.ativo).selectinload(Ativo.emprestado_para))
+        .order_by(ContagemItem.lido_em.desc(), ContagemItem.id.desc())
+        .all()
+    )
+    vistos: set = set()
+    lidos = []
+    for i in itens:
+        chave = i.ativo_id if i.ativo_id is not None else "c:" + i.codigo_lido.strip().upper()
+        if chave in vistos:
+            continue
+        vistos.add(chave)
+        a = i.ativo
+        if a is None:
+            situacao = "nao_cadastrado"
+        elif a.id in ids_esperados:
+            situacao = "encontrado"
+        else:
+            situacao = "outro_local"
+        lidos.append({
+            "item_id": i.id,
+            "ativo_id": i.ativo_id,
+            "codigo_lido": i.codigo_lido,
+            "situacao": situacao,
+            "patrimonio": a.patrimonio if a else None,
+            "numero_serie": a.numero_serie if a else None,
+            "modelo": " ".join(x for x in (a.marca, a.modelo) if x) if a else None,
+            "com_quem": _quem(a) if a else None,
+            "cadastrado_em": _local_de(a) if a and situacao == "outro_local" else None,
+            "mesma_planta": bool(a and (planta_ref is None or a.planta_id == planta_ref)),
+            "lido_em": i.lido_em.isoformat() if i.lido_em else None,
+        })
+
+    lidos_ids = {x["ativo_id"] for x in lidos if x["situacao"] == "encontrado"}
+    faltam = [
+        {"id": a.id, "patrimonio": a.patrimonio, "numero_serie": a.numero_serie,
+         "modelo": " ".join(x for x in (a.marca, a.modelo) if x) or None, "com_quem": _quem(a)}
+        for a in esperados if a.id not in lidos_ids
+    ]
+    local = contagem.localizacao
+    planta = contagem.planta or (db.get(Planta, planta_ref) if planta_ref else None)
+    return {
+        "id": contagem.id,
+        "nome": contagem.nome,
+        "status": contagem.status.value,
+        "localizacao_id": contagem.localizacao_id,
+        "sala": " · ".join(x for x in (planta.nome if planta else None, local.nome if local else None) if x)
+        or contagem.nome,
+        "descricao": local.descricao if local else None,
+        "esperados": len(esperados),
+        "encontrados": len(lidos_ids),
+        "outro_local": sum(1 for x in lidos if x["situacao"] == "outro_local"),
+        "nao_cadastrados": sum(1 for x in lidos if x["situacao"] == "nao_cadastrado"),
+        "faltam": faltam,
+        "lidos": lidos,
+    }
+
+
+@router.post("/{contagem_id}/corrigir-local/{ativo_id}", response_model=dict)
+def corrigir_local(
+    contagem_id: int,
+    ativo_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(require_write),
+    planta_id: int | None = Depends(planta_ativa),
+) -> dict:
+    """O equipamento foi achado nesta sala: passa a constar cadastrado nela."""
+    contagem = _buscar(db, contagem_id, planta_id)
+    _exigir_aberta(contagem, "corrigir o local")
+    if contagem.localizacao_id is None:
+        raise HTTPException(400, "Esta contagem não é de uma sala: não há local para onde corrigir.")
+    lido = db.query(ContagemItem).filter(
+        ContagemItem.contagem_id == contagem.id, ContagemItem.ativo_id == ativo_id,
+        ContagemItem.deleted_at.is_(None)).first()
+    if lido is None:
+        raise HTTPException(404, "Este equipamento não foi lido nesta conferência.")
+    ativo = db.get(Ativo, ativo_id)
+    if ativo is None or ativo.deleted_at is not None:
+        raise HTTPException(404, "Ativo não encontrado")
+    planta_ref = _planta_da_contagem(contagem)
+    if planta_ref is not None and ativo.planta_id != planta_ref:
+        raise HTTPException(
+            400, "O equipamento é de outra planta: use uma transferência para trazê-lo para cá.")
+    antes = ativo.localizacao_id
+    ativo.localizacao_id = contagem.localizacao_id
+    audit(db, user, "corrigir_local", "ativo", ativo.id,
+          ip=request.client.host if request.client else None,
+          diff={"contagem": contagem.id, "de": antes, "para": contagem.localizacao_id})
+    db.commit()
+    local = db.get(Localizacao, contagem.localizacao_id)
+    return {"ok": True, "ativo_id": ativo.id, "localizacao": local.nome if local else None}
 
 
 @router.post("/{contagem_id}/finalizar", response_model=ContagemOut)

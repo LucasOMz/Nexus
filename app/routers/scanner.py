@@ -14,6 +14,8 @@ resposta vem com `tipo="zerado"` e a tela abre o cadastro já vinculado.
 """
 from __future__ import annotations
 
+from datetime import date, datetime
+
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import or_
@@ -24,7 +26,7 @@ from app.core.permissoes import pode_acao
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.core.rate_limit import scan_limiter
 from app.database import get_db
-from app.models.core import Ativo, Usuario
+from app.models.core import Ativo, LogAuditoria, Usuario
 from app.models.ti import AtivoTI
 from app.services import zerado_service
 from app.services.audit_service import audit
@@ -57,6 +59,16 @@ class AtivoResumo(BaseModel):
     # None = não veio de payload QR. True/False = assinatura conferida ou não.
     assinatura_valida: bool | None = None
     pode_escrever: bool = False
+    # O que a tela de leitura mostra de cara, sem abrir a ficha.
+    planta_id: int | None = None
+    planta: str | None = None
+    localizacao_id: int | None = None
+    localizacao: str | None = None
+    com_quem: str | None = None
+    hostname: str | None = None
+    data_garantia: date | None = None
+    # Leitura anterior a esta (a última vez que alguém bipou o equipamento).
+    ultima_leitura_em: datetime | None = None
 
 
 class ZeradoResumo(BaseModel):
@@ -78,8 +90,31 @@ class LeituraOut(BaseModel):
     zerado: ZeradoResumo | None = None
 
 
-def _resumo_ativo(ativo: Ativo, origem: str, assinatura: bool | None, user: Usuario) -> AtivoResumo:
+def _leitura_anterior(db: Session, ativo_id: int) -> datetime | None:
+    """Quando o equipamento foi lido pela última vez — antes desta leitura."""
+    return (
+        db.query(LogAuditoria.created_at)
+        .filter(LogAuditoria.acao == "scan", LogAuditoria.entidade == "ativo",
+                LogAuditoria.entidade_id == ativo_id)
+        .order_by(LogAuditoria.created_at.desc())
+        .limit(1)
+        .scalar()
+    )
+
+
+def _resumo_ativo(ativo: Ativo, origem: str, assinatura: bool | None, user: Usuario,
+                  ultima_leitura: datetime | None = None) -> AtivoResumo:
+    planta = getattr(ativo, "planta", None)
+    local = getattr(ativo, "localizacao", None)
     return AtivoResumo(
+        planta_id=ativo.planta_id,
+        planta=planta.nome if planta is not None else None,
+        localizacao_id=ativo.localizacao_id,
+        localizacao=local.nome if local is not None else None,
+        com_quem=ativo.emprestado_para_nome or ativo.ultimo_usuario,
+        hostname=ativo.hostname,
+        data_garantia=ativo.data_garantia,
+        ultima_leitura_em=ultima_leitura,
         id=ativo.id,
         patrimonio=ativo.patrimonio,
         modelo=ativo.modelo,
@@ -116,7 +151,9 @@ def buscar(
     codigo = body.codigo.strip()
     ip = request.client.host if request.client else None
     ativos = aplicar_filtro(
-        db.query(Ativo).options(selectinload(Ativo.impressora)).filter(Ativo.deleted_at.is_(None)),
+        db.query(Ativo).options(selectinload(Ativo.impressora), selectinload(Ativo.ti),
+                                selectinload(Ativo.localizacao), selectinload(Ativo.emprestado_para))
+        .filter(Ativo.deleted_at.is_(None)),
         Ativo,
         planta_id,
     )
@@ -163,10 +200,11 @@ def buscar(
                     404,
                     "Nenhum ativo encontrado para a etiqueta lida.",
                 )
+            anterior = _leitura_anterior(db, ativo.id)
             audit(db, user, "scan", "ativo", ativo.id, ip=ip,
                   diff={"origem": "qr_zerado", "assinatura_valida": assinatura_ok})
             db.commit()
-            return LeituraOut(tipo="ativo", ativo=_resumo_ativo(ativo, "qr_zerado", assinatura_ok, user))
+            return LeituraOut(tipo="ativo", ativo=_resumo_ativo(ativo, "qr_zerado", assinatura_ok, user, anterior))
 
         # Livre: devolve os dados para a tela abrir o cadastro.
         return LeituraOut(
@@ -220,8 +258,9 @@ def buscar(
     if ativo is None:
         raise HTTPException(404, f"Nenhum ativo encontrado para o código lido: {codigo[:60]}")
 
+    anterior = _leitura_anterior(db, ativo.id)
     audit(db, user, "scan", "ativo", ativo.id, ip=ip,
           diff={"origem": origem, "assinatura_valida": assinatura_valida})
     db.commit()
 
-    return LeituraOut(tipo="ativo", ativo=_resumo_ativo(ativo, origem, assinatura_valida, user))
+    return LeituraOut(tipo="ativo", ativo=_resumo_ativo(ativo, origem, assinatura_valida, user, anterior))

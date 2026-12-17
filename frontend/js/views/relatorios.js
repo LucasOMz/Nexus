@@ -1,12 +1,12 @@
 /**
- * Relatórios: gráficos de inventário (visualização rápida), exportação CSV/PDF
- * e filtros salvos.
+ * Relatórios: catálogo (cada relatório com gráficos, destaques e tabela),
+ * relatórios salvos e agendados, gráficos de visão geral e exportações em lista.
  * @module views/relatorios
  */
 import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
-import { el, icon, toast, dialog, confirmSheet, skeleton, fmtMoney, fmtMoneyCurto, statusBadge, mostrarErro } from "../ui.js";
+import { el, icon, toast, dialog, confirmSheet, skeleton, fmtMoney, fmtMoneyCurto, statusBadge, mostrarErro, emptyState } from "../ui.js";
 import { donut, barsH, barsV, linhaMensal } from "../charts.js";
 
 /**
@@ -488,34 +488,15 @@ async function filtrosSection(root) {
   root.append(wrap);
 }
 
-export async function renderRelatorios(root) {
-  ctx.setTitle("Relatórios");
-  ctx.setFab(null);
-
+// ---------------------------------------------------------------------------
+// Exportações antigas (CSV/PDF diretos) e filtros salvos de inventário
+// ---------------------------------------------------------------------------
+async function renderArquivos(root) {
   const base = "/relatorios";
   const invStatus = el("select", { class: "chip" }, el("option", { value: "" }, "Todos os status"), ...["estoque", "em_uso", "manutencao", "descartado", "emprestado", "reservado"].map((s) => el("option", { value: s }, s.replace(/_/g, " "))));
   const garDias = el("input", { type: "number", min: 1, max: 365, value: 90, class: "chip", style: "width:96px" });
   const movDe = el("input", { type: "date", class: "chip" });
   const movAte = el("input", { type: "date", class: "chip" });
-
-  root.innerHTML = "";
-  root.append(
-    el("h1", { class: "page-title" }, "Relatórios"),
-    el("p", { class: "page-sub" }, `${state.dominioLabel} — gráficos para leitura rápida e exportação em CSV/PDF.`),
-    el("h2", { class: "section-title" }, "Visão geral"),
-  );
-
-  const graficosBox = el("div", {});
-  root.append(graficosBox);
-  // Sem o catch, qualquer falha virava "rejeição não tratada" e o esqueleto
-  // de carregamento ficava na tela para sempre.
-  renderGraficos(graficosBox).catch((e) => {
-    graficosBox.innerHTML = "";
-    graficosBox.append(el("p", { class: "text-error" }, `Não foi possível carregar os gráficos: ${e.message}`));
-  });
-
-  root.append(el("h2", { class: "section-title", style: "margin-top:32px" }, "Exportar dados"));
-
   const cards = [
     reportCard("Inventário", "Lista de ativos do inventário atual.", {
       inputs: [invStatus],
@@ -542,8 +523,412 @@ export async function renderRelatorios(root) {
       buildUrl: (f) => `${base}/consumiveis-minimo?dominio=${state.dominio}&formato=${f}`,
     }));
   }
-  root.append(el("div", { class: "charts-grid" }, ...cards));
-
-  root.append(el("button", { class: "btn tonal mt", onclick: () => saveFilter(), html: icon("add", 18) + " Salvar filtro atual" }));
+  root.replaceChildren(
+    el("div", { class: "rl-cab" }, el("div", {}, el("h2", { class: "rl-titulo" }, "Exportações em lista"),
+      el("p", { class: "muted rl-meta" }, "As listas completas, direto em CSV ou PDF"))),
+    el("div", { class: "charts-grid" }, ...cards),
+    el("button", { class: "btn tonal mt", onclick: () => saveFilter(), html: icon("add", 18) + " Salvar filtro de inventário" }));
   await filtrosSection(root);
+}
+
+// ---------------------------------------------------------------------------
+// Catálogo
+// ---------------------------------------------------------------------------
+const ICONE_RELATORIO = {
+  status: "lista", departamento: "building", garantia: "shield", conferencia: "contagens", transferencia: "transferir",
+  emprestimo: "loan", consumivel: "produtos", manutencao: "manutencoes", impressora: "print", contrato: "contract",
+};
+const ICONE_DESTAQUE = { parado: "historico", garantia: "shield", tendencia: "graficos", alerta: "info", relogio: "historico",
+  local: "mapPin", dinheiro: "wallet" };
+const COR = { azul: "#1e5bb8", verde: "#0f7a4a", laranja: "#e0a33b", roxo: "#8e4fb8", cinza: "#9aa5a0", vermelho: "#c62828", amarelo: "#cfa81a" };
+const PALETA = ["#0f7a4a", "#1e5bb8", "#e0a33b", "#8e4fb8", "#2a9d8f", "#c62828", "#9aa5a0"];
+const DIAS_SEMANA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
+
+const ESPECIAIS = { visao: "Visão geral (gráficos)", arquivos: "Exportações em lista" };
+let atual = { chave: "ativos_status", params: {}, salvoId: null };
+
+const fmtNumero = (v) => Number(v).toLocaleString("pt-BR");
+function fmtValor(col, v) {
+  if (v === null || v === undefined || v === "") return "—";
+  if (col.tipo === "moeda") return fmtMoney(v);
+  if (col.tipo === "data") return new Date(String(v).slice(0, 10) + "T12:00").toLocaleDateString("pt-BR");
+  if (col.tipo === "numero") return fmtNumero(v);
+  return String(v);
+}
+
+function queryDe(params) {
+  const q = { dominio: state.dominio };
+  for (const [k, v] of Object.entries(params)) {
+    if (Array.isArray(v) ? v.length : v) q[k] = Array.isArray(v) ? v.join(",") : v;
+  }
+  return q;
+}
+
+export async function renderRelatorios(root) {
+  ctx.setTitle("Relatórios");
+  ctx.setFab(null);
+  let cat;
+  try { cat = await api.get("/relatorios/catalogo"); }
+  catch (e) {
+    root.replaceChildren(el("h1", { class: "page-title" }, "Relatórios"), el("div", { class: "card" }, el("p", { class: "text-error" }, e.message)));
+    return;
+  }
+  const todos = cat.grupos.flatMap((g) => g.relatorios);
+  if (!ESPECIAIS[atual.chave] && !todos.some((r) => r.chave === atual.chave)) atual = { chave: todos[0]?.chave || "visao", params: {}, salvoId: null };
+
+  let dados = null;
+  const busca = el("input", { type: "search", placeholder: "Buscar relatório", "aria-label": "Buscar relatório" });
+  const lista = el("nav", { class: "rl-lista", "aria-label": "Relatórios" });
+  const palco = el("div", { class: "rl-palco" });
+  const btnAgendar = el("button", { type: "button", class: "btn outline", html: icon("calendario", 18) + " Agendar envio", onclick: () => agendar() });
+  const btnExportar = el("button", { type: "button", class: "btn filled", html: icon("download", 18) + " Exportar", onclick: (e) => menuExportar(e.currentTarget) });
+
+  root.replaceChildren(
+    el("div", { class: "ativos-topo row between wrap" },
+      el("div", {}, el("h1", { class: "page-title" }, "Relatórios"),
+        el("p", { class: "page-sub" }, "Monte, salve e agende relatórios do inventário")),
+      el("div", { class: "ativos-topo-acoes" }, btnAgendar, btnExportar)),
+    el("div", { class: "rl-layout" },
+      el("aside", { class: "card rl-lado" }, el("label", { class: "ativos-busca rl-busca" }, el("span", { html: icon("search", 18) }), busca), lista),
+      palco));
+  busca.addEventListener("input", desenharLista);
+
+  function item(chave, titulo, icone, { lado = null, params = {}, salvoId = null, excluir = null } = {}) {
+    const ativo = atual.chave === chave && (salvoId ? atual.salvoId === salvoId : !atual.salvoId);
+    return el("div", { class: `rl-item${ativo ? " ativo" : ""}` },
+      el("button", { type: "button", class: "rl-item-btn", "aria-current": ativo ? "page" : null,
+        onclick: () => { atual = { chave, params: structuredClone(params), salvoId }; desenharLista(); abrir(); } },
+      el("span", { html: icon(icone, 19) }), el("span", { class: "rl-item-nome" }, titulo), lado ? el("span", { class: "rl-item-lado" }, lado) : null),
+      excluir ? el("button", { type: "button", class: "rl-item-x", title: "Excluir", "aria-label": `Excluir ${titulo}`, html: icon("close", 15), onclick: excluir }) : null);
+  }
+
+  function desenharLista() {
+    const q = busca.value.trim().toLowerCase();
+    const casa = (t) => !q || t.toLowerCase().includes(q);
+    const blocos = [];
+    cat.grupos.forEach((g, i) => {
+      const itens = g.relatorios.filter((r) => casa(r.titulo)).map((r) => item(r.chave, r.titulo, ICONE_RELATORIO[r.icone] || "relatorios"));
+      if (i === 0 && casa(ESPECIAIS.visao)) itens.push(item("visao", ESPECIAIS.visao, "graficos"));
+      if (itens.length) blocos.push(el("h3", { class: "rl-grupo" }, g.nome), ...itens);
+    });
+    if (casa(ESPECIAIS.arquivos)) blocos.push(el("h3", { class: "rl-grupo" }, "Arquivos"), item("arquivos", ESPECIAIS.arquivos, "download"));
+    const salvos = cat.salvos.filter((s) => casa(s.nome));
+    if (salvos.length) {
+      blocos.push(el("h3", { class: "rl-grupo" }, "Meus relatórios"), ...salvos.map((s) => item(s.relatorio, s.nome, s.agenda ? "calendario" : "star", {
+        lado: s.agenda ? abreviarAgenda(s.agenda.resumo) : "salvo", params: s.params, salvoId: s.id,
+        excluir: async () => {
+          if (!await confirmSheet("Excluir relatório salvo", `Excluir “${s.nome}”${s.agenda ? " e cancelar o envio agendado" : ""}?`)) return;
+          try {
+            await api.del(`/relatorios/filtros/${s.id}`);
+            cat.salvos = cat.salvos.filter((x) => x.id !== s.id);
+            if (atual.salvoId === s.id) atual.salvoId = null;
+            desenharLista();
+            toast("Relatório excluído");
+          } catch (e) { mostrarErro(e); }
+        },
+      })));
+    }
+    lista.replaceChildren(...(blocos.length ? blocos : [el("p", { class: "muted rl-vazio" }, "Nenhum relatório com esse nome.")]));
+  }
+
+  const abreviarAgenda = (r) => (r || "").replace(/^toda (\w{3})\w*/, "toda $1.").replace(/^todo (\w{3})\w*/, "todo $1.").split(",")[0];
+  const salvoAtual = () => cat.salvos.find((s) => s.id === atual.salvoId) || null;
+
+  async function abrir() {
+    const especial = !!ESPECIAIS[atual.chave];
+    btnAgendar.style.display = btnExportar.style.display = especial ? "none" : "";
+    if (atual.chave === "visao") {
+      palco.replaceChildren(el("div", { class: "rl-cab" }, el("div", {}, el("h2", { class: "rl-titulo" }, ESPECIAIS.visao),
+        el("p", { class: "muted rl-meta" }, `${state.dominioLabel} · indicadores e gráficos para leitura rápida`))));
+      const box = el("div", {});
+      palco.append(box);
+      renderGraficos(box).catch((e) => box.replaceChildren(el("p", { class: "text-error" }, e.message)));
+      return;
+    }
+    if (atual.chave === "arquivos") { await renderArquivos(palco); return; }
+    palco.replaceChildren(el("section", { class: "card" }, skeleton(4)));
+    try {
+      dados = await api.get(`/relatorios/ver/${atual.chave}`, queryDe(atual.params));
+    } catch (e) {
+      palco.replaceChildren(el("section", { class: "card" }, el("p", { class: "text-error", style: "margin:0" }, e.message)));
+      return;
+    }
+    desenharRelatorio();
+  }
+
+  // --- Relatório -------------------------------------------------------------
+  function desenharRelatorio() {
+    const d = dados;
+    const salvo = salvoAtual();
+    const cab = el("div", { class: "rl-cab" },
+      el("div", {}, el("h2", { class: "rl-titulo" }, salvo ? salvo.nome : d.titulo),
+        el("p", { class: "muted rl-meta" }, [salvo ? d.titulo : null, "Gerado agora", `${fmtNumero(d.total)} ${d.unidade}`, `fonte: ${d.fonte}`].filter(Boolean).join(" · "))),
+      el("div", { class: "rl-acoes" },
+        el("button", { type: "button", class: "btn outline small", html: icon("star", 16) + (salvo ? " Salvar como" : " Salvar"), onclick: () => salvarComo() }),
+        el("button", { type: "button", class: "btn outline small", html: icon("doc", 16) + " PDF", onclick: () => baixar("pdf") }),
+        el("button", { type: "button", class: "btn outline small", html: icon("arquivo", 16) + " Excel", onclick: () => baixar("xlsx") })));
+
+    const graficos = el("div", { class: "rl-graficos" },
+      el("div", {}, d.composicao ? composicao(d.composicao) : null, d.destaques.length ? destaques(d.destaques) : null),
+      d.ranking ? ranking(d.ranking) : null);
+    const resumo = el("section", { class: "card rl-card" }, cab, chips(), graficos);
+    palco.replaceChildren(resumo, tabela());
+  }
+
+  function chips() {
+    const d = dados;
+    const p = atual.params;
+    const linha = el("div", { class: "rl-chips" });
+    // Planta: a do seletor do topo, que vale para o sistema todo.
+    if (state.acessaTodasPlantas) {
+      const sel = el("select", { "aria-label": "Planta", onchange: () => {
+        state.plantaAtiva = sel.value ? Number(sel.value) : null;
+        const global = document.querySelector(".seletor-planta");
+        if (global) global.value = sel.value;
+        ctx.rerender();
+      } }, el("option", { value: "" }, "Planta: todas"));
+      api.get("/plantas/opcoes").then((ps) => {
+        sel.append(...ps.map((x) => el("option", { value: x.id }, `Planta: ${x.nome || x.sigla}`)));
+        sel.value = state.plantaAtiva ? String(state.plantaAtiva) : "";
+      }).catch(() => {});
+      linha.append(el("label", { class: "rl-chip ativo" }, sel, el("span", { html: icon("chevron", 14) })));
+    } else {
+      linha.append(el("span", { class: "rl-chip ativo" }, `Planta: ${d.planta}`));
+    }
+    const multi = (chave, rotulo, opcoes) => {
+      const ids = p[chave] || [];
+      if (ids.length) {
+        const nomes = opcoes.filter((o) => ids.includes(o.id)).map((o) => o.nome).join(", ");
+        linha.append(el("span", { class: "rl-chip ativo" },
+          el("button", { type: "button", class: "rl-chip-btn", onclick: (e) => escolherVarios(e.currentTarget, rotulo, opcoes, chave) }, `${rotulo}: ${nomes}`),
+          el("button", { type: "button", class: "rl-chip-x", "aria-label": `Tirar filtro de ${rotulo.toLowerCase()}`, html: icon("close", 14),
+            onclick: () => { delete p[chave]; abrir(); } })));
+      } else {
+        linha.append(el("button", { type: "button", class: "rl-chip", html: icon("plus", 15) + " " + rotulo,
+          onclick: (e) => escolherVarios(e.currentTarget, rotulo, opcoes, chave) }));
+      }
+    };
+    if (d.filtros.includes("categoria")) multi("categorias", "Categoria", cat.opcoes.categorias);
+    if (d.filtros.includes("departamento")) multi("departamentos", "Departamento", cat.opcoes.departamentos);
+    if (d.filtros.includes("periodo")) {
+      if (p.inicio || p.fim) {
+        const f = (x) => x ? new Date(x + "T12:00").toLocaleDateString("pt-BR") : "…";
+        linha.append(el("span", { class: "rl-chip ativo" },
+          el("button", { type: "button", class: "rl-chip-btn", onclick: (e) => escolherPeriodo(e.currentTarget) }, `Período: ${f(p.inicio)} – ${f(p.fim)}`),
+          el("button", { type: "button", class: "rl-chip-x", "aria-label": "Tirar o período", html: icon("close", 14),
+            onclick: () => { delete p.inicio; delete p.fim; abrir(); } })));
+      } else {
+        linha.append(el("button", { type: "button", class: "rl-chip", html: icon("plus", 15) + " Período", onclick: (e) => escolherPeriodo(e.currentTarget) }));
+      }
+    }
+    if (d.filtros.includes("dias")) {
+      const padrao = d.chave === "contratos" ? 365 : 90;
+      const sel = el("select", { "aria-label": "Janela", onchange: () => { p.dias = Number(sel.value); abrir(); } },
+        ...[30, 60, 90, 180, 365].map((n) => el("option", { value: n }, `Próximos ${n} dias`)));
+      sel.value = String(p.dias || padrao);
+      linha.append(el("label", { class: "rl-chip ativo" }, sel, el("span", { html: icon("chevron", 14) })));
+    }
+    if (d.agrupamentos.length) {
+      const sel = el("select", { "aria-label": "Agrupar por", onchange: () => { p.agrupar = sel.value; abrir(); } },
+        ...d.agrupamentos.map(([k, r]) => el("option", { value: k }, r)));
+      sel.value = d.agrupar;
+      linha.append(el("label", { class: "rl-agrupar" }, el("span", { class: "muted" }, "Agrupar por"), sel));
+    }
+    return linha;
+  }
+
+  function popover(ancora, conteudo, aplicar) {
+    document.querySelector(".rl-pop")?.remove();
+    const pop = el("div", { class: "rl-pop card", role: "dialog" }, conteudo,
+      el("div", { class: "rl-pop-acoes" },
+        el("button", { type: "button", class: "btn text small", onclick: () => pop.remove() }, "Cancelar"),
+        el("button", { type: "button", class: "btn filled small", onclick: () => { aplicar(); pop.remove(); abrir(); } }, "Aplicar")));
+    const r = ancora.getBoundingClientRect();
+    pop.style.top = `${r.bottom + window.scrollY + 6}px`;
+    pop.style.left = `${Math.min(r.left + window.scrollX, window.innerWidth - 300)}px`;
+    document.body.append(pop);
+    const fora = (e) => { if (!pop.contains(e.target) && e.target !== ancora) { pop.remove(); document.removeEventListener("pointerdown", fora); } };
+    setTimeout(() => document.addEventListener("pointerdown", fora), 0);
+    pop.querySelector("input, select")?.focus();
+  }
+
+  function escolherVarios(ancora, rotulo, opcoes, chave) {
+    const marcados = new Set(atual.params[chave] || []);
+    const caixas = opcoes.map((o) => {
+      const c = el("input", { type: "checkbox", value: o.id });
+      c.checked = marcados.has(o.id);
+      return el("label", { class: "rl-pop-opcao" }, c, o.nome);
+    });
+    popover(ancora, el("div", {}, el("b", {}, rotulo), el("div", { class: "rl-pop-lista" },
+      ...(caixas.length ? caixas : [el("p", { class: "muted" }, "Nada cadastrado.")]))), () => {
+      const ids = caixas.map((c) => c.querySelector("input")).filter((i) => i.checked).map((i) => Number(i.value));
+      if (ids.length) atual.params[chave] = ids; else delete atual.params[chave];
+    });
+  }
+
+  function escolherPeriodo(ancora) {
+    const ini = el("input", { type: "date", value: atual.params.inicio || "" });
+    const fim = el("input", { type: "date", value: atual.params.fim || "" });
+    const atalho = (dias) => el("button", { type: "button", class: "btn outline small", onclick: () => {
+      const hoje = new Date();
+      fim.value = hoje.toISOString().slice(0, 10);
+      ini.value = new Date(hoje - dias * 86400000).toISOString().slice(0, 10);
+    } }, `${dias} dias`);
+    popover(ancora, el("div", {}, el("b", {}, "Período"),
+      el("div", { class: "rl-pop-datas" }, el("label", {}, "De", ini), el("label", {}, "Até", fim)),
+      el("div", { class: "rl-pop-atalhos" }, atalho(30), atalho(90), atalho(365))), () => {
+      if (ini.value) atual.params.inicio = ini.value; else delete atual.params.inicio;
+      if (fim.value) atual.params.fim = fim.value; else delete atual.params.fim;
+    });
+  }
+
+  function composicao(c) {
+    const total = c.itens.reduce((t, i) => t + i.valor, 0) || 1;
+    const cor = (i, n) => COR[i.cor] || PALETA[n % PALETA.length];
+    return el("div", { class: "rl-bloco" },
+      el("h3", { class: "rl-secao" }, c.titulo),
+      el("div", { class: "rl-pilha", role: "img", "aria-label": c.itens.map((i) => `${i.rotulo} ${i.valor}`).join(", ") },
+        ...c.itens.map((i, n) => el("span", { style: `width:${(i.valor / total) * 100}%;background:${cor(i, n)}`, title: `${i.rotulo}: ${i.valor}` }))),
+      el("div", { class: "rl-legenda" }, ...c.itens.map((i, n) => el("span", {},
+        el("i", { style: `background:${cor(i, n)}` }), `${i.rotulo} ${fmtNumero(i.valor)}`))));
+  }
+
+  function destaques(lista) {
+    return el("div", { class: "rl-bloco" }, el("h3", { class: "rl-secao" }, "Destaques"),
+      ...lista.map((d) => el("div", { class: "rl-destaque" },
+        el("span", { class: `rl-destaque-icone ${d.tom}`, html: icon(ICONE_DESTAQUE[d.icone] || "info", 20) }),
+        el("div", {}, el("b", {}, d.titulo), el("span", { class: "muted" }, d.texto)))));
+  }
+
+  function ranking(r) {
+    const max = Math.max(...r.itens.map((i) => i.valor), 1);
+    return el("div", { class: "rl-bloco" }, el("h3", { class: "rl-secao" }, r.titulo),
+      ...(r.itens.length ? r.itens.map((i) => el("div", { class: "rl-rank" },
+        el("span", { class: "rl-rank-nome", title: i.rotulo }, i.rotulo),
+        el("span", { class: "rl-rank-barra" }, el("span", { style: `width:${(i.valor / max) * 100}%` })),
+        el("b", {}, r.moeda ? fmtMoneyCurto(i.valor) : fmtNumero(i.valor))))
+        : [el("p", { class: "muted" }, "Sem dados no período.")]));
+  }
+
+  function tabela() {
+    const t = dados.tabela;
+    const salvo = salvoAtual();
+    if (!t.linhas.length) {
+      return el("section", { class: "card rl-tabela-card" }, emptyState("relatorios", "Nada para mostrar", "Nenhum registro com estes filtros."));
+    }
+    const LIMITE = 200;
+    const rodape = el("div", { class: "rl-rodape" },
+      el("span", {}, t.linhas.length > LIMITE ? `${LIMITE} de ${t.linhas.length} linhas · exporte para ver tudo` : t.rodape),
+      salvo?.agenda ? el("span", { class: "rl-agenda-nota", html: icon("calendario", 15) + " " +
+        `Este relatório vai para ${salvo.agenda.destinatarios.map((u) => u.email).join(", ")} ${salvo.agenda.resumo}`.replace(/[<>&]/g, "") }) : null);
+    return el("section", { class: "card rl-tabela-card" },
+      el("div", { class: "table-wrap" }, el("table", { class: "data ativos-tabela rl-tabela" },
+        el("thead", {}, el("tr", {}, ...t.colunas.map((c) => el("th", { class: c.tipo === "texto" || c.tipo === "data" ? "" : "num" }, c.rotulo)))),
+        el("tbody", {}, ...t.linhas.slice(0, LIMITE).map((linha) => el("tr", {}, ...t.colunas.map((c) =>
+          el("td", { class: [c.forte ? "forte" : "", c.tipo === "texto" || c.tipo === "data" ? "" : "num"].join(" ").trim() || null }, fmtValor(c, linha[c.chave])))))))),
+      rodape);
+  }
+
+  // --- Ações ---------------------------------------------------------------
+  async function baixar(formato) {
+    const q = new URLSearchParams({ ...queryDe(atual.params), formato });
+    const nome = `${(salvoAtual()?.nome || dados.titulo).toLowerCase().replace(/[^\p{L}\d]+/gu, "_")}.${formato}`;
+    await download(`/relatorios/ver/${atual.chave}/arquivo?${q}`, nome);
+  }
+
+  function menuExportar(ancora) {
+    if (!dados) return;
+    document.querySelector(".rl-menu")?.remove();
+    const menu = el("div", { class: "rl-menu card", role: "menu" },
+      ...[["pdf", "PDF", "doc"], ["xlsx", "Excel (.xlsx)", "arquivo"], ["csv", "CSV", "download"]].map(([f, r, ic]) =>
+        el("button", { type: "button", role: "menuitem", html: icon(ic, 17) + " " + r, onclick: () => { menu.remove(); baixar(f); } })));
+    const r = ancora.getBoundingClientRect();
+    menu.style.top = `${r.bottom + window.scrollY + 6}px`;
+    menu.style.left = `${r.right + window.scrollX - 200}px`;
+    document.body.append(menu);
+    setTimeout(() => document.addEventListener("pointerdown", (e) => { if (!menu.contains(e.target)) menu.remove(); }, { once: true }), 0);
+  }
+
+  async function salvarComo(depois) {
+    const nome = el("input", { type: "text", maxlength: "120", value: salvoAtual()?.nome || dados.titulo });
+    dialog({
+      title: "Salvar relatório",
+      body: el("div", {}, el("p", { class: "muted", style: "margin-top:0" }, "Guarda este relatório com os filtros de agora em Meus relatórios."),
+        el("div", { class: "field" }, el("label", {}, "Nome"), nome)),
+      actions: [
+        { label: "Cancelar", variant: "text" },
+        { label: "Salvar", variant: "filled", onClick: async (close) => {
+          if (!nome.value.trim()) { toast("Dê um nome ao relatório"); return; }
+          try {
+            const s = await api.post("/relatorios/salvos", { nome: nome.value.trim(), relatorio: atual.chave, params: queryParams() });
+            cat.salvos.push(s);
+            atual.salvoId = s.id;
+            close();
+            toast("Relatório salvo em Meus relatórios");
+            desenharLista();
+            desenharRelatorio();
+            depois?.(s);
+          } catch (e) { mostrarErro(e, "salvar o relatório"); }
+        } },
+      ],
+    });
+  }
+
+  const queryParams = () => queryDe(atual.params);
+
+  async function agendar() {
+    if (!dados) return;
+    const salvo = salvoAtual();
+    if (!salvo) { salvarComo((s) => agendar(s)); return; }
+    const ag = salvo.agenda;
+    const dias = DIAS_SEMANA.map((rotulo, i) => {
+      const c = el("input", { type: "checkbox", value: i });
+      c.checked = ag ? ag.dias.includes(i) : i === 0;
+      return el("label", { class: "rl-dia" }, c, rotulo);
+    });
+    const hora = el("input", { type: "time", value: ag?.hora || "08:00", required: "" });
+    let escolhidos = new Set(ag ? ag.destinatarios.map((u) => u.id) : [state.user.id]);
+    let destinos = el("p", { style: "margin:0" }, `Para você (${state.user.email || "sem e-mail"})`);
+    if (cat.pode_agendar_outros) {
+      destinos = el("div", { class: "rl-pop-lista" }, el("p", { class: "muted" }, "Carregando usuários…"));
+      api.get("/usuarios").then((us) => {
+        destinos.replaceChildren(...us.filter((u) => u.ativo !== false && u.email).map((u) => {
+          const c = el("input", { type: "checkbox", value: u.id });
+          c.checked = escolhidos.has(u.id);
+          c.addEventListener("change", () => { if (c.checked) escolhidos.add(u.id); else escolhidos.delete(u.id); });
+          return el("label", { class: "rl-pop-opcao" }, c, `${u.nome} · ${u.email}`);
+        }));
+      }).catch((e) => destinos.replaceChildren(el("p", { class: "text-error" }, e.message)));
+    }
+    const acoes = [{ label: "Cancelar", variant: "text" }];
+    if (ag) acoes.push({ label: "Parar envio", variant: "text", onClick: async (close) => {
+      try { Object.assign(salvo, await api.put(`/relatorios/salvos/${salvo.id}/agenda`)); close(); toast("Envio cancelado"); desenharLista(); desenharRelatorio(); }
+      catch (e) { mostrarErro(e); }
+    } });
+    acoes.push({ label: "Agendar", variant: "filled", onClick: async (close) => {
+      const marcados = dias.map((d) => d.querySelector("input")).filter((c) => c.checked).map((c) => Number(c.value));
+      if (!marcados.length) { toast("Escolha ao menos um dia"); return; }
+      if (!escolhidos.size) { toast("Escolha quem recebe"); return; }
+      try {
+        Object.assign(salvo, await api.put(`/relatorios/salvos/${salvo.id}/agenda`, { dias: marcados, hora: hora.value, destinatarios: [...escolhidos] }));
+        close();
+        toast(`Agendado: ${salvo.agenda.resumo}`);
+        desenharLista();
+        desenharRelatorio();
+      } catch (e) { mostrarErro(e, "agendar o envio"); }
+    } });
+    dialog({
+      title: `Agendar envio · ${salvo.nome}`,
+      body: el("div", {},
+        el("p", { class: "muted", style: "margin-top:0" }, "O relatório é gerado na hora do envio, com os filtros salvos, e vai por e-mail."),
+        el("div", { class: "field" }, el("label", {}, "Dias"), el("div", { class: "rl-dias" }, ...dias)),
+        el("div", { class: "field" }, el("label", {}, "Horário"), hora),
+        el("div", { class: "field" }, el("label", {}, "Quem recebe"), destinos),
+        ag?.ultimo_erro ? el("p", { class: "text-error" }, `Último envio falhou: ${ag.ultimo_erro}`) : null),
+      actions: acoes,
+    });
+  }
+
+  desenharLista();
+  await abrir();
 }

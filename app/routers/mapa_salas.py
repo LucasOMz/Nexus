@@ -1,0 +1,296 @@
+"""Mapa 3D por salas: cada andar da planta, sala por sala.
+
+O mapa detalhado (paredes e posição de cada equipamento, em ``mapa.py``) pede
+que alguém desenhe a planta. Este não: parte das **salas cadastradas** e do
+que já se sabe delas — quantos ativos, quem usa, como estão as impressoras e o
+que a última conferência achou fora do lugar. Sem desenho, o mapa encaixa as
+salas sozinho; a TI pode depois arrastá-las para a posição real.
+"""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
+from sqlalchemy.orm import Session, selectinload
+
+from app.core.permissoes import permissoes_efetivas
+from app.core.planta import planta_ativa_obrigatoria
+from app.database import get_db
+from app.models.contagem import Contagem, ContagemItem, StatusContagem
+from app.models.core import Ativo, Localizacao, Usuario
+from app.models.enums import Dominio, PapelUsuario, StatusAtivo
+from app.models.impressora import EstadoMonitorImpressora
+from app.routers.mapa import (
+    _ativos_autorizados,
+    _exigir_edicao,
+    _pode_editar,
+    _usuario_mapa,
+    _verificar_planta,
+)
+from app.services import monitor_impressoras as monitor
+from app.services.audit_service import audit
+
+router = APIRouter(prefix="/mapas", tags=["mapa 3d"])
+
+# Equipamento de rede: aparece como "ponto de rede" no mapa.
+_REDE = ("switch", "roteador", "router", "access point", "firewall", "rack", "rede", "wi-fi", "wifi", "modem")
+_FORA = (StatusAtivo.DESCARTADO,)
+
+
+def _exigir_consulta_completa(user: Usuario) -> None:
+    # A consulta por departamento (perfil leitor) vê só os próprios ativos: o
+    # mapa por salas mostraria a planta inteira.
+    if user.papel == PapelUsuario.LEITOR:
+        raise HTTPException(403, "O mapa por salas é da equipe de TI. Use a planta detalhada.")
+
+
+def _valor(v):
+    return getattr(v, "value", v)
+
+
+def _e_rede(ativo: Ativo) -> bool:
+    texto = " ".join(filter(None, [ativo.categoria.nome if ativo.categoria else "", ativo.modelo or ""])).lower()
+    return any(p in texto for p in _REDE)
+
+
+def _quem(ativo: Ativo) -> str | None:
+    return ativo.emprestado_para_nome or ativo.ultimo_usuario
+
+
+def _situacao_impressora(estado: EstadoMonitorImpressora | None, politica) -> dict:
+    """O que o monitor já sabe da impressora, sem consultar a rede."""
+    leitura = monitor.leitura(estado, estado.endereco if estado else None, politica)
+    comunicacao = leitura["comunicacao"]
+    alerta = leitura["alertas"][0] if leitura["alertas"] else None
+    if comunicacao in ("sem_resposta", "falha_na_consulta"):
+        situacao = "sem_resposta"
+    elif alerta and alerta["categoria"] in ("toner", "tinta"):
+        situacao = "toner"
+    else:
+        situacao = "ok"
+    menor = min((s for s in leitura["suprimentos"] if s.get("percentual") is not None and s.get("categoria") in ("toner", "tinta")),
+                key=lambda s: s["percentual"], default=None)
+    return {
+        "comunicacao": comunicacao,
+        "situacao": situacao,
+        "desde": leitura["ultimo_sucesso_em"] if situacao == "sem_resposta" else None,
+        "verificado_em": leitura["verificado_em"],
+        "suprimento": {"descricao": menor.get("descricao"), "percentual": menor["percentual"]} if menor else None,
+        "alerta": alerta["mensagem"] if alerta else None,
+    }
+
+
+def _ultima_conferencia(db: Session, sala_ids: list[int]) -> dict[int, Contagem]:
+    if not sala_ids:
+        return {}
+    contagens = (
+        db.query(Contagem)
+        .filter(Contagem.localizacao_id.in_(sala_ids), Contagem.deleted_at.is_(None),
+                Contagem.status != StatusContagem.CANCELADA)
+        .order_by(Contagem.aberta_em.desc(), Contagem.id.desc())
+        .all()
+    )
+    ultima: dict[int, Contagem] = {}
+    for c in contagens:
+        ultima.setdefault(c.localizacao_id, c)
+    return ultima
+
+
+def _fora_do_lugar(db: Session, contagem: Contagem, planta_id: int) -> list[Ativo]:
+    """Lidos na sala pela conferência e ainda cadastrados em outro lugar da mesma planta."""
+    ids = {i.ativo_id for i in db.query(ContagemItem.ativo_id)
+           .filter(ContagemItem.contagem_id == contagem.id, ContagemItem.ativo_id.isnot(None),
+                   ContagemItem.deleted_at.is_(None))}
+    if not ids:
+        return []
+    return (
+        db.query(Ativo)
+        .filter(Ativo.id.in_(ids), Ativo.deleted_at.is_(None), Ativo.planta_id == planta_id,
+                (Ativo.localizacao_id != contagem.localizacao_id) | Ativo.localizacao_id.is_(None))
+        .all()
+    )
+
+
+@router.get("/{planta_id}/salas")
+def salas(
+    planta_id: int,
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(_usuario_mapa),
+    planta: int | None = Depends(planta_ativa_obrigatoria),
+) -> dict:
+    """As salas da planta com os ativos, as impressoras e as divergências de cada uma."""
+    _verificar_planta(db, planta_id, planta)
+    _exigir_consulta_completa(user)
+
+    ativos = (
+        _ativos_autorizados(db, user, planta_id)
+        .filter(Ativo.status.notin_(_FORA))
+        .options(selectinload(Ativo.categoria), selectinload(Ativo.emprestado_para))
+        .all()
+    )
+    locais = _salas_da_planta(db, planta_id, {a.localizacao_id for a in ativos if a.localizacao_id})
+    por_sala: dict[int | None, list[Ativo]] = defaultdict(list)
+    for a in ativos:
+        por_sala[a.localizacao_id].append(a)
+
+    impressoras = [a for a in ativos if a.dominio == Dominio.IMPRESSORA]
+    estados = {e.ativo_id: e for e in db.query(EstadoMonitorImpressora)
+               .filter(EstadoMonitorImpressora.ativo_id.in_([a.id for a in impressoras]))} if impressoras else {}
+    geral, por_planta = monitor.politicas(db)
+    politica = por_planta.get(planta_id, geral)
+    conferencias = _ultima_conferencia(db, [s.id for s in locais])
+
+    saida = []
+    alertas = []
+    for sala in locais:
+        itens = por_sala.get(sala.id, [])
+        pontos = []
+        grupos: dict[tuple[int | None, str], list[Ativo]] = defaultdict(list)
+        for a in itens:
+            if a.dominio == Dominio.IMPRESSORA:
+                s = _situacao_impressora(estados.get(a.id), politica)
+                pontos.append({"tipo": "impressora", "ativo_id": a.id, "patrimonio": a.patrimonio,
+                               "marca": a.marca, "modelo": a.modelo, **s})
+                if s["situacao"] != "ok":
+                    alertas.append({"ativo_id": a.id, "patrimonio": a.patrimonio, "sala_id": sala.id,
+                                    "sala": sala.nome, "andar": sala.andar, "tipo": s["situacao"],
+                                    "desde": s["desde"], "texto": s["alerta"]})
+            elif _e_rede(a):
+                pontos.append({"tipo": "rede", "ativo_id": a.id, "patrimonio": a.patrimonio,
+                               "marca": a.marca, "modelo": a.modelo, "situacao": "rede"})
+            else:
+                nome = a.categoria.nome if a.categoria else "Outros equipamentos"
+                grupos[(a.categoria_id, nome)].append(a)
+
+        conferencia = conferencias.get(sala.id)
+        fora = _fora_do_lugar(db, conferencia, planta_id) if conferencia else []
+        sit_impressoras = [p["situacao"] for p in pontos if p["tipo"] == "impressora"]
+        saida.append({
+            "id": sala.id,
+            "nome": sala.nome,
+            "andar": sala.andar,
+            "x": sala.mapa_x, "y": sala.mapa_y, "largura": sala.mapa_largura, "altura": sala.mapa_altura,
+            "ativos": len(itens),
+            "impressoras": len(sit_impressoras),
+            "pessoas": len({q for q in map(_quem, itens) if q}),
+            "alerta": "sem_resposta" if "sem_resposta" in sit_impressoras else ("toner" if "toner" in sit_impressoras else None),
+            "pontos": pontos,
+            "grupos": sorted((
+                {"categoria_id": cid, "nome": nome, "quantidade": len(lista),
+                 "modelos": [m for m, _ in Counter(
+                     " ".join(filter(None, [a.marca, a.modelo])) for a in lista if a.modelo or a.marca).most_common(3)]}
+                for (cid, nome), lista in grupos.items()), key=lambda g: (-g["quantidade"], g["nome"])),
+            "conferencia": {
+                "id": conferencia.id, "status": _valor(conferencia.status),
+                "em": conferencia.finalizada_em or conferencia.aberta_em,
+                "fora_do_lugar": [{"id": a.id, "patrimonio": a.patrimonio} for a in fora],
+            } if conferencia else None,
+        })
+
+    andares = sorted({s.andar for s in locais if s.andar}, key=_ordem_andar)
+    return {
+        "andares": andares,
+        "salas": saida,
+        "sem_sala": len(por_sala.get(None, [])),
+        "alertas": alertas,
+        "editar": _pode_editar(user),
+    }
+
+
+def _salas_da_planta(db: Session, planta_id: int, em_uso: set[int]) -> list[Localizacao]:
+    """As salas da planta, mais as compartilhadas (legado, sem planta) que têm ativos dela."""
+    return (
+        db.query(Localizacao)
+        .filter(Localizacao.deleted_at.is_(None),
+                (Localizacao.planta_id == planta_id)
+                | (Localizacao.planta_id.is_(None) & Localizacao.id.in_(em_uso or {0})))
+        .order_by(Localizacao.nome)
+        .all()
+    )
+
+
+def _ordem_andar(nome: str) -> tuple[int, str]:
+    """Subsolo, térreo, 1º, 2º... e depois o que não tiver número."""
+    texto = nome.lower()
+    if "subsolo" in texto:
+        return (-1, texto)
+    if "térreo" in texto or "terreo" in texto:
+        return (0, texto)
+    numero = "".join(c for c in texto if c.isdigit())
+    return (int(numero) if numero else 999, texto)
+
+
+class SalaLayout(BaseModel):
+    id: int
+    andar: str | None = Field(default=None, max_length=40)
+    x: float | None = Field(default=None, ge=-1000, le=1000)
+    y: float | None = Field(default=None, ge=-1000, le=1000)
+    largura: float | None = Field(default=None, gt=0, le=1000)
+    altura: float | None = Field(default=None, gt=0, le=1000)
+
+
+class LayoutEntrada(BaseModel):
+    salas: list[SalaLayout] = Field(max_length=2000)
+
+
+@router.put("/{planta_id}/salas")
+def salvar_salas(
+    planta_id: int,
+    dados: LayoutEntrada,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(_exigir_edicao),
+    planta: int | None = Depends(planta_ativa_obrigatoria),
+) -> dict:
+    """Grava o andar e o retângulo de cada sala, numa transação."""
+    _verificar_planta(db, planta_id, planta, bloquear=True)
+    ids = [s.id for s in dados.salas]
+    locais = {s.id: s for s in db.query(Localizacao)
+              .filter(Localizacao.id.in_(ids), Localizacao.deleted_at.is_(None),
+                      (Localizacao.planta_id == planta_id) | Localizacao.planta_id.is_(None))}
+    if len(locais) != len(set(ids)):
+        raise HTTPException(404, "Uma das salas não pertence a esta planta.")
+    for s in dados.salas:
+        sala = locais[s.id]
+        sala.andar = (s.andar or "").strip() or None
+        geometria = (s.x, s.y, s.largura, s.altura)
+        if any(v is None for v in geometria):
+            geometria = (None, None, None, None)
+        sala.mapa_x, sala.mapa_y, sala.mapa_largura, sala.mapa_altura = geometria
+    audit(db, user, "mapa_salas", "planta", planta_id,
+          ip=request.client.host if request.client else None, diff={"salas": len(ids)})
+    db.commit()
+    return {"ok": True, "salas": len(ids)}
+
+
+@router.post("/{planta_id}/salas/{sala_id}/corrigir")
+def corrigir_sala(
+    planta_id: int,
+    sala_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(_exigir_edicao),
+    planta: int | None = Depends(planta_ativa_obrigatoria),
+) -> dict:
+    """Passa para esta sala o que a última conferência leu aqui e consta em outro lugar."""
+    _verificar_planta(db, planta_id, planta)
+    sala = db.get(Localizacao, sala_id)
+    if sala is None or sala.deleted_at is not None or sala.planta_id not in (None, planta_id):
+        raise HTTPException(404, "Sala não encontrada.")
+    conferencia = _ultima_conferencia(db, [sala.id]).get(sala.id)
+    if conferencia is None:
+        raise HTTPException(400, "Esta sala ainda não foi conferida.")
+    # Só move ativos desta planta: os de outra unidade pedem transferência.
+    fora = [a for a in _fora_do_lugar(db, conferencia, planta_id)
+            if a.dominio.value in _dominios(user)]
+    for a in fora:
+        audit(db, user, "corrigir_local", "ativo", a.id, ip=request.client.host if request.client else None,
+              diff={"localizacao_id": [a.localizacao_id, sala.id], "contagem_id": conferencia.id})
+        a.localizacao_id = sala.id
+    db.commit()
+    return {"corrigidos": len(fora), "sala": sala.nome}
+
+
+def _dominios(user: Usuario) -> set[str]:
+    return set(permissoes_efetivas(user)["inventarios"])

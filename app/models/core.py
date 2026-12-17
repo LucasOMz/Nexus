@@ -112,6 +112,14 @@ class Localizacao(BaseModel, Base):
     nome: Mapped[str] = mapped_column(String(120), nullable=False)
     descricao: Mapped[str | None] = mapped_column(Text)
 
+    # Mapa por salas: o andar e o retângulo da sala na planta do andar, em
+    # metros. Sem retângulo, o mapa encaixa a sala sozinho.
+    andar: Mapped[str | None] = mapped_column(String(40))
+    mapa_x: Mapped[float | None] = mapped_column(Float)
+    mapa_y: Mapped[float | None] = mapped_column(Float)
+    mapa_largura: Mapped[float | None] = mapped_column(Float)
+    mapa_altura: Mapped[float | None] = mapped_column(Float)
+
 
 class Fornecedor(BaseModel, Base):
     __tablename__ = "fornecedores"

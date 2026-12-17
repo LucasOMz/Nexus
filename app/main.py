@@ -60,6 +60,7 @@ from app.routers import (
     manutencao_admin,
     manutencoes,
     mapa,
+    mapa_salas,
     mfa,
     monitor_impressoras,
     movimentacoes,
@@ -70,6 +71,7 @@ from app.routers import (
     produtos,
     qrcode,
     relatorios,
+    relatorios_catalogo,
     reportes,
     scanner,
     software,
@@ -320,6 +322,7 @@ app.include_router(print_router.router, prefix=API)
 app.include_router(scanner.router, prefix=API)
 app.include_router(contagens.router, prefix=API)
 app.include_router(relatorios.router, prefix=API, dependencies=[Depends(require_module("relatorios"))])
+app.include_router(relatorios_catalogo.router, prefix=API)
 app.include_router(graficos.router, prefix=API)
 app.include_router(admin.router, prefix=API)
 app.include_router(emprestimos.router, prefix=API, dependencies=[Depends(require_module("emprestimos"))])
@@ -340,6 +343,7 @@ app.include_router(agente.router, prefix=API)
 app.include_router(acoes_agente.router, prefix=API)
 app.include_router(kanban.router, prefix=API)
 app.include_router(mapa.router, prefix=API)
+app.include_router(mapa_salas.router, prefix=API)
 app.include_router(reportes.router, prefix=API)
 app.include_router(banco.router, prefix=API)
 app.include_router(busca.router, prefix=API)

@@ -97,6 +97,13 @@ def _laco() -> None:
             db.rollback()
             log.exception("Assistente: falha na limpeza do histórico")
         try:
+            from app.services import relatorios_agendados
+            if enviados := relatorios_agendados.despachar(db):
+                log.info("Relatórios: %s envio(s) agendado(s)", enviados)
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            log.exception("Relatórios: falha no ciclo de envio")
+        try:
             resultado = notificacoes_email.despachar(db)
             if resultado.enviados or resultado.falhas:
                 log.info(
