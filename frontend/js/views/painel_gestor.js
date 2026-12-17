@@ -21,6 +21,22 @@ const motivosColeta = {
   sem_agente: "Sem agente vinculado",
 };
 const sessoes = new Map();
+const PERIODOS = [[7, "Últimos 7 dias"], [30, "Últimos 30 dias"], [90, "Últimos 90 dias"]];
+const CHAVE_PERIODO = "nexus.painel-gestor.periodo";
+
+function periodoSalvo() {
+  try { const v = Number(localStorage.getItem(CHAVE_PERIODO)); return [7, 30, 90].includes(v) ? v : 30; }
+  catch { return 30; }
+}
+
+/** "R$ 1,84 mi", "R$ 18,4 mil", "R$ 9.820": curto para caber no cartão. */
+function reaisCurto(v) {
+  const n = Number(v) || 0;
+  const fmt = (x, casas) => x.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+  if (Math.abs(n) >= 1e6) return `R$ ${fmt(n / 1e6, 2)} mi`;
+  if (Math.abs(n) >= 1e4) return `R$ ${fmt(n / 1e3, n >= 1e5 ? 0 : 1)} mil`;
+  return fmtMoney(n).replace(/,00$/, "");
+}
 
 function filtrosVazios() {
   return { departamento_id: null, categoria_id: null, dominio: null };
@@ -80,8 +96,22 @@ export async function renderPainelGestor(root) {
     return;
   }
   const bloco = el("div");
-  const feedback = el("p", { class: "muted", role: "status" });
-  const titulo = el("h1", { class: "page-title", tabindex: "-1" }, "Painel diário do gestor");
+  const feedback = el("p", { class: "muted gestor-status", role: "status" });
+  const titulo = el("h1", { class: "page-title", tabindex: "-1" }, "Painel do gestor");
+  const inventario = filtros.dominio === "impressora" || (!filtros.dominio && state.dominio === "impressora")
+    ? "de impressoras" : "de TI";
+  const subtitulo = el("p", { class: "page-sub" }, `Saúde do inventário ${inventario} · o que precisa da sua decisão esta semana`);
+  let periodo = periodoSalvo();
+  const seletorPeriodo = el("label", { class: "btn outline gw-periodo" }, el("span", { html: icon("calendario", 18) }),
+    el("select", { "aria-label": "Período", onchange: (e) => {
+      periodo = Number(e.target.value);
+      try { localStorage.setItem(CHAVE_PERIODO, String(periodo)); } catch { /* sem armazenamento */ }
+      void atualizarResumo();
+    } }, ...PERIODOS.map(([v, r]) => el("option", { value: v, selected: v === periodo || null }, r))));
+  const enviar = el("button", { type: "button", class: "btn filled", html: icon("email", 18) + " Enviar resumo por e-mail",
+    onclick: enviarResumo });
+  const acoesTopo = el("div", { class: "gw-topo-acoes" }, seletorPeriodo, enviar);
+  const topo = el("div", { class: "gw-topo" }, el("div", {}, titulo, subtitulo), acoesTopo);
   const filtrosVisuais = el("div", { class: "gestor-filtros" });
   const expor = el("div", { class: "gestor-conteudo" });
   const selecionarVisao = el("select", { id: "gestor-visao", onchange: trocarVisao });
@@ -89,7 +119,11 @@ export async function renderPainelGestor(root) {
   const salvar = el("button", { type: "button", class: "btn outline", onclick: salvarVisao }, "Salvar visão");
   const acoes = el("div", { class: "row gestor-acoes" },
     el("div", { class: "field" }, el("label", { for: "gestor-visao" }, "Visões salvas"), selecionarVisao), salvar, apagar);
-  bloco.append(titulo, filtrosVisuais, acoes, feedback, expor);
+  // Filtros e visões continuam aqui, recolhidos: o painel abre direto nos números.
+  const recorte = el("details", { class: "gw-recorte" },
+    el("summary", {}, el("span", { html: icon("filter", 16) }), "Filtros e visões salvas", el("span", { class: "gw-recorte-qtd" })),
+    filtrosVisuais, acoes);
+  bloco.append(topo, recorte, expor, feedback);
   root.replaceChildren(bloco);
   montarFiltros();
   montarVisoes();
@@ -135,6 +169,19 @@ export async function renderPainelGestor(root) {
       campo("inventario", "Inventário", [{ id: "", nome: "Todos" }, ...dominios],
         filtros.dominio, valor => atualizarFiltro("dominio", valor || null)));
     sessao.filtros = { ...filtros };
+    const aplicados = [filtros.departamento_id, filtros.categoria_id, filtros.dominio].filter(v => v != null).length;
+    recorte.querySelector(".gw-recorte-qtd").textContent = aplicados ? String(aplicados) : "";
+    if (aplicados) recorte.open = true;
+  }
+
+  async function enviarResumo() {
+    enviar.disabled = true;
+    try {
+      const r = await api.post(ROTA + "/resumo-email" + "?" + new URLSearchParams(
+        Object.entries(filtros).filter(([, v]) => v != null && v !== "")), { dias: periodo });
+      toast(`Resumo enviado para ${r.enviado_para}`);
+    } catch (erro) { mostrarErro(erro, "enviar o resumo"); }
+    finally { enviar.disabled = false; }
   }
 
   function montarVisoes() {
@@ -212,60 +259,120 @@ export async function renderPainelGestor(root) {
 
   async function atualizarResumo() {
     const pedido = ++consultaAtual;
-    feedback.textContent = "Carregando indicadores…";
+    feedback.textContent = "";
     expor.replaceChildren(skeleton(3));
     try {
-      const recebido = await api.get(ROTA, filtros);
+      const recebido = await api.get(ROTA + "/visao", { ...filtros, dias: periodo });
       if (!root.isConnected || consultaAtual !== pedido) return;
       resumo = recebido;
       mostrarResumo();
     } catch (erro) {
-      if (consultaAtual === pedido) feedback.textContent = erro.message;
+      if (consultaAtual === pedido) {
+        feedback.textContent = erro.message;
+        expor.replaceChildren();
+      }
     }
   }
 
-  function cartao(secao, dados) {
-    const [rotulo, icone] = titulos[secao];
-    const coleta = secao === "coleta";
-    return el("button", { class: "card inicio-indicador gestor-indicador", type: "button",
-      onclick: () => listar(secao) },
-    el("span", { class: "inicio-indicador-rotulo" }, el("span", { html: icon(icone, 21) }), rotulo),
-    el("strong", {}, coleta ? numero.format(dados.recentes) + " de " + numero.format(dados.total)
-      : numero.format(dados.total)),
-    coleta && dados.total ? el("progress", { value: dados.recentes, max: dados.total,
-      "aria-label": "Computadores com coleta recente" }) : null,
-    el("span", { class: "muted" }, coleta ? "Últimos " + resumo.dias_coleta + " dias · " + dados.pendentes + " pendências"
-      : "Ver lista"));
+  function irPara(item) {
+    if (item.secao) return listar(item.secao);
+    if (item.filtro?.garantia) sessionStorage.setItem("filtro_garantia", item.filtro.garantia);
+    if (item.destino) ctx.navigate(item.destino);
+  }
+
+  function kpi({ rotulo, valor, detalhe, tom = "", onclick }) {
+    return el(onclick ? "button" : "div", { class: `card gw-kpi ${tom}`, type: onclick ? "button" : null, onclick },
+      el("span", { class: "gw-kpi-rotulo" }, rotulo),
+      el("strong", { class: "gw-kpi-valor" }, valor),
+      detalhe ? el("span", { class: "gw-kpi-detalhe" }, ...[].concat(detalhe)) : null);
+  }
+
+  function indicadores(k) {
+    const cartoes = [];
+    if (k.valor) {
+      const locado = k.valor.locado_mensal ? ` · locado ${reaisCurto(k.valor.locado_mensal)}/mês` : "";
+      cartoes.push(kpi({ rotulo: "Valor do parque", valor: reaisCurto(k.valor.valor_aquisicao),
+        detalhe: `valor atual ${reaisCurto(k.valor.valor_atual)}${locado}`,
+        onclick: state.podeModulo("financeiro") ? () => ctx.navigate("financeiro") : null }));
+    }
+    if (k.coleta && k.coleta.total) {
+      const sem = k.coleta.atrasada + k.coleta.nunca + k.coleta.sem_agente;
+      cartoes.push(kpi({ rotulo: "Cobertura da coleta", valor: `${k.coleta.pct}%`, tom: k.coleta.pct < 90 ? "aviso" : "",
+        detalhe: sem ? [el("b", {}, `${sem} ${sem === 1 ? "máquina" : "máquinas"}`), ` sem reportar há ${k.coleta.dias} dias`]
+          : "todas reportaram na última semana",
+        onclick: () => listar("coleta") }));
+    }
+    if (k.manutencao) {
+      const d = k.manutencao.delta_pct;
+      cartoes.push(kpi({ rotulo: "Custo de manutenção", valor: reaisCurto(k.manutencao.valor),
+        detalhe: d == null ? `nos últimos ${resumo.periodo} dias`
+          : [el("b", { class: d <= 0 ? "gw-bom" : "gw-ruim" }, `${d > 0 ? "+" : d < 0 ? "−" : ""}${Math.abs(d)}%`), " vs. período anterior"],
+        onclick: state.podeModulo("manutencoes") ? () => ctx.navigate("manutencoes") : null }));
+    }
+    if (k.termos) {
+      cartoes.push(kpi({ rotulo: "Termos pendentes", valor: numero.format(k.termos.total), tom: k.termos.parados ? "erro" : "",
+        detalhe: k.termos.parados ? el("b", { class: "gw-ruim" }, `${k.termos.parados} há mais de ${k.termos.dias} dias`)
+          : k.termos.total ? "aguardando assinatura" : "nenhum aguardando",
+        onclick: () => listar("termos") }));
+    }
+    return cartoes.length ? el("div", { class: "gw-kpis" }, ...cartoes) : null;
+  }
+
+  function linhaItem(item, comBotao) {
+    return el("div", { class: "gw-item" },
+      el("span", { class: `gw-item-ic ${item.tom || ""}`, html: icon(item.icone || "alerta", 19) }),
+      el("button", { type: "button", class: "gw-item-texto", onclick: () => irPara(item) },
+        el("b", {}, item.titulo), el("small", {}, item.detalhe)),
+      comBotao && item.acao ? el("button", { type: "button", class: `btn ${item.primaria ? "filled" : "outline"} gw-btn`,
+        onclick: () => irPara(item) }, item.acao) : null);
+  }
+
+  function painelLista(tituloPainel, itens, vazio, comBotao) {
+    return el("section", { class: "card gw-painel" },
+      el("h2", { class: "section-title" }, tituloPainel),
+      itens.length ? el("div", { class: "gw-lista" }, ...itens.map(i => linhaItem(i, comBotao)))
+        : el("p", { class: "gw-vazio" }, el("span", { html: icon("check", 18) }), vazio));
+  }
+
+  function painelCobertura(c) {
+    const raio = 42, volta = 2 * Math.PI * raio;
+    const pct = c.pct ?? 0;
+    const svg = `<svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="${raio}" class="gw-anel-fundo"/>`
+      + `<circle cx="50" cy="50" r="${raio}" class="gw-anel" stroke-dasharray="${(pct / 100) * volta} ${volta}" transform="rotate(-90 50 50)"/></svg>`;
+    const legenda = [["recente", "Coletando", c.recentes, "ok"], ["atrasada", "Coleta atrasada", c.atrasada, "aviso"],
+      ["nunca", "Nunca coletou", c.nunca, "erro"], ["sem_agente", "Sem agente", c.sem_agente, "neutro"]];
+    return el("section", { class: "card gw-painel gw-cobertura" },
+      el("div", { class: "gw-painel-titulo" }, el("h2", { class: "section-title" }, "Cobertura de coleta"),
+        el("button", { type: "button", class: "btn text", onclick: () => listar("coleta") }, "Ver máquinas")),
+      el("div", { class: "gw-donut" },
+        el("div", { class: "gw-anel-caixa", role: "img", "aria-label": `${pct}% das máquinas coletando` },
+          el("div", { html: svg }), el("div", { class: "gw-anel-texto" }, el("b", {}, `${pct}%`), el("small", {}, `${c.recentes} de ${c.total}`))),
+        el("ul", { class: "gw-legenda" }, ...legenda.map(([estado, rotulo, n, tom]) => el("li", {},
+          el("button", { type: "button", onclick: () => listar("coleta", 1, estado === "recente" ? "" : estado), disabled: estado === "recente" || !n },
+            el("i", { class: tom }), el("span", {}, rotulo), el("b", {}, numero.format(n))))))),
+      c.departamentos.length ? el("div", { class: "gw-deps" }, el("div", { class: "gw-deps-titulo" }, "Por departamento"),
+        ...c.departamentos.map(d => el("div", { class: "gw-dep" },
+          el("span", {}, d.nome),
+          el("span", { class: "gw-barra" }, el("i", { class: d.pct >= 80 ? "ok" : d.pct >= 50 ? "aviso" : "erro", style: `width:${d.pct}%` })),
+          el("b", {}, `${d.pct}%`)))) : null);
   }
 
   function mostrarResumo() {
-    const dados = resumo.indicadores;
-    titulo.textContent = "Painel diário do gestor";
-    filtrosVisuais.hidden = acoes.hidden = false;
+    titulo.textContent = "Painel do gestor";
+    acoesTopo.hidden = subtitulo.hidden = recorte.hidden = false;
     feedback.textContent = "Atualizado em " + fmtDate(resumo.atualizado_em, true);
-    const topo = ["coleta", "responsavel", "termos", "alertas"].filter(secao => dados[secao]);
-    const vencimentos = ["garantias", "contratos"].filter(secao => dados[secao]);
-    expor.replaceChildren();
-    if (topo.length) expor.append(el("div", { class: "inicio-indicadores" }, ...topo.map(s => cartao(s, dados[s]))));
-    if (vencimentos.length) {
-      const garantias = dados.garantias;
-      const conhecidos = garantias && Object.hasOwn(garantias, "valor_compra_conhecido") && garantias.total;
-      expor.append(el("section", { class: "card gestor-vencimentos" },
-        el("h2", { class: "section-title" }, "Próximos vencimentos"),
-        el("p", { class: "muted" }, "Próximos " + resumo.dias_vencimento + " dias. Garantias ajudam a montar a lista de revisão para renovação."),
-        ...vencimentos.map(secao => el("button", { class: "inicio-pendencia", type: "button", onclick: () => listar(secao) },
-          el("span", { html: icon(titulos[secao][1], 18) }), titulos[secao][0],
-          el("strong", {}, numero.format(dados[secao].total)), el("span", { html: icon("chevR", 16) }))),
-        conhecidos ? el("p", { class: "muted" }, "Valor de compra registrado dos ativos com garantia a vencer: "
-          + fmtMoney(garantias.valor_compra_conhecido) + " · " + garantias.sem_valor + " sem valor cadastrado.") : null));
-    }
-    if (!topo.length && !vencimentos.length) expor.append(el("p", { class: "muted" },
-      "Os indicadores disponíveis dependem dos módulos e inventários liberados para sua conta."));
+    const k = resumo.indicadores;
+    const paineis = [
+      painelLista("Decisões pendentes", resumo.decisoes, "Nada esperando a sua decisão.", true),
+      painelLista("Riscos", resumo.riscos, "Nenhum risco aberto neste recorte.", false),
+      k.coleta && k.coleta.total ? painelCobertura(k.coleta) : null,
+    ].filter(Boolean);
+    expor.replaceChildren(...[indicadores(k), el("div", { class: `gw-paineis n${paineis.length}` }, ...paineis)].filter(Boolean));
   }
 
   async function listar(secao, pagina = 1, estado = "") {
     const pedido = ++consultaAtual;
-    filtrosVisuais.hidden = acoes.hidden = true;
+    acoesTopo.hidden = subtitulo.hidden = recorte.hidden = true;
     titulo.textContent = secao === "coleta" ? "Pendências de coleta" : titulos[secao][0];
     feedback.textContent = "Carregando lista…";
     const voltar = el("button", { class: "btn text", type: "button", onclick: () => {
@@ -293,7 +400,7 @@ export async function renderPainelGestor(root) {
         ...[["", "Todas as pendências"], ...Object.entries(motivosColeta)].map(([valor, rotulo]) =>
           el("button", { class: "btn " + (estado === valor ? "tonal" : "outline"), type: "button",
             "aria-pressed": String(estado === valor), onclick: () => listar(secao, 1, valor) },
-          valor ? rotulo + " · " + (resumo.indicadores.coleta.situacoes[valor] || 0) : rotulo))) : null;
+          valor ? rotulo + " · " + (resumo.indicadores.coleta?.[valor] || 0) : rotulo))) : null;
       const paginacao = r.total > 25 ? el("div", { class: "row between gestor-paginacao" },
         el("button", { class: "btn outline", disabled: pagina === 1, onclick: () => listar(secao, pagina - 1, estado) }, "Anterior"),
         el("span", {}, "Página " + pagina + " de " + Math.ceil(r.total / 25)),

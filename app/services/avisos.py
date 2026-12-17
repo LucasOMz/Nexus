@@ -1,0 +1,309 @@
+"""Avisos de cada usuário: o que está acontecendo, guardado com lido/silenciado.
+
+`atuais` descreve os fatos de agora, já no texto da tela. `sincronizar` grava
+esses fatos em `avisos_usuario`: fato novo vira aviso não lido; fato que
+continua só atualiza o texto; fato que piorou (o "volta amanhã" virou atraso)
+volta a ficar não lido; fato que deixou de existir fica como resolvido, no
+histórico.
+
+O escopo é o do **usuário** (a planta dele, ou todas para quem acessa todas),
+e não a planta escolhida no topo: trocar de planta no seletor não pode marcar
+avisos como resolvidos.
+"""
+from __future__ import annotations
+
+from datetime import date, datetime, timedelta, timezone
+
+from sqlalchemy import func, select
+from sqlalchemy.orm import Session, selectinload
+
+from app.core.permissoes import acessa_todas_as_plantas, pode_inventario, pode_modulo
+from app.core.planta import aplicar_filtro
+from app.models.aviso import AvisoUsuario
+from app.models.core import Ativo, Usuario
+from app.models.enums import StatusAtivo
+
+DIAS_RETENCAO = 90
+DIAS_DEVOLUCAO = 3
+MINUTOS_SEM_RESPOSTA = 30
+DIAS_CONTAGEM_APROVADA = 7
+ORDEM_NIVEL = {"info": 0, "aviso": 1, "urgente": 2, "erro": 3}
+
+# Rótulo do filtro "Tipo" e ícone de cada tipo de aviso.
+TIPOS: dict[str, tuple[str, str]] = {
+    "emprestimo": ("Empréstimos", "loan"),
+    "transferencia": ("Transferências", "transferir"),
+    "contrato": ("Contratos", "contract"),
+    "impressora": ("Impressoras", "print"),
+    "suprimento": ("Suprimentos", "estoque"),
+    "contagem": ("Conferências", "contagens"),
+}
+# Tipo da tela → chaves do catálogo de e-mail que cobrem o mesmo fato.
+EMAIL_DO_TIPO = {
+    "emprestimo": ("emprestimo_atrasado", "emprestimo_hoje", "emprestimo_proximo"),
+    "transferencia": ("transferencia_pendente",),
+    "contrato": ("contrato_vencendo",),
+    "suprimento": ("toner_baixo",),
+    "impressora": ("impressora_nivel_baixo",),
+}
+
+
+def agora() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def _utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt if dt.tzinfo else dt.replace(tzinfo=timezone.utc)
+
+
+def _escopo(user: Usuario) -> int | None:
+    return None if acessa_todas_as_plantas(user) else user.planta_id
+
+
+def _tempo(delta: timedelta) -> str:
+    minutos = int(delta.total_seconds() // 60)
+    if minutos < 60:
+        return f"{max(minutos, 1)} min"
+    horas = minutos // 60
+    if horas < 48:
+        return f"{horas} hora{'s' if horas > 1 else ''}"
+    return f"{horas // 24} dias"
+
+
+def _equipamento(a: Ativo) -> str:
+    return " ".join(x for x in (a.marca, a.modelo) if x) or getattr(a.categoria, "nome", None) or "Equipamento"
+
+
+# ---------------------------------------------------------------------------
+# Fontes
+# ---------------------------------------------------------------------------
+def _emprestimos(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
+    if not pode_modulo(user, "emprestimos") and not pode_modulo(user, "ativos"):
+        return []
+    hoje = date.today()
+    q = (db.query(Ativo).options(selectinload(Ativo.emprestado_para), selectinload(Ativo.categoria))
+         .filter(Ativo.deleted_at.is_(None), Ativo.status == StatusAtivo.EMPRESTADO,
+                 Ativo.devolucao_prevista.isnot(None),
+                 Ativo.devolucao_prevista <= hoje + timedelta(days=DIAS_DEVOLUCAO)))
+    saida = []
+    for a in aplicar_filtro(q, Ativo, escopo).all():
+        dias = (a.devolucao_prevista - hoje).days
+        com = f" com {a.emprestado_para_nome}" if a.emprestado_para_nome else ""
+        pat = a.patrimonio or a.numero_serie
+        if dias < 0:
+            titulo, nivel = f"{pat} deveria ter voltado", "erro"
+            detalhe = f"{_equipamento(a)}{com} · {abs(dias)} dia{'s' if dias < -1 else ''} de atraso"
+        elif dias == 0:
+            titulo, nivel = f"{pat} volta hoje", "urgente"
+            detalhe = f"{_equipamento(a)}{com}"
+        else:
+            titulo, nivel = f"{pat} volta {'amanhã' if dias == 1 else f'em {dias} dias'}", "info"
+            detalhe = f"{_equipamento(a)}{com}"
+        saida.append({"chave": f"emprestimo:{a.id}:{a.devolucao_prevista.isoformat()}", "tipo": "emprestimo",
+                      "nivel": nivel, "titulo": titulo, "detalhe": detalhe, "rota": f"#/ativos?id={a.id}",
+                      "acao": "Ver empréstimo", "pede_acao": dias <= 0})
+    return saida
+
+
+def _transferencias(db: Session, user: Usuario) -> list[dict]:
+    if not pode_modulo(user, "movimentacoes"):
+        return []
+    from app.models.core import Transferencia
+
+    papel = getattr(user.papel, "value", user.papel)
+    base = db.query(Transferencia).options(selectinload(Transferencia.ativo), selectinload(Transferencia.planta_origem),
+                                           selectinload(Transferencia.planta_destino))
+    if papel == "admin":
+        pendentes = base.filter(Transferencia.status.in_(("aguardando_admin", "aguardando_destino"))).all()
+    elif papel == "ti":
+        q = base.filter(Transferencia.status == "aguardando_destino")
+        if user.planta_id is not None:
+            q = q.filter(Transferencia.planta_destino_id == user.planta_id)
+        pendentes = q.all()
+    else:
+        return []
+    saida = []
+    for t in pendentes:
+        a = t.ativo
+        origem = t.planta_origem.nome if t.planta_origem else "?"
+        quando = _utc(t.created_at)
+        dias = (agora() - quando).days if quando else 0
+        saiu = "hoje" if dias == 0 else "ontem" if dias == 1 else f"há {dias} dias"
+        if t.status == "aguardando_admin":
+            titulo, acao = "Transferência esperando sua aprovação", "Aprovar transferência"
+        else:
+            titulo, acao = "Transferência chegando para você conferir", "Ver transferência"
+        saida.append({"chave": f"transferencia:{t.id}:{t.status}", "tipo": "transferencia", "nivel": "urgente",
+                      "titulo": titulo,
+                      "detalhe": f"{a.patrimonio if a else '?'} · {_equipamento(a) if a else ''} · saiu de {origem} {saiu}",
+                      "rota": "#/movimentacoes", "acao": acao, "pede_acao": True, "momento": quando})
+    return saida
+
+
+def _contratos(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
+    if not pode_modulo(user, "contratos"):
+        return []
+    from app.models.contrato import Contrato
+
+    hoje = date.today()
+    q = db.query(Contrato).filter(Contrato.deleted_at.is_(None), Contrato.fim.isnot(None),
+                                  Contrato.fim >= hoje - timedelta(days=30), Contrato.fim <= hoje + timedelta(days=60))
+    saida = []
+    financeiro = pode_modulo(user, "financeiro")
+    for c in aplicar_filtro(q, Contrato, escopo).all():
+        dias = (c.fim - hoje).days
+        tipo = {"locacao": "locação", "comodato": "comodato"}.get(getattr(c.tipo, "value", c.tipo), str(getattr(c.tipo, "value", c.tipo) or ""))
+        if dias < 0:
+            titulo, nivel = f"Contrato de {tipo} venceu há {abs(dias)} dia{'s' if dias < -1 else ''}", "erro"
+        elif dias == 0:
+            titulo, nivel = f"Contrato de {tipo} vence hoje", "erro"
+        else:
+            titulo, nivel = f"Contrato de {tipo} vence em {dias} dia{'s' if dias > 1 else ''}", "urgente" if dias <= 30 else "info"
+        n = db.query(func.count(Ativo.id)).filter(Ativo.contrato_id == c.id, Ativo.deleted_at.is_(None)).scalar() or 0
+        partes = [getattr(c.fornecedor, "nome", None) or c.numero, f"{n} equipamento{'s' if n != 1 else ''}"]
+        if financeiro and c.valor_mensal:
+            partes.append(f"R$ {float(c.valor_mensal):,.0f}/mês".replace(",", "."))
+        saida.append({"chave": f"contrato:{c.id}:{c.fim.isoformat()}", "tipo": "contrato", "nivel": nivel, "titulo": titulo,
+                      "detalhe": " · ".join(partes), "rota": f"#/contratos/{c.id}", "acao": "Ver contrato",
+                      "pede_acao": dias <= 30})
+    return saida
+
+
+def _impressoras(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
+    if not (pode_modulo(user, "monitor") and pode_inventario(user, "impressora")):
+        return []
+    from app.models.impressora import EstadoMonitorImpressora, SuprimentoImpressora
+
+    saida = []
+    limite = agora() - timedelta(minutes=MINUTOS_SEM_RESPOSTA)
+    q = (db.query(Ativo, EstadoMonitorImpressora)
+         .join(EstadoMonitorImpressora, EstadoMonitorImpressora.ativo_id == Ativo.id)
+         .options(selectinload(Ativo.planta), selectinload(Ativo.localizacao))
+         .filter(Ativo.deleted_at.is_(None), EstadoMonitorImpressora.sucesso_em.isnot(None),
+                 EstadoMonitorImpressora.comunicacao.notin_(("online", "aguardando"))))
+    for a, estado in aplicar_filtro(q, Ativo, escopo).all():
+        sucesso = _utc(estado.sucesso_em)
+        if sucesso > limite:
+            continue
+        onde = [x for x in (getattr(a.planta, "nome", None), getattr(a.localizacao, "nome", None)) if x]
+        saida.append({"chave": f"impressora:{a.id}:{sucesso.isoformat()}", "tipo": "impressora", "nivel": "erro",
+                      "titulo": f"{a.patrimonio or a.numero_serie} sem resposta há {_tempo(agora() - sucesso)}",
+                      "detalhe": " · ".join([_equipamento(a), *onde]), "rota": f"#/monitor?impressora={a.id}",
+                      "acao": "Abrir impressora", "pede_acao": True,
+                      "momento": sucesso + timedelta(minutes=MINUTOS_SEM_RESPOSTA)})
+
+    q = (db.query(SuprimentoImpressora).join(Ativo, Ativo.id == SuprimentoImpressora.ativo_id)
+         .options(selectinload(SuprimentoImpressora.ativo))
+         .filter(SuprimentoImpressora.deleted_at.is_(None), Ativo.deleted_at.is_(None),
+                 SuprimentoImpressora.estoque_minimo > 0,
+                 SuprimentoImpressora.estoque_atual <= SuprimentoImpressora.estoque_minimo))
+    for s in aplicar_filtro(q, Ativo, escopo).all():
+        nome = s.modelo or str(getattr(s.tipo, "value", s.tipo) or "Suprimento").capitalize()
+        saida.append({"chave": f"suprimento:{s.id}", "tipo": "suprimento", "nivel": "aviso",
+                      "titulo": f"{nome} abaixo do mínimo",
+                      "detalhe": f"restam {s.estoque_atual} · mínimo {s.estoque_minimo} · {s.ativo.patrimonio}",
+                      "rota": f"#/monitor?impressora={s.ativo_id}", "acao": "Ver impressora", "pede_acao": True})
+    return saida
+
+
+def _contagens(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
+    if not pode_modulo(user, "contagens"):
+        return []
+    from app.models.contagem import Contagem, ContagemItem, ResultadoItem, StatusContagem
+
+    desde = agora() - timedelta(days=DIAS_CONTAGEM_APROVADA)
+    q = db.query(Contagem).filter(Contagem.deleted_at.is_(None), (
+        (Contagem.status == StatusContagem.FINALIZADA)
+        | ((Contagem.status == StatusContagem.APROVADA) & (Contagem.aprovada_em >= desde))))
+    saida = []
+    for c in aplicar_filtro(q, Contagem, escopo).all():
+        # "Conferência Conferência · Sala 2" não: muita contagem já se chama assim.
+        nome = c.nome if c.nome.lower().startswith(("conferência", "conferencia", "contagem")) else f"Conferência {c.nome}"
+        lidos = dict(db.query(ContagemItem.resultado, func.count(ContagemItem.id))
+                     .filter(ContagemItem.contagem_id == c.id).group_by(ContagemItem.resultado).all())
+        conformes = lidos.get(ResultadoItem.CONFORME, 0)
+        fora = lidos.get(ResultadoItem.NAO_CADASTRADO, 0)
+        if c.status == StatusContagem.FINALIZADA:
+            saida.append({"chave": f"contagem:{c.id}:finalizada", "tipo": "contagem", "nivel": "aviso",
+                          "titulo": f"{nome} aguarda decisão",
+                          "detalhe": f"{conformes} conferido{'s' if conformes != 1 else ''}"
+                                     + (f" · {fora} fora do cadastro" if fora else ""),
+                          "rota": "#/contagens", "acao": "Revisar", "pede_acao": True,
+                          "momento": _utc(c.finalizada_em)})
+        else:
+            div = (c.baixados or 0) + fora
+            saida.append({"chave": f"contagem:{c.id}:aprovada", "tipo": "contagem", "nivel": "info",
+                          "titulo": f"{nome} aprovada",
+                          "detalhe": f"{conformes} conferido{'s' if conformes != 1 else ''} · "
+                                     + ("nenhuma divergência" if not div else f"{div} divergência{'s' if div > 1 else ''}"),
+                          "rota": "#/contagens", "acao": None, "pede_acao": False, "momento": _utc(c.aprovada_em)})
+    return saida
+
+
+def atuais(db: Session, user: Usuario) -> list[dict]:
+    escopo = _escopo(user)
+    if escopo is None and not acessa_todas_as_plantas(user):
+        return []
+    return [*_emprestimos(db, user, escopo), *_transferencias(db, user), *_contratos(db, user, escopo),
+            *_impressoras(db, user, escopo), *_contagens(db, user, escopo)]
+
+
+# ---------------------------------------------------------------------------
+# Gravação
+# ---------------------------------------------------------------------------
+CAMPOS = ("tipo", "nivel", "titulo", "detalhe", "rota", "acao", "pede_acao")
+
+
+def sincronizar(db: Session, user: Usuario) -> None:
+    momento = agora()
+    fatos = {f["chave"]: f for f in atuais(db, user)}
+    guardados = {a.chave: a for a in db.scalars(select(AvisoUsuario).where(AvisoUsuario.usuario_id == user.id))}
+    for chave, f in fatos.items():
+        aviso = guardados.get(chave)
+        if aviso is None:
+            db.add(AvisoUsuario(usuario_id=user.id, chave=chave, criado_em=f.get("momento") or momento,
+                                atualizado_em=momento, **{k: f.get(k) for k in CAMPOS}))
+            continue
+        piorou = ORDEM_NIVEL.get(f["nivel"], 0) > ORDEM_NIVEL.get(aviso.nivel, 0)
+        if aviso.resolvido_em is not None:
+            aviso.resolvido_em, aviso.lido_em, aviso.criado_em = None, None, momento
+        elif piorou:
+            aviso.lido_em, aviso.criado_em = None, momento
+        mudou = any(getattr(aviso, k) != f.get(k) for k in CAMPOS)
+        for k in CAMPOS:
+            setattr(aviso, k, f.get(k))
+        if mudou:
+            aviso.atualizado_em = momento
+    for chave, aviso in guardados.items():
+        if chave not in fatos and aviso.resolvido_em is None:
+            aviso.resolvido_em = momento
+    # Avisos lidos (ou resolvidos há muito) somem depois de 90 dias.
+    corte = momento - timedelta(days=DIAS_RETENCAO)
+    for aviso in guardados.values():
+        lido, resolvido = _utc(aviso.lido_em), _utc(aviso.resolvido_em)
+        if (lido and lido < corte) or (resolvido and resolvido < corte):
+            db.delete(aviso)
+    db.flush()
+
+
+def silenciado(aviso: AvisoUsuario, momento: datetime | None = None) -> bool:
+    ate = _utc(aviso.silenciado_ate)
+    return ate is not None and ate > (momento or agora())
+
+
+def serializar(a: AvisoUsuario) -> dict:
+    return {"id": a.id, "tipo": a.tipo, "icone": TIPOS.get(a.tipo, ("", "bell"))[1], "nivel": a.nivel,
+            "titulo": a.titulo, "detalhe": a.detalhe, "rota": a.rota, "acao": a.acao,
+            "pede_acao": a.pede_acao and a.resolvido_em is None,
+            "criado_em": _utc(a.criado_em).isoformat(), "lido": a.lido_em is not None,
+            "resolvido": a.resolvido_em is not None,
+            "silenciado_ate": _utc(a.silenciado_ate).isoformat() if a.silenciado_ate else None}
+
+
+def nao_lidos(db: Session, user: Usuario) -> int:
+    momento = agora()
+    return sum(1 for a in db.scalars(select(AvisoUsuario).where(
+        AvisoUsuario.usuario_id == user.id, AvisoUsuario.lido_em.is_(None), AvisoUsuario.resolvido_em.is_(None)))
+        if not silenciado(a, momento))

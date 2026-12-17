@@ -9,6 +9,7 @@ import secrets
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from pydantic import BaseModel
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
@@ -18,7 +19,7 @@ from app.core.planta import aplicar_filtro, planta_ativa, planta_ativa_obrigator
 from app.core.primeiro_acesso import limpar_mfa
 from app.core.security import hash_password
 from app.database import get_db
-from app.models.core import Categoria, Departamento, Fornecedor, Localizacao, Planta, Usuario
+from app.models.core import Ativo, Categoria, Departamento, Fornecedor, Localizacao, Planta, Usuario
 from app.models.enums import Dominio
 from app.schemas.common import (
     CategoriaCreate,
@@ -58,16 +59,29 @@ def _ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
+def _conferir_gestor(db: Session, gestor_id: int | None) -> None:
+    if gestor_id is None:
+        return
+    gestor = db.get(Usuario, gestor_id)
+    if gestor is None or gestor.deleted_at is not None or not gestor.ativo:
+        raise HTTPException(400, "Gestor não encontrado entre os usuários ativos.")
+
+
 # ---------------------------------------------------------------------------
 # Departamento
 # ---------------------------------------------------------------------------
 @router.get("/departamentos", response_model=list[DepartamentoOut])
 def list_departamentos(
+    incluir_arquivados: bool = Query(default=False),
     db: Session = Depends(get_db),
     _: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa),
 ):
     consulta = db.query(Departamento).filter(Departamento.deleted_at.is_(None))
+    if not incluir_arquivados:
+        # Arquivado não aparece nos formulários: ninguém escolhe um
+        # departamento que deixou de existir.
+        consulta = consulta.filter(Departamento.arquivado_em.is_(None))
     if planta_id is not None:
         # **Só** a planta pedida. Cadastro sem planta (`NULL`) não entra:
         # ele existe porque foi criado antes do escopo, e mostrá-lo em
@@ -85,6 +99,7 @@ def create_departamento(
 ):
     # Carimba a planta ativa: o cadastro criado aqui não aparece nas
     # outras. O administrador sem planta escolhida grava nulo.
+    _conferir_gestor(db, body.gestor_id)
     obj = Departamento(**body.model_dump(), planta_id=planta_id)
     db.add(obj)
     db.flush()
@@ -102,9 +117,13 @@ def update_departamento(
     obj = _no_escopo(db, Departamento, dep_id, planta_id)
     if obj is None:
         raise HTTPException(404, "Departamento não encontrado")
-    for k, v in body.model_dump().items():
+    # Só o que veio: quem edita só nome e sigla (o Mapa 3D) não apaga o
+    # gestor nem o centro de custo.
+    dados = body.model_dump(exclude_unset=True)
+    _conferir_gestor(db, dados.get("gestor_id"))
+    for k, v in dados.items():
         setattr(obj, k, v)
-    audit(db, user, "update", "departamento", obj.id, ip=_ip(request), diff=body.model_dump())
+    audit(db, user, "update", "departamento", obj.id, ip=_ip(request), diff=dados)
     db.commit()
     db.refresh(obj)
     return obj
@@ -118,9 +137,37 @@ def delete_departamento(
     obj = _no_escopo(db, Departamento, dep_id, planta_id)
     if obj is None:
         raise HTTPException(404, "Departamento não encontrado")
+    ativos = db.query(func.count(Ativo.id)).filter(Ativo.departamento_id == obj.id, Ativo.deleted_at.is_(None)).scalar()
+    if ativos:
+        raise HTTPException(409, f"O departamento tem {ativos} ativo(s): arquive em vez de excluir, "
+                                 "para os ativos e o histórico continuarem apontando para ele.")
     obj.deleted_at = datetime.now(timezone.utc)
     audit(db, user, "delete", "departamento", obj.id, ip=_ip(request))
     db.commit()
+
+
+class _Arquivar(BaseModel):
+    arquivado: bool = True
+
+
+@router.post("/departamentos/{dep_id}/arquivar", response_model=DepartamentoOut)
+def arquivar_departamento(
+    dep_id: int, body: _Arquivar, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(cad_write),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
+):
+    """Arquiva (ou traz de volta) um departamento.
+
+    Arquivado some dos formulários e deixa de ser sala no Mapa 3D, mas os
+    ativos continuam apontando para ele: o histórico não muda.
+    """
+    obj = _no_escopo(db, Departamento, dep_id, planta_id)
+    if obj is None:
+        raise HTTPException(404, "Departamento não encontrado")
+    obj.arquivado_em = datetime.now(timezone.utc) if body.arquivado else None
+    audit(db, user, "arquivar" if body.arquivado else "desarquivar", "departamento", obj.id, ip=_ip(request))
+    db.commit()
+    db.refresh(obj)
+    return obj
 
 
 # ---------------------------------------------------------------------------
@@ -167,9 +214,11 @@ def update_localizacao(
     obj = _no_escopo(db, Localizacao, loc_id, planta_id)
     if obj is None:
         raise HTTPException(404, "Localização não encontrada")
-    for k, v in body.model_dump().items():
+    # Só o que veio: editar o nome não apaga o andar marcado no Mapa 3D.
+    dados = body.model_dump(exclude_unset=True)
+    for k, v in dados.items():
         setattr(obj, k, v)
-    audit(db, user, "update", "localizacao", obj.id, ip=_ip(request), diff=body.model_dump())
+    audit(db, user, "update", "localizacao", obj.id, ip=_ip(request), diff=dados)
     db.commit()
     db.refresh(obj)
     return obj

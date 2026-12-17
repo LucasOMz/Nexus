@@ -36,12 +36,14 @@ from app.routers import (
     agente,
     acoes_agente,
     ativos,
+    avisos,
     auditoria,
     auth,
     backups,
     banco,
     busca,
     cadastros,
+    cadastros_painel,
     calendario,
     checklist,
     config_sistema,
@@ -49,6 +51,7 @@ from app.routers import (
     contratos,
     dashboard,
     descarte,
+    descarte_lotes,
     emprestimos,
     etiquetas,
     financeiro,
@@ -307,6 +310,7 @@ app.include_router(auth.router, prefix=API)
 app.include_router(grupos_acesso.router, prefix=API)
 app.include_router(integracao.router, prefix=API)
 app.include_router(cadastros.router, prefix=API)
+app.include_router(cadastros_painel.router, prefix=API)
 app.include_router(dashboard.router, prefix=API)
 app.include_router(inicio.router, prefix=API)
 app.include_router(painel_gestor.router, prefix=API)
@@ -316,6 +320,7 @@ app.include_router(produtos.router, prefix=API, dependencies=[Depends(require_mo
 # "importar" como número e devolve 422 em vez de chegar na rota certa.
 app.include_router(importacao_ativos.router, prefix=API)
 app.include_router(ativos.router, prefix=API)  # gate no próprio router
+app.include_router(avisos.router, prefix=API)
 app.include_router(ativo_ficha.router, prefix=API)
 app.include_router(termo_entrega.router, prefix=API)
 app.include_router(ia.router, prefix=API)
@@ -356,6 +361,7 @@ app.include_router(busca.router, prefix=API)
 app.include_router(contratos.router, prefix=API, dependencies=[Depends(require_module("contratos"))])
 app.include_router(lgpd.router, prefix=API)
 app.include_router(descarte.router, prefix=API, dependencies=[Depends(require_module("descarte"))])
+app.include_router(descarte_lotes.router, prefix=API)
 # **Antes** do router de software: /softwares/{software_id} casa com
 # qualquer segmento, inclusive com /softwares/instalados. O FastAPI resolve
 # na ordem de registro, entao a rota mais especifica precisa vir primeiro.

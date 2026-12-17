@@ -163,6 +163,63 @@ function commonFields(ativo, lookups, fotos) {
     </div>`;
 }
 
+/**
+ * Os campos extras que a empresa cadastrou (Cadastros → Campos extras).
+ * Cada um vale para um inventário e, se marcado, para uma categoria só: o
+ * campo aparece e some conforme a categoria escolhida no formulário.
+ */
+function camposExtras(form, campos, valores) {
+  if (!campos.length) return null;
+  const linhas = campos.map((c) => {
+    const valor = valores?.[String(c.id)];
+    const nome = `extra__${c.id}`;
+    let entrada;
+    if (c.tipo === "lista") {
+      entrada = el("select", { name: nome }, el("option", { value: "" }, "—"),
+        ...(c.opcoes || []).map((o) => el("option", { value: o, selected: o === valor || null }, o)));
+    } else if (c.tipo === "sim_nao") {
+      entrada = el("select", { name: nome }, el("option", { value: "" }, "—"),
+        el("option", { value: "true", selected: valor === true || null }, "Sim"),
+        el("option", { value: "false", selected: valor === false || null }, "Não"));
+    } else {
+      entrada = el("input", { name: nome, type: c.tipo === "numero" ? "number" : c.tipo === "data" ? "date" : "text",
+        step: c.tipo === "numero" ? "any" : null, maxlength: c.tipo === "texto" ? 500 : null, value: valor ?? "" });
+    }
+    return el("div", { class: "field", "data-categoria": c.categoria_id ?? "" },
+      el("label", {}, c.nome + (c.obrigatorio ? " *" : "")), entrada);
+  });
+  const bloco = el("div", { class: "form-grid ativo-extras" }, el("div", { class: "span-2 ativo-extras-titulo" }, "Campos da empresa"), ...linhas);
+  const categoria = form.querySelector('[name="categoria_id"]');
+  const filtrar = () => {
+    let visiveis = 0;
+    for (const linha of linhas) {
+      const alvo = linha.dataset.categoria;
+      linha.hidden = Boolean(alvo) && alvo !== categoria.value;
+      if (!linha.hidden) visiveis++;
+    }
+    bloco.hidden = !visiveis;
+  };
+  categoria?.addEventListener("change", filtrar);
+  filtrar();
+  return bloco;
+}
+
+/** `{"<id>": valor}` dos campos extras visíveis; `null` se faltar um obrigatório. */
+function lerCamposExtras(form, campos) {
+  const saida = {};
+  for (const c of campos) {
+    const entrada = form.querySelector(`[name="extra__${c.id}"]`);
+    if (!entrada || entrada.closest(".field").hidden) continue;
+    const v = entrada.value.trim();
+    if (!v) {
+      if (c.obrigatorio) { toast(`Preencha o campo "${c.nome}"`); entrada.focus(); return null; }
+      continue;
+    }
+    saida[c.id] = c.tipo === "sim_nao" ? v === "true" : c.tipo === "numero" ? Number(v) : v;
+  }
+  return saida;
+}
+
 function collectForm(form) {
   const data = Object.fromEntries(new FormData(form).entries());
   for (const k of ["valor", "ram_gb", "armazenamento_gb", "contador_paginas", "categoria_id", "localizacao_id", "departamento_id", "foto_id"]) {
@@ -214,6 +271,7 @@ export async function openForm(ativo, lookups, opcoes = {}) {
   try { fotos = await api.get("/admin/fotos", { dominio: state.dominio }); } catch { fotos = []; }
 
   const form = el("form", { html: commonFields(ativo, lookups, fotos) + extFields(state.dominio, ativo) });
+  const extras = await api.get("/campos-extras", { dominio: state.dominio, todos: true }).catch(() => []);
   // Vindo da leitura: o que já se sabe do equipamento entra preenchido.
   for (const [campo, valor] of Object.entries(opcoes.preencher || {})) {
     const entrada = form.querySelector(`[name="${campo}"]`);
@@ -225,6 +283,8 @@ export async function openForm(ativo, lookups, opcoes = {}) {
     form.querySelector('[name="departamento_id"]').value = ativo.departamento_id || "";
     form.querySelector('[name="foto_id"]').value = ativo.foto_id || "";
   }
+  const blocoExtras = camposExtras(form, extras, ativo?.campos_extras);
+  if (blocoExtras) form.querySelector(".form-grid").after(blocoExtras);
 
   // Veio de uma etiqueta em branco lida: avisa de forma destacada.
   const aviso = qrPayload ? el("div", {
@@ -256,6 +316,11 @@ export async function openForm(ativo, lookups, opcoes = {}) {
 
         const payload = buildPayload(dados);
         if (qrPayload) payload.qr_payload = qrPayload;
+        if (extras.length) {
+          const valores = lerCamposExtras(form, extras);
+          if (valores === null) return false;
+          payload.campos_extras = valores;
+        }
         try {
           const salvo = isEdit ? await api.put(`/ativos/${ativo.id}`, payload) : await api.post("/ativos", payload);
           close();
@@ -733,7 +798,7 @@ function filtrosAtivos() {
     garantia: filtroGarantia || null,
     forma_aquisicao: filtroForma || null,
     search: filtroSearch || null,
-    departamento_id: Number(filtroDepartamento) || null,
+    departamento_id: filtroDepartamento === "" ? null : Number(filtroDepartamento),
     categoria_id: Number(filtroCategoria) || null,
     localizacao_id: Number(filtroLocalizacao) || null,
   };
@@ -1442,7 +1507,8 @@ const ABAS_FIXAS = [
 ];
 const ABAS_EVENTUAIS = [["status:reservado", "Reservados"], ["status:descartado", "Descartados"],
   // Só aparece quando se chega pelo cartão "Garantias em 30 dias" do Início.
-  ["garantia:30_dias", "Garantia em 30 dias"]];
+  ["garantia:30_dias", "Garantia em 30 dias"],
+  ["garantia:vencida_em_uso", "Em uso, garantia vencida"]];
 
 export async function renderAtivos(root) {
   const fichaId = Number(new URLSearchParams(location.hash.split("?")[1] || "").get("id"));
@@ -1467,6 +1533,8 @@ export async function renderAtivos(root) {
 
   const statusFiltro = sessionStorage.getItem("filtro_status");
   if (statusFiltro) { filtroStatus = statusFiltro; filtroGarantia = ""; sessionStorage.removeItem("filtro_status"); }
+  const departamentoFiltro = sessionStorage.getItem("filtro_departamento");
+  if (departamentoFiltro !== null) { filtroDepartamento = departamentoFiltro; sessionStorage.removeItem("filtro_departamento"); }
   const garantiaFiltro = sessionStorage.getItem("filtro_garantia");
   if (garantiaFiltro) { filtroGarantia = garantiaFiltro; filtroStatus = ""; sessionStorage.removeItem("filtro_garantia"); }
 
@@ -1497,7 +1565,9 @@ export async function renderAtivos(root) {
     if (!contagem) return undefined;
     if (chave === "") return contagem.total;
     const [tipo, valor] = chave.split(":");
-    if (tipo === "garantia") return valor === "30_dias" ? contagem.garantia_30_dias : contagem.garantia_vencendo;
+    if (tipo === "garantia") {
+      return { "30_dias": contagem.garantia_30_dias, vencida_em_uso: contagem.garantia_vencida_em_uso }[valor] ?? contagem.garantia_vencendo;
+    }
     return contagem.por_status?.[valor];
   }
 
@@ -1565,7 +1635,7 @@ export async function renderAtivos(root) {
     filtroStatus = f.status || "";
     filtroGarantia = f.garantia || "";
     filtroCategoria = f.categoria_id ? String(f.categoria_id) : "";
-    filtroDepartamento = f.departamento_id ? String(f.departamento_id) : "";
+    filtroDepartamento = f.departamento_id != null ? String(f.departamento_id) : "";
     filtroLocalizacao = f.localizacao_id ? String(f.localizacao_id) : "";
     filtroForma = f.forma_aquisicao || "";
     filtroSearch = f.search || "";
@@ -1671,7 +1741,7 @@ export async function renderAtivos(root) {
   const FILTROS = [
     { rotulo: "Categoria", icone: "tag", opcoes: () => opcoesDe(lookups?.categorias),
       obter: () => filtroCategoria, definir: (v) => { filtroCategoria = v; } },
-    { rotulo: "Departamento", icone: "building", opcoes: () => opcoesDe(lookups?.departamentos),
+    { rotulo: "Departamento", icone: "building", opcoes: () => [...opcoesDe(lookups?.departamentos), ["0", "Sem departamento"]],
       obter: () => filtroDepartamento, definir: (v) => { filtroDepartamento = v; } },
     { rotulo: "Localização", icone: "mapPin", opcoes: () => opcoesDe(lookups?.localizacoes),
       obter: () => filtroLocalizacao, definir: (v) => { filtroLocalizacao = v; } },
@@ -1811,7 +1881,7 @@ export async function renderAtivos(root) {
   if (!listRoot.isConnected) return;
   // Um filtro guardado que não existe mais nesta planta é descartado.
   const existe = (itens, valor) => (itens || []).some(item => String(item.id) === String(valor));
-  if (!existe(lookups.departamentos, filtroDepartamento)) filtroDepartamento = "";
+  if (filtroDepartamento !== "0" && !existe(lookups.departamentos, filtroDepartamento)) filtroDepartamento = "";
   if (!existe(lookups.categorias, filtroCategoria)) filtroCategoria = "";
   if (!existe(lookups.localizacoes, filtroLocalizacao)) filtroLocalizacao = "";
   const novo = root.querySelector(".ativos-novo");

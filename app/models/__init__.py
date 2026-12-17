@@ -1,6 +1,7 @@
 """Exporta todos os modelos e a Base para o SQLAlchemy."""
 from app.models.acesso import AjusteAcessoUsuario, GrupoAcesso, UsuarioGrupoAcesso
 from app.models.agente import CodigoInstalacao, EquipamentoPendente, TokenAgente
+from app.models.aviso import AvisoUsuario
 from app.models.base import Base, BaseModel, CreatedAtModel, sa_enum
 from app.models.chat_ia import ChatInventarioMensagem
 from app.models.contagem import Contagem, ContagemItem, ResultadoItem, StatusContagem
@@ -8,6 +9,7 @@ from app.models.contrato import Contrato
 from app.models.core import (
     Anexo,
     Ativo,
+    CampoExtra,
     Categoria,
     ConfiguracaoSistema,
     Departamento,
@@ -29,6 +31,7 @@ from app.models.core import (
     Transferencia,
     Usuario,
 )
+from app.models.descarte import ItemDescarte, LoteDescarte
 from app.models.emprestimo import (
     ChecklistItem,
     Emprestimo,
@@ -98,7 +101,10 @@ __all__ = [
     "EmailEnviado",
     "PreferenciaNotificacao",
     "TemplateNotificacao",
+    "AvisoUsuario",
     "ChecklistItem",
+    "ItemDescarte",
+    "LoteDescarte",
     "Emprestimo",
     "EmprestimoItem",
     "MomentoChecklist",
@@ -107,6 +113,7 @@ __all__ = [
     "ContagemItem",
     "Contrato",
     "CreatedAtModel",
+    "CampoExtra",
     "Departamento",
     "DispositivoImpressao",
     "Dominio",

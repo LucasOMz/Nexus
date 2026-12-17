@@ -1085,4 +1085,92 @@ CREATE TABLE IF NOT EXISTS chamados_integracao (
     CONSTRAINT uq_chamado_integracao_ativo_ref UNIQUE (ativo_id, referencia)
 );
 
+-- Cadastros: gestor, centro de custo e arquivamento do departamento; campos
+-- extras que a empresa define para a ficha do ativo.
+ALTER TABLE departamentos ADD COLUMN IF NOT EXISTS gestor_id INTEGER REFERENCES usuarios(id);
+ALTER TABLE departamentos ADD COLUMN IF NOT EXISTS centro_custo VARCHAR(30);
+ALTER TABLE departamentos ADD COLUMN IF NOT EXISTS arquivado_em TIMESTAMPTZ;
+CREATE INDEX IF NOT EXISTS ix_departamentos_centro_custo ON departamentos (centro_custo);
+ALTER TABLE ativos ADD COLUMN IF NOT EXISTS campos_extras JSON;
+
+CREATE TABLE IF NOT EXISTS campos_extras (
+    id SERIAL PRIMARY KEY,
+    planta_id INTEGER REFERENCES plantas(id),
+    nome VARCHAR(80) NOT NULL,
+    tipo VARCHAR(20) NOT NULL DEFAULT 'texto',
+    opcoes JSON,
+    dominio VARCHAR(20),
+    categoria_id INTEGER REFERENCES categorias(id),
+    obrigatorio BOOLEAN NOT NULL DEFAULT FALSE,
+    ordem INTEGER NOT NULL DEFAULT 0,
+    deleted_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_campos_extras_planta_id ON campos_extras (planta_id);
+
+-- Descarte em lote: vários equipamentos, um destino, um certificado com selo.
+CREATE TABLE IF NOT EXISTS lotes_descarte (
+    id SERIAL PRIMARY KEY,
+    planta_id INTEGER REFERENCES plantas(id),
+    numero VARCHAR(20) NOT NULL UNIQUE,
+    status VARCHAR(20) NOT NULL DEFAULT 'rascunho',
+    motivo VARCHAR(20) NOT NULL DEFAULT 'sucata',
+    destinador_nome VARCHAR(160),
+    destinador_cnpj VARCHAR(20),
+    destinador_documento VARCHAR(30),
+    destinador_licenca VARCHAR(80),
+    documento_fiscal VARCHAR(60),
+    numero_ocorrencia VARCHAR(60),
+    observacoes TEXT,
+    criado_por_id INTEGER REFERENCES usuarios(id),
+    emitido_por_id INTEGER REFERENCES usuarios(id),
+    emitido_em TIMESTAMPTZ,
+    certificado JSON,
+    deleted_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_lotes_descarte_planta_id ON lotes_descarte (planta_id);
+CREATE INDEX IF NOT EXISTS ix_lotes_descarte_status ON lotes_descarte (status);
+
+CREATE TABLE IF NOT EXISTS itens_descarte (
+    id SERIAL PRIMARY KEY,
+    lote_id INTEGER NOT NULL REFERENCES lotes_descarte(id) ON DELETE CASCADE,
+    ativo_id INTEGER NOT NULL REFERENCES ativos(id),
+    tratamento VARCHAR(20),
+    metodo VARCHAR(80),
+    tratado_em DATE,
+    peso_kg NUMERIC(8, 2),
+    valor_contabil NUMERIC(14, 2),
+    deleted_at TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_itens_descarte_lote_id ON itens_descarte (lote_id);
+CREATE INDEX IF NOT EXISTS ix_itens_descarte_ativo_id ON itens_descarte (ativo_id);
+
+-- Avisos por usuário: quando apareceu, lido, silenciado e histórico de 90 dias.
+CREATE TABLE IF NOT EXISTS avisos_usuario (
+    id SERIAL PRIMARY KEY,
+    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    chave VARCHAR(120) NOT NULL,
+    tipo VARCHAR(40) NOT NULL,
+    nivel VARCHAR(12) NOT NULL DEFAULT 'info',
+    titulo VARCHAR(200) NOT NULL,
+    detalhe TEXT,
+    rota VARCHAR(200),
+    acao VARCHAR(60),
+    pede_acao BOOLEAN NOT NULL DEFAULT FALSE,
+    criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+    atualizado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+    resolvido_em TIMESTAMPTZ,
+    lido_em TIMESTAMPTZ,
+    silenciado_ate TIMESTAMPTZ,
+    CONSTRAINT uq_aviso_usuario_chave UNIQUE (usuario_id, chave)
+);
+CREATE INDEX IF NOT EXISTS ix_avisos_usuario_usuario_id ON avisos_usuario (usuario_id);
+CREATE INDEX IF NOT EXISTS ix_avisos_usuario_tipo ON avisos_usuario (tipo);
+CREATE INDEX IF NOT EXISTS ix_avisos_usuario_criado_em ON avisos_usuario (criado_em);
+
 COMMIT;

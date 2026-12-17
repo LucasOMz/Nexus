@@ -183,4 +183,4 @@ class TestNotificacoesPorPlanta:
 
         r = client.get("/api/v1/notificacoes", headers=h)
         assert r.status_code == 200
-        assert r.json() == {"total": 0, "urgentes": 0, "itens": []}
+        assert r.json() == {"total": 0, "urgentes": 0, "nao_lidos": 0, "itens": []}

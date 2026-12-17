@@ -46,7 +46,7 @@ def _iso(valor: datetime | None) -> str | None:
     return valor.isoformat()
 
 
-def _plural(nome: str, n: int) -> str:
+def plural_categoria(nome: str, n: int) -> str:
     """Plural simples em português para nomes de categoria: notebooks, monitores."""
     nome = (nome or "outros").strip().lower()
     if n == 1 or nome.endswith("s"):
@@ -116,7 +116,7 @@ def _parque(db: Session, base, agora: datetime) -> dict:
     antes = _taxa_30_dias(db, base, ativos, agora) if total else None
 
     por_categoria = Counter((a.categoria.nome if a.categoria else "outros") for a in estoque).most_common()
-    partes = [f"{n} {_plural(nome, n)}" for nome, n in por_categoria[:2]]
+    partes = [f"{n} {plural_categoria(nome, n)}" for nome, n in por_categoria[:2]]
     resto = sum(n for _, n in por_categoria[2:])
     if resto:
         partes.append(f"{resto} {'outro' if resto == 1 else 'outros'}")

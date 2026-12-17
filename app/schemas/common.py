@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 from datetime import datetime
-from typing import Generic, TypeVar
+from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
@@ -47,6 +47,8 @@ class DepartamentoBase(SemVazios):
 
     nome: str = Field(min_length=1, max_length=120)
     sigla: str | None = Field(default=None, max_length=20)
+    gestor_id: int | None = None
+    centro_custo: str | None = Field(default=None, max_length=30)
 
 
 class DepartamentoCreate(DepartamentoBase):
@@ -60,6 +62,7 @@ class DepartamentoOut(DepartamentoBase, DatasComFuso):
     # Nulo = cadastro legado, anterior ao escopo por planta. A tela mostra
     # "todas" nesse caso, em vez de deixar em branco.
     planta_id: int | None = None
+    arquivado_em: datetime | None = None
     created_at: datetime
     updated_at: datetime
 
@@ -69,6 +72,8 @@ class LocalizacaoBase(SemVazios):
 
     nome: str = Field(min_length=1, max_length=120)
     descricao: str | None = None
+    # Sem andar, a sala não aparece no Mapa 3D por salas.
+    andar: str | None = Field(default=None, max_length=40)
 
 
 class LocalizacaoCreate(LocalizacaoBase):
@@ -246,3 +251,26 @@ class UsuarioOut(DatasComFuso):
         except (ValueError, TypeError):
             return []
         return [str(v) for v in dados if isinstance(v, str)] if isinstance(dados, list) else []
+
+
+class CampoExtraBase(SemVazios):
+    model_config = ConfigDict(extra="forbid")
+
+    nome: str = Field(min_length=1, max_length=80)
+    tipo: Literal["texto", "numero", "data", "lista", "sim_nao"] = "texto"
+    opcoes: list[str] | None = None
+    dominio: Dominio | None = None
+    categoria_id: int | None = None
+    obrigatorio: bool = False
+    ordem: int = 0
+
+
+class CampoExtraCreate(CampoExtraBase):
+    pass
+
+
+class CampoExtraOut(CampoExtraBase):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    planta_id: int | None = None

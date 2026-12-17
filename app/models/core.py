@@ -97,8 +97,19 @@ class Departamento(BaseModel, Base):
 
     nome: Mapped[str] = mapped_column(String(120), nullable=False)
     sigla: Mapped[str | None] = mapped_column(String(20))
+    # Quem responde pelo departamento (aprova, recebe avisos dos ativos dele).
+    gestor_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
+    # Código do centro de custo no financeiro da empresa. Vários departamentos
+    # podem dividir um centro; o cadastro de centros é a lista destes códigos.
+    centro_custo: Mapped[str | None] = mapped_column(String(30), index=True)
+    # Arquivado: some dos formulários e do mapa, mas os ativos e o histórico
+    # que apontam para ele continuam. Departamento com ativos não se exclui.
+    arquivado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    usuarios: Mapped[list[Usuario]] = relationship(back_populates="departamento")
+    # Duas ligações com usuários (quem é do departamento e quem o gere):
+    # cada relação diz qual chave usa.
+    usuarios: Mapped[list[Usuario]] = relationship(back_populates="departamento", foreign_keys="Usuario.departamento_id")
+    gestor: Mapped[Usuario | None] = relationship(foreign_keys=[gestor_id])
 
 
 class Localizacao(BaseModel, Base):
@@ -152,6 +163,29 @@ class Categoria(BaseModel, Base):
     nome: Mapped[str] = mapped_column(String(120), nullable=False)
     dominio: Mapped[Dominio | None] = mapped_column(sa_enum(Dominio), nullable=True)  # NULL = comum
     descricao: Mapped[str | None] = mapped_column(Text)
+
+
+class CampoExtra(BaseModel, Base):
+    """Campo que a empresa acrescenta à ficha do ativo (ex.: "Ramal", "Lacre").
+
+    O valor fica no próprio ativo (`Ativo.campos_extras`), pela chave do id
+    deste campo: renomear o campo não perde o que já foi preenchido.
+    """
+
+    __tablename__ = "campos_extras"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    planta_id: Mapped[int | None] = mapped_column(ForeignKey("plantas.id"), index=True)
+    nome: Mapped[str] = mapped_column(String(80), nullable=False)
+    # texto | numero | data | lista | sim_nao
+    tipo: Mapped[str] = mapped_column(String(20), default="texto", nullable=False)
+    # Opções do tipo "lista".
+    opcoes: Mapped[list | None] = mapped_column(JSON)
+    # Onde o campo aparece: inventário (nulo = os dois) e categoria (nula = todas).
+    dominio: Mapped[Dominio | None] = mapped_column(sa_enum(Dominio), nullable=True)
+    categoria_id: Mapped[int | None] = mapped_column(ForeignKey("categorias.id"))
+    obrigatorio: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    ordem: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
 
 
 class Usuario(BaseModel, Base):
@@ -243,7 +277,7 @@ class Usuario(BaseModel, Base):
     # comportamento certo para manutenção.
     forcar_logout_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
-    departamento: Mapped[Departamento | None] = relationship(back_populates="usuarios")
+    departamento: Mapped[Departamento | None] = relationship(back_populates="usuarios", foreign_keys=[departamento_id])
 
     @property
     def permissoes_efetivas(self) -> dict:
@@ -489,6 +523,8 @@ class Ativo(BaseModel, Base):
     # Número da nota fiscal de compra; o PDF/XML fica nos anexos do ativo.
     nota_fiscal: Mapped[str | None] = mapped_column(String(60))
     observacoes: Mapped[str | None] = mapped_column(Text)
+    # Valores dos campos extras ({"<id do campo>": valor}); ver `CampoExtra`.
+    campos_extras: Mapped[dict | None] = mapped_column(JSON)
     qr_payload: Mapped[str | None] = mapped_column(Text)
     # Foto principal do ativo, escolhida no Banco de Fotos (estilo Zabbix).
     foto_id: Mapped[int | None] = mapped_column(ForeignKey("imagens.id"))

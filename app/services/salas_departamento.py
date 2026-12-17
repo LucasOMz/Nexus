@@ -24,7 +24,7 @@ def departamentos_da_planta(db: Session, planta_id: int) -> list[Departamento]:
     }
     return (
         db.query(Departamento)
-        .filter(Departamento.deleted_at.is_(None),
+        .filter(Departamento.deleted_at.is_(None), Departamento.arquivado_em.is_(None),
                 (Departamento.planta_id == planta_id)
                 | (Departamento.planta_id.is_(None) & Departamento.id.in_(legados_em_uso or {0})))
         .order_by(Departamento.nome)

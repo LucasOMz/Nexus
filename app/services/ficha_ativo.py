@@ -23,7 +23,7 @@ from app.models.enums import StatusAtivo
 from app.models.kanban import Atividade
 from app.models.software import SoftwareInstalado
 from app.models.termo_entrega import EntregaTermo
-from app.services import financeiro
+from app.services import campos_extras, financeiro
 from app.services import termo_entrega as termos
 
 DIAS_COLETA = 7
@@ -257,6 +257,25 @@ def contagens(db: Session, ativo: Ativo) -> dict:
     }
 
 
+def extras(db: Session, ativo: Ativo) -> list[dict]:
+    """Os campos extras preenchidos, na ordem da ficha: [{nome, valor}]."""
+    valores = ativo.campos_extras or {}
+    if not valores:
+        return []
+    saida = []
+    for campo in campos_extras.aplicaveis(db, dominio=ativo.dominio.value, categoria_id=ativo.categoria_id,
+                                          planta_id=ativo.planta_id):
+        valor = valores.get(str(campo.id))
+        if valor is None or valor == "":
+            continue
+        if campo.tipo == "sim_nao":
+            valor = "Sim" if valor else "Não"
+        elif campo.tipo == "data":
+            valor = "/".join(reversed(str(valor).split("-")))
+        saida.append({"nome": campo.nome, "valor": str(valor)})
+    return saida
+
+
 def montar(db: Session, ativo: Ativo, user: Usuario, restrito: bool, agora: datetime | None = None) -> dict[str, Any]:
     agora = agora or datetime.now(timezone.utc)
     hw = None if restrito else hardware(ativo, agora)
@@ -274,6 +293,7 @@ def montar(db: Session, ativo: Ativo, user: Usuario, restrito: bool, agora: date
                                        getattr(ativo.localizacao, "nome", None)) if x) or None,
         "categoria": getattr(ativo.categoria, "nome", None),
         "fornecedor": getattr(ativo.fornecedor, "nome", None),
+        "campos_extras": [] if restrito else extras(db, ativo),
         "valor_contabil": valor_contabil,
         "ultima_leitura": ultima_leitura(db, ativo),
         "garantia": gar,

@@ -30,6 +30,16 @@ let abaAtual = "agenda";
 let semanaAtual = null;          // segunda-feira (YYYY-MM-DD); null = esta semana
 let buscaAtual = "";
 let raiz = null;
+let aoMudarFora = null;
+
+/**
+ * As ações do empréstimo para outra tela usar (o Calendário), sem duplicar
+ * o checklist, a vistoria e a cobrança. `aoMudar` redesenha quem chamou.
+ */
+export function acoesDeEmprestimo(aoMudar) {
+  aoMudarFora = aoMudar;
+  return { receber, cobrar, novo: abrirReserva, mudarDatas, cancelar, retirar };
+}
 
 // --- datas ---------------------------------------------------------------
 const pad = (n) => String(n).padStart(2, "0");
@@ -58,7 +68,11 @@ function quandoVolta(item, hoje) {
 
 /** Redesenha depois de uma ação, sem perder o ponto da página onde se estava. */
 async function recarregar() {
-  if (!raiz?.isConnected) return;
+  if (!raiz?.isConnected) {
+    // Ação disparada de outra tela (o Calendário): ela se redesenha.
+    aoMudarFora?.();
+    return;
+  }
   const y = window.scrollY;
   await renderEmprestimos(raiz);
   window.scrollTo(0, y);

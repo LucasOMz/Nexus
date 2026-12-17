@@ -46,7 +46,7 @@ def listar(
     virar um alerta vermelho só porque falta configurar a planta.
     """
     if not acessa_todas_as_plantas(user) and planta_id is None:
-        return {"total": 0, "urgentes": 0, "itens": []}
+        return {"total": 0, "urgentes": 0, "nao_lidos": 0, "itens": []}
 
     hoje = date.today()
     consulta = (
@@ -113,9 +113,16 @@ def listar(
     # melhor depois.
     itens.extend(_contratos_vencendo(db, user))
 
+    # O sino mostra quantos avisos ainda não foram lidos — a mesma conta da
+    # aba "Não lidos" da tela de avisos.
+    from app.services import avisos
+
+    avisos.sincronizar(db, user)
+    db.commit()
     return {
         "total": len(itens),
         "urgentes": sum(1 for i in itens if i["nivel"] in ("erro", "urgente")),
+        "nao_lidos": avisos.nao_lidos(db, user),
         "itens": itens,
     }
 

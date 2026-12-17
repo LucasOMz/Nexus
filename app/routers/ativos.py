@@ -55,7 +55,7 @@ from app.schemas.ativos import (
     SuprimentoOut,
 )
 from app.schemas.common import Page
-from app.services import atribuicao_ad, unicidade, zerado_service
+from app.services import atribuicao_ad, campos_extras, unicidade, zerado_service
 from app.services.audit_service import audit
 from app.services.counter_service import register_leitura
 from app.services.pdf_service import build_termo_pdf
@@ -187,7 +187,7 @@ def _filtrar_garantia_vencendo(consulta, dias: int = DIAS_GARANTIA_VENCENDO):
 
 # "vencendo": a janela de planejamento (90 dias). "30_dias": o que vence no
 # próximo mês, o número que o cartão do Início mostra.
-FiltroGarantia = Literal["vencendo", "30_dias"]
+FiltroGarantia = Literal["vencendo", "30_dias", "vencida_em_uso"]
 
 
 def _aplicar_garantia(consulta, garantia: str | None):
@@ -195,7 +195,15 @@ def _aplicar_garantia(consulta, garantia: str | None):
         return _filtrar_garantia_vencendo(consulta)
     if garantia == "30_dias":
         return _filtrar_garantia_vencendo(consulta, 30)
+    if garantia == "vencida_em_uso":
+        return _filtrar_garantia_vencida_em_uso(consulta)
     return consulta
+
+
+def _filtrar_garantia_vencida_em_uso(consulta):
+    """Em uso e já fora da garantia: um defeito vira custo de manutenção."""
+    return consulta.filter(Ativo.status == StatusAtivo.EM_USO, Ativo.data_garantia.isnot(None),
+                           Ativo.data_garantia < date.today())
 
 
 def _consulta_filtrada(
@@ -228,7 +236,10 @@ def _consulta_filtrada(
     q = aplicar_filtro(q, Ativo, planta_id)
     if categoria_id is not None:
         q = q.filter(Ativo.categoria_id == categoria_id)
-    if departamento_id is not None:
+    if departamento_id == 0:
+        # 0 = sem departamento: o que ainda falta distribuir.
+        q = q.filter(Ativo.departamento_id.is_(None))
+    elif departamento_id is not None:
         q = q.filter(Ativo.departamento_id == departamento_id)
     if localizacao_id is not None:
         q = q.filter(Ativo.localizacao_id == localizacao_id)
@@ -277,6 +288,7 @@ def contar_ativos(
         "por_status": por_status,
         "garantia_vencendo": garantia_vencendo,
         "garantia_30_dias": _filtrar_garantia_vencendo(q, 30).with_entities(func.count(Ativo.id)).scalar() or 0,
+        "garantia_vencida_em_uso": _filtrar_garantia_vencida_em_uso(q).with_entities(func.count(Ativo.id)).scalar() or 0,
     }
 
 
@@ -561,6 +573,12 @@ def create_ativo(
     # A planta vem de quem está criando: usuário comum grava na planta dele;
     # o administrador precisa ter escolhido uma (a visão "todas" não grava).
     ativo.planta_id = exigir_planta(db, planta_id, "cadastrar o ativo")
+    # Campos extras: só quando o formulário os manda (importação e agente não
+    # conhecem os campos da empresa e não podem ser barrados por eles).
+    if body.campos_extras is not None:
+        ativo.campos_extras = campos_extras.validar(db, body.campos_extras, dominio=body.dominio.value,
+                                                    categoria_id=body.categoria_id, planta_id=ativo.planta_id)
+        data["campos_extras"] = ativo.campos_extras
     db.add(ativo)
     db.flush()
     _apply_extension(ativo, body.dominio, body.ti, body.impressora)
@@ -621,6 +639,10 @@ def update_ativo(
             "responsável, sem prazo e fora da agenda.",
         )
 
+    if "campos_extras" in data:
+        categoria = data["categoria_id"] if "categoria_id" in data else ativo.categoria_id
+        data["campos_extras"] = campos_extras.validar(db, data["campos_extras"], dominio=ativo.dominio.value,
+                                                      categoria_id=categoria, planta_id=ativo.planta_id)
     for k, v in data.items():
         setattr(ativo, k, v)
     _apply_extension(ativo, ativo.dominio, body.ti, body.impressora)

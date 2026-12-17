@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Annotated
+from typing import Annotated, Any
 
 from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
@@ -96,6 +96,8 @@ class AtivoBase(SemVazios):
     # Preço de compra ao fim da locação, quando o contrato já o define.
     valor_residual: float | None = Field(default=None, ge=0)
     nota_fiscal: str | None = Field(default=None, max_length=60)
+    # Campos extras cadastrados pela empresa: {"<id do campo>": valor}.
+    campos_extras: dict[str, Any] | None = None
 
 
 class AtivoCreate(AtivoBase):
@@ -152,6 +154,7 @@ class AtivoUpdate(SemVazios):
     nota_fiscal: str | None = Field(default=None, max_length=60)
     observacoes: str | None = None
     foto_id: int | None = None
+    campos_extras: dict[str, Any] | None = None
     ti: AtivoTIBase | None = None
     impressora: AtivoImpressoraBase | None = None
 

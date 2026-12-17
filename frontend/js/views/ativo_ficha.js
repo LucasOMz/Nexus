@@ -153,6 +153,7 @@ export async function renderFichaAtivo(root, id) {
       ...par("Valor", valor),
       ...par("Fornecedor", ficha.fornecedor),
       ...par("Nota fiscal", nota),
+      ...(ficha.campos_extras || []).flatMap((c) => par(c.nome, c.valor)),
       ...par("Devolução", ativo.status === "emprestado" && ativo.devolucao_prevista ? diaMesAno(ativo.devolucao_prevista) : null),
     ));
 

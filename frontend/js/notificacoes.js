@@ -146,7 +146,8 @@ export function sinoNotificacoes() {
   }
 
   function pintar() {
-    const n = dados.urgentes || 0;
+    // Não lidos, como a aba da tela de avisos; servidor antigo manda só urgentes.
+    const n = dados.nao_lidos ?? dados.urgentes ?? 0;
     if (!n) {
       contador.classList.add("hidden");
     } else {
@@ -172,6 +173,8 @@ export function sinoNotificacoes() {
 
   atualizar();
   setInterval(atualizar, INTERVALO_MS);
+  // A tela de avisos marca como lido: o número do sino acompanha na hora.
+  window.addEventListener("nexus:avisos-lidos", atualizar);
 
   /** Permite reconsultar na hora (ex.: depois de registrar um empréstimo). */
   botao.atualizarNotificacoes = atualizar;

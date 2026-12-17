@@ -15,10 +15,12 @@ from app.core.deps import require_module
 from app.core.permissoes import eh_admin
 from app.core.planta import planta_ativa_obrigatoria
 from app.database import get_db
-from app.models.core import FiltroSalvo, Usuario
+from app.models.core import FiltroSalvo, Planta, Usuario
 from app.models.enums import Dominio
+from app.services import email_service
 from app.services.audit_service import audit
 from app.services.painel_gestor import DIAS_COLETA, DIAS_VENCIMENTO, PainelGestor
+from app.services.painel_gestor_visao import PERIODOS, VisaoGestor, texto_do_resumo
 
 router = APIRouter(prefix="/painel-gestor", tags=["painel-gestor"])
 USUARIO = require_module("painel_gestor")
@@ -50,6 +52,42 @@ def opcoes(
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     return PainelGestor(db, user, planta_id, FiltrosPainel()).opcoes()
+
+
+class ResumoEmail(BaseModel):
+    dias: Literal[7, 30, 90] = 30
+
+
+@router.get("/visao")
+def visao(dias: int = Query(default=30), painel: PainelGestor = Depends(_painel)):
+    """Indicadores, decisões pendentes, riscos e cobertura da coleta."""
+    if dias not in PERIODOS:
+        raise HTTPException(422, "Período deve ser 7, 30 ou 90 dias.")
+    return VisaoGestor(painel, dias).montar()
+
+
+@router.post("/resumo-email")
+def resumo_por_email(body: ResumoEmail, request: Request, painel: PainelGestor = Depends(_painel)):
+    """Manda o resumo para o e-mail de quem pediu — e só para ele.
+
+    O destinatário não vem do corpo: deixar escolher faria do painel um jeito
+    de mandar números da empresa para qualquer endereço.
+    """
+    user = painel.usuario
+    if not user.email:
+        raise HTTPException(400, "Seu usuário não tem e-mail cadastrado.")
+    planta = painel.db.get(Planta, painel.planta_id).nome if painel.planta_id else "Todas as plantas"
+    assunto, corpo = texto_do_resumo(VisaoGestor(painel, body.dias).montar(), planta)
+    try:
+        email_service.enviar(painel.db, user.email, assunto, corpo)
+    except email_service.SMTPNaoConfigurado as e:
+        raise HTTPException(409, f"O envio de e-mail não está configurado: {e}") from e
+    except email_service.FalhaEnvio as e:
+        raise HTTPException(502, str(e)) from e
+    audit(painel.db, user, "enviar_resumo", "painel_gestor", None,
+          ip=request.client.host if request.client else None, diff={"dias": body.dias})
+    painel.db.commit()
+    return {"enviado_para": user.email}
 
 
 @router.get("")

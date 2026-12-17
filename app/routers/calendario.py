@@ -254,3 +254,145 @@ def busca_por_chamado(
         }
         for a in consulta.order_by(Ativo.devolucao_prevista).all()
     ]
+
+
+_DIAS_SEMANA = ["segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo"]
+
+
+def _nome_do_ativo(a: Ativo) -> str:
+    return " ".join(x for x in (a.marca, a.modelo) if x) or (a.categoria.nome if a.categoria else None) or "Equipamento"
+
+
+def _resumo_por_categoria(eventos: list[dict]) -> str:
+    """'2 notebooks e 1 headset': o que volta no dia, sem listar um por um."""
+    from collections import Counter
+
+    from app.routers.inicio import plural_categoria
+
+    contagem = Counter((e["categoria"] or "equipamento") for e in eventos).most_common()
+    partes = [f"{n} {plural_categoria(nome, n)}" for nome, n in contagem]
+    return partes[0] if len(partes) == 1 else ", ".join(partes[:-1]) + " e " + partes[-1]
+
+
+@router.get("/agenda")
+def agenda(
+    inicio: date | None = Query(default=None, description="Primeiro dia visível"),
+    fim: date | None = Query(default=None, description="Último dia visível"),
+    dominio: str | None = Query(default=None),
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(get_current_user),
+    planta_id: int | None = Depends(planta_ativa),
+) -> dict:
+    """A agenda de empréstimos: devoluções previstas e reservas, dia a dia.
+
+    ## A fonte é o empréstimo, não o ativo
+
+    A reserva para depois (o equipamento ainda com outra pessoa) só existe na
+    tabela de empréstimos: o ativo continua mostrando quem está com ele agora.
+    Por isso a agenda lê os empréstimos. Um ativo marcado como emprestado à
+    mão, sem empréstimo registrado, também entra: o prazo dele está no ativo.
+
+    Além do período visível, devolve os painéis do lado, que não dependem do
+    mês aberto: o que é para hoje, os atrasados e os próximos 7 dias.
+    """
+    from app.models.core import Departamento
+    from app.models.emprestimo import Emprestimo, SituacaoEmprestimo
+    from app.routers.emprestimos import _dia, _item_painel
+
+    planta_id = exigir_planta_do_usuario(user, planta_id)
+    hoje = date.today()
+    primeiro = inicio or hoje.replace(day=1)
+    ultimo = fim or (primeiro + timedelta(days=41))
+
+    q = db.query(Emprestimo).filter(
+        Emprestimo.deleted_at.is_(None),
+        Emprestimo.situacao.in_((SituacaoEmprestimo.RESERVADO, SituacaoEmprestimo.RETIRADO)),
+    )
+    q = aplicar_filtro(q, Emprestimo, planta_id)
+    if dominio:
+        q = q.join(Ativo, Ativo.id == Emprestimo.ativo_id).filter(Ativo.dominio == dominio)
+    abertos = [e for e in q.options(selectinload(Emprestimo.ativo).selectinload(Ativo.categoria),
+                                    selectinload(Emprestimo.usuario)).all()
+               if e.ativo is not None and e.ativo.deleted_at is None]
+    deps = {d.id: d.nome for d in db.query(Departamento).filter(
+        Departamento.id.in_({e.departamento_id for e in abertos if e.departamento_id}))}
+
+    eventos: list[dict] = []
+    for e in abertos:
+        item = _item_painel(e, hoje)
+        reserva = e.situacao == SituacaoEmprestimo.RESERVADO
+        dia = (_dia(e.retirada_prevista) or _dia(e.reservado_em) or hoje) if reserva else _dia(e.devolucao_prevista)
+        if dia is None:
+            continue  # com alguém e sem prazo: não há dia para marcar
+        eventos.append({**item, "tipo": "reserva" if reserva else "devolucao", "data": dia.isoformat(),
+                        "nome": _nome_do_ativo(e.ativo), "departamento": deps.get(e.departamento_id),
+                        "pode_cobrar": bool(e.usuario and e.usuario.email), "origem": "emprestimo"})
+
+    # Emprestado à mão, sem empréstimo registrado.
+    com_registro = {e.ativo_id for e in abertos}
+    soltos = db.query(Ativo).options(selectinload(Ativo.categoria), selectinload(Ativo.emprestado_para),
+                                     selectinload(Ativo.departamento)).filter(
+        Ativo.deleted_at.is_(None), Ativo.status == StatusAtivo.EMPRESTADO, Ativo.devolucao_prevista.isnot(None))
+    soltos = aplicar_filtro(soltos, Ativo, planta_id)
+    if dominio:
+        soltos = soltos.filter(Ativo.dominio == dominio)
+    for a in soltos.all():
+        if a.id in com_registro:
+            continue
+        atraso = max((hoje - a.devolucao_prevista).days, 0)
+        eventos.append({
+            "id": None, "ativo_id": a.id, "patrimonio": a.patrimonio, "modelo": _nome_do_ativo(a),
+            "categoria": a.categoria.nome if a.categoria else None, "situacao": "retirado",
+            "pessoa": a.emprestado_para_nome or "sem nome", "finalidade": None,
+            "inicio": (a.emprestado_em or a.devolucao_prevista).isoformat(), "fim": a.devolucao_prevista.isoformat(),
+            "devolucao_prevista": a.devolucao_prevista.isoformat(), "dias_atraso": atraso, "atrasado": atraso > 0,
+            "tipo": "devolucao", "data": a.devolucao_prevista.isoformat(), "nome": _nome_do_ativo(a),
+            "departamento": a.departamento.nome if a.departamento else None, "pode_cobrar": False, "origem": "ativo",
+        })
+
+    for ev in eventos:
+        ev["categoria"] = (ev.get("categoria") or "").lower() or None
+    eventos.sort(key=lambda ev: (ev["data"], ev["tipo"] != "devolucao", ev["patrimonio"] or ""))
+
+    amanha = (hoje + timedelta(days=1)).isoformat()
+    hoje_iso = hoje.isoformat()
+    atrasados = sorted((ev for ev in eventos if ev["tipo"] == "devolucao" and ev["atrasado"]),
+                       key=lambda ev: -ev["dias_atraso"])
+    para_hoje = [ev for ev in eventos if ev["data"] == hoje_iso and not ev["atrasado"]]
+    para_hoje += [ev for ev in eventos if ev["data"] == amanha and ev["tipo"] == "reserva"]
+
+    # Próximos 7 dias: devoluções do mesmo dia viram uma linha só.
+    proximos: list[dict] = []
+    for n in range(1, 8):
+        dia = hoje + timedelta(days=n)
+        do_dia = [ev for ev in eventos if ev["data"] == dia.isoformat()]
+        quando = f"{_DIAS_SEMANA[dia.weekday()]}, {dia.day}"
+        devolucoes = [ev for ev in do_dia if ev["tipo"] == "devolucao"]
+        if len(devolucoes) > 1:
+            proximos.append({"data": dia.isoformat(), "tipo": "devolucao", "quantidade": len(devolucoes),
+                             "titulo": f"{len(devolucoes)} devoluções {'no' if dia.weekday() >= 5 else 'na'} {quando}",
+                             "detalhe": _resumo_por_categoria(devolucoes)})
+        elif devolucoes:
+            ev = devolucoes[0]
+            proximos.append({"data": dia.isoformat(), "tipo": "devolucao", "quantidade": 1,
+                             "titulo": f"{ev['patrimonio']} · {ev['nome']} volta",
+                             "detalhe": " · ".join(filter(None, [quando, ev["pessoa"]]))})
+        for ev in do_dia:
+            if ev["tipo"] == "reserva":
+                proximos.append({"data": dia.isoformat(), "tipo": "reserva", "quantidade": 1,
+                                 "titulo": f"{ev['nome']} reservado",
+                                 "detalhe": " · ".join(filter(None, [quando, ev["departamento"] or ev["pessoa"]]))})
+
+    no_periodo = [ev for ev in eventos if primeiro.isoformat() <= ev["data"] <= ultimo.isoformat()]
+    return {
+        "periodo": {"inicio": primeiro.isoformat(), "fim": ultimo.isoformat(), "hoje": hoje_iso},
+        "eventos": no_periodo,
+        "hoje": para_hoje,
+        "atrasados": atrasados,
+        "proximos": proximos,
+        "resumo": {
+            "devolucoes": sum(1 for ev in no_periodo if ev["tipo"] == "devolucao"),
+            "reservas": sum(1 for ev in no_periodo if ev["tipo"] == "reserva"),
+            "atrasados": len(atrasados),
+        },
+    }

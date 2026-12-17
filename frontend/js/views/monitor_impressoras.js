@@ -78,6 +78,12 @@ export async function renderMonitor(root) {
 
   await carregar(caixa, sessao.signal);
   if (!sessao.signal.aborted && caixa.isConnected) ligarAtualizacao(caixa);
+  // Link direto (vindo de um aviso): #/monitor?impressora=ID abre o detalhe.
+  const pedida = Number(new URLSearchParams(location.hash.split("?")[1] || "").get("impressora"));
+  if (pedida && !sessao.signal.aborted) {
+    const nome = await api.get(`/ativos/${pedida}`).then((a) => a.patrimonio).catch(() => null);
+    abrirMonitoramentoImpressora(pedida, nome, sessao.signal);
+  }
 }
 
 async function configurarAlertas(caixa) {

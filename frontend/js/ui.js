@@ -32,6 +32,7 @@ const ICONS = {
   integracoes: '<path d="m9 9 6 6m-8 2-2 2m13-14 2-2M3 21l2-2m5-6-3 3a2 2 0 0 1-3-3l3-3m7 4 3-3a2 2 0 0 0-3-3l-3 3m8-6-2 2"/>',
   chat: '<path d="M21 11.5a8.5 8.5 0 01-8.5 8.5H4l1.6-4.2a8.5 8.5 0 1115.4-4.3Z"/><path d="M8 9.5h9M8 13.5h6"/>',
   enviar: '<path d="M12 19V5m-6 6 6-6 6 6"/>',
+  email: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/>',
   dashboard: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
   ativos: '<rect x="4" y="3" width="16" height="12" rx="2"/><path d="M4 15 2 19a1 1 0 0 0 1 2h18a1 1 0 0 0 1-2l-2-4M10 18h4"/>',
   produtos: '<path d="M3 5h18v5H3zm2 5v10h14V10m-10 4h6"/>',
