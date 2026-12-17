@@ -11,18 +11,20 @@ não motivo para sobrescrever dado que alguém digitou.
 from __future__ import annotations
 
 import logging
+from datetime import datetime, timedelta
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
 from app.core.deps import get_current_user, require_admin, require_module, require_write
 from app.core.permissoes import pode_inventario, pode_modulo
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
+from app.models.contrato import Contrato
 from app.models.core import Ativo, Planta, Usuario
-from app.models.enums import Dominio
+from app.models.enums import Dominio, FormaAquisicao
 from app.models.impressora import (
     AtivoImpressora,
     EstadoMonitorImpressora,
@@ -206,6 +208,59 @@ def _linha(db: Session, ativo: Ativo, ficha: AtivoImpressora | None) -> dict:
     }
 
 
+def _series_de_contador(db: Session, ids: list[int], desde: datetime) -> dict[int, list[tuple[datetime, int]]]:
+    """Leituras de cada impressora a partir de `desde`, com a última anterior a ele.
+
+    A leitura anterior é a base: sem ela, a primeira página do período não
+    teria de onde ser contada.
+    """
+    if not ids:
+        return {}
+    base = (select(LeituraContador.ativo_id, func.max(LeituraContador.data_leitura).label("em"))
+            .where(LeituraContador.ativo_id.in_(ids), LeituraContador.deleted_at.is_(None),
+                   LeituraContador.data_leitura < desde)
+            .group_by(LeituraContador.ativo_id).subquery())
+    consulta = (select(LeituraContador.ativo_id, LeituraContador.data_leitura, LeituraContador.contador)
+                .outerjoin(base, (base.c.ativo_id == LeituraContador.ativo_id) & (base.c.em == LeituraContador.data_leitura))
+                .where(LeituraContador.ativo_id.in_(ids), LeituraContador.deleted_at.is_(None),
+                       (LeituraContador.data_leitura >= desde) | base.c.em.isnot(None))
+                .order_by(LeituraContador.ativo_id, LeituraContador.data_leitura, LeituraContador.id))
+    series: dict[int, list[tuple[datetime, int]]] = {}
+    for ativo_id, em, contador in db.execute(consulta):
+        series.setdefault(ativo_id, []).append((monitor.utc(em), contador))
+    return series
+
+
+def _paginas(serie: list[tuple[datetime, int]], inicio: datetime, fim: datetime) -> int | None:
+    """Páginas impressas entre `inicio` e `fim`; None quando não há como saber.
+
+    Soma só os saltos positivos: contador zerado por troca de placa não pode
+    virar consumo negativo nem apagar o que foi impresso antes da troca.
+    """
+    antes = [c for em, c in serie if em < inicio]
+    dentro = [c for em, c in serie if inicio <= em < fim]
+    pontos = antes[-1:] + dentro
+    if len(pontos) < 2:
+        return None
+    return sum(max(0, b - a) for a, b in zip(pontos, pontos[1:]))
+
+
+def _rateio_locacao(db: Session, ativos: list[Ativo]) -> dict[int, float]:
+    """Mensalidade de cada impressora locada: o contrato dividido pelos ativos que cobre."""
+    contratos = {a.contrato_id for a in ativos
+                 if a.contrato_id and a.forma_aquisicao == FormaAquisicao.LOCADO}
+    if not contratos:
+        return {}
+    valores = dict(db.execute(select(Contrato.id, Contrato.valor_mensal)
+                              .where(Contrato.id.in_(contratos), Contrato.deleted_at.is_(None))).all())
+    cobertos = dict(db.execute(select(Ativo.contrato_id, func.count(Ativo.id))
+                               .where(Ativo.contrato_id.in_(contratos), Ativo.deleted_at.is_(None))
+                               .group_by(Ativo.contrato_id)).all())
+    return {a.id: float(valores[a.contrato_id]) / cobertos[a.contrato_id]
+            for a in ativos
+            if a.forma_aquisicao == FormaAquisicao.LOCADO and valores.get(a.contrato_id) and cobertos.get(a.contrato_id)}
+
+
 # ---------------------------------------------------------------------------
 @router.get("", response_model=dict)
 def painel(
@@ -215,18 +270,66 @@ def painel(
 ):
     """Situação de todas as impressoras, com o que já se sabe do contador."""
     pode_ver_departamento = pode_modulo(usuario, "monitor")
+    impressoras = _impressoras(db, planta_id)
+
+    agora = datetime.now().astimezone()
+    inicio_mes = agora.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    inicio_anterior = (inicio_mes - timedelta(days=1)).replace(day=1)
+    # O mês corrente ainda não acabou: compará-lo com o mês anterior INTEIRO
+    # mostraria queda todo começo de mês. Compara com o mesmo trecho dele.
+    mesmo_ponto_anterior = min(inicio_anterior + (agora - inicio_mes), inicio_mes)
+    ha_30_dias = agora - timedelta(days=30)
+    series = _series_de_contador(db, [a.id for a, _ in impressoras], min(inicio_anterior, ha_30_dias))
+
     itens = []
-    for ativo, ficha in _impressoras(db, planta_id):
+    paginas_mes = paginas_anterior = 0
+    comparaveis = 0
+    for ativo, ficha in impressoras:
         item = _linha(db, ativo, ficha)
+        serie = series.get(ativo.id, [])
+        item["planta"] = ativo.planta.nome if ativo.planta else None
+        item["paginas_30_dias"] = _paginas(serie, ha_30_dias, agora)
         if pode_ver_departamento:
             item["departamento"] = ativo.departamento.nome if ativo.departamento else None
+            item["local"] = ativo.localizacao.nome if ativo.localizacao else None
+        mes = _paginas(serie, inicio_mes, agora)
+        anterior = _paginas(serie, inicio_anterior, mesmo_ponto_anterior)
+        paginas_mes += mes or 0
+        if mes is not None and anterior is not None:
+            paginas_anterior += anterior
+            comparaveis += mes
         itens.append(item)
     itens.sort(key=lambda x: x["patrimonio"] or "")
+
+    custo = None
+    if pode_modulo(usuario, "financeiro"):
+        # Mensalidade de 30 dias dividida pelas páginas dos mesmos 30 dias, só
+        # das locadas que imprimiram: uma parada não tem custo por página.
+        rateio = _rateio_locacao(db, [a for a, _ in impressoras])
+        paginas = {i["ativo_id"]: i["paginas_30_dias"] for i in itens}
+        com_paginas = [aid for aid in rateio if paginas.get(aid)]
+        if com_paginas:
+            custo = {
+                "valor": round(sum(rateio[aid] for aid in com_paginas)
+                               / sum(paginas[aid] for aid in com_paginas), 4),
+                "impressoras": len(com_paginas),
+            }
+
+    geral, plantas = monitor.politicas(db)
+    politicas = [plantas.get(a.planta_id, geral) for a, _ in impressoras] or [plantas.get(planta_id, geral) if planta_id else geral]
     return {
         "itens": itens,
         "total": len(itens),
         "com_snmp": len([i for i in itens if i["com_snmp"]]),
         "snmp_disponivel": snmp_service.disponivel(),
+        "paginas_mes": paginas_mes,
+        # Variação só entre impressoras que têm os dois períodos lidos.
+        "variacao_mes": round((comparaveis - paginas_anterior) / paginas_anterior * 100, 1) if paginas_anterior else None,
+        "custo_pagina_locadas": custo,
+        "coleta": {
+            "ativa": any(p.coleta_ativa for p in politicas),
+            "intervalos": sorted({p.intervalo_minutos for p in politicas if p.coleta_ativa}),
+        },
     }
 
 
@@ -244,9 +347,23 @@ def leituras_monitor(
               .order_by(LeituraContador.data_leitura.desc(), LeituraContador.id.desc()).limit(1)
               .correlate(Ativo).scalar_subquery())
     consulta = aplicar_filtro(monitor.buscar_impressoras().add_columns(ultima), Ativo, planta_id)
-    return {i: {**monitor.leitura(estado, (ip or "").strip() or (host or "").strip() or None, plantas.get(planta, geral)),
-                "ultima_leitura_em": monitor.utc(contador_em) if contador_em else None}
-            for i, planta, ip, host, estado, contador_em in db.execute(consulta)}
+    saida = {}
+    for i, planta, ip, host, estado, contador_em in db.execute(consulta):
+        politica = plantas.get(planta, geral)
+        saida[i] = {**monitor.leitura(estado, (ip or "").strip() or (host or "").strip() or None, politica),
+                    "ultima_leitura_em": monitor.utc(contador_em) if contador_em else None,
+                    "limite_alerta": politica.percentual}
+        if saida[i]["alertas"]:
+            # "8%" não diz quando acaba; o ritmo de impressão diz. Só para as
+            # que têm alerta: as demais não precisam da conta a cada 15 s.
+            ultima_leitura, anterior = _leituras_recentes(db, i)
+            dias = ((ultima_leitura.data_leitura - anterior.data_leitura).days
+                    if ultima_leitura and anterior else None)
+            for alerta in saida[i]["alertas"]:
+                alerta["estimativa"] = snmp_service.estimar_duracao(
+                    alerta.get("percentual"), ultima_leitura.contador if ultima_leitura else None,
+                    anterior.contador if anterior else None, dias)
+    return saida
 
 
 class PedidoColeta(BaseModel):
