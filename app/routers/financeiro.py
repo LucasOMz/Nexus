@@ -7,6 +7,9 @@ depreciação é derivada — guardá-la só criaria dado velho para manter.
 """
 from __future__ import annotations
 
+from collections import Counter, defaultdict
+from datetime import date, timedelta
+
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from sqlalchemy import func
@@ -16,8 +19,16 @@ from app.core.deps import require_module
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.contrato import Contrato
-from app.models.core import Ativo, Departamento, Manutencao, Movimentacao, Produto, Usuario
-from app.models.enums import SituacaoLicenca, TipoLicenca
+from app.models.core import (
+    Ativo,
+    Departamento,
+    Fornecedor,
+    Manutencao,
+    Movimentacao,
+    Produto,
+    Usuario,
+)
+from app.models.enums import SituacaoLicenca, StatusAtivo, TipoLicenca
 from app.models.impressora import LeituraContador
 from app.services import financeiro
 
@@ -205,6 +216,191 @@ def _assinaturas(db: Session, planta_id: int | None,
         {"nome": nome, "valor_mensal": valor, "seats": seats, "validade": validade}
         for nome, valor, seats, validade in q.all()
     ]
+
+
+# ---------------------------------------------------------------------------
+# Painel: o resumo que a tela abre, com a previsão mês a mês
+# ---------------------------------------------------------------------------
+MESES_ABREV = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+
+
+def _mes(base: date, deslocamento: int) -> tuple[date, date]:
+    """Primeiro e último dia do mês `deslocamento` meses depois de `base`."""
+    indice = base.year * 12 + base.month - 1 + deslocamento
+    inicio = date(indice // 12, indice % 12 + 1, 1)
+    proximo = date((indice + 1) // 12, (indice + 1) % 12 + 1, 1)
+    return inicio, proximo - timedelta(days=1)
+
+
+def _vigente(inicio: date | None, fim: date | None, mes: tuple[date, date]) -> bool:
+    return (inicio is None or inicio <= mes[1]) and (fim is None or fim >= mes[0])
+
+
+def _data_iso(valor) -> date | None:
+    return date.fromisoformat(valor) if valor else None
+
+
+@router.get("/painel")
+def painel(
+    meses: int = Query(default=12, ge=3, le=24),
+    dominio: str | None = Query(default=None, pattern="^(ti|impressora)$"),
+    db: Session = Depends(get_db),
+    _: Usuario = Depends(_FINANCEIRO),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
+):
+    """O que a tela do Financeiro mostra de uma vez.
+
+    ## O custo mensal tem três partes, e só três
+
+    Locação (o rateio dos contratos), assinatura de software e manutenção. A
+    depreciação **não** entra: é perda de valor de um bem já pago, não
+    dinheiro que sai todo mês — somá-la contaria a compra duas vezes.
+
+    A manutenção futura é a média dos últimos 12 meses: ela não tem contrato
+    que diga quanto vai custar, e a média é o que o histórico sustenta.
+    """
+    hoje = date.today()
+    vivos = [a for a in _ativos(db, planta_id, dominio) if a.status != StatusAtivo.DESCARTADO]
+    itens = _montar(db, vivos)
+    parque = financeiro.resumo_do_parque(itens)
+    assinaturas = _assinaturas(db, planta_id, dominio)
+
+    # Manutenção dos últimos 12 meses, por ativo.
+    ids = [a.id for a in vivos]
+    manut_ano: dict[int, float] = {}
+    if ids:
+        manut_ano = {aid: float(total or 0) for aid, total in (
+            db.query(Manutencao.ativo_id, func.sum(Manutencao.custo))
+            .filter(Manutencao.deleted_at.is_(None), Manutencao.custo.isnot(None),
+                    Manutencao.ativo_id.in_(ids), Manutencao.data_abertura >= hoje - timedelta(days=365))
+            .group_by(Manutencao.ativo_id).all())}
+    manut_media = sum(manut_ano.values()) / 12
+
+    locados = [it for it in itens if it["forma_aquisicao"] == "locado" and it["valor_mensal"]]
+    ids_locados = {it["ativo_id"] for it in locados}
+
+    def locacao_no(mes: tuple[date, date]) -> float:
+        return sum(it["valor_mensal"] for it in locados
+                   if _vigente(_data_iso(it["contrato_inicio"]), _data_iso(it["contrato_fim"]), mes))
+
+    def software_no(mes: tuple[date, date]) -> float:
+        total = 0.0
+        for a in assinaturas:
+            validade = a["validade"]
+            validade = validade.date() if hasattr(validade, "date") else validade
+            if validade is None or validade >= mes[0]:
+                total += float(a["valor_mensal"] or 0)
+        return total
+
+    previsao = []
+    for i in range(meses):
+        mes = _mes(hoje, i)
+        previsao.append({"mes": mes[0].isoformat()[:7], "rotulo": MESES_ABREV[mes[0].month - 1],
+                         "locacao": round(locacao_no(mes), 2), "software": round(software_no(mes), 2),
+                         "manutencao": round(manut_media, 2)})
+    for p in previsao:
+        p["total"] = round(p["locacao"] + p["software"] + p["manutencao"], 2)
+
+    # A maior queda da previsão e o que a explica: contratos que terminam no
+    # mês anterior a ela. É a pergunta "por que cai em março?".
+    queda = None
+    for i in range(1, len(previsao)):
+        diferenca = previsao[i - 1]["total"] - previsao[i]["total"]
+        if diferenca > 0.5 and (queda is None or diferenca > queda["valor"]):
+            fim_do_mes = _mes(hoje, i - 1)
+            contratos = {}
+            for it in locados:
+                fim = _data_iso(it["contrato_fim"])
+                if fim and fim_do_mes[0] <= fim <= fim_do_mes[1]:
+                    contratos[it["contrato_id"]] = it["contrato_numero"]
+            queda = {"mes": previsao[i]["mes"], "rotulo": previsao[i]["rotulo"], "valor": round(diferenca, 2),
+                     "contratos": [{"id": cid, "numero": numero} for cid, numero in contratos.items()]}
+    if queda and queda["contratos"]:
+        fornecedores = dict(db.query(Contrato.id, Contrato.fornecedor_id)
+                            .filter(Contrato.id.in_([c["id"] for c in queda["contratos"]])).all())
+        nomes = dict(db.query(Fornecedor.id, Fornecedor.nome)
+                     .filter(Fornecedor.id.in_([f for f in fornecedores.values() if f])).all())
+        for c in queda["contratos"]:
+            c["fornecedor"] = nomes.get(fornecedores.get(c["id"]))
+
+    atual = previsao[0]
+    # Custo por ativo há 6 meses: mesma conta, com os contratos vigentes e o
+    # parque que existia então. Software e manutenção entram pelo valor de
+    # hoje — não há histórico deles por mês, e variá-los inventaria tendência.
+    mes_antigo = _mes(hoje, -6)
+    ativos_antes = sum(1 for a in vivos if a.created_at is None or a.created_at.date() <= mes_antigo[1])
+    custo_antes = locacao_no(mes_antigo) + atual["software"] + atual["manutencao"]
+    por_ativo = atual["total"] / len(vivos) if vivos else None
+    por_ativo_antes = custo_antes / ativos_antes if ativos_antes else None
+
+    # Centro de custo: locação rateada + manutenção média de cada departamento.
+    por_departamento: dict[str, float] = defaultdict(float)
+    mes_atual = _mes(hoje, 0)
+    for it in itens:
+        nome = it["departamento"] or "Sem departamento"
+        if it["ativo_id"] in ids_locados and _vigente(_data_iso(it["contrato_inicio"]), _data_iso(it["contrato_fim"]), mes_atual):
+            por_departamento[nome] += it["valor_mensal"]
+        por_departamento[nome] += manut_ano.get(it["ativo_id"], 0.0) / 12
+    centros = sorted(({"departamento": k, "mensal": round(v, 2)} for k, v in por_departamento.items() if v > 0),
+                     key=lambda x: x["mensal"], reverse=True)
+
+    # Maior custo total de propriedade, com a sugestão de troca.
+    tcos = []
+    for it in itens:
+        t = financeiro.tco(it["valor"], custo_manutencao=it["custo_manutencao"],
+                           custo_consumiveis=it["custo_consumiveis"], data_aquisicao=it["data_aquisicao"])
+        if not t["total"]:
+            continue
+        dep = financeiro.depreciacao(it["valor"], it["data_aquisicao"], dominio=it["dominio"])
+        proporcao = t.get("manutencao_sobre_aquisicao")
+        trocar = bool((proporcao is not None and proporcao >= 50)
+                      or (dep.get("percentual_depreciado", 0) >= 100 and it["custo_manutencao"] > 0))
+        tcos.append({"ativo_id": it["ativo_id"], "patrimonio": it["patrimonio"],
+                     "equipamento": " ".join(x for x in (it["marca"], it["modelo"]) if x) or None,
+                     "forma_aquisicao": it["forma_aquisicao"],
+                     "aquisicao": t["valor_aquisicao"], "manutencao": t["custo_manutencao"],
+                     "consumiveis": t["custo_consumiveis"], "total": t["total"],
+                     "sugestao": "avaliar_troca" if trocar else "manter",
+                     "motivo": (f"Manutenção já é {proporcao:.0f}% do valor de compra" if proporcao and proporcao >= 50
+                                else "Totalmente depreciado e ainda gerando manutenção" if trocar else None)})
+    tcos.sort(key=lambda x: x["total"], reverse=True)
+
+    # Garantias: contagem e o lote que vale negociar junto.
+    situacoes = Counter()
+    grupos: dict[tuple, list] = defaultdict(list)
+    for it in itens:
+        g = financeiro.garantia(it["data_garantia"])
+        if g["situacao"] == "nao_informada":
+            continue
+        situacoes["vencidas" if g["situacao"] == "vencida" else "vigentes" if g["situacao"] == "vigente" else "vencem_90"] += 1
+        if 0 <= g["dias_restantes"] <= 365 and (it["marca"] or it["modelo"]):
+            fim = date.fromisoformat(g["data"])
+            grupos[(it["marca"], it["modelo"], fim.year, fim.month)].append(it["ativo_id"])
+    lote = None
+    if grupos:
+        (marca, modelo, ano, mes), membros = max(grupos.items(), key=lambda kv: (len(kv[1]), -kv[0][2], -kv[0][3]))
+        if len(membros) >= 3:
+            lote = {"quantidade": len(membros), "equipamento": " ".join(x for x in (marca, modelo) if x),
+                    "mes": f"{ano:04d}-{mes:02d}", "rotulo": MESES_ABREV[mes - 1]}
+
+    comprado = parque.get("comprado", {})
+    total_atual = atual["total"]
+    return {
+        "valor_parque": {"atual": comprado.get("valor_atual", 0), "aquisicao": comprado.get("valor_aquisicao", 0),
+                         "percentual_depreciado": comprado.get("percentual_depreciado", 0)},
+        "custo_mensal": {"total": total_atual, "locacao": atual["locacao"], "software": atual["software"],
+                         "manutencao": atual["manutencao"]},
+        "custo_por_ativo": {"valor": round(por_ativo, 2) if por_ativo is not None else None, "ativos": len(vivos),
+                            "variacao_6_meses": round((por_ativo - por_ativo_antes) / por_ativo_antes * 100, 1)
+                            if por_ativo is not None and por_ativo_antes else None},
+        "periodo": {"meses": meses, "total": round(sum(p["total"] for p in previsao), 2)},
+        "previsao": previsao,
+        "queda": queda,
+        "centros_de_custo": centros,
+        "tco": tcos[:5],
+        "garantias": {"vigentes": situacoes["vigentes"], "vencem_90": situacoes["vencem_90"],
+                      "vencidas": situacoes["vencidas"], "lote": lote},
+    }
 
 
 @router.get("/depreciacao")

@@ -981,7 +981,7 @@ function abrirMenu(ancora, conteudo, { largura = 240 } = {}) {
 }
 
 /** Lista de ações para o menu ⋮ da linha. */
-function menuDeAcoes(ancora, acoes) {
+export function menuDeAcoes(ancora, acoes) {
   let fechar = null;
   const itens = acoes.filter(Boolean).map(([rotulo, nomeIcone, acao, perigo]) => el("button", {
     type: "button", role: "menuitem", class: "ativos-menu-item" + (perigo ? " perigo" : ""),

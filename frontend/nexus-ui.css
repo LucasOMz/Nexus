@@ -775,3 +775,69 @@ table.data.ct-tabela th { font-size: 11.5px; }
   .ct-layout { grid-template-columns: minmax(0, 1fr); }
   .ct-lateral { grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); }
 }
+
+/* ---------------------------------------------------------------------------
+   Financeiro: painel com previsão, centro de custo, TCO e garantias
+   --------------------------------------------------------------------------- */
+.fin-periodo-caixa { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 6px 0 12px; border: 1px solid var(--md-sys-color-outline-variant);
+  border-radius: 8px; background: var(--md-sys-color-surface); color: var(--md-sys-color-on-surface-variant); }
+.fin-periodo-caixa span { display: grid; place-items: center; }
+.fin-periodo { height: 100%; padding: 0 4px; border: 0; background: none; color: var(--md-sys-color-on-surface); font: inherit; font-size: .9rem; cursor: pointer; }
+.fin-periodo:focus-visible { outline: 2px solid var(--md-sys-color-primary); border-radius: 4px; }
+.fin-grade { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 18px; margin-bottom: 18px; }
+.fin-grade > .card { margin: 0; }
+.fin-painel { padding: 18px 20px; min-width: 0; }
+.fin-painel-topo { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+.fin-painel-topo .ct-painel-titulo { margin: 0; }
+.fin-link { padding: 0; border: 0; background: none; color: var(--md-sys-color-primary); font: inherit; font-size: .88rem; font-weight: 650; cursor: pointer; }
+.fin-link:hover { text-decoration: underline; }
+.fin-legenda { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--md-sys-color-on-surface-variant); font-size: .82rem; }
+.fin-legenda span { display: inline-flex; align-items: center; gap: 6px; }
+i.fin-cor { display: inline-block; width: 10px; height: 10px; border-radius: 2px; }
+.fin-cor.locacao, .fin-cor.vigentes, .fin-garantia-barra .vigentes { background: var(--md-sys-color-primary); }
+.fin-cor.software { background: color-mix(in srgb, var(--md-sys-color-primary) 45%, var(--md-sys-color-surface)); }
+.fin-cor.manutencao, .fin-cor.vencem, .fin-garantia-barra .vencem { background: #e0a33b; }
+.fin-cor.vencidas, .fin-garantia-barra .vencidas { background: var(--md-sys-color-error); }
+.fin-barras { display: flex; align-items: stretch; gap: 8px; height: 190px; padding-bottom: 24px; border-bottom: 1px solid var(--md-sys-color-outline-variant); }
+.fin-coluna { position: relative; flex: 1; display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; }
+.fin-pilha { display: flex; flex-direction: column-reverse; min-height: 2px; overflow: hidden; border-radius: 4px 4px 0 0; }
+.fin-pilha span { display: block; min-height: 3px; }
+.fin-mes { position: absolute; left: 0; right: 0; bottom: -22px; text-align: center; color: var(--md-sys-color-on-surface-variant); font-size: .76rem; }
+.fin-nota { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; color: var(--md-sys-color-on-surface-variant); font-size: .84rem; }
+.fin-nota span { display: grid; place-items: center; flex: none; margin-top: 1px; color: var(--md-sys-color-primary); }
+.fin-centros { display: grid; gap: 14px; }
+.fin-centro { display: grid; grid-template-columns: minmax(70px, 1fr) minmax(0, 1.6fr) auto; align-items: center; gap: 14px; }
+.fin-centro-nome { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fin-centro-barra { height: 8px; border-radius: 4px; overflow: hidden; background: var(--md-sys-color-surface-container-high); }
+.fin-centro-barra span { display: block; height: 100%; border-radius: 4px; background: var(--md-sys-color-primary); }
+.fin-centro b { font-variant-numeric: tabular-nums; }
+.fin-centro-nota { margin: 14px 0 0; font-size: .78rem; }
+table.data.fin-tabela { width: 100%; }
+table.data.fin-tabela th, table.data.fin-tabela td { padding: 11px 10px; }
+.fin-tabela td.num { font-variant-numeric: tabular-nums; }
+.fin-sugestao { padding: 3px 10px; font-weight: 600; }
+.fin-sugestao.trocar { background: #FFF0DA; color: #8A5300; }
+:root[data-theme="dark"] .fin-sugestao.trocar { background: #3D2C0B; color: #F5D08A; }
+.fin-garantia-barra { display: flex; gap: 3px; height: 12px; margin-bottom: 12px; }
+.fin-garantia-barra span { display: block; height: 100%; border-radius: 3px; }
+.fin-garantia-legenda { padding-bottom: 14px; }
+.fin-lote { padding-bottom: 0; }
+.fin-rodape { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-bottom: 8px; font-size: .86rem; }
+.fin-voltar { margin: 0 0 6px -8px; }
+.fin-detalhes { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0 18px; }
+.fin-detalhe { padding: 6px 12px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 999px; background: var(--md-sys-color-surface);
+  color: var(--md-sys-color-on-surface-variant); font: inherit; font-size: .84rem; cursor: pointer; }
+.fin-detalhe.atual { border-color: var(--md-sys-color-primary); background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); font-weight: 650; }
+
+@media (max-width: 1100px) {
+  .fin-grade { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 600px) {
+  .fin-barras { gap: 3px; }
+  .fin-mes { font-size: .66rem; }
+  .fin-painel { overflow-x: auto; }
+  .fin-painel > table.fin-tabela th:nth-child(2), .fin-painel > table.fin-tabela td:nth-child(2),
+  .fin-painel > table.fin-tabela th:nth-child(3), .fin-painel > table.fin-tabela td:nth-child(3) { display: none; }
+  table.data.fin-tabela th, table.data.fin-tabela td { padding: 10px 6px; }
+  .fin-painel { padding: 16px 14px; }
+}
