@@ -67,6 +67,7 @@ class SoftwareIn(SemVazios):
     padroes: str | None = None
     site: str | None = Field(default=None, max_length=300)
     obrigatorio: bool = False
+    proibido: bool = False
     planta_id: int | None = None
 
 
@@ -83,6 +84,7 @@ class SoftwareOut(BaseModel):
     padroes: str | None = None
     site: str | None = None
     obrigatorio: bool = False
+    proibido: bool = False
     planta_id: int | None = None
     created_at: datetime | None = None
 
@@ -243,6 +245,7 @@ class LinhaConformidade(BaseModel):
     # `instalado = 0`, é a pendência mais importante do relatório: alguém
     # decidiu que deveria estar em todas, e não está em nenhuma.
     obrigatorio: bool = False
+    proibido: bool = False
     # Como esta linha foi contada: por máquina ou por pessoa.
     #
     # A tela mostra, porque **11 pessoas e 11 máquinas são a mesma cifra e
@@ -266,6 +269,7 @@ class ResumoConformidade(BaseModel):
     excedente: int
     ocioso: int
     sem_licenca: int
+    proibido: int = 0
     custo_mensal: Decimal
     linhas: list[LinhaConformidade] = Field(default_factory=list)
     # A **última coleta no OCS** — não a hora desta consulta.

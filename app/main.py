@@ -31,6 +31,8 @@ from app.core.uploads import LimiteDeUpload
 from app.database import SessionLocal, init_db
 from app.routers import (
     admin,
+    admin_painel,
+    ativo_ficha,
     agente,
     acoes_agente,
     ativos,
@@ -312,6 +314,7 @@ app.include_router(produtos.router, prefix=API, dependencies=[Depends(require_mo
 # "importar" como número e devolve 422 em vez de chegar na rota certa.
 app.include_router(importacao_ativos.router, prefix=API)
 app.include_router(ativos.router, prefix=API)  # gate no próprio router
+app.include_router(ativo_ficha.router, prefix=API)
 app.include_router(termo_entrega.router, prefix=API)
 app.include_router(ia.router, prefix=API)
 app.include_router(movimentacoes.router, prefix=API, dependencies=[Depends(require_module("movimentacoes"))])
@@ -325,6 +328,7 @@ app.include_router(relatorios.router, prefix=API, dependencies=[Depends(require_
 app.include_router(relatorios_catalogo.router, prefix=API)
 app.include_router(graficos.router, prefix=API)
 app.include_router(admin.router, prefix=API)
+app.include_router(admin_painel.router, prefix=API)
 app.include_router(emprestimos.router, prefix=API, dependencies=[Depends(require_module("emprestimos"))])
 app.include_router(etiquetas.router, prefix=API)
 app.include_router(mfa.router, prefix=API)

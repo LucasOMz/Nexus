@@ -335,3 +335,50 @@ def buscar_usuario(cfg: ConfiguracaoSistema, login: str) -> tuple[bool, str, dic
                 conn.unbind()
             except Exception:  # noqa: BLE001
                 pass
+
+
+def buscar_varios(cfg: ConfiguracaoSistema, logins: list[str]) -> tuple[bool, str, dict[str, dict | None]]:
+    """Lê várias contas do AD numa conexão só, **sem validar senha**.
+
+    Usado na sincronização da Administração. Devolve `(ok, mensagem, achados)`,
+    com `achados[login] = {"nome", "email", "desativada"}` ou `None` quando a
+    conta não existe mais no diretório.
+    """
+    if not cfg.ldap_servidor or not cfg.ldap_base_dn:
+        return False, "O AD não está configurado.", {}
+    achados: dict[str, dict | None] = {}
+    conn = None
+    try:
+        conn = _conectar(cfg)
+        if conn is None or not conn.bind():
+            return False, f"Falha na conta de serviço: {_descricao_erro(conn)}", {}
+        for login in logins:
+            filtro = cfg.ldap_filtro_usuario.replace("{usuario}", escape_filter_chars(login))
+            ok = conn.search(cfg.ldap_base_dn, filtro, search_scope=SUBTREE, size_limit=2,
+                             attributes=["sAMAccountName", "displayName", "cn", "mail",
+                                         "userPrincipalName", "userAccountControl"])
+            if not ok or len(conn.entries) != 1:
+                achados[login] = None
+                continue
+            entrada = conn.entries[0]
+            try:
+                controle = int(_atributo(entrada, "userAccountControl") or 0)
+            except (TypeError, ValueError):
+                controle = 0
+            achados[login] = {
+                "nome": _atributo(entrada, "displayName") or _atributo(entrada, "cn"),
+                "email": _atributo(entrada, "mail") or _atributo(entrada, "userPrincipalName"),
+                # Bit 2 (ACCOUNTDISABLE) do userAccountControl.
+                "desativada": bool(controle & 2),
+            }
+        return True, f"{len(logins)} conta(s) consultada(s).", achados
+    except LDAPException as exc:
+        return False, f"Erro de LDAP: {exc}", {}
+    except OSError as exc:
+        return False, f"Não foi possível conectar ao servidor LDAP ({exc})", {}
+    finally:
+        if conn is not None:
+            try:
+                conn.unbind()
+            except Exception:  # noqa: BLE001
+                pass

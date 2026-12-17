@@ -9,8 +9,7 @@ import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { abrirTermoEntrega } from "../termos_entrega_ativo.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtMoney, statusBadge, mostrarErro } from "../ui.js";
-import { abrirDetalhes, abrirSoftwares } from "./ativo_detalhes.js";
-import { botaoAcoesAgente } from "./ativo_acoes_agente.js";
+import { renderFichaAtivo } from "./ativo_ficha.js";
 import { abrirColetaAgenteLote } from "./coleta_agente_lote.js";
 import { loadLookups, optionsOf } from "../lookups.js";
 import { renderLabelSVG, renderAvisos } from "../label.js";
@@ -146,6 +145,9 @@ function commonFields(ativo, lookups, fotos) {
         <span class="hint">É a partir daqui que a depreciação conta.</span>
       </div>
       <div class="field"><label>Garantia</label><input type="date" name="data_garantia" value="${esc(a.data_garantia)}"></div>
+      <div class="field"><label>Nota fiscal</label><input name="nota_fiscal" maxlength="60" placeholder="Ex.: 55.120" value="${esc(a.nota_fiscal)}">
+        <span class="hint">O PDF ou XML da nota vai em Anexos, na ficha do ativo.</span>
+      </div>
       <div class="field"><label>Valor (R$)</label><input type="number" step="0.01" name="valor" value="${a.valor ?? ""}">
         <span class="hint">Preço de compra. Em locado, deixe vazio.</span>
       </div>
@@ -195,6 +197,7 @@ function buildPayload(data) {
     // manda null quando o usuário não escolhe.
     forma_aquisicao: data.forma_aquisicao || null,
     valor_residual: data.forma_aquisicao === "locado" ? (data.valor_residual || null) : null,
+    nota_fiscal: data.nota_fiscal || null,
   };
   if (state.dominio === "ti") {
     payload.ti = { hostname: data.hostname || null, mac_address: data.mac_address || null, ip: data.ip || null, so: data.so || null, dominio_ad: data.dominio_ad || null, cpu: data.cpu || null, ram_gb: data.ram_gb, armazenamento_gb: data.armazenamento_gb };
@@ -204,7 +207,7 @@ function buildPayload(data) {
   return payload;
 }
 
-async function openForm(ativo, lookups, opcoes = {}) {
+export async function openForm(ativo, lookups, opcoes = {}) {
   const isEdit = Boolean(ativo);
   const qrPayload = opcoes.qrPayload || null;
   let fotos = [];
@@ -302,7 +305,7 @@ export async function abrirNovoAtivoComQR(qrPayload, codigo, onSaved) {
  * o que aparece aqui é exatamente o que sai na impressora. Sem template padrão
  * cadastrado, mostra apenas o QR Code.
  */
-async function acaoQR(ativo) {
+export async function acaoQR(ativo) {
   try {
     const qr = await api.post(`/qrcode/generate/${ativo.id}`);
 
@@ -365,7 +368,7 @@ async function baixarEtiquetasPdf(ativos) {
 }
 
 /** Deixa o operador escolher o dispositivo cadastrado antes de imprimir. */
-async function escolherDispositivo(ativos) {
+export async function escolherDispositivo(ativos) {
   let dispositivos = [];
   try { dispositivos = await api.get("/print/dispositivos", { dominio: state.dominio }); }
   catch (e) { mostrarErro(e); return; }
@@ -431,7 +434,7 @@ async function escolherDispositivo(ativos) {
   });
 }
 
-async function alterarStatus(ativo) {
+export async function alterarStatus(ativo) {
   const sel = el("select", {}, ...["estoque", "reservado", "em_uso", "manutencao", "descartado", "emprestado"].map((s) => el("option", { value: s, ...(ativo.status === s ? { selected: "" } : {}) }, s)));
   dialog({
     title: "Alterar status",
@@ -517,7 +520,7 @@ async function abrirEmprestimo(ativo) {
   setTimeout(() => chamado.focus(), 50);
 }
 
-function atribuir(ativo, lookups, fecharFicha) {
+export function atribuir(ativo, lookups, fecharFicha) {
   const base = `/ativos/${ativo.id}`;
   const sel = el("select", { id: "atribuir-colaborador", html: optionsOf(lookups.usuarios, { label: "nome" }) });
   const login = el("input", { id: "atribuir-login-ad", type: "text", required: true, maxlength: 120,
@@ -601,95 +604,9 @@ function atribuir(ativo, lookups, fecharFicha) {
   api.get(base + "/atribuicao-ad").then(dados => { ad.hidden = !dados.disponivel; }).catch(() => {});
 }
 
-function chamadosVinculados(ativoId) {
-  const lista = el("div");
-  const secao = el("details", { class: "card" }, el("summary", {}, "Chamados vinculados"), lista);
-  secao.addEventListener("toggle", async () => {
-    if (!secao.open || lista.childElementCount) return;
-    lista.replaceChildren(skeleton(2));
-    try {
-      const chamados = await api.get(`/ativos/${ativoId}/chamados-integracao`);
-      if (!secao.isConnected) return;
-      lista.replaceChildren(...(chamados.length ? chamados.map(c => el("div", { class: "list-row" },
-        el("div", { class: "list-main" }, c.url
-          ? el("a", { href: c.url, target: "_blank", rel: "noopener noreferrer" }, c.referencia)
-          : el("strong", {}, c.referencia),
-        el("div", { class: "list-sub" }, [c.titulo, c.situacao].filter(Boolean).join(" · ")))))
-        : [el("p", { class: "muted" }, "Nenhum chamado vinculado.")]));
-    } catch (e) { lista.replaceChildren(el("p", { role: "alert" }, e.message)); }
-  });
-  return secao;
-}
-
-function openDetail(ativo, lookups) {
-  const isTI = ativo.dominio === "ti";
-  const ext = isTI ? ativo.ti : ativo.impressora;
-  const locNome = lookups.localizacoes.find((l) => l.id === ativo.localizacao_id)?.nome;
-  const identificacao = [
-    ["Inventário", ativo.dominio === "ti" ? "TI" : "Impressora"], ["Status", ativo.status],
-    ["Modelo", ativo.modelo || "—"], ["Marca", ativo.marca || "—"],
-    ["Nº de Série", ativo.numero_serie || "—"],
-  ];
-  const info = [
-    ["Garantia", ativo.data_garantia ? diaMesAno(ativo.data_garantia) : "—"],
-    ["Valor", fmtMoney(ativo.valor)], ["Localização", locNome || "—"],
-    // A natureza patrimonial muda o que `Valor` significa: num locado ele é
-    // vazio porque não houve compra, e "—" sozinho parece dado faltando.
-    ["Aquisição", ativo.forma_aquisicao === "locado"
-      ? "Locado (não é patrimônio da empresa)"
-      : ativo.forma_aquisicao === "comprado"
-        ? "Comprado"
-        : "— Não informado"],
-  ];
-  if (ativo.forma_aquisicao === "locado") {
-    info.push(["Data de aquisição", "— (a depreciação começa só na compra)"]);
-    if (ativo.valor_residual) info.push(["Opção de compra", fmtMoney(ativo.valor_residual)]);
-  }
-  if (ext) {
-    // Campos que não entram na ficha resumida.
-    //
-    // `inventario_json` é o payload bruto do agente — ocupa meia tela e não
-    // se lê ali. Ele tem tela própria em "Detalhes Completos", formatado por
-    // seção. `inventario_em` é a data dessa coleta, e aparece lá também.
-    const OCULTOS = new Set(["ativo_id", "inventario_json", "inventario_em"]);
-
-    for (const [k, v] of Object.entries(ext)) {
-      if (OCULTOS.has(k)) continue;
-      info.push([k.replace(/_/g, " "), v === null || v === "" ? "—" : String(v)]);
-    }
-  }
-  const linhaInfo = ([k, v]) => el("div", { class: "row between", style: "border-bottom:1px solid var(--md-sys-color-outline-variant);padding:8px 0" },
-    el("span", { class: "muted" }, k), el("span", {}, v));
-
-  dialog({
-    title: `Patrimônio ${ativo.patrimonio}`,
-    body: el("div", {},
-      ativo.foto_id ? fotoProtegida(ativo.foto_id, { class: "photo-preview mb", alt: "Foto do ativo" }) : null,
-      el("div", { style: "margin:6px 0 10px", html: statusBadge(ativo.status) }),
-      ...identificacao.map(linhaInfo),
-      isTI && state.perms.pode_acoes_agente ? botaoAcoesAgente(ativo.id, ativo.patrimonio || ativo.numero_serie) : null,
-      chamadosVinculados(ativo.id),
-      ...info.map(linhaInfo),
-    ),
-    actions: [
-      { label: "Fechar", variant: "text" },
-      ...(state.canWrite ? [
-        { label: "QR", variant: "outlined", onClick: () => acaoQR(ativo) },
-        { label: "Imprimir", variant: "outlined", onClick: () => escolherDispositivo([ativo]) },
-        { label: "Status", variant: "outlined", onClick: () => alterarStatus(ativo) },
-        { label: "Atribuir", variant: "outlined", onClick: (fechar) => atribuir(ativo, lookups, fechar) },
-        { label: "Detalhes", variant: "outlined", onClick: () => abrirDetalhes(ativo) },
-        // A lista de programas só existe para computador: impressora não tem
-        // software instalado, e o botão abriria uma janela sempre vazia.
-        ...(ativo.dominio === "ti"
-          ? [{ label: "Softwares", variant: "outlined", onClick: () => abrirSoftwares(ativo) }]
-          : []),
-        { label: "Editar", variant: "tonal", onClick: () => openForm(ativo, lookups) },
-      ] : []),
-      { label: "Termo de entrega", variant: "outlined", onClick: () => abrirTermoEntrega(ativo.id) },
-      ...(state.canDelete ? [{ label: "Excluir", variant: "danger", onClick: () => excluirAtivo(ativo) }] : []),
-    ],
-  });
+/** Abre a página da ficha do ativo (`#/ativos?id=`). */
+function openDetail(ativo) {
+  location.hash = `#/ativos?id=${ativo.id}`;
 }
 
 /**
@@ -698,7 +615,7 @@ function openDetail(ativo, lookups) {
  * Exige permissão de exclusão — que o administrador libera por usuário em
  * Administração → Usuários & Permissões. A ação fica registrada na auditoria.
  */
-async function excluirAtivo(ativo) {
+export async function excluirAtivo(ativo) {
   const confirmado = await confirmSheet(
     "Excluir ativo",
     `Excluir o patrimônio ${ativo.patrimonio}${ativo.modelo ? ` (${ativo.modelo})` : ""}? `
@@ -708,6 +625,8 @@ async function excluirAtivo(ativo) {
   try {
     await api.del(`/ativos/${ativo.id}`);
     toast(`Ativo ${ativo.patrimonio} excluído`);
+    // Excluído da própria ficha: volta para a lista.
+    if (/[?&]id=/.test(location.hash)) { location.hash = "#/ativos"; return; }
     refreshView();
   } catch (e) {
     mostrarErro(e, "excluir o ativo");
@@ -1045,7 +964,7 @@ function menuDeOpcoes(ancora, opcoes, atual, escolher) {
 // ---------------------------------------------------------------------------
 
 /** Data só de dia ("2027-01-12"), sem passar por fuso — `new Date()` a leria como UTC. */
-function diaMesAno(iso) {
+export function diaMesAno(iso) {
   const [ano, mes, dia] = String(iso).slice(0, 10).split("-");
   return dia && mes && ano ? `${dia}/${mes}/${ano}` : "—";
 }
@@ -1122,7 +1041,7 @@ function celulaPessoa(ativo, departamento) {
       departamento ? el("small", { class: "muted" }, departamento) : null));
 }
 
-const nomeEquipamento = (ativo) => [ativo.marca, ativo.modelo].filter(Boolean).join(" ") || ativo.numero_serie || "Ativo";
+export const nomeEquipamento = (ativo) => [ativo.marca, ativo.modelo].filter(Boolean).join(" ") || ativo.numero_serie || "Ativo";
 
 /** "há 12 min", "há 3 h", "ontem", "há 5 dias" ou a data. */
 function tempoAtras(iso) {
@@ -1217,7 +1136,7 @@ function montarPainel(painel, ativo, lookups, plantas, aoFechar) {
     ),
     el("div", { class: "ativos-painel-secao" }, "Histórico"),
     historico,
-    el("button", { type: "button", class: "btn outline ativos-painel-ficha", onclick: () => openDetail(ativo, lookups) }, "Abrir ficha completa"),
+    el("button", { type: "button", class: "btn outline ativos-painel-ficha", onclick: () => openDetail(ativo) }, "Abrir ficha completa"),
   );
   painel.hidden = false;
 
@@ -1349,7 +1268,7 @@ async function renderList(root, lookups, contexto) {
   }
 
   function abrirResumo(ativo, tr) {
-    if (!painel || !telaLarga.matches) { openDetail(ativo, lookups); return; }
+    if (!painel || !telaLarga.matches) { openDetail(ativo); return; }
     linhaAberta?.classList.remove("row-ativa");
     linhaAberta = tr;
     tr.classList.add("row-ativa");
@@ -1363,7 +1282,7 @@ async function renderList(root, lookups, contexto) {
   function acoesDaLinha(ancora, a) {
     const podeManutencao = podeEditar && state.podeModulo("manutencoes");
     menuDeAcoes(ancora, [
-      ["Abrir ficha completa", "doc", () => openDetail(a, lookups)],
+      ["Abrir ficha completa", "doc", () => openDetail(a)],
       podeEditar && ["Atribuir", "user", () => atribuir(a, lookups, () => {})],
       podeEditar && ["Alterar status", "alternar", () => alterarStatus(a)],
       podeEditar && ["Transferir", "transferir", () => abrirTransferencia([a], lookups, plantas, aoMudar)],
@@ -1443,7 +1362,7 @@ async function renderList(root, lookups, contexto) {
           el("div", { class: "ativos-duas-linhas" },
             el("button", { type: "button", class: "ativos-modelo", title: "Abrir ficha do ativo", onclick: (ev) => {
               ev.stopPropagation();
-              openDetail(a, lookups);
+              openDetail(a);
             } }, nomeEquipamento(a)),
             categoria ? el("small", { class: "muted" }, categoria) : null))),
         Status: el("td", {}, el("span", { html: statusBadge(a.status) }),
@@ -1524,6 +1443,8 @@ const ABAS_FIXAS = [
 const ABAS_EVENTUAIS = [["status:reservado", "Reservados"], ["status:descartado", "Descartados"]];
 
 export async function renderAtivos(root) {
+  const fichaId = Number(new URLSearchParams(location.hash.split("?")[1] || "").get("id"));
+  if (fichaId > 0) return renderFichaAtivo(root, fichaId);
   if (precisaListaDelegada()) return renderAtivosDelegados(root);
   ctx.setTitle("Ativos");
   ctx.setFab(null);

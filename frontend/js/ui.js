@@ -98,6 +98,10 @@ const ICONS = {
   settings: '<path d="M10 3h4l.7 2.5 2 .9L19 5l2 3.5-1.8 1.9v2.3l1.8 1.8L19 18l-2.3-.8-2 .9L14 21h-4l-.7-2.9-2-.9L5 18l-2-3.5 1.8-1.8v-2.3L3 8.5 5 5l2.3 1.4 2-.9Z"/><circle cx="12" cy="12" r="3"/>',
   image: '<rect x="3" y="4" width="18" height="16" rx="2"/><circle cx="8.5" cy="9.5" r="1.8"/><path d="M3 17l5-5 4 4 3-3 6 6"/>',
   server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><line x1="7" y1="7.5" x2="7.01" y2="7.5"/><line x1="7" y1="16.5" x2="7.01" y2="16.5"/>',
+  alerta: '<circle cx="12" cy="12" r="9"/><line x1="12" y1="7.5" x2="12" y2="13"/><circle cx="12" cy="16.5" r="1"/>',
+  bloqueado: '<circle cx="12" cy="12" r="9"/><line x1="5.6" y1="5.6" x2="18.4" y2="18.4"/>',
+  ampulheta: '<path d="M7 3h10M7 21h10"/><path d="M8 3v3.5a4 4 0 0 0 1.6 3.2L12 12l2.4-2.3A4 4 0 0 0 16 6.5V3"/><path d="M8 21v-3.5a4 4 0 0 1 1.6-3.2L12 12l2.4 2.3a4 4 0 0 1 1.6 3.2V21"/>',
+  calendarioX: '<rect x="3" y="5" width="18" height="16" rx="2"/><line x1="3" y1="10" x2="21" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/><path d="M10 13.5l4 4M14 13.5l-4 4"/>',
   shield: '<path d="M12 3l8 3v6c0 5-3.4 8-8 9-4.6-1-8-4-8-9V6z"/><path d="M9 12l2 2 4-4"/>',
 };
 
@@ -124,7 +128,7 @@ export function semVazios(obj) {
 /** Cria um elemento DOM com atributos e filhos. */export function el(tag, attrs = {}, ...children) {
   const node = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
-    if (k === "class") node.className = v;
+    if (k === "class") { if (v != null && v !== false) node.className = v; }
     else if (k === "html") node.innerHTML = v;
     else if (k.startsWith("on") && typeof v === "function") node.addEventListener(k.slice(2), v);
     // Atributos BOOLEANOS (disabled, checked, required, selected, readonly…):

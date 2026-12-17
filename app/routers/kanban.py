@@ -66,6 +66,8 @@ class AtividadeOut(BaseModel):
     data_inicio: datetime | None = None
     prioridade: str = "normal"
     progresso: int = 0
+    etiquetas: list[str] = []
+    aguardando: str | None = None
     concluida_em: datetime | None = None
     concluida: bool = False
     atrasada: bool = False
@@ -83,6 +85,52 @@ class BucketOut(BaseModel):
     atividades: list[AtividadeOut] = []
 
 
+
+# ---------------------------------------------------------------------------
+# Escopo por planta nas rotas que recebem um id
+# ---------------------------------------------------------------------------
+#
+# O quadro já filtrava por planta, mas criar, editar, mover, concluir e
+# excluir buscavam o registro só pelo id: quem conhecesse o número de uma
+# tarefa de outra unidade conseguia alterá-la. Fora do escopo, a resposta é
+# a mesma de "não existe" (404) — sem confirmar que o id é real.
+
+
+def _etiquetas(texto: str | None) -> list[str]:
+    return [e.strip() for e in (texto or "").split(",") if e.strip()]
+
+
+def _juntar_etiquetas(lista: list[str]) -> str | None:
+    """Sem repetidas (ignorando maiúsculas), sem vírgula dentro, 30 letras cada."""
+    vistas: dict[str, str] = {}
+    for e in lista:
+        limpa = " ".join(e.replace(",", " ").split())[:30]
+        if limpa and limpa.lower() not in vistas:
+            vistas[limpa.lower()] = limpa
+    return ", ".join(vistas.values()) or None
+
+
+def _bucket(db: Session, planta_id: int | None, bucket_id: int) -> Bucket | None:
+    bucket = db.get(Bucket, bucket_id)
+    if bucket is None or (planta_id is not None and bucket.planta_id != planta_id):
+        return None
+    return bucket
+
+
+def _atividade(db: Session, planta_id: int | None, atividade_id: int) -> Atividade | None:
+    atividade = db.get(Atividade, atividade_id)
+    if atividade is None or _bucket(db, planta_id, atividade.bucket_id) is None:
+        return None
+    return atividade
+
+
+def _item(db: Session, planta_id: int | None, item_id: int) -> AtividadeItem | None:
+    item = db.get(AtividadeItem, item_id)
+    if item is None or _atividade(db, planta_id, item.atividade_id) is None:
+        return None
+    return item
+
+
 def _serializar(atividade: Atividade, nomes: dict[int, tuple[str, str]]) -> AtividadeOut:
     return AtividadeOut(
         id=atividade.id,
@@ -94,6 +142,8 @@ def _serializar(atividade: Atividade, nomes: dict[int, tuple[str, str]]) -> Ativ
         data_inicio=atividade.data_inicio,
         prioridade=atividade.prioridade or "normal",
         progresso=atividade.progresso or 0,
+        etiquetas=_etiquetas(atividade.etiquetas),
+        aguardando=atividade.aguardando,
         concluida_em=atividade.concluida_em,
         concluida=atividade.concluida,
         atrasada=atividade.atrasada,
@@ -212,9 +262,10 @@ def editar_bucket(
     bucket_id: int,
     entrada: BucketPatch,
     db: Session = Depends(get_db),
+    planta_id: int | None = Depends(planta_ativa),
     user: Usuario = Depends(get_current_user),
 ) -> BucketOut:
-    bucket = db.get(Bucket, bucket_id)
+    bucket = _bucket(db, planta_id, bucket_id)
     if bucket is None:
         raise HTTPException(404, "Bucket não encontrado.")
     if entrada.nome is not None:
@@ -232,6 +283,7 @@ def excluir_bucket(
     bucket_id: int,
     com_atividades: bool = False,
     db: Session = Depends(get_db),
+    planta_id: int | None = Depends(planta_ativa),
     user: Usuario = Depends(get_current_user),
 ) -> dict:
     """Exclui uma coluna. Vazia, direto; com atividades, só com declaração.
@@ -245,7 +297,7 @@ def excluir_bucket(
     Isso não substitui a confirmação na tela; impede que ela seja a **única**
     barreira. Bug de interface, duplo clique ou requisição manual param aqui.
     """
-    bucket = db.get(Bucket, bucket_id)
+    bucket = _bucket(db, planta_id, bucket_id)
     if bucket is None:
         raise HTTPException(404, "Bucket não encontrado.")
 
@@ -280,11 +332,12 @@ class OrdemEntrada(BaseModel):
 def reordenar_buckets(
     entrada: OrdemEntrada,
     db: Session = Depends(get_db),
+    planta_id: int | None = Depends(planta_ativa),
     user: Usuario = Depends(get_current_user),
 ) -> dict:
     """Reescreve a ordem dos buckets conforme a lista recebida."""
     for posicao, bucket_id in enumerate(entrada.ids):
-        bucket = db.get(Bucket, bucket_id)
+        bucket = _bucket(db, planta_id, bucket_id)
         if bucket is not None:
             bucket.ordem = posicao
     db.commit()
@@ -306,15 +359,20 @@ class AtividadeEntrada(BaseModel):
     # o filtro simplesmente nao o encontraria, sem erro nenhum.
     prioridade: Literal["baixa", "normal", "alta", "urgente"] = "normal"
     progresso: int = Field(default=0, ge=0, le=100)
+    # Ausente (None) na edição = não mexer: quem edita só o título não apaga
+    # etiquetas nem a nota de espera. Lista vazia / texto vazio limpam.
+    etiquetas: list[str] | None = Field(default=None, max_length=6)
+    aguardando: str | None = Field(default=None, max_length=200)
 
 
 @router.post("/atividades", response_model=AtividadeOut)
 def criar_atividade(
     entrada: AtividadeEntrada,
     db: Session = Depends(get_db),
+    planta_id: int | None = Depends(planta_ativa),
     user: Usuario = Depends(get_current_user),
 ) -> AtividadeOut:
-    bucket = db.get(Bucket, entrada.bucket_id)
+    bucket = _bucket(db, planta_id, entrada.bucket_id)
     if bucket is None:
         raise HTTPException(404, "Bucket não encontrado.")
 
@@ -330,6 +388,8 @@ def criar_atividade(
         data_inicio=entrada.data_inicio,
         prioridade=entrada.prioridade,
         progresso=entrada.progresso,
+        etiquetas=_juntar_etiquetas(entrada.etiquetas or []),
+        aguardando=(entrada.aguardando or "").strip() or None,
         ordem=(ultimo[0] + 1) if ultimo else 0,
         criado_por_id=user.id,
     )
@@ -344,9 +404,10 @@ def editar_atividade(
     atividade_id: int,
     entrada: AtividadeEntrada,
     db: Session = Depends(get_db),
+    planta_id: int | None = Depends(planta_ativa),
     user: Usuario = Depends(get_current_user),
 ) -> AtividadeOut:
-    atividade = db.get(Atividade, atividade_id)
+    atividade = _atividade(db, planta_id, atividade_id)
     if atividade is None:
         raise HTTPException(404, "Atividade não encontrada.")
     atividade.titulo = entrada.titulo.strip()
@@ -355,6 +416,23 @@ def editar_atividade(
     atividade.data_inicio = entrada.data_inicio
     atividade.prioridade = entrada.prioridade
     atividade.progresso = entrada.progresso
+    # O editor tem o campo "Bucket": trocar ali move o cartão para o fim da
+    # coluna escolhida. Antes o valor chegava e era ignorado.
+    if entrada.bucket_id != atividade.bucket_id:
+        destino = _bucket(db, planta_id, entrada.bucket_id)
+        if destino is None:
+            raise HTTPException(404, "Bucket não encontrado.")
+        origem = atividade.bucket_id
+        ultimo = (db.query(Atividade.ordem).filter(Atividade.bucket_id == destino.id)
+                  .order_by(Atividade.ordem.desc()).first())
+        atividade.bucket_id = destino.id
+        atividade.ordem = (ultimo[0] + 1) if ultimo else 0
+        db.flush()
+        _renumerar(db, origem)
+    if entrada.etiquetas is not None:
+        atividade.etiquetas = _juntar_etiquetas(entrada.etiquetas)
+    if entrada.aguardando is not None:
+        atividade.aguardando = entrada.aguardando.strip() or None
     db.commit()
     db.refresh(atividade)
     return _serializar(atividade, {})
@@ -392,13 +470,14 @@ def mover_atividade(
     atividade_id: int,
     entrada: MoverEntrada,
     db: Session = Depends(get_db),
+    planta_id: int | None = Depends(planta_ativa),
     user: Usuario = Depends(get_current_user),
 ) -> AtividadeOut:
     """Move o cartão para outro bucket e/ou outra posição."""
-    atividade = db.get(Atividade, atividade_id)
+    atividade = _atividade(db, planta_id, atividade_id)
     if atividade is None:
         raise HTTPException(404, "Atividade não encontrada.")
-    destino = db.get(Bucket, entrada.bucket_id)
+    destino = _bucket(db, planta_id, entrada.bucket_id)
     if destino is None:
         raise HTTPException(404, "Bucket de destino não encontrado.")
 
@@ -448,6 +527,7 @@ def mover_atividade(
 def concluir_atividade(
     atividade_id: int,
     db: Session = Depends(get_db),
+    planta_id: int | None = Depends(planta_ativa),
     user: Usuario = Depends(get_current_user),
 ) -> AtividadeOut:
     """Marca ou desmarca como concluída.
@@ -455,7 +535,7 @@ def concluir_atividade(
     É alternado: clicar de novo reabre. Uma conclusão acidental não pode
     exigir editar o cartão.
     """
-    atividade = db.get(Atividade, atividade_id)
+    atividade = _atividade(db, planta_id, atividade_id)
     if atividade is None:
         raise HTTPException(404, "Atividade não encontrada.")
 
@@ -472,10 +552,11 @@ def excluir_atividade(
     atividade_id: int,
     definitivo: bool = False,
     db: Session = Depends(get_db),
+    planta_id: int | None = Depends(planta_ativa),
     user: Usuario = Depends(get_current_user),
 ) -> dict:
     """Arquiva a atividade. Com `definitivo=true`, apaga de verdade."""
-    atividade = db.get(Atividade, atividade_id)
+    atividade = _atividade(db, planta_id, atividade_id)
     if atividade is None:
         raise HTTPException(404, "Atividade não encontrada.")
 
@@ -559,10 +640,11 @@ def listar_arquivados(
 def restaurar_bucket(
     bucket_id: int,
     db: Session = Depends(get_db),
+    planta_id: int | None = Depends(planta_ativa),
     user: Usuario = Depends(get_current_user),
 ) -> dict:
     """Devolve a coluna ao quadro, com as atividades que estavam nela."""
-    bucket = db.get(Bucket, bucket_id)
+    bucket = _bucket(db, planta_id, bucket_id)
     if bucket is None:
         raise HTTPException(404, "Bucket não encontrado.")
 
@@ -578,9 +660,10 @@ def restaurar_bucket(
 def restaurar_atividade(
     atividade_id: int,
     db: Session = Depends(get_db),
+    planta_id: int | None = Depends(planta_ativa),
     user: Usuario = Depends(get_current_user),
 ) -> dict:
-    atividade = db.get(Atividade, atividade_id)
+    atividade = _atividade(db, planta_id, atividade_id)
     if atividade is None:
         raise HTTPException(404, "Atividade não encontrada.")
     atividade.arquivada_em = None
@@ -602,9 +685,10 @@ def criar_item(
     atividade_id: int,
     entrada: ItemEntrada,
     db: Session = Depends(get_db),
+    planta_id: int | None = Depends(planta_ativa),
     user: Usuario = Depends(get_current_user),
 ) -> AtividadeOut:
-    atividade = db.get(Atividade, atividade_id)
+    atividade = _atividade(db, planta_id, atividade_id)
     if atividade is None:
         raise HTTPException(404, "Atividade não encontrada.")
     ultimo = (
@@ -626,14 +710,15 @@ def criar_item(
 def alternar_item(
     item_id: int,
     db: Session = Depends(get_db),
+    planta_id: int | None = Depends(planta_ativa),
     user: Usuario = Depends(get_current_user),
 ) -> AtividadeOut:
-    item = db.get(AtividadeItem, item_id)
+    item = _item(db, planta_id, item_id)
     if item is None:
         raise HTTPException(404, "Item não encontrado.")
     item.feito = not item.feito
     db.commit()
-    atividade = db.get(Atividade, item.atividade_id)
+    atividade = _atividade(db, planta_id, item.atividade_id)
     db.refresh(atividade)
     return _serializar(atividade, {})
 
@@ -642,9 +727,10 @@ def alternar_item(
 def excluir_item(
     item_id: int,
     db: Session = Depends(get_db),
+    planta_id: int | None = Depends(planta_ativa),
     user: Usuario = Depends(get_current_user),
 ) -> dict:
-    item = db.get(AtividadeItem, item_id)
+    item = _item(db, planta_id, item_id)
     if item is None:
         raise HTTPException(404, "Item não encontrado.")
     db.delete(item)
@@ -666,6 +752,7 @@ def definir_responsaveis(
     atividade_id: int,
     entrada: ResponsaveisEntrada,
     db: Session = Depends(get_db),
+    planta_id: int | None = Depends(planta_ativa),
     user: Usuario = Depends(require_admin),
 ) -> AtividadeOut:
     """Substitui a lista de responsáveis da atividade.
@@ -676,7 +763,7 @@ def definir_responsaveis(
     Recebe a lista completa em vez de adicionar um por vez: a tela marca e
     desmarca várias pessoas, e mandar o conjunto evita requisição por clique.
     """
-    atividade = db.get(Atividade, atividade_id)
+    atividade = _atividade(db, planta_id, atividade_id)
     if atividade is None:
         raise HTTPException(404, "Atividade não encontrada.")
 

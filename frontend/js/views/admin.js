@@ -1,5 +1,6 @@
 /**
- * Administração: usuários & permissões, dispositivos de impressão e banco de fotos.
+ * Administração: saúde do sistema, usuários e permissões e o menu de todas as
+ * configurações (acesso, estrutura, segurança e integrações).
  * @module views/admin
  */
 import { api } from "../api.js";
@@ -323,65 +324,169 @@ function secaoMfaUsuario(usuario) {
     el("div", { class: "row between wrap" }, titulo, redefinir), confirmacao);
 }
 
-async function abaUsuarios(root) {
-  const usuarios = await api.get("/usuarios").catch(() => []);
-  const lookups = await loadLookups();
+async function abaUsuarios(root, contexto = {}) {
+  const [usuarios, lookups, painel] = await Promise.all([
+    api.get("/usuarios").catch(() => []),
+    loadLookups(),
+    contexto.painel ? Promise.resolve(contexto.painel) : api.get("/admin/painel").catch(() => null),
+  ]);
   if (!root.isConnected) return;
 
-  const perfis = { admin: "Administrador", ti: "TI", leitor: "Leitor", auditor: "Auditor" };
-  const busca = el("input", { class: "search-input", type: "search", placeholder: "Buscar por nome ou e-mail",
-    "aria-label": "Buscar por nome ou e-mail" });
-  const perfil = el("select", { "aria-label": "Filtrar por perfil" },
-    el("option", { value: "" }, "Todos os perfis"),
-    ...Object.entries(perfis).map(([valor, rotulo]) => el("option", { value: valor }, rotulo)));
-  const lista = el("div", { class: "table-wrap" });
-  function linha(u) {
-    const perms = u.permissoes_efetivas || {};
-    const planta = (lookups.plantas || []).find(p => p.id === u.planta_id);
-    const iniciais = u.nome.trim().split(/\s+/).slice(0, 2).map(s => s[0]).join("").toUpperCase();
-    const liberado = u.chat_ia_ativo !== false;
-    return el("tr", {},
-      el("td", {}, el("div", { class: "admin-identidade" },
-        el("span", { class: "admin-avatar", "aria-hidden": "true" }, iniciais),
-        el("div", {}, el("strong", {}, u.nome), el("div", { class: "list-sub" }, u.email),
-          el("div", { class: "list-sub" }, `${(perms.modulos || []).length} módulos · ${perms.pode_escrever ? "pode editar" : "somente leitura"}${perms.pode_excluir ? " · pode excluir" : ""}`)))),
-      el("td", {}, perfis[u.papel] || u.papel),
-      el("td", {}, planta?.nome || u.planta_sigla || "Todas as plantas"),
-      el("td", {}, el("span", { class: `admin-acesso ${liberado ? "ok" : "bloqueado"}` }, liberado ? "Liberado" : "Bloqueado")),
-      el("td", {}, el("div", { class: "row" },
-        u.papel !== "admin" ? el("button", { class: "btn outline", type: "button", "aria-label": `Grupos de acesso de ${u.nome}`,
-          onclick: () => abrirAcessoUsuario(u) }, "Grupos") : null,
-        el("button", { class: "iconbtn", title: "Editar", "aria-label": `Editar ${u.nome}`, onclick: () => abrirUsuario(u, lookups), html: icon("edit", 20) }),
-        el("button", { class: "iconbtn", title: "Excluir", "aria-label": `Excluir ${u.nome}`, onclick: async () => {
-          if (await confirmSheet("Excluir usuário", `Excluir ${u.nome}?`)) {
-            try { await api.del(`/usuarios/${u.id}`); toast("Excluído"); renderAdmin(document.getElementById("view")); }
-            catch (e) { mostrarErro(e); }
-          }
-        }, html: icon("trash", 20) }))));
+  const contas = painel?.contas || {};
+  const parados = new Set(painel?.parados || []);
+  const diasSemAcesso = painel?.dias_sem_acesso || 30;
+  const rotuloModulo = Object.fromEntries((meta.modulos || []).map((m) => [m.chave, m.rotulo]));
+  // Nomes curtos, na ordem em que as pessoas reconhecem o acesso.
+  const CURTO = { ativos: "Ativos", monitor: "Monitor", contratos: "Contratos", financeiro: "Financeiro",
+    scanner: "Leitura", emprestimos: "Empréstimos", relatorios: "Relatórios", movimentacoes: "Transferências",
+    manutencoes: "Manutenções", produtos: "Consumíveis", contagens: "Conferências", mapa: "Mapa 3D",
+    software: "Software", descarte: "Descarte", seguranca: "Segurança", calendario: "Calendário",
+    impressao: "Impressão", reporte: "Avisos" };
+  const ORDEM = Object.keys(CURTO);
+  const PERFIS = [
+    ["", "Todos"], ["admin", "Administradores"], ["ti", "TI"], ["auditor", "Auditores"], ["leitor", "Consulta"],
+  ];
+  const ROTULO_PERFIL = { admin: "Administrador", ti: "TI", auditor: "Auditor", leitor: "Consulta" };
+  const filtro = { perfil: "", semMfa: contexto.filtro === "sem-mfa", parados: false, termo: "" };
+
+  const abas = el("div", { class: "vistas adm-abas", role: "tablist", "aria-label": "Perfis" });
+  const chipMfa = el("button", { type: "button", class: "rl-chip", onclick: () => { filtro.semMfa = !filtro.semMfa; desenhar(); } });
+  const busca = el("input", { type: "search", placeholder: "Nome ou login", "aria-label": "Buscar por nome ou login",
+    oninput: () => { filtro.termo = normalizarBuscaAdmin(busca.value); desenhar(); } });
+  const tabela = el("div", { class: "tw adm-tabela" });
+  const nota = el("p", { class: "muted adm-nota", html: icon("historico", 16) +
+    " Toda mudança de perfil, planta ou módulo fica registrada na auditoria, com quem fez e o antes e depois." });
+
+  root.append(
+    el("div", { class: "adm-filtros" }, abas, el("div", { class: "adm-filtros-dir" }, chipMfa,
+      el("label", { class: "ativos-busca adm-busca" }, el("span", { html: icon("search", 18) }), busca))),
+    tabela, nota);
+
+  const semMfa = (u) => u.ativo && contas[u.id] && !contas[u.id].mfa_ativo;
+  const iniciais = (nome) => nome.trim().split(/\s+/).slice(0, 2).map((s) => s[0]).join("").toUpperCase();
+  const login = (u) => u.login_ad || u.email;
+
+  function quando(iso) {
+    if (!iso) return "nunca";
+    const min = Math.round((Date.now() - new Date(iso)) / 60000);
+    if (min < 2) return "agora";
+    if (min < 60) return `há ${min} min`;
+    const h = Math.round(min / 60);
+    if (h < 24) return `há ${h} h`;
+    const d = Math.round(h / 24);
+    return d === 1 ? "ontem" : `há ${d} dias`;
   }
-  function atualizar() {
-    const termo = normalizarBuscaAdmin(busca.value);
-    const encontrados = usuarios.filter(u =>
-      (!perfil.value || u.papel === perfil.value) && normalizarBuscaAdmin(`${u.nome} ${u.email}`).includes(termo));
-    if (!encontrados.length) {
-      lista.replaceChildren(usuarios.length
-        ? emptyState("search", "Nenhum usuário encontrado", "Ajuste os filtros de busca.")
+
+  function modulos(u) {
+    const perms = u.permissoes_efetivas || {};
+    const chips = [];
+    if (u.papel === "admin") chips.push(el("span", { class: "adm-mod" }, "Todos os módulos"));
+    else {
+      const chaves = [...(perms.modulos || [])].sort((x, y) => (ORDEM.indexOf(x) + 1 || 99) - (ORDEM.indexOf(y) + 1 || 99));
+      const lista = chaves.map((m) => CURTO[m] || rotuloModulo[m] || m);
+      chips.push(...lista.slice(0, 3).map((m, i) => el("span", { class: "adm-mod", title: rotuloModulo[chaves[i]] || m }, m)));
+      if (lista.length > 3) chips.push(el("span", { class: "adm-mod mais", title: chaves.slice(3).map((k) => rotuloModulo[k] || k).join(", ") }, `+${lista.length - 3}`));
+      if (!lista.length) chips.push(el("span", { class: "muted" }, "nenhum"));
+    }
+    if (u.chat_ia_ativo === false) chips.push(el("span", { class: "adm-mod bloq" }, "IA bloqueada"));
+    return el("div", { class: "adm-mods" }, ...chips);
+  }
+
+  function menuConta(ancora, u) {
+    document.querySelector(".rl-menu")?.remove();
+    const opcoes = [
+      ["Editar", "edit", () => abrirUsuario(u, lookups)],
+      u.papel !== "admin" ? ["Grupos de acesso", "cadastros", () => abrirAcessoUsuario(u)] : null,
+      u.id !== state.user?.id ? [u.ativo ? "Desativar" : "Reativar", u.ativo ? "close" : "check", () => alternarAtivo([u], !u.ativo)] : null,
+      u.id !== state.user?.id ? ["Excluir", "trash", async () => {
+        if (!await confirmSheet("Excluir usuário", `Excluir ${u.nome}? Prefira desativar: a conta some, mas o histórico dela continua.`)) return;
+        try { await api.del(`/usuarios/${u.id}`); toast("Usuário excluído"); renderAdmin(document.getElementById("view")); }
+        catch (e) { mostrarErro(e); }
+      }] : null,
+    ].filter(Boolean);
+    const menu = el("div", { class: "rl-menu card", role: "menu" }, ...opcoes.map(([rotulo, ic, acao]) =>
+      el("button", { type: "button", role: "menuitem", class: rotulo === "Excluir" ? "perigo" : null,
+        html: icon(ic, 17) + " " + rotulo, onclick: () => { menu.remove(); acao(); } })));
+    const r = ancora.getBoundingClientRect();
+    menu.style.top = `${r.bottom + window.scrollY + 4}px`;
+    menu.style.left = `${Math.max(8, r.right + window.scrollX - 200)}px`;
+    document.body.append(menu);
+    menu.querySelector("button")?.focus();
+    menu.addEventListener("keydown", (e) => { if (e.key === "Escape") { e.stopPropagation(); menu.remove(); ancora.focus(); } });
+    setTimeout(() => document.addEventListener("pointerdown", (e) => { if (!menu.contains(e.target)) menu.remove(); }, { once: true }), 0);
+  }
+
+  async function alternarAtivo(lista, ativo) {
+    const nomes = lista.length === 1 ? lista[0].nome : `${lista.length} contas`;
+    if (!ativo && !await confirmSheet("Desativar acesso", `Desativar ${nomes}? A pessoa não entra mais no Nexus, mas o histórico e os ativos dela continuam. Dá para reativar depois.`)) return;
+    try {
+      for (const u of lista) await api.put(`/usuarios/${u.id}`, { ativo, chat_ia_ativo: u.chat_ia_ativo !== false });
+      toast(ativo ? "Conta reativada" : (lista.length === 1 ? "Conta desativada" : `${lista.length} contas desativadas`));
+      renderAdmin(document.getElementById("view"));
+    } catch (e) { mostrarErro(e, "alterar o acesso"); }
+  }
+
+  function linha(u) {
+    const c = contas[u.id] || {};
+    const planta = (lookups.plantas || []).find((p) => p.id === u.planta_id);
+    const parado = parados.has(u.id);
+    return el("tr", { class: u.ativo ? null : "adm-inativo" },
+      el("td", {}, el("div", { class: "pes" }, el("span", { class: "a" }, iniciais(u.nome)),
+        el("div", { class: "pt", title: `${u.nome} · ${u.email}` }, el("b", {}, u.nome), el("span", {}, login(u))))),
+      el("td", {}, el("span", { class: `bd adm-perfil ${u.papel}` }, ROTULO_PERFIL[u.papel] || u.papel),
+        u.ativo ? null : el("span", { class: "bd b-cinza", style: "margin-left:6px" }, "Inativa")),
+      el("td", {}, planta?.nome || u.planta_sigla || "Todas"),
+      el("td", {}, modulos(u)),
+      el("td", {}, c.mfa_ativo
+        ? el("span", { class: "adm-mfa ok", html: icon("shield", 16) + " Ativo" })
+        : el("span", { class: "adm-mfa nao", html: icon("shield", 16) + " Sem MFA" })),
+      el("td", { class: parado ? "aviso" : null, title: c.ultimo_acesso_em ? new Date(c.ultimo_acesso_em).toLocaleString("pt-BR") : null },
+        quando(c.ultimo_acesso_em)),
+      el("td", { class: "adm-acao" }, el("button", { type: "button", class: "iconbtn", "aria-label": `Ações para ${u.nome}`,
+        "aria-haspopup": "menu", html: icon("dotsV", 20), onclick: (e) => menuConta(e.currentTarget, u) })));
+  }
+
+  function desenhar() {
+    abas.replaceChildren(...PERFIS.map(([papel, rotulo]) => {
+      const n = usuarios.filter((u) => !papel || u.papel === papel).length;
+      if (papel && !n) return null;
+      return el("button", { type: "button", role: "tab", class: filtro.perfil === papel ? "on" : null,
+        "aria-selected": String(filtro.perfil === papel), onclick: () => { filtro.perfil = papel; desenhar(); } },
+      rotulo, el("em", {}, String(n)));
+    }).filter(Boolean));
+    const nMfa = usuarios.filter(semMfa).length;
+    chipMfa.className = `rl-chip${filtro.semMfa ? " ativo" : ""}`;
+    chipMfa.innerHTML = filtro.semMfa ? `Sem MFA ${icon("close", 14)}` : `${icon("plus", 15)} Sem MFA${nMfa ? ` · ${nMfa}` : ""}`;
+    chipMfa.setAttribute("aria-pressed", String(filtro.semMfa));
+
+    const lista = usuarios.filter((u) => (!filtro.perfil || u.papel === filtro.perfil)
+      && (!filtro.semMfa || semMfa(u)) && (!filtro.parados || parados.has(u.id))
+      && (!filtro.termo || normalizarBuscaAdmin(`${u.nome} ${u.email} ${u.login_ad || ""}`).includes(filtro.termo)));
+    if (!lista.length) {
+      tabela.replaceChildren(usuarios.length
+        ? emptyState("search", "Nenhum usuário encontrado", "Ajuste os filtros.")
         : emptyState("user", "Sem usuários", "Cadastre o primeiro usuário."));
       return;
     }
-    lista.replaceChildren(el("table", { class: "data admin-usuarios-tabela" },
-      el("thead", {}, el("tr", {}, ...["Usuário", "Perfil", "Planta", "Assistente", "Ações"].map(rotulo =>
-        el("th", { scope: "col" }, rotulo)))),
-      el("tbody", {}, ...encontrados.map(linha))));
+    const contasParadas = usuarios.filter((u) => parados.has(u.id));
+    const aviso = filtro.parados
+      ? el("span", { class: "row", style: "gap:8px" },
+        el("button", { type: "button", class: "btn text small", onclick: () => { filtro.parados = false; desenhar(); } }, "Ver todas"),
+        el("button", { type: "button", class: "btn filled small", onclick: () => alternarAtivo(contasParadas, false) }, `Desativar ${contasParadas.length}`))
+      : contasParadas.length
+        ? el("button", { type: "button", class: "adm-parados", html: icon("user", 16) + ` ${contasParadas.length} conta${contasParadas.length > 1 ? "s" : ""} sem acesso há mais de ${diasSemAcesso} dias · desativar?`,
+          onclick: () => { filtro.parados = true; desenhar(); } })
+        : null;
+    tabela.replaceChildren(
+      el("div", { class: "table-wrap" }, el("table", { class: "data ativos-tabela adm-usuarios" },
+        el("thead", {}, el("tr", {}, ...["Usuário", "Perfil", "Plantas", "Módulos", "MFA", "Último acesso", ""].map((r) =>
+          el("th", { scope: "col" }, r)))),
+        el("tbody", {}, ...lista.map(linha)))),
+      el("div", { class: "rl-rodape" },
+        el("span", {}, `Mostrando ${lista.length} de ${usuarios.length}`),
+        aviso));
   }
-  busca.addEventListener("input", atualizar);
-  perfil.addEventListener("change", atualizar);
-  atualizar();
-  root.append(el("section", { class: "card admin-usuarios" },
-    el("div", { class: "row between wrap admin-usuarios-topo" },
-      el("h2", { class: "section-title" }, "Usuários e permissões"),
-      el("button", { class: "btn filled", onclick: () => abrirUsuario(null, lookups), html: icon("add", 18) + " Novo usuário" })),
-    el("div", { class: "admin-usuarios-filtros" }, busca, perfil), lista));
+  desenhar();
 }
 
 const normalizarBuscaAdmin = (texto) => String(texto).normalize("NFD").replace(/\p{M}/gu, "").trim().toLowerCase();
@@ -639,75 +744,90 @@ async function abaFotos(root) {
 // ---------------------------------------------------------------------------
 // Navegação da Administração
 // ---------------------------------------------------------------------------
-const SECOES_ADMIN = [
-  { chave: "usuarios", rotulo: "Usuários e permissões", icone: "cadastros", opcoes: [
-    ["usuarios", "Usuários e permissões", "cadastros", "Contas, perfis, permissões e verificação em duas etapas.", abaUsuarios, "pessoas acesso login papel senha mfa"],
+// [chave, rótulo, ícone, descrição, render, palavras de busca]
+const GRUPOS_ADMIN = [
+  { nome: "Acesso", opcoes: [
+    ["usuarios", "Usuários e permissões", "user", "Contas, perfis, permissões e verificação em duas etapas.", abaUsuarios, "pessoas acesso login papel senha mfa"],
     ["grupos-acesso", "Grupos de acesso", "cadastros", "Regras reutilizáveis com escopo por planta.", renderGruposAcesso, "grupo perfil delegar acesso efetivo"],
-  ] },
-  { chave: "plantas", rotulo: "Plantas", icone: "plantas", opcoes: [
-    ["plantas", "Plantas", "plantas", "Unidades e localidades dos equipamentos.", renderPlantas, "localidades unidade filial cnpj site"],
-  ] },
-  { chave: "patrimonio", rotulo: "Patrimônio", icone: "ativos", opcoes: [
-    ["termo-entrega", "Termo de Entrega", "doc", "Importe o PDF e defina os campos, a validade e a confirmação do termo.", renderTermoEntrega, "entrega aceite assinatura checklist pdf"],
-    ["dispositivos", "Impressão", "print", "Configure as impressoras usadas para emitir etiquetas.", abaDispositivos, "impressoras zpl tspl rede térmica"],
-    ["etiquetas", "Etiquetas", "qr", "Gerencie os modelos de etiquetas de patrimônio.", renderTemplates, "template layout design qr"],
-    ["checklist", "Checklist de empréstimo", "contagens", "Defina os itens de conferência na retirada e na devolução.", renderChecklist, "inventário vistoria"],
-    ["fotos", "Banco de Fotos", "image", "Gerencie as imagens usadas nas fichas dos equipamentos.", abaFotos, "imagem galeria mídia anexo"],
-  ] },
-  { chave: "auditoria", rotulo: "Auditoria", icone: "contagens", opcoes: [
-    ["auditoria", "Logs de auditoria", "contagens", "Consulte a trilha de alterações do sistema.", renderAuditoria, "histórico trilha quem fez rastro"],
-  ] },
-  { chave: "lgpd", rotulo: "Privacidade", icone: "shield", opcoes: [
-    ["lgpd", "Privacidade (LGPD)", "shield", "Consulte os prazos de guarda e os registros pendentes de limpeza.", renderLgpd, "dados retenção anonimização expurgo"],
-  ] },
-  { chave: "sistema", rotulo: "Sistema", icone: "settings", opcoes: [
     ["auth", "Autenticação (AD)", "shield", "Configure o acesso com as contas de rede.", renderAuth, "active directory ldap senha domínio login de rede"],
-    ["sessao", "Tempo de inatividade", "historico", "Defina quando o Nexus deve solicitar um novo login.", renderSessao, "sessão expiração login timeout segurança minutos"],
-    ["agente-ia", "Agente de IA", "chat", "Configure o provedor do chat, o acesso e a retenção do histórico.", renderAgenteIA, "ollama openai openrouter token modelo inteligência artificial"],
+    ["sessao", "Sessão e inatividade", "historico", "Defina quando o Nexus deve solicitar um novo login.", renderSessao, "sessão expiração login timeout segurança minutos"],
+  ] },
+  { nome: "Estrutura", opcoes: [
+    ["plantas", "Plantas", "plantas", "Unidades e localidades dos equipamentos.", renderPlantas, "localidades unidade filial cnpj site"],
+    ["etiquetas", "Etiquetas", "tag", "Gerencie os modelos de etiquetas de patrimônio.", renderTemplates, "template layout design qr"],
+    ["dispositivos", "Impressão", "print", "Configure as impressoras usadas para emitir etiquetas.", abaDispositivos, "impressoras zpl tspl rede térmica"],
+    ["checklist", "Checklist de empréstimo", "lista", "Defina os itens de conferência na retirada e na devolução.", renderChecklist, "inventário vistoria"],
+    ["termo-entrega", "Termo de entrega", "doc", "Importe o PDF e defina os campos, a validade e a confirmação do termo.", renderTermoEntrega, "entrega aceite assinatura checklist pdf"],
+    ["fotos", "Banco de fotos", "image", "Gerencie as imagens usadas nas fichas dos equipamentos.", abaFotos, "imagem galeria mídia anexo"],
+  ] },
+  { nome: "Segurança", opcoes: [
+    ["auditoria", "Auditoria", "historico", "Consulte a trilha de alterações do sistema.", renderAuditoria, "histórico trilha quem fez rastro logs"],
+    ["lgpd", "Privacidade (LGPD)", "shield", "Consulte os prazos de guarda e os registros pendentes de limpeza.", renderLgpd, "dados retenção anonimização expurgo"],
+    ["backups", "Backups", "arquivo", "Crie, baixe e restaure cópias do banco.", renderBackups, "cópia restaurar segurança dump salvar"],
+    ["manutencao", "Modo manutenção", "manutencoes", "Gerencie o acesso durante manutenções.", renderManutencao, "sessão derrubar logado online bloqueio"],
+  ] },
+  { nome: "Integrações", opcoes: [
+    ["agente", "Agente Nexus", "ativos", "Gerencie a integração com os agentes instalados nos equipamentos.", renderAgente, "instalação serial token pendente coleta"],
+    ["agente-ia", "Assistente de IA", "chat", "Configure o provedor do chat, o acesso e a retenção do histórico.", renderAgenteIA, "ollama openai openrouter token modelo inteligência artificial"],
     ["api-integracao", "API de integração", "integracoes", "Gerencie tokens para sistemas de chamados em todas as plantas.", renderApiIntegracao, "api token chamados credencial integração"],
     ["notificacoes", "Notificações", "bell", "Gerencie os envios e alertas do sistema.", renderNotificacoes, "email smtp aviso alerta toner devolução"],
-    ["backups", "Backups", "arquivo", "Crie, baixe e restaure cópias do banco.", renderBackups, "cópia restaurar segurança dump salvar"],
-    ["manutencao", "Modo Manutenção", "manutencoes", "Gerencie o acesso durante manutenções.", renderManutencao, "sessão derrubar logado online bloqueio"],
-    ["agente", "Agente Nexus", "ativos", "Gerencie a integração com os agentes instalados nos equipamentos.", renderAgente, "instalação serial token pendente"],
-    ["banco", "Conexão com DBA", "server", "Consulte a configuração atual da conexão com o banco.", renderBanco, "postgresql servidor sqlite mysql"],
+    ["banco", "Conexão com banco", "server", "Consulte a configuração atual da conexão com o banco.", renderBanco, "postgresql servidor sqlite mysql dba"],
   ] },
 ];
+const OPCOES_ADMIN = GRUPOS_ADMIN.flatMap((g) => g.opcoes.map((o) => ({ grupo: g.nome, opcao: o })));
+// Endereços antigos (`?secao=`) continuam abrindo a opção certa.
+const SECAO_ANTIGA = { usuarios: "usuarios", plantas: "plantas", patrimonio: "etiquetas", auditoria: "auditoria",
+  lgpd: "lgpd", sistema: "auth", integracoes: "api-integracao" };
 
 const rotaOpcao = (chave) => `#/admin?aba=${chave}`;
-const rotaSecao = ({ chave, opcoes }) => opcoes.length === 1 ? rotaOpcao(opcoes[0][0]) : `#/admin?secao=${chave}`;
 
-function buscaAdministracao() {
-  const busca = el("input", { type: "search", class: "busca-abas", placeholder: "Buscar opção de administração",
-    "aria-label": "Buscar opção de administração", "aria-controls": "admin-resultados" });
-  const mensagem = el("p", { class: "muted", role: "status" });
-  const lista = el("ul", { class: "admin-resultados-lista" });
-  const resultados = el("section", { id: "admin-resultados", class: "card admin-resultados", "aria-label": "Resultados da busca", hidden: true },
-    mensagem, lista);
+function cartoesSaude(saude) {
+  if (!saude) return null;
+  const { backup, ad, agente, mfa } = saude;
+  const horas = (h) => h == null ? "" : h < 1 ? "há menos de 1 h" : h < 48 ? `há ${Math.round(h)} h` : `há ${Math.round(h / 24)} dias`;
+  const desde = (iso) => {
+    if (!iso) return "nunca sincronizado";
+    const min = Math.round((Date.now() - new Date(iso)) / 60000);
+    return min < 60 ? `há ${Math.max(1, min)} min` : min < 2880 ? `há ${Math.round(min / 60)} h` : `há ${Math.round(min / 1440)} dias`;
+  };
+  const cartao = (tom, ic, titulo, sub, href) => el("a", { class: `card adm-saude ${tom}`, href },
+    el("span", { class: "adm-saude-ic", html: icon(ic, 21) }), el("div", {}, el("b", {}, titulo), el("span", {}, sub)));
+  return el("div", { class: "adm-saudes" },
+    backup.total
+      ? cartao(backup.ok ? "ok" : "aviso", "arquivo", backup.ok ? "Backup ok" : "Backup atrasado", `último ${horas(backup.horas_atras)} · ${backup.total} guardados`, rotaOpcao("backups"))
+      : cartao("erro", "arquivo", "Sem backup", backup.mensagem || "nenhuma cópia encontrada", rotaOpcao("backups")),
+    ad.ativo
+      ? cartao(ad.mensagem && !ad.sincronizado_em ? "aviso" : "ok", "shield", ad.sincronizado_em ? "AD sincronizado" : "AD conectado",
+        `${ad.contas} conta${ad.contas === 1 ? "" : "s"} · ${desde(ad.sincronizado_em)}`, rotaOpcao("auth"))
+      : cartao("neutro", "shield", "AD desligado", "só contas locais · configurar", rotaOpcao("auth")),
+    agente.total
+      ? cartao(agente.pendentes ? "aviso" : "ok", "ativos", `Agente ${agente.recentes} de ${agente.total}`,
+        agente.pendentes ? `${agente.pendentes} máquina${agente.pendentes > 1 ? "s" : ""} sem reportar há ${agente.dias} dias` : "todas as máquinas reportando", rotaOpcao("agente"))
+      : cartao("neutro", "ativos", "Agente sem máquinas", "instale o agente para coletar", rotaOpcao("agente")),
+    mfa.sem_mfa
+      ? cartao("erro", "shield", `${mfa.sem_mfa} usuário${mfa.sem_mfa > 1 ? "s" : ""} sem MFA`,
+        mfa.com_financeiro ? `${mfa.com_financeiro} com acesso ao Financeiro` : "verificação em duas etapas desligada", "#/admin?aba=usuarios&filtro=sem-mfa")
+      : cartao("ok", "shield", "MFA em todos", "todas as contas ativas usam", rotaOpcao("usuarios")));
+}
 
-  busca.addEventListener("input", () => {
-    const termo = normalizarBuscaAdmin(busca.value);
-    resultados.hidden = !termo;
-    const itens = [];
-    if (termo) {
-      for (const { rotulo: secao, opcoes } of SECOES_ADMIN) {
-        for (const [chave, rotulo, icone, descricao, , palavras] of opcoes) {
-          if (!normalizarBuscaAdmin(`${secao} ${rotulo} ${descricao} ${palavras}`).includes(termo)) continue;
-          itens.push(el("li", {}, el("a", { class: "admin-resultado", href: rotaOpcao(chave) },
-            el("span", { html: icon(icone, 20) }), el("strong", {}, rotulo), el("span", { class: "muted" }, secao))));
-        }
-      }
-    }
-    mensagem.textContent = itens.length ? `${itens.length} opção(ões) encontrada(s)` : "Nenhuma opção encontrada.";
-    lista.replaceChildren(...itens);
-  });
-  busca.addEventListener("keydown", ev => {
-    if (ev.key === "Escape" && busca.value) {
-      ev.stopPropagation();
-      busca.value = "";
-      busca.dispatchEvent(new Event("input"));
-    }
-  });
-  return el("div", { class: "admin-busca" }, busca, resultados);
+async function sincronizarAd(botao) {
+  botao.disabled = true;
+  try {
+    const r = await api.post("/admin/ad/sincronizar", {});
+    const fora = r.fora_do_ad || [];
+    dialog({
+      title: "Sincronização com o AD",
+      body: el("div", {},
+        el("p", { style: "margin-top:0" }, r.mensagem),
+        r.renomeados.length ? el("div", {}, el("b", {}, "Nomes atualizados"),
+          el("ul", {}, ...r.renomeados.map((x) => el("li", {}, `${x.de} → ${x.para}`)))) : null,
+        fora.length ? el("div", {}, el("b", {}, "Ativas no Nexus, mas fora do AD"),
+          el("p", { class: "muted", style: "margin:4px 0" }, "O Nexus não desativa sozinho: confira e desative pelo menu de cada conta."),
+          el("ul", {}, ...fora.map((x) => el("li", {}, `${x.nome} (${x.login}) · ${x.motivo}`)))) : null),
+      actions: [{ label: "Fechar", variant: "filled", onClick: (close) => { close(); renderAdmin(document.getElementById("view")); } }],
+    });
+  } catch (e) { mostrarErro(e, "sincronizar com o AD"); }
+  finally { botao.disabled = false; }
 }
 
 export async function renderAdmin(root) {
@@ -720,50 +840,81 @@ export async function renderAdmin(root) {
   }
 
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
-  const abaAnterior = params.get("aba");
-  const abaPedida = abaAnterior === "ollama" ? "agente-ia"
-    : abaAnterior || (params.get("secao") === "integracoes" ? "api-integracao" : null);
-  const secao = SECOES_ADMIN.find(s => s.opcoes.some(([chave]) => chave === abaPedida))
-    || SECOES_ADMIN.find(s => s.chave === params.get("secao")) || SECOES_ADMIN[0];
-  const opcao = secao.opcoes.find(([chave]) => chave === abaPedida)
-    || (secao.opcoes.length === 1 ? secao.opcoes[0] : null);
+  const pedida = params.get("aba") === "ollama" ? "agente-ia"
+    : params.get("aba") || SECAO_ANTIGA[params.get("secao")] || "usuarios";
+  const atual = OPCOES_ADMIN.find((o) => o.opcao[0] === pedida) || OPCOES_ADMIN[0];
+  const [chave, rotulo, , descricao, render] = atual.opcao;
 
-  const menu = el("nav", { class: "card admin-destinos", "aria-label": "Seções da administração" },
-    el("div", { class: "categorias-admin" }, ...SECOES_ADMIN.map(item => el("a", {
-      class: "categoria-admin" + (item === secao ? " ativa" : ""),
-      href: rotaSecao(item),
-      "aria-current": item === secao ? (opcao && secao.opcoes.length > 1 ? "location" : "page") : null,
-    }, el("span", { html: icon(item.icone, 19) }), item.rotulo))));
-  const area = el("section", { class: "admin-area", "aria-label": secao.rotulo });
+  const [painel] = await Promise.all([
+    api.get("/admin/painel").catch(() => null),
+    chave === "usuarios" ? api.get("/admin/metadados").then((m) => { meta = m; }).catch(() => {}) : null,
+  ]);
+  if (!root.isConnected) return;
+
+  const busca = el("input", { type: "search", placeholder: "Buscar configuração", "aria-label": "Buscar configuração" });
+  const lista = el("nav", { class: "cat-nav", "aria-label": "Configurações da administração" });
+  function desenharMenu() {
+    const termo = normalizarBuscaAdmin(busca.value);
+    const blocos = [];
+    for (const g of GRUPOS_ADMIN) {
+      const itens = g.opcoes.filter(([, r, , d, , p]) => !termo || normalizarBuscaAdmin(`${g.nome} ${r} ${d} ${p}`).includes(termo));
+      if (!itens.length) continue;
+      blocos.push(el("h3", { class: "rl-grupo" }, g.nome), ...itens.map(([k, r, ic, d]) =>
+        el("div", { class: `rl-item${k === chave ? " ativo" : ""}` },
+          el("a", { class: "rl-item-btn", href: rotaOpcao(k), title: d, "aria-current": k === chave ? "page" : null },
+            el("span", { html: icon(ic, 19) }), el("span", { class: "rl-item-nome" }, r)))));
+    }
+    lista.replaceChildren(...(blocos.length ? blocos : [el("p", { class: "muted rl-vazio" }, "Nenhuma configuração com esse nome.")]));
+  }
+  busca.addEventListener("input", desenharMenu);
+  busca.addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") lista.querySelector("a")?.click();
+    if (ev.key === "Escape" && busca.value) { ev.stopPropagation(); busca.value = ""; desenharMenu(); }
+  });
+  desenharMenu();
+
+  const acoes = [];
+  if (painel?.saude?.ad?.ativo) {
+    const b = el("button", { type: "button", class: "btn outline", html: icon("refresh", 18) + " Sincronizar com AD" });
+    b.addEventListener("click", () => sincronizarAd(b));
+    acoes.push(b);
+  }
+  acoes.push(el("button", { type: "button", class: "btn filled", html: icon("add", 18) + " Novo usuário",
+    onclick: async () => {
+      if (!meta.modulos.length) meta = await api.get("/admin/metadados").catch(() => meta);
+      abrirUsuario(null, await loadLookups());
+    } }));
+
+  // Em tela estreita o menu vira um seletor recolhido, para a configuração aberta vir primeiro.
+  const lado = el("aside", { class: "card rl-lado adm-lado" });
+  const alternar = el("button", { type: "button", class: "adm-nav-toggle", "aria-expanded": "false",
+    html: `${icon("settings", 19)} <span>${esc(rotulo)}</span><small>Trocar ${icon("down", 16)}</small>`,
+    onclick: () => {
+      const aberto = lado.classList.toggle("aberto");
+      alternar.setAttribute("aria-expanded", String(aberto));
+      if (aberto) busca.focus();
+    } });
+  lado.append(alternar, el("label", { class: "ativos-busca rl-busca" }, el("span", { html: icon("search", 18) }), busca), lista);
   const alvo = el("div", { class: "admin-conteudo" });
-  if (opcao && secao.opcoes.length > 1) {
-    area.append(el("nav", { class: "admin-caminho", "aria-label": "Caminho da configuração" },
-      el("a", { href: rotaSecao(secao) }, secao.rotulo),
-      el("span", { html: icon("chevR", 14) }),
-      el("span", { "aria-current": "page" }, opcao[1])));
+  const area = el("section", { class: "admin-area", "aria-label": rotulo }, alvo);
+  if (chave !== "usuarios") {
+    alvo.before(el("div", { class: "adm-area-cab" }, el("h2", { class: "rl-titulo" }, rotulo), el("p", { class: "muted rl-meta" }, descricao)));
   }
-  area.append(alvo);
-  root.replaceChildren(el("h1", { class: "page-title" }, "Administração"), buscaAdministracao(),
-    el("div", { class: "admin-layout" }, menu, area));
-
-  if (!opcao) {
-    alvo.append(el("h2", { class: "admin-secao-titulo" }, secao.rotulo),
-      el("div", { class: "admin-grade-opcoes" }, ...secao.opcoes.map(([chave, rotulo, icone, descricao]) =>
-        el("a", { class: "card admin-opcao-card", href: rotaOpcao(chave) },
-          el("span", { class: "nexus-pagina-icone", html: icon(icone, 22) }),
-          el("span", {}, el("strong", {}, rotulo), el("small", { class: "muted" }, descricao)),
-          el("span", { html: icon("chevR", 17) })))));
-    return;
-  }
+  root.replaceChildren(
+    el("div", { class: "ativos-topo row between wrap" },
+      el("div", {}, el("h1", { class: "page-title" }, "Administração"),
+        el("p", { class: "page-sub" }, "Acesso, estrutura, segurança e integrações do Nexus")),
+      el("div", { class: "ativos-topo-acoes" }, ...acoes)),
+    cartoesSaude(painel?.saude),
+    el("div", { class: "adm-layout" },
+      lado,
+      area));
 
   const carregando = el("div", {}, skeleton(5));
   alvo.append(carregando);
-  if (opcao[0] === "usuarios") {
-    meta = await api.get("/admin/metadados").catch(() => ({ modulos: [], inventarios: [] }));
-    if (!alvo.isConnected) return;
-  }
   try {
-    await opcao[4](alvo);
+    if (chave === "usuarios") await abaUsuarios(alvo, { painel, filtro: params.get("filtro") });
+    else await render(alvo);
   } finally {
     carregando.remove();
   }

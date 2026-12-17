@@ -18,12 +18,13 @@ O indice `ix_softwares_instalados_nome` cobre o agrupamento.
 """
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.deps import require_module
-from app.core.planta import planta_ativa
+from app.core.permissoes import pode_inventario
+from app.core.planta import aplicar_filtro, planta_ativa, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import Ativo, Usuario
 from app.models.software import SoftwareInstalado
@@ -152,7 +153,8 @@ def detalhar_instalado(
 def software_do_ativo(
     ativo_id: int,
     db: Session = Depends(get_db),
-    _: Usuario = Depends(require_module("software")),
+    user: Usuario = Depends(require_module("software")),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ) -> dict:
     """Programas instalados numa maquina especifica.
 
@@ -162,6 +164,14 @@ def software_do_ativo(
     A data da coleta vai junto para a tela poder avisar quando o dado esta
     velho: uma lista de tres meses atras engana quem le.
     """
+    # A maquina precisa estar ao alcance de quem pergunta: mesma planta e
+    # inventario permitido. Sem isso, qualquer id listava o software de
+    # outra planta.
+    ativo = aplicar_filtro(
+        db.query(Ativo).filter(Ativo.id == ativo_id, Ativo.deleted_at.is_(None)), Ativo, planta_id,
+    ).first()
+    if ativo is None or not pode_inventario(user, ativo.dominio.value):
+        raise HTTPException(404, "Ativo não encontrado")
     linhas = (
         db.query(SoftwareInstalado)
         .filter(

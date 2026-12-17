@@ -481,6 +481,8 @@ class Ativo(BaseModel, Base):
     # Preço de compra ao fim da locação. Preenchido desde o início quando o
     # contrato já diz quanto custa — é o que permite planejar o buyout.
     valor_residual: Mapped[float | None] = mapped_column(Numeric(14, 2))
+    # Número da nota fiscal de compra; o PDF/XML fica nos anexos do ativo.
+    nota_fiscal: Mapped[str | None] = mapped_column(String(60))
     observacoes: Mapped[str | None] = mapped_column(Text)
     qr_payload: Mapped[str | None] = mapped_column(Text)
     # Foto principal do ativo, escolhida no Banco de Fotos (estilo Zabbix).
@@ -893,6 +895,9 @@ class ConfiguracaoSistema(BaseModel, Base):
     # Última vez que a conexão foi testada com sucesso.
     ldap_ultimo_teste_ok: Mapped[str | None] = mapped_column(String(40))
     ldap_ultimo_teste_msg: Mapped[str | None] = mapped_column(Text)
+    # Última sincronização das contas com o diretório (Administração).
+    ldap_sincronizado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    ldap_sincronizado_msg: Mapped[str | None] = mapped_column(Text)
 
     # --- Marca da empresa (definida no setup inicial) ---
     # O nome aparece no topo, no login e no título da aba; o logo e o favicon

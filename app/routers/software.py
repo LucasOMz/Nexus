@@ -667,7 +667,7 @@ def conformidade(db: Session = Depends(get_db),
 
     return ResumoConformidade(
         titulos=r["titulos"], excedente=r["excedente"], ocioso=r["ocioso"],
-        sem_licenca=r["sem_licenca"], custo_mensal=r["custo_mensal"],
+        sem_licenca=r["sem_licenca"], proibido=r["proibido"], custo_mensal=r["custo_mensal"],
         linhas=[LinhaConformidade(**{k: v for k, v in x.items()
                                      if k in LinhaConformidade.model_fields})
                 for x in linhas],
@@ -769,6 +769,19 @@ def historico_da_licenca(
             for log, nome in registros
         ],
     }
+
+
+@router.get("/software/painel")
+def painel_software(
+    db: Session = Depends(get_db),
+    planta: int | None = Depends(planta_ativa),
+):
+    """A abertura da tela: índice, gasto anual, riscos de auditoria e as
+    licenças que mais pesam — montados sobre as mesmas linhas da conformidade.
+    """
+    from app.services import painel_software
+
+    return painel_software.montar(db, planta, _linhas_conformidade(db, planta))
 
 
 @router.get("/conformidade.csv")

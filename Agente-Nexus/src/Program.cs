@@ -195,6 +195,131 @@ namespace AgenteNexus
             return saida;
         }
 
+        // ------------------------------------------------------------------
+        // Saúde da máquina: o que a ficha do ativo transforma em alertas.
+        //
+        // Cada coletor devolve null quando o dado não existe (desktop sem
+        // bateria, servidor sem Central de Segurança) — ausência não é erro.
+        // ------------------------------------------------------------------
+
+        /// <summary>Uso da unidade do sistema (C:): total, livre e percentual.</summary>
+        private static Dictionary<string, object> DiscoSistema()
+        {
+            try
+            {
+                string unidade = (Environment.GetEnvironmentVariable("SystemDrive") ?? "C:").TrimEnd('\\');
+                using (var busca = new ManagementObjectSearcher(NS,
+                    "SELECT Size, FreeSpace FROM Win32_LogicalDisk WHERE DeviceID = '" + unidade.Replace("'", "") + "'"))
+                    foreach (ManagementObject m in busca.Get())
+                    {
+                        if (m["Size"] == null || m["FreeSpace"] == null) continue;
+                        double total = Convert.ToDouble(m["Size"], CultureInfo.InvariantCulture);
+                        double livre = Convert.ToDouble(m["FreeSpace"], CultureInfo.InvariantCulture);
+                        if (total <= 0) continue;
+                        return new Dictionary<string, object> {
+                            { "unidade", unidade },
+                            { "total_gb", (int)Math.Round(total / 1073741824.0) },
+                            { "livre_gb", (int)Math.Round(livre / 1073741824.0) },
+                            { "uso_pct", (int)Math.Round((total - livre) / total * 100) },
+                        };
+                    }
+            }
+            catch (Exception) { }
+            return null;
+        }
+
+        /// <summary>
+        /// Carga e saúde da bateria. Saúde = capacidade de carga cheia hoje
+        /// sobre a capacidade de projeto, as duas em root\wmi.
+        /// </summary>
+        private static Dictionary<string, object> Bateria()
+        {
+            try
+            {
+                string carga = V("SELECT EstimatedChargeRemaining FROM Win32_Battery", "EstimatedChargeRemaining");
+                if (carga == null) return null;
+                var saida = new Dictionary<string, object>();
+                int c;
+                if (int.TryParse(carga, NumberStyles.Integer, CultureInfo.InvariantCulture, out c))
+                    saida["carga_pct"] = Math.Min(100, c);
+                string cheia = Valor(NS_WMI, "SELECT FullChargedCapacity FROM BatteryFullChargedCapacity", "FullChargedCapacity");
+                string projeto = Valor(NS_WMI, "SELECT DesignedCapacity FROM BatteryStaticData", "DesignedCapacity");
+                double vCheia, vProjeto;
+                if (cheia != null && projeto != null
+                    && double.TryParse(cheia, NumberStyles.Float, CultureInfo.InvariantCulture, out vCheia)
+                    && double.TryParse(projeto, NumberStyles.Float, CultureInfo.InvariantCulture, out vProjeto)
+                    && vProjeto > 0)
+                    saida["saude_pct"] = (int)Math.Round(Math.Min(100, vCheia / vProjeto * 100));
+                return saida;
+            }
+            catch (Exception) { return null; }
+        }
+
+        /// <summary>
+        /// Antivírus registrados na Central de Segurança do Windows.
+        ///
+        /// `productState` traz dois bits que importam: 0x1000 = ligado e
+        /// 0x10 = definições desatualizadas. Para o Defender, a idade exata
+        /// das definições vem de MSFT_MpComputerStatus.
+        /// </summary>
+        private static List<Dictionary<string, object>> Antivirus()
+        {
+            var saida = new List<Dictionary<string, object>>();
+            try
+            {
+                using (var busca = new ManagementObjectSearcher(
+                    "root\\SecurityCenter2", "SELECT displayName, productState FROM AntiVirusProduct"))
+                    foreach (ManagementObject m in busca.Get())
+                    {
+                        long estado = m["productState"] == null ? 0
+                            : Convert.ToInt64(m["productState"], CultureInfo.InvariantCulture);
+                        saida.Add(new Dictionary<string, object> {
+                            { "nome", Texto(m["displayName"]) },
+                            { "ativo", (estado & 0x1000) != 0 },
+                            { "atualizado", (estado & 0x10) == 0 },
+                        });
+                    }
+            }
+            catch (Exception) { }
+            try
+            {
+                string idade = Valor("root\\Microsoft\\Windows\\Defender",
+                    "SELECT AntivirusSignatureAge FROM MSFT_MpComputerStatus", "AntivirusSignatureAge");
+                int dias;
+                if (idade != null && int.TryParse(idade, NumberStyles.Integer, CultureInfo.InvariantCulture, out dias))
+                    foreach (var av in saida)
+                    {
+                        string nome = av["nome"] as string;
+                        if (nome != null && nome.IndexOf("Defender", StringComparison.OrdinalIgnoreCase) >= 0)
+                            av["assinatura_dias"] = dias;
+                    }
+            }
+            catch (Exception) { }
+            return saida;
+        }
+
+        /// <summary>
+        /// BitLocker na unidade do sistema. Exige privilégio de administrador
+        /// — o serviço roda como SYSTEM; na coleta manual sem elevação o
+        /// campo simplesmente não vai.
+        /// </summary>
+        private static Dictionary<string, object> BitLocker()
+        {
+            try
+            {
+                string unidade = (Environment.GetEnvironmentVariable("SystemDrive") ?? "C:").TrimEnd('\\');
+                string protecao = Valor("root\\CIMV2\\Security\\MicrosoftVolumeEncryption",
+                    "SELECT ProtectionStatus FROM Win32_EncryptableVolume WHERE DriveLetter = '" + unidade.Replace("'", "") + "'",
+                    "ProtectionStatus");
+                if (protecao == null) return null;
+                return new Dictionary<string, object> {
+                    { "unidade", unidade },
+                    { "protegido", protecao == "1" },
+                };
+            }
+            catch (Exception) { return null; }
+        }
+
         private static List<Dictionary<string, object>> Rede()
         {
             var saida = new List<Dictionary<string, object>>();
@@ -316,6 +441,14 @@ namespace AgenteNexus
             detalhes["rede"] = Rede();
             detalhes["monitores"] = Monitores();
             detalhes["gpu"] = V("SELECT Name FROM Win32_VideoController", "Name");
+            var discoSistema = DiscoSistema();
+            if (discoSistema != null) detalhes["disco_sistema"] = discoSistema;
+            var bateria = Bateria();
+            if (bateria != null && bateria.Count > 0) detalhes["bateria"] = bateria;
+            var antivirus = Antivirus();
+            if (antivirus.Count > 0) detalhes["antivirus"] = antivirus;
+            var bitlocker = BitLocker();
+            if (bitlocker != null) detalhes["bitlocker"] = bitlocker;
             string usuario = usuariosForcados != null && usuariosForcados.Count > 0
                 ? string.Join(", ", usuariosForcados)
                 : UsuarioLogado();

@@ -100,6 +100,14 @@ class Atividade(BaseModel, Base):
     # Quando começa. O prazo já existia; juntos dão o intervalo da tarefa.
     data_inicio: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    # Etiquetas livres ("Rede", "Onboarding"), separadas por vírgula. Texto
+    # simples: são poucas por cartão e só servem para filtrar e enxergar.
+    etiquetas: Mapped[str | None] = mapped_column(String(300))
+
+    # Do que a tarefa depende para andar ("esperando 2 fornecedores"). Fica
+    # no cartão para quem olha o quadro não precisar abrir para entender.
+    aguardando: Mapped[str | None] = mapped_column(String(200))
+
     # Arquivada: some do quadro, continua no banco e pode voltar.
     arquivada_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), index=True)
 

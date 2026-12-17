@@ -21,25 +21,32 @@ import { ctx } from "../context.js";
 import { el, icon, toast, dialog, skeleton, mostrarErro } from "../ui.js";
 
 const ABAS = [
-  ["conformidade", "Conformidade", "shield"],
-  ["software", "Softwares", "produtos"],
-  ["licencas", "Licenças", "auth"],
-  ["atribuicoes", "Atribuições", "user"],
+  ["conformidade", "Conformidade", "shield", null],
+  ["software", "Softwares", "produtos", "softwares"],
+  ["licencas", "Licenças", "certificado", "licencas"],
+  ["atribuicoes", "Atribuições", "user", "atribuicoes"],
   // Programas que os computadores reportam. Fica por último porque é
   // consulta, não cadastro — as outras abas é que alimentam o sistema.
-  ["instalados", "Instalados", "grade"],
+  ["instalados", "Instalados", "grade", "instalados"],
 ];
 
 // Estado do módulo. Mantido entre trocas de aba para não recarregar tudo.
 const estado = { aba: "conformidade", softwareId: null };
+// A barra e a área de conteúdo da tela aberta — para uma ação (Resolver,
+// Ver todas) poder trocar de aba sem recarregar a página.
+const tela = { barra: null, conteudo: null, contagens: {} };
 
 const SITUACAO = {
   excedente: { rotulo: "Excedente", tom: "danger", dica: "Instalado acima do licenciado — risco em auditoria" },
+  proibido: { rotulo: "Proibido", tom: "danger", dica: "Programa vetado pela empresa e encontrado instalado" },
   sem_licenca: { rotulo: "Sem licença", tom: "danger", dica: "Instalado e nenhuma licença cadastrada" },
   ocioso: { rotulo: "Ocioso", tom: "aviso", dica: "Licença comprada sem uso — dinheiro parado" },
   conforme: { rotulo: "Conforme", tom: "ok", dica: "Instalado dentro do licenciado" },
   nao_instalado: { rotulo: "Não instalado", tom: "", dica: "Cadastrado, sem uso e sem licença" },
 };
+const TIPO = { perpetua: "Perpétua", assinatura: "Assinatura", oem: "OEM", volume: "Volume",
+  open_source: "Open source", trial: "Trial" };
+const CORES_GASTO = ["#2F6FDB", "var(--md-sys-color-primary)", "#E3A23A", "#9AA3A0"];
 
 const dinheiro = (v) => Number(v || 0).toLocaleString("pt-BR", {
   style: "currency", currency: "BRL", maximumFractionDigits: 0,
@@ -48,44 +55,60 @@ const dinheiro = (v) => Number(v || 0).toLocaleString("pt-BR", {
 const reais = (v) => Number(v || 0).toLocaleString("pt-BR", {
   style: "currency", currency: "BRL", minimumFractionDigits: 2,
 });
+const numero = (n) => Number(n || 0).toLocaleString("pt-BR");
+const dataBR = (iso) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString("pt-BR") : "");
 
 export async function renderSoftware(root) {
   ctx.setTitle("Software e licenças");
   ctx.setFab(null);
   root.innerHTML = "";
 
-  const conteudo = el("div", {}, skeleton(5));
+  const conteudo = el("div", { class: "conteudo-software" }, skeleton(5));
+  const barra = el("div", { class: "fa-abas sw-abas", role: "tablist", "aria-label": "Áreas de software" });
+  tela.barra = barra;
+  tela.conteudo = conteudo;
+  const podeEscrever = state.canWrite;
   root.append(
-    el("h1", { class: "page-title" }, "Software e licenças"),
-    el("p", { class: "muted", style: "margin:0 0 16px" },
-      "Controle de licenças e conformidade: o que foi comprado contra o que "
-      + "está instalado."),
-    barraAbas(root),
+    el("div", { class: "sw-cab" },
+      el("div", {},
+        el("h1", { class: "page-title" }, "Software e licenças"),
+        el("p", { class: "page-sub" }, "Conformidade, licenças e o que está instalado em cada máquina")),
+      el("div", { class: "sw-acoes" },
+        podeEscrever && state.podeModulo("contratos")
+          ? el("button", { type: "button", class: "btn outline", html: icon("contract", 18) + " Importar contrato",
+            onclick: importarContrato }) : null,
+        podeEscrever
+          ? el("button", { type: "button", class: "btn filled", html: icon("add", 18) + " Nova licença",
+            onclick: () => novaLicenca() }) : null)),
+    barra,
     conteudo,
   );
-
+  desenharAbas();
   await abrir(estado.aba, conteudo);
 }
 
-function barraAbas(root) {
-  const barra = el("div", { class: "tabs" });
-  for (const [chave, rotulo, icone] of ABAS) {
-    barra.append(el("button", {
-      // Reusa o padrão de abas que já existe (`.tabs button.active`) em vez
-      // de inventar `.aba`, que não teria CSS nenhum.
-      class: estado.aba === chave ? "active" : "",
-      type: "button",
-      onclick: async () => {
-        estado.aba = chave;
-        for (const b of barra.children) b.classList.remove("active");
-        const indice = ABAS.findIndex((a) => a[0] === chave);
-        barra.children[indice].classList.add("active");
-        await abrir(chave, root.querySelector(".conteudo-software"));
-      },
-      html: `${icon(icone, 16)} <span>${rotulo}</span>`,
-    }));
-  }
-  return barra;
+function desenharAbas() {
+  if (!tela.barra) return;
+  tela.barra.replaceChildren(...ABAS.map(([chave, rotulo, icone, cont]) => {
+    const n = cont ? tela.contagens[cont] : null;
+    return el("button", {
+      type: "button", role: "tab", class: estado.aba === chave ? "on" : null,
+      "aria-selected": String(estado.aba === chave),
+      onclick: () => irPara(chave),
+      html: `${icon(icone, 17)} ${rotulo}${n != null ? ` <em>${numero(n)}</em>` : ""}`,
+    });
+  }));
+}
+
+async function irPara(aba) {
+  estado.aba = aba;
+  desenharAbas();
+  await abrir(aba, tela.conteudo);
+}
+
+async function novaLicenca(pre = {}) {
+  const softwares = await api.get("/softwares").catch(() => []);
+  formLicenca(tela.conteudo, softwares, pre);
 }
 
 async function abrir(aba, conteudo) {
@@ -118,41 +141,203 @@ async function abrir(aba, conteudo) {
 // Conformidade — a área de abertura
 // ---------------------------------------------------------------------------
 async function abaConformidade(caixa) {
-  const d = await api.get("/conformidade");
+  const [p, d] = await Promise.all([api.get("/software/painel"), api.get("/conformidade")]);
+  tela.contagens = p.contagens;
+  desenharAbas();
   caixa.innerHTML = "";
 
-  const kpi = (valor, rotulo, tom = "") => el("div", { class: `numero ${tom}` },
-    el("span", { class: "numero-valor" }, String(valor)),
-    el("span", { class: "numero-rotulo" }, rotulo));
+  caixa.append(el("div", { class: "sw-layout" },
+    el("div", { class: "sw-esq" }, cartaoIndice(p.indice), cartaoGasto(p.gasto)),
+    el("div", { class: "sw-dir" }, cartaoRiscos(p.riscos), cartaoTabela(p))));
 
-  caixa.append(
-    el("div", { class: "card" },
-      el("div", { class: "resumo-numeros" },
-        kpi(d.titulos, "Títulos"),
-        // Os dois em vermelho porque são risco. O ocioso em âmbar porque é
-        // dinheiro parado — não é risco, e misturar os dois faria a pessoa
-        // tratar tudo como urgente.
-        kpi(d.excedente, "Excedente", d.excedente ? "erro" : ""),
-        kpi(d.ocioso, "Ocioso", d.ocioso ? "aviso" : ""),
-        kpi(d.sem_licenca, "Sem licença", d.sem_licenca ? "erro" : ""),
-        kpi(dinheiro(d.custo_mensal), "Custo mensal")),
-      d.excedente || d.sem_licenca
-        ? el("p", { class: "recado erro", style: "margin:14px 0 0" },
-            `${d.excedente + d.sem_licenca} software(s) precisam de atenção. `
-            + "Excedente é risco em auditoria; sem licença é uso irregular.")
-        : el("p", { class: "recado ok", style: "margin:14px 0 0" },
-            "Nenhum software instalado acima do licenciado."),
-    ),
-  );
+  if (d.linhas?.length) caixa.append(detalheTitulos(d));
+}
 
-  if (!d.linhas?.length) {
-    caixa.append(el("div", { class: "card", style: "margin-top:14px" },
-      el("p", { class: "muted", style: "margin:0" },
-        "Nada a comparar ainda. Cadastre um software e rode a coleta do OCS "
-        + "em Administração → OCS Inventory.")));
-    return;
+function cartaoIndice(ind) {
+  const pct = ind.pct;
+  const tom = pct == null ? "" : pct >= 85 ? "ok" : pct >= 60 ? "aviso" : "erro";
+  const r = 46;
+  const volta = 2 * Math.PI * r;
+  return el("section", { class: `card sw-indice ${tom}` },
+    el("h2", {}, "Índice de conformidade"),
+    el("div", { class: "sw-rosca", role: "img",
+      "aria-label": pct == null ? "Sem títulos para avaliar" : `${pct}% dos títulos em dia` },
+    el("span", { html: `<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="${r}" class="trilho"/>`
+      + `<circle cx="60" cy="60" r="${r}" class="arco" stroke-dasharray="${(volta * (pct || 0)) / 100} ${volta}"`
+      + ' transform="rotate(-90 60 60)"/></svg>' }),
+    el("div", {}, el("b", {}, pct == null ? "—" : `${pct}%`), el("span", {}, "em dia"))),
+    el("p", { class: "muted" }, ind.total
+      ? `${ind.em_dia} de ${ind.total} título${ind.total === 1 ? "" : "s"} sem excesso de uso e com licença vigente`
+      : "Cadastre softwares e licenças para medir a conformidade."));
+}
+
+function cartaoGasto(g) {
+  const fatias = g.fabricantes || [];
+  return el("section", { class: "card sw-gasto" },
+    el("h2", {}, "Gasto anual"),
+    el("b", { class: "sw-gasto-valor" }, dinheiro(g.anual)),
+    el("p", { class: "sw-gasto-ocioso" }, ...(Number(g.ocioso) > 0
+      ? [el("b", {}, dinheiro(g.ocioso)), " em licenças ociosas"]
+      : ["Nenhuma licença paga parada"])),
+    fatias.length ? el("div", { class: "sw-pilha", role: "img",
+      "aria-label": fatias.map((f) => `${f.nome} ${f.pct}%`).join(", ") },
+    ...fatias.map((f, i) => el("span", { style: `flex:${Math.max(f.pct, 2)};background:${CORES_GASTO[i]}`,
+      title: `${f.nome}: ${dinheiro(f.valor)}` }))) : null,
+    fatias.length ? el("ul", { class: "sw-legenda" }, ...fatias.map((f, i) => el("li", {},
+      el("i", { style: `background:${CORES_GASTO[i]}` }), f.nome))) : null,
+    el("p", { class: "muted sw-nota" }, "Assinaturas vigentes × 12, mais compras dos últimos 12 meses."));
+}
+
+const BOTAO_RISCO = { resolver: ["Resolver", "filled"], renovar: ["Renovar", "outline"],
+  maquinas: ["Ver máquinas", "outline"], revisar: ["Revisar", "outline"] };
+
+function cartaoRiscos(riscos) {
+  const exportar = el("button", { type: "button", class: "fa-link", onclick: async () => {
+    try {
+      const url = await api.blob("/conformidade.csv");
+      const a = el("a", { href: url, download: "conformidade.csv" });
+      document.body.append(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    } catch (e) { mostrarErro(e, "exportar o relatório"); }
+  } }, "Exportar relatório");
+  const mostrar = riscos.slice(0, 5);
+  return el("section", { class: "card sw-riscos" },
+    el("div", { class: "fa-linha" }, el("h2", {}, "Riscos numa auditoria"), exportar),
+    riscos.length
+      ? el("ul", {}, ...mostrar.map((r) => {
+        const [rotulo, estilo] = BOTAO_RISCO[r.acao] || ["Ver", "outline"];
+        const podeAgir = r.acao === "maquinas" || state.canWrite;
+        return el("li", { class: r.nivel },
+          el("span", { class: "sw-risco-ic", html: icon(r.icone, 20) }),
+          el("div", {}, el("b", {}, r.titulo), el("span", {}, r.detalhe)),
+          podeAgir ? el("button", { type: "button", class: `btn ${estilo} small`, onclick: () => agirNoRisco(r) }, rotulo) : null);
+      }))
+      : el("p", { class: "muted sw-vazio" }, "Nada que uma auditoria apontaria hoje."),
+    riscos.length > mostrar.length
+      ? el("p", { class: "muted sw-mais" }, `+${riscos.length - mostrar.length} outro${riscos.length - mostrar.length === 1 ? "" : "s"} no relatório exportado`)
+      : null);
+}
+
+function agirNoRisco(r) {
+  if (r.acao === "renovar" || r.acao === "revisar") return renovarLicenca(r.licenca_id, r.acao === "revisar");
+  if (r.acao === "maquinas") {
+    return dialog({
+      title: r.titulo,
+      body: el("div", { class: "sw-proibidos" },
+        el("p", { class: "muted", style: "margin:0 0 10px" }, "Escolha o programa para ver em quais máquinas ele está."),
+        ...r.itens.map((it) => el("div", { class: "list-row" },
+          el("div", { class: "list-main" }, el("strong", {}, it.software),
+            el("div", { class: "list-sub" }, `${it.instalado} máquina${it.instalado === 1 ? "" : "s"}`)),
+          ...it.origens.slice(0, 3).map((nome) => el("button", { type: "button", class: "btn text small",
+            onclick: () => abrirDetalheSoftware(nome) }, it.origens.length > 1 ? nome : "Ver máquinas"))))),
+      actions: [{ label: "Fechar", variant: "text" }],
+    });
   }
+  return dialog({
+    title: r.titulo,
+    body: el("div", {},
+      r.explicacao ? el("p", { style: "margin:0 0 10px" }, r.explicacao.replaceAll("**", "")) : null,
+      r.acao_texto ? el("p", { class: "recado info", style: "margin:0" }, r.acao_texto.replaceAll("**", "")) : null,
+      r.origens?.length ? el("div", { style: "margin-top:12px" },
+        el("span", { class: "muted" }, "Instalado como: "),
+        ...r.origens.slice(0, 4).map((nome) => el("button", { type: "button", class: "btn text small",
+          onclick: () => abrirDetalheSoftware(nome) }, nome))) : null),
+    actions: [
+      { label: "Fechar", variant: "text" },
+      { label: "Cadastrar licença", variant: "filled", onClick: (fechar) => { fechar(); novaLicenca({ software_id: r.software_id }); } },
+    ],
+  });
+}
 
+async function renovarLicenca(id, revisar) {
+  let lic;
+  try { lic = await api.get(`/licencas/${id}`); } catch (e) { mostrarErro(e); return; }
+  const base = lic.validade && new Date(`${lic.validade}T12:00:00`) > new Date() ? new Date(`${lic.validade}T12:00:00`) : new Date();
+  base.setFullYear(base.getFullYear() + 1);
+  const validade = el("input", { type: "date", value: base.toISOString().slice(0, 10) });
+  const seats = el("input", { type: "number", min: "1", value: String(lic.seats) });
+  const mensal = el("input", { type: "text", inputmode: "decimal", value: lic.valor_mensal ?? "" });
+  dialog({
+    title: revisar ? "Revisar renovação" : "Renovar licença",
+    body: el("div", {},
+      el("p", { class: "muted", style: "margin:0 0 12px" }, lic.validade
+        ? `Vigência atual até ${dataBR(lic.validade)} · ${lic.seats_usados} de ${lic.seats} seats atribuídos.`
+        : `${lic.seats_usados} de ${lic.seats} seats atribuídos.`),
+      el("div", { class: "field" }, el("label", {}, "Nova validade"), validade),
+      el("div", { class: "field" }, el("label", {}, "Seats"), seats,
+        revisar && lic.seats_livres ? el("span", { class: "dica" }, `${lic.seats_livres} sem uso hoje — dá para renovar menos.`) : null),
+      el("div", { class: "field" }, el("label", {}, "Valor mensal"), mensal)),
+    actions: [
+      { label: "Cancelar", variant: "text" },
+      {
+        label: "Salvar", variant: "filled",
+        onClick: async (fechar) => {
+          const corpo = { ...lic, situacao: "ativa", validade: validade.value || null, seats: Number(seats.value) || lic.seats,
+            valor_mensal: valorDigitado(mensal.value) };
+          for (const k of ["id", "created_at", "chave_mascarada", "tem_chave", "vencida", "dias_para_vencer", "seats_usados", "seats_livres"]) delete corpo[k];
+          try {
+            await api.put(`/licencas/${id}`, corpo);
+            toast("Licença atualizada");
+            fechar();
+            await abrir(estado.aba, tela.conteudo);
+          } catch (e) { mostrarErro(e); return false; }
+        },
+      },
+    ],
+  });
+}
+
+/** "1.250,50" (digitado) e "1250.50" (vindo da API) viram "1250.50". */
+function valorDigitado(texto) {
+  const v = String(texto ?? "").trim();
+  if (!v) return null;
+  return v.includes(",") ? v.replace(/\./g, "").replace(",", ".") : v;
+}
+
+function iconeSoftware(t) {
+  const texto = `${t.software} ${t.categoria || ""}`.toLowerCase();
+  if (/pdf|acrobat|reader/.test(texto)) return "arquivo";
+  if (/cad|design|photoshop|illustrator|desenho/.test(texto)) return "edit";
+  if (/office|365|windows|microsoft/.test(texto)) return "cartoes";
+  if (/antiv|seguran|defender/.test(texto)) return "shield";
+  return "software";
+}
+
+function cartaoTabela(p) {
+  if (!p.tabela.length) {
+    return el("section", { class: "card sw-tabela" }, el("p", { class: "muted sw-vazio" },
+      "Nenhuma licença cadastrada ainda. Use \"Nova licença\" ou importe de um contrato."));
+  }
+  const linhas = p.tabela.map((t) => {
+    const pct = t.licencas ? Math.min(100, Math.round((t.em_uso / t.licencas) * 100)) : (t.em_uso ? 100 : 0);
+    const acima = t.em_uso > t.licencas;
+    const tom = acima ? "erro" : t.vencida ? "aviso" : "ok";
+    return el("tr", {},
+      el("td", {}, el("div", { class: "sw-nome" },
+        el("span", { class: "sw-nome-ic", html: icon(iconeSoftware(t), 18) }),
+        el("div", {}, el("b", {}, t.software),
+          el("span", {}, `${TIPO[t.tipo] || t.tipo} · por ${t.metrica === "usuario" ? "usuário" : "máquina"}`)))),
+      el("td", { class: "num" }, numero(t.licencas)),
+      el("td", { class: `num${acima ? " sw-acima" : ""}` }, numero(t.em_uso)),
+      el("td", {}, el("div", { class: `fa-barra ${tom}`, role: "progressbar", "aria-label": `Uso de ${t.software}`,
+        "aria-valuenow": String(pct), "aria-valuemin": "0", "aria-valuemax": "100" }, el("span", { style: `width:${pct}%` }))),
+      el("td", {}, botaoChave({ id: t.licenca_chave_id, tem_chave: !!t.licenca_chave_id, chave_mascarada: t.chave_mascarada })),
+      el("td", { class: t.vencida ? "sw-vencida" : null },
+        !t.validade ? el("span", { class: "muted" }, "não vence")
+          : t.vencida ? `venceu ${dataBR(t.validade).slice(0, 5)}` : `até ${dataBR(t.validade)}`));
+  });
+  return el("section", { class: "card sw-tabela" },
+    el("div", { class: "table-wrap" }, el("table", { class: "data ativos-tabela" },
+      el("thead", {}, el("tr", {}, el("th", {}, "Software"), el("th", { class: "num" }, "Licenças"),
+        el("th", { class: "num" }, "Em uso"), el("th", { class: "sw-col-uso" }, "Uso"), el("th", {}, "Chave"), el("th", {}, "Vigência"))),
+      el("tbody", {}, ...linhas))),
+    el("div", { class: "sw-rodape" },
+      el("span", {}, "A chave só aparece em \"Revelar\" · cada consulta fica na auditoria"),
+      el("button", { type: "button", class: "fa-link", onclick: () => irPara("licencas") },
+        `Ver todas as ${numero(p.contagens.licencas)} licença${p.contagens.licencas === 1 ? "" : "s"}`)));
+}
+
+function detalheTitulos(d) {
   const linhas = d.linhas.map((x) => {
     const s = SITUACAO[x.situacao] || SITUACAO.conforme;
     return el("tr", {},
@@ -168,11 +353,9 @@ async function abaConformidade(caixa) {
     );
   });
 
-  caixa.append(el("div", { class: "card", style: "margin-top:14px" },
-    el("h3", { style: "margin:0 0 4px" }, "Instalado × licenciado"),
-    el("p", { class: "chart-sub" },
-      "Ordenado pelo que preocupa primeiro. Clique numa linha para ver de qual "
-      + "software se trata."),
+  return el("details", { class: "card sw-titulos" },
+    el("summary", {}, `Instalado × licenciado, título a título (${d.linhas.length})`),
+    el("p", { class: "chart-sub" }, "Ordenado pelo que preocupa primeiro."),
     el("div", { class: "table-wrap" },
       el("table", { class: "tabela-numeros" },
         el("thead", {}, el("tr", {},
@@ -183,10 +366,45 @@ async function abaConformidade(caixa) {
           el("th", {}, "Situação"))),
         el("tbody", {}, ...linhas))),
     el("p", { class: "muted", style: "font-size:12px;margin:12px 0 0" },
-      "O \"instalado\" vem do OCS Inventory. Se a taxa de reconhecimento "
+      "O \"instalado\" vem da coleta do agente (ou do OCS). Se a taxa de reconhecimento "
       + "estiver baixa, ajuste os padrões do software antes de concluir que "
-      + "há uso irregular."),
-  ));
+      + "há uso irregular."));
+}
+
+/** Cria a licença a partir de um contrato que já existe (assinatura, locação de software). */
+async function importarContrato() {
+  let contratos;
+  try { contratos = await api.get("/contratos", { apenas_abertos: true }); } catch (e) { mostrarErro(e); return; }
+  if (!contratos.length) { toast("Nenhum contrato em aberto para importar"); return; }
+  const busca = el("input", { type: "search", placeholder: "Buscar por número ou fornecedor", "aria-label": "Buscar contrato" });
+  const lista = el("div", { class: "sw-contratos" });
+  let fechar = () => {};
+  const desenhar = () => {
+    const termo = busca.value.trim().toLowerCase();
+    const itens = contratos.filter((c) => !termo || `${c.numero} ${c.fornecedor_nome || ""}`.toLowerCase().includes(termo));
+    lista.replaceChildren(...(itens.length ? itens.slice(0, 30).map((c) => el("button", { type: "button", class: "list-row sw-contrato",
+      onclick: () => {
+        fechar();
+        novaLicenca({ tipo: c.valor_mensal ? "assinatura" : "perpetua", contrato_id: c.id, fornecedor_id: c.fornecedor_id,
+          numero_pedido: c.numero, validade: c.valor_mensal ? c.fim : null, valor_mensal: c.valor_mensal,
+          valor: c.valor_mensal ? null : c.valor_total, data_compra: c.inicio, observacoes: c.observacoes });
+      } },
+    el("div", { class: "list-main" }, el("strong", {}, c.numero),
+      el("div", { class: "list-sub" }, [c.fornecedor_nome, c.valor_mensal ? `${reais(c.valor_mensal)}/mês` : c.valor_total ? reais(c.valor_total) : null,
+        c.fim ? `até ${dataBR(c.fim)}` : null].filter(Boolean).join(" · ")))))
+      : [el("p", { class: "muted" }, "Nenhum contrato encontrado.")]));
+  };
+  busca.addEventListener("input", desenhar);
+  desenhar();
+  const d = dialog({
+    title: "Importar de um contrato",
+    body: el("div", {},
+      el("p", { class: "muted", style: "margin:0 0 10px" },
+        "A licença nasce com fornecedor, vigência e valor do contrato. Você só escolhe o software, os seats e a métrica."),
+      busca, lista),
+    actions: [{ label: "Cancelar", variant: "text" }],
+  });
+  fechar = d.close;
 }
 
 // ---------------------------------------------------------------------------
@@ -376,7 +594,9 @@ async function abaSoftware(caixa) {
           el("th", {}, "Nome"), el("th", {}, "Fabricante"),
           el("th", {}, "Plataforma"), el("th", {}, "Padrões"))),
         el("tbody", {}, ...lista.map((s) => el("tr", {},
-          el("td", { class: "col-nome" }, s.nome),
+          el("td", { class: "col-nome" }, s.nome,
+            s.proibido ? el("span", { class: "chip danger", style: "margin-left:8px" }, "Proibido") : null,
+            s.obrigatorio ? el("span", { class: "chip", style: "margin-left:8px" }, "Obrigatório") : null),
           el("td", {}, s.fabricante || "—"),
           el("td", {}, s.plataforma || "—"),
           // Sem padrão, o software nunca casa com o OCS — e apareceria como
@@ -397,6 +617,13 @@ function formSoftware(caixa) {
       dica ? el("span", { class: "dica" }, dica) : null);
   };
 
+  const marcar = (chave, rotulo, dica) => {
+    const caixaMarcar = el("input", { type: "checkbox" });
+    caixaMarcar.addEventListener("change", () => { campos[chave] = caixaMarcar.checked; });
+    return el("label", { class: "sw-marcar" }, caixaMarcar,
+      el("span", {}, el("b", {}, rotulo), el("span", { class: "dica" }, dica)));
+  };
+
   dialog({
     title: "Novo software",
     body: el("div", {},
@@ -407,16 +634,20 @@ function formSoftware(caixa) {
         + "Ex.: microsoft office*2021; office ltsc*"),
       el("p", { class: "recado info", style: "margin:10px 0 0" },
         "Os padrões são o que faz o cruzamento com o OCS funcionar. Sem eles, "
-        + "o software aparece como \"sem licença\" mesmo estando instalado.")),
+        + "o software aparece como \"sem licença\" mesmo estando instalado."),
+      marcar("obrigatorio", "Obrigatório em toda máquina", "A ausência vira pendência na conformidade."),
+      marcar("proibido", "Proibido pela empresa", "Encontrado em qualquer máquina, vira risco de auditoria (ex.: uTorrent).")),
     actions: [
       { label: "Cancelar", variant: "text" },
       {
         label: "Salvar", variant: "filled",
-        onClick: async () => {
+        onClick: async (fechar) => {
           if (!campos.nome) { toast("Informe o nome"); return false; }
+          if (campos.obrigatorio && campos.proibido) { toast("Um software não pode ser obrigatório e proibido"); return false; }
           try {
             await api.post("/softwares", campos);
             toast("Software cadastrado");
+            fechar();
             await abrir("software", caixa);
           } catch (e) { mostrarErro(e); return false; }
         },
@@ -512,16 +743,19 @@ function validade(l) {
   return el("span", { class: `chip ${tom}` }, texto);
 }
 
-function formLicenca(caixa, softwares) {
+function formLicenca(caixa, softwares, pre = {}) {
   if (!softwares?.length) {
     toast("Cadastre um software primeiro");
     return;
   }
-  const campos = { tipo: "perpetua" };
+  // `pre` traz o que já se sabe — de um contrato importado ou do software
+  // do risco que a pessoa está resolvendo. Nulos ficam de fora.
+  const campos = { tipo: "perpetua", ...Object.fromEntries(Object.entries(pre).filter(([, v]) => v != null && v !== "")) };
   const selSoftware = el("select", {},
     ...softwares.map((s) => el("option", { value: s.id }, s.nome)));
   selSoftware.addEventListener("change", () => { campos.software_id = Number(selSoftware.value); });
-  campos.software_id = softwares[0].id;
+  if (!softwares.some((s) => s.id === campos.software_id)) campos.software_id = softwares[0].id;
+  selSoftware.value = String(campos.software_id);
 
   const selTipo = el("select", {},
     el("option", { value: "perpetua" }, "Perpétua"),
@@ -531,6 +765,7 @@ function formLicenca(caixa, softwares) {
     el("option", { value: "open_source" }, "Open source"),
     el("option", { value: "trial" }, "Trial"));
   selTipo.addEventListener("change", () => { campos.tipo = selTipo.value; });
+  selTipo.value = campos.tipo;
 
   // Sem opção marcada por padrão — ver o comentário no formulário.
   const selMetrica = el("select", {},
@@ -540,7 +775,7 @@ function formLicenca(caixa, softwares) {
   selMetrica.addEventListener("change", () => { campos.metrica = selMetrica.value; });
 
   const entrada = (chave, rotulo, tipo = "text", dica = null) => {
-    const i = el("input", { type: tipo });
+    const i = el("input", { type: tipo, value: campos[chave] ?? "" });
     i.addEventListener("input", () => { campos[chave] = i.value; });
     return el("div", { class: "field" }, el("label", {}, rotulo), i,
       dica ? el("span", { class: "dica" }, dica) : null);
@@ -549,6 +784,8 @@ function formLicenca(caixa, softwares) {
   dialog({
     title: "Nova licença",
     body: el("div", {},
+      campos.contrato_id ? el("p", { class: "recado info", style: "margin:0 0 12px" },
+        `Importada do contrato ${campos.numero_pedido || ""}: fornecedor, vigência e valor já vêm preenchidos.`) : null,
       el("div", { class: "field" }, el("label", {}, "Software *"), selSoftware),
       el("div", { class: "field" }, el("label", {}, "Tipo *"), selTipo),
       entrada("seats", "Seats *", "number"),
@@ -573,12 +810,13 @@ function formLicenca(caixa, softwares) {
       entrada("chave", "Chave", "text",
         "Cifrada ao salvar. Não é devolvida em nenhuma listagem."),
       entrada("validade", "Validade", "date", "Deixe vazio em perpétua."),
-      entrada("valor_mensal", "Valor mensal", "text", "Obrigatório em assinatura.")),
+      entrada("valor_mensal", "Valor mensal", "text", "Obrigatório em assinatura."),
+      entrada("valor", "Valor pago", "text", "Em perpétua, volume e OEM: entra no gasto do ano da compra.")),
     actions: [
       { label: "Cancelar", variant: "text" },
       {
         label: "Salvar", variant: "filled",
-        onClick: async () => {
+        onClick: async (fechar) => {
           if (!campos.seats) { toast("Informe os seats"); return false; }
           // A métrica é obrigatória: sem ela a API recusa, e a mensagem
           // genérica de validação não diria qual campo faltou.
@@ -586,6 +824,7 @@ function formLicenca(caixa, softwares) {
           try {
             await api.post("/licencas", campos);
             toast("Licença cadastrada");
+            fechar();
             await abrir("licencas", caixa);
           } catch (e) { mostrarErro(e); return false; }
         },
@@ -786,7 +1025,7 @@ function formAtribuir(caixa, licencas, softwares) {
       { label: "Cancelar", variant: "text" },
       {
         label: "Atribuir", variant: "filled",
-        onClick: async () => {
+        onClick: async (fechar) => {
           const corpo = { licenca_id: campos.licenca_id };
           if (campos.tipoDono === "ativo") {
             if (!campos.ativo_id) { toast("Informe o ID do ativo"); return false; }
@@ -798,6 +1037,7 @@ function formAtribuir(caixa, licencas, softwares) {
           try {
             await api.post(`/licencas/${corpo.licenca_id}/atribuicoes`, corpo);
             toast("Seat atribuído");
+            fechar();
             await abrir("atribuicoes", caixa);
           } catch (e) { mostrarErro(e); return false; }
         },

@@ -396,6 +396,13 @@ def calcular(db: Session, softwares: list[Software],
         # caso — e o campo `obrigatorio` nunca produzia o que promete.
         if licenciado == 0 and instalado == 0 and not s.obrigatorio:
             continue  # cadastrado, sem uso e sem licença: não é linha de risco
+        # Proibido só é linha quando está instalado em algum lugar — e aí é
+        # risco por si só, com ou sem licença.
+        proibido = bool(getattr(s, "proibido", False))
+        if proibido and instalado == 0:
+            continue
+        situacao_linha = (SituacaoConformidade.PROIBIDO if proibido
+                          else situacao_por_atribuicao(licenciado, instalado, atribuido))
 
         linhas.append({
             "software_id": s.id,
@@ -404,8 +411,9 @@ def calcular(db: Session, softwares: list[Software],
             "licenciado": licenciado,
             "instalado": instalado,
             "diferenca": instalado - licenciado,
-            "situacao": situacao_por_atribuicao(licenciado, instalado, atribuido),
-        "atribuido": atribuido,
+            "situacao": situacao_linha,
+            "atribuido": atribuido,
+            "proibido": proibido,
             "origens": origens.get(s.id, [])[:8],
             "obrigatorio": bool(s.obrigatorio),
             # Como esta linha foi contada. A tela mostra, para o número ser
@@ -454,6 +462,7 @@ def _peso(linha: dict) -> int:
 
 ORDEM = {
     SituacaoConformidade.EXCEDENTE: 0,
+    SituacaoConformidade.PROIBIDO: 0,
     SituacaoConformidade.SEM_LICENCA: 1,
     SituacaoConformidade.OCIOSO: 2,
     SituacaoConformidade.CONFORME: 3,
@@ -513,6 +522,10 @@ def explicar(linha: dict, padroes: list[str]) -> dict:
                 "padrão de reconhecimento está certo** antes de comprar — "
                 "pode ser software livre ou cadastro faltando."
             )
+
+    elif situacao == SituacaoConformidade.PROIBIDO:
+        explicacao = f"Programa proibido pela empresa, encontrado em {inst} {unidade}."
+        acao = "Remover o programa das máquinas, ou rever a proibição se houver aprovação."
 
     elif situacao == SituacaoConformidade.OCIOSO:
         explicacao = (
@@ -613,6 +626,7 @@ def resumo(linhas: list[dict], coletado_em: datetime | None = None) -> dict:
         "excedente": sum(1 for x in linhas if x["situacao"] == SituacaoConformidade.EXCEDENTE),
         "ocioso": sum(1 for x in linhas if x["situacao"] == SituacaoConformidade.OCIOSO),
         "sem_licenca": sum(1 for x in linhas if x["situacao"] == SituacaoConformidade.SEM_LICENCA),
+        "proibido": sum(1 for x in linhas if x["situacao"] == SituacaoConformidade.PROIBIDO),
         "custo_mensal": sum((x["custo_mensal"] for x in linhas), Decimal("0")),
         "atualizado_em": coletado_em,
     }

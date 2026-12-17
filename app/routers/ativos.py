@@ -80,7 +80,7 @@ def _ativo_visivel(ativo: Ativo, user: Usuario):
     if not _fora_da_planta_base(user):
         return ativo
     return AtivoOut.model_validate(ativo).model_copy(update=dict.fromkeys((
-        "valor", "valor_residual", "contrato_id", "ultimo_usuario", "ultimo_usuario_em",
+        "valor", "valor_residual", "nota_fiscal", "contrato_id", "ultimo_usuario", "ultimo_usuario_em",
         "emprestado_para_id", "emprestado_para_nome", "numero_chamado", "qr_payload", "ti", "impressora",
     )))
 
@@ -1097,6 +1097,9 @@ _ROTULOS_HISTORICO = {
     "coletar_snmp": "Coleta SNMP",
     "vincular_chamado_integracao": "Chamado vinculado",
     "transferir": "Transferido",
+    "anexo": "Anexo enviado",
+    "excluir_anexo": "Anexo excluído",
+    "lembrete_garantia": "Lembrete de renovação da garantia",
 }
 _ROTULO_STATUS = {
     "estoque": "Em estoque", "reservado": "Reservado", "em_uso": "Em uso",

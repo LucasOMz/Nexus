@@ -95,6 +95,7 @@ class AtivoBase(SemVazios):
     contrato_id: int | None = None
     # Preço de compra ao fim da locação, quando o contrato já o define.
     valor_residual: float | None = Field(default=None, ge=0)
+    nota_fiscal: str | None = Field(default=None, max_length=60)
 
 
 class AtivoCreate(AtivoBase):
@@ -148,6 +149,7 @@ class AtivoUpdate(SemVazios):
     forma_aquisicao: FormaAquisicao | None = None
     contrato_id: int | None = None
     valor_residual: float | None = Field(default=None, ge=0)
+    nota_fiscal: str | None = Field(default=None, max_length=60)
     observacoes: str | None = None
     foto_id: int | None = None
     ti: AtivoTIBase | None = None

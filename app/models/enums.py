@@ -181,6 +181,7 @@ class SituacaoConformidade(StrEnum):
     OCIOSO = "ocioso"            # instalado < licenciado — dinheiro parado
     SEM_LICENCA = "sem_licenca"  # instalado e nenhuma licença cadastrada
     NAO_INSTALADO = "nao_instalado"
+    PROIBIDO = "proibido"        # programa vetado pela empresa, encontrado instalado
 
 
 class MetricaLicenca(StrEnum):

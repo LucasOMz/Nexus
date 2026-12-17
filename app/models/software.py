@@ -87,6 +87,10 @@ class Software(BaseModel, Base):
     # Software que a empresa exige em toda máquina. Serve para o relatório
     # apontar o que FALTA, e não só o que sobra.
     obrigatorio: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Programa que a empresa NÃO aceita (uTorrent, acesso remoto sem
+    # aprovação). Instalado em qualquer máquina, vira risco de auditoria por
+    # si só: não há licença que o regularize.
+    proibido: Mapped[bool] = mapped_column(Boolean, default=False)
 
     planta_id: Mapped[int | None] = mapped_column(ForeignKey("plantas.id"))
     planta: Mapped["Planta | None"] = relationship()

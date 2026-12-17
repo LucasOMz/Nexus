@@ -591,6 +591,7 @@ CREATE TABLE IF NOT EXISTS softwares (
     padroes      TEXT,
     site         VARCHAR(300),
     obrigatorio  BOOLEAN NOT NULL DEFAULT false,
+    proibido     BOOLEAN NOT NULL DEFAULT false,
     planta_id    INTEGER REFERENCES plantas(id),
     deleted_at   TIMESTAMPTZ,
     created_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
