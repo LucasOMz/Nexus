@@ -1173,4 +1173,16 @@ CREATE INDEX IF NOT EXISTS ix_avisos_usuario_usuario_id ON avisos_usuario (usuar
 CREATE INDEX IF NOT EXISTS ix_avisos_usuario_tipo ON avisos_usuario (tipo);
 CREATE INDEX IF NOT EXISTS ix_avisos_usuario_criado_em ON avisos_usuario (criado_em);
 
+-- "Esqueci a senha": só o hash do link, válido por 30 minutos e uma vez.
+CREATE TABLE IF NOT EXISTS redefinicoes_senha (
+    id SERIAL PRIMARY KEY,
+    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    token_hash VARCHAR(64) NOT NULL UNIQUE,
+    criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
+    expira_em TIMESTAMPTZ NOT NULL,
+    usado_em TIMESTAMPTZ,
+    ip VARCHAR(64)
+);
+CREATE INDEX IF NOT EXISTS ix_redefinicoes_senha_usuario_id ON redefinicoes_senha (usuario_id);
+
 COMMIT;
