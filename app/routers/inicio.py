@@ -337,3 +337,59 @@ def inicio(
         "atividade": _atividade(db, user, base) if ve_numeros else [],
         "pode_auditoria": eh_admin(user) or getattr(user.papel, "value", user.papel) == "auditor",
     }
+
+
+@router.get("/inventarios")
+def inventarios(
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(get_current_user),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
+) -> dict:
+    """Os números de cada inventário que a pessoa pode abrir (tela de seleção).
+
+    Três números por cartão, os que ajudam a decidir por onde começar. Quem
+    não vê os módulos de origem recebe `None` naquele número, não um zero
+    que pareceria "nada a fazer".
+    """
+    from app.models.impressora import EstadoMonitorImpressora
+    from app.routers.monitor_impressoras import _paginas, _series_de_contador
+
+    agora = datetime.now(timezone.utc)
+    ve_numeros = pode_modulo(user, "ativos") or pode_modulo(user, "relatorios")
+    saida = []
+    for dominio in (Dominio.TI, Dominio.IMPRESSORA):
+        if not pode_inventario(user, dominio.value):
+            continue
+        base = aplicar_filtro(
+            db.query(Ativo).filter(Ativo.deleted_at.is_(None), Ativo.dominio == dominio,
+                                   Ativo.status != StatusAtivo.DESCARTADO),
+            Ativo, planta_id)
+        total = base.with_entities(func.count(Ativo.id)).scalar() if ve_numeros else None
+        atencao, _ = _atencao(db, user, base, dominio, planta_id, None, agora)
+        alertas = sum(int(i.get("quantidade") or 0) for i in atencao)
+        if dominio == Dominio.TI:
+            manutencao = (base.filter(Ativo.status == StatusAtivo.MANUTENCAO)
+                          .with_entities(func.count(Ativo.id)).scalar()) if ve_numeros else None
+            numeros = [{"valor": total, "rotulo": "ativos"},
+                       {"valor": manutencao, "rotulo": "em manutenção"},
+                       {"valor": alertas, "rotulo": "alertas" if alertas != 1 else "alerta"}]
+        else:
+            paginas = offline = None
+            if pode_modulo(user, "monitor"):
+                ids = [i for (i,) in base.with_entities(Ativo.id).all()]
+                inicio_mes = datetime.now().astimezone().replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+                series = _series_de_contador(db, ids, inicio_mes)
+                paginas = sum(_paginas(series.get(i, []), inicio_mes, agora) or 0 for i in ids)
+                offline = (db.query(func.count(EstadoMonitorImpressora.ativo_id))
+                           .filter(EstadoMonitorImpressora.ativo_id.in_(ids),
+                                   EstadoMonitorImpressora.comunicacao.in_(("sem_resposta", "falha_na_consulta")))
+                           .scalar()) if ids else 0
+                numeros = [{"valor": total, "rotulo": "impressoras"},
+                           {"valor": paginas, "rotulo": "páginas/mês"},
+                           {"valor": offline, "rotulo": "offline"}]
+            else:
+                numeros = [{"valor": total, "rotulo": "impressoras"},
+                           {"valor": alertas, "rotulo": "alertas" if alertas != 1 else "alerta"}]
+        saida.append({"dominio": dominio.value, "numeros": numeros})
+    planta = db.get(Planta, planta_id) if planta_id else None
+    return {"planta": planta.nome if planta else None, "inventarios": saida}

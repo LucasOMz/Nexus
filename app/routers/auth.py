@@ -11,6 +11,7 @@ Regra de autenticação:
 from __future__ import annotations
 
 import json
+import logging
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 from uuid import uuid4
@@ -53,8 +54,18 @@ from app.services.config_service import obter_config
 from app.services.ldap_service import autenticar
 
 router = APIRouter(prefix="/auth", tags=["auth"])
+log = logging.getLogger(__name__)
 
 _ERRO_GENERICO = "Usuário ou senha inválidos"
+_ESTADO_DA_CONTA_AD = {
+    "bloqueada": "Sua conta de rede está bloqueada por excesso de tentativas. Aguarde o desbloqueio ou fale com a TI.",
+    "desativada": "Sua conta de rede está desativada. Fale com a TI.",
+    "expirada": "Sua conta de rede expirou. Fale com a TI.",
+    "senha_expirada": "Sua senha de rede expirou. Troque-a no Windows e entre de novo.",
+    "trocar_senha": "Sua senha de rede precisa ser trocada. Troque-a no Windows e entre de novo.",
+    "horario": "Sua conta de rede não pode entrar neste horário.",
+    "estacao": "Sua conta de rede não pode entrar a partir deste computador.",
+}
 _DESAFIO_INVALIDO = "desafio_mfa_invalido"
 
 
@@ -204,11 +215,27 @@ def login(
                                "Peça ao administrador para cadastrá-lo.",
                     )
                 nome_ad = resultado.nome
+            else:
+                log.info("Login pelo AD recusado para %r: %s", identificador, resultado.mensagem)
         # Compatibilidade: conta que existe localmente e não é do AD.
         if not autenticado and user is not None and user.origem != "ad":
             if verify_password(form.password, user.senha_hash):
                 autenticado = True
         if not autenticado:
+            motivo = resultado.motivo if cfg.ldap_ativo else ""
+            if motivo == "indisponivel":
+                # Falha de comunicação com o AD não é senha errada: dizer
+                # "senha inválida" fazia a pessoa duvidar da própria senha.
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="Não foi possível confirmar sua senha com o servidor de rede (AD) agora. "
+                           "Tente de novo em alguns segundos.",
+                    headers={"Retry-After": "5"},
+                )
+            # Estado da conta: o AD só diz "expirada"/"trocar senha" quando a
+            # senha confere, e "bloqueada" só é dito a quem tem cadastro aqui.
+            if user is not None and motivo in _ESTADO_DA_CONTA_AD:
+                raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=_ESTADO_DA_CONTA_AD[motivo])
             # Mensagem única: não revela se o usuário existe ou não.
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=_ERRO_GENERICO)
 

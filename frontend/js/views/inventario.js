@@ -5,15 +5,9 @@
 import { state } from "../state.js";
 import { api } from "../api.js";
 import { ctx } from "../context.js";
-import { APP_VERSION } from "../version.js";
 import { dialog, el, icon, skeleton } from "../ui.js";
 import { renderPainelGestor } from "./painel_gestor.js";
-import { abrirTourNovidades, cartaoTourNovidades } from "./tour_novidades.js";
-
-const DESCRICAO_INVENTARIO = {
-  ti: "Notebooks, monitores, switches, celulares e periféricos",
-  impressora: "Impressoras, suprimentos, contadores e manutenções",
-};
+import { cartaoTourNovidades } from "./tour_novidades.js";
 
 const TILES = [
   { path: "ativos", modulo: "ativos", rotulo: "Ativos", icone: "ativos", desc: "Cadastro, patrimônio e QR Code" },
@@ -42,45 +36,108 @@ const TILES = [
   { path: "admin", modulo: "admin", rotulo: "Administração", icone: "settings", desc: "Usuários, permissões, impressoras e fotos" },
 ];
 
-/** Tela de seleção de inventário (após o login). */
+const INVENTARIOS = {
+  ti: { titulo: "Inventário de TI", icone: "ativos", tom: "ti",
+    desc: "Computadores, celulares, monitores e periféricos" },
+  impressora: { titulo: "Impressoras", icone: "print", tom: "imp",
+    desc: "Parque de impressão próprio e locado, toner e contadores" },
+};
+const POR_EXTENSO = ["nenhum", "um", "dois", "três", "quatro"];
+const chaveFixo = () => `nexus.inventarioFixo.${state.user?.id ?? "anon"}`;
+
+/** O inventário que abre direto depois do login, se a pessoa escolheu um. */
+export function inventarioFixo() {
+  const d = localStorage.getItem(chaveFixo());
+  return d && state.podeInventario(d) ? d : null;
+}
+
+/** Tela de seleção de inventário (após o login e pelo "Trocar inventário"). */
 export function renderSelecao(root) {
   document.title = "Selecionar inventário — Nexus";
   ctx.setFab(null);
-  ctx.setChrome(false);
 
   const permitidos = state.inventariosPermitidos();
+  const atual = permitidos.includes(state.dominio) ? state.dominio : permitidos[0];
+  const numeros = new Map();
+
+  function abrir(d) {
+    const trocou = d !== state.dominio;
+    state.setDominio(d);
+    // Dentro do sistema, trocar de inventário recarrega (como o seletor do
+    // topo): tudo, do menu aos contadores, é filtrado por inventário.
+    if (trocou && document.getElementById("view")) {
+      location.hash = "#/home";
+      location.reload();
+      return;
+    }
+    ctx.goHome();
+  }
+
   const cards = permitidos.map((d) => {
-    const card = el("button", { class: "inv-card", type: "button" },
-      el("div", { class: "inv-icon", html: icon(d === "ti" ? "ativos" : "print", 44) }),
-      el("h3", {}, d === "ti" ? "Inventário de TI" : "Inventário de Impressoras"),
-      el("p", {}, DESCRICAO_INVENTARIO[d] || ""),
-    );
-    card.addEventListener("click", () => {
-      state.setDominio(d);
-      ctx.goHome();
-    });
+    const meta = INVENTARIOS[d] || { titulo: d, icone: "ativos", tom: "ti", desc: "" };
+    const linha = el("div", { class: "sel-numeros" }, skeleton(1));
+    numeros.set(d, linha);
+    const principal = d === atual;
+    const card = el("article", { class: `sel-card${principal ? " atual" : ""}` },
+      el("span", { class: `sel-icone ${meta.tom}`, html: icon(meta.icone, 28) }),
+      el("h2", {}, meta.titulo),
+      el("p", { class: "sel-desc" }, meta.desc),
+      linha,
+      el("button", { type: "button", class: `btn ${principal ? "filled" : "outline"} sel-abrir`, onclick: () => abrir(d),
+        "aria-label": `Abrir ${meta.titulo}`, html: `Abrir ${icon("setaDir", 18)}` }));
+    card.addEventListener("click", (e) => { if (!e.target.closest("button")) abrir(d); });
     return card;
   });
 
-  root.innerHTML = "";
-  const wrap = el("div", { class: "inv-select" },
-    el("h1", { class: "inv-title" }, "O que você vai gerenciar?"),
-    el("p", { class: "inv-sub" }, `Bem-vindo(a), ${state.user?.nome || ""}. Escolha um inventário para começar.`),
-    el("div", { class: "inv-cards" }, ...cards),
-  );
-  if (!cards.length) {
-    wrap.append(el("p", { class: "text-error" }, "Seu usuário não tem acesso a nenhum inventário. Fale com o administrador."));
-  }
+  const qtd = permitidos.length;
+  const sub = qtd > 1
+    ? `Você tem acesso a ${POR_EXTENSO[qtd] || qtd} · dá para trocar a qualquer momento pelo seletor no topo`
+    : "Este é o inventário liberado para o seu usuário";
 
-  const bar = el("div", { class: "row", style: "margin-top:34px;gap:12px" },
-    el("button", { class: "btn text", type: "button", onclick: abrirTourNovidades }, "Tour e Novidades"),
-    el("button", { class: "btn text", onclick: () => { state.setTheme(state.theme === "dark" ? "light" : "dark"); ctx.rerender(); },
-      html: icon(state.theme === "dark" ? "sun" : "moon", 18) + (state.theme === "dark" ? " Tema claro" : " Tema escuro") }),
-    el("button", { class: "btn outlined", onclick: () => { state.logout(); location.reload(); }, html: icon("logout", 18) + " Sair" }),
-  );
-  wrap.append(bar);
-  wrap.append(el("p", { class: "muted", style: "font-size:12px;margin-top:26px" }, `Versão ${APP_VERSION}`));
-  root.append(wrap);
+  const conteudo = [
+    el("h1", { class: "sel-titulo" }, "Qual inventário você quer abrir?"),
+    el("p", { class: "sel-sub" }, sub),
+  ];
+  if (!cards.length) {
+    conteudo.push(el("p", { class: "text-error" }, "Seu usuário não tem acesso a nenhum inventário. Fale com o administrador."),
+      el("button", { class: "btn outline", type: "button", onclick: () => { state.logout(); location.reload(); },
+        html: icon("logout", 18) + " Sair" }));
+  } else {
+    conteudo.push(el("div", { class: `sel-cards n${qtd}` }, ...cards));
+    if (qtd > 1) {
+      const caixa = el("input", { type: "checkbox", id: "sel-fixo" });
+      const rotulo = el("b", {});
+      const desenhar = () => {
+        const fixo = inventarioFixo();
+        caixa.checked = fixo === atual;
+        rotulo.textContent = `Abrir sempre o ${INVENTARIOS[atual]?.titulo || atual}`;
+      };
+      caixa.addEventListener("change", () => {
+        if (caixa.checked) localStorage.setItem(chaveFixo(), atual);
+        else localStorage.removeItem(chaveFixo());
+      });
+      desenhar();
+      conteudo.push(el("label", { class: "sel-fixo", for: "sel-fixo" },
+        el("span", { class: "sel-fixo-ic", html: icon("pin", 20) }),
+        el("span", { class: "sel-fixo-txt" }, rotulo, el("span", {}, "pula esta tela nos próximos acessos")),
+        caixa));
+    }
+  }
+  root.replaceChildren(el("div", { class: "sel-wrap" }, ...conteudo));
+
+  if (!cards.length) return;
+  api.get("/inicio/inventarios").then((dados) => {
+    if (!root.isConnected) return;
+    for (const inv of dados.inventarios || []) {
+      const alvo = numeros.get(inv.dominio);
+      if (!alvo) continue;
+      alvo.replaceChildren(...inv.numeros.map((n) => el("div", {},
+        el("strong", {}, n.valor == null ? "—" : numero.format(n.valor)),
+        el("span", {}, n.rotulo))));
+    }
+  }).catch(() => {
+    for (const alvo of numeros.values()) alvo.replaceChildren();
+  });
 }
 
 const numero = new Intl.NumberFormat("pt-BR");

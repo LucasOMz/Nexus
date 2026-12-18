@@ -12,6 +12,7 @@ A senha do usuário nunca é armazenada em lugar nenhum.
 from __future__ import annotations
 
 import logging
+import re
 import ssl
 from dataclasses import dataclass, field
 from time import monotonic
@@ -42,6 +43,38 @@ class ResultadoLDAP:
     grupos: list[str] = field(default_factory=list)
     no_grupo_acesso: bool = False
     admin: bool = False
+    # Por que falhou. "senha" e "nao_encontrado" são respostas do diretório;
+    # "indisponivel" é problema de comunicação (servidor, rede, conta de
+    # serviço) e NÃO pode virar "senha inválida" para quem está entrando.
+    motivo: str = ""
+
+
+# Códigos que o AD devolve junto do erro 49 (invalidCredentials), no texto
+# "data 52e". Só 52e é senha errada; os demais são o estado da conta.
+_SUBCODIGOS_AD = {
+    "52e": "senha",
+    "525": "nao_encontrado",
+    "775": "bloqueada",
+    "533": "desativada",
+    "701": "expirada",
+    "532": "senha_expirada",
+    "773": "trocar_senha",
+    "530": "horario",
+    "531": "estacao",
+}
+# Tentativas quando o problema é de comunicação: o domínio costuma ter mais
+# de um controlador, e a próxima conexão pode cair em outro.
+TENTATIVAS = 2
+
+
+def _motivo_do_bind(conn: Connection) -> str:
+    """Traduz a recusa do bind do usuário no motivo real."""
+    resultado = getattr(conn, "result", None) or {}
+    if resultado.get("result") != 49:
+        # Ocupado, indisponível, referral, timeout... não é a senha.
+        return "indisponivel"
+    m = re.search(r"data ([0-9a-f]{3})", str(resultado.get("message") or ""), re.I)
+    return _SUBCODIGOS_AD.get(m.group(1).lower(), "senha") if m else "senha"
 
 
 def _normalizar(valor: str | None) -> str:
@@ -198,7 +231,28 @@ def autenticar(
     cfg: ConfiguracaoSistema, usuario: str, senha: str, *,
     email_alternativo: str | None = None, consultar_grupos: bool = False,
 ) -> ResultadoLDAP:
-    """Autentica um usuário no AD e, quando solicitado, lista seus grupos."""
+    """Autentica um usuário no AD e, quando solicitado, lista seus grupos.
+
+    Uma falha de comunicação é repetida antes de desistir: com mais de um
+    controlador de domínio, a primeira conexão pode cair num que não responde
+    e a seguinte, num que responde. Antes, essa falha virava "senha inválida"
+    e a pessoa entrava "do nada" na terceira tentativa, com a mesma senha.
+    """
+    resultado = ResultadoLDAP(False, "")
+    for tentativa in range(1, TENTATIVAS + 1):
+        resultado = _autenticar_uma_vez(
+            cfg, usuario, senha, email_alternativo=email_alternativo, consultar_grupos=consultar_grupos,
+        )
+        if resultado.ok or resultado.motivo != "indisponivel":
+            break
+        log.warning("AD sem resposta válida (tentativa %d de %d): %s", tentativa, TENTATIVAS, resultado.mensagem)
+    return resultado
+
+
+def _autenticar_uma_vez(
+    cfg: ConfiguracaoSistema, usuario: str, senha: str, *,
+    email_alternativo: str | None = None, consultar_grupos: bool = False,
+) -> ResultadoLDAP:
     if not cfg.ldap_ativo:
         return ResultadoLDAP(False, "Autenticação LDAP está desativada.")
     if not cfg.ldap_servidor or not cfg.ldap_base_dn:
@@ -212,7 +266,7 @@ def autenticar(
     try:
         conn = _conectar(cfg)
         if not conn.bind():
-            return ResultadoLDAP(False, f"Falha na conta de serviço: {_descricao_erro(conn)}")
+            return ResultadoLDAP(False, f"Falha na conta de serviço: {_descricao_erro(conn)}", motivo="indisponivel")
         conta_de_servico = monotonic()
 
         # 1) Localiza o usuário.
@@ -223,6 +277,11 @@ def autenticar(
         def buscar(identificador: str) -> list:
             filtro = cfg.ldap_filtro_usuario.replace("{usuario}", escape_filter_chars(identificador))
             ok = conn.search(cfg.ldap_base_dn, filtro, search_scope=SUBTREE, attributes=atributos, size_limit=2)
+            codigo = conn.result.get("result") if isinstance(conn.result, dict) else None
+            if not ok and isinstance(codigo, int) and codigo not in (0, 4, 32):
+                # 32 = nada encontrado, 4 = mais de um. Qualquer outro código é o servidor
+                # falhando na busca — não "usuário inexistente".
+                raise LDAPException(f"busca recusada: {_descricao_erro(conn)}")
             return conn.entries if ok else []
 
         entradas = buscar(usuario)
@@ -237,7 +296,7 @@ def autenticar(
                 }
             ]
         if len(entradas) != 1:
-            return ResultadoLDAP(False, "Usuário não encontrado no diretório.")
+            return ResultadoLDAP(False, "Usuário não encontrado no diretório.", motivo="nao_encontrado")
 
         entrada = entradas[0]
         dn_usuario = str(entrada.entry_dn)
@@ -249,7 +308,8 @@ def autenticar(
         grupos = _grupos_do_usuario(conn, cfg, entrada, dn_usuario) if consultar_grupos else []
         busca = monotonic()
         if not conn.rebind(user=dn_usuario, password=senha, read_server_info=False):
-            return ResultadoLDAP(False, "Usuário ou senha inválidos.")
+            motivo = _motivo_do_bind(conn)
+            return ResultadoLDAP(False, f"Bind do usuário recusado ({motivo}): {_descricao_erro(conn)}", motivo=motivo)
 
         # 4) O AD só confirma QUEM é a pessoa. Quem pode entrar, e com qual
         #    perfil, é decidido no cadastro do sistema — não por grupo do AD.
@@ -258,9 +318,9 @@ def autenticar(
             grupos=grupos, no_grupo_acesso=True, admin=False,
         )
     except LDAPException as exc:
-        return ResultadoLDAP(False, f"Erro de LDAP: {exc}")
+        return ResultadoLDAP(False, f"Erro de LDAP: {exc}", motivo="indisponivel")
     except OSError as exc:
-        return ResultadoLDAP(False, f"Não foi possível conectar ao servidor LDAP ({exc})")
+        return ResultadoLDAP(False, f"Não foi possível conectar ao servidor LDAP ({exc})", motivo="indisponivel")
     finally:
         fim = monotonic()
         if fim - inicio >= 2:

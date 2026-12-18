@@ -17,6 +17,7 @@ from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
@@ -145,6 +146,11 @@ app = FastAPI(
 # CORS restrito (origens configuráveis via .env).
 # ---------------------------------------------------------------------------
 app.add_middleware(LimiteDeUpload)
+# Compressão: o PWA baixa ~1,7 MB de JS/CSS a cada abertura e as listas da
+# API são JSON repetitivo. Com gzip isso cai para cerca de um quarto, o que
+# pesa mais que a CPU gasta em links lentos entre plantas. Respostas pequenas
+# (abaixo de 1 KB) seguem sem compressão.
+app.add_middleware(GZipMiddleware, minimum_size=1024, compresslevel=5)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.cors_origin_list,

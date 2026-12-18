@@ -15,7 +15,7 @@ import { el, icon, toast, mostrarErro, dialog } from "./js/ui.js";
 import { abrirBusca, ligarAtalhoDeBusca } from "./js/views/busca.js";
 import { APP_VERSION } from "./js/version.js";
 import { renderLogin } from "./js/views/login.js";
-import { renderSelecao, renderHome } from "./js/views/inventario.js";
+import { renderSelecao, renderHome, inventarioFixo } from "./js/views/inventario.js";
 import { mostrarConviteDoTour } from "./js/views/tour_novidades.js";
 import { renderAtivos } from "./js/views/ativos.js";
 import { renderImpressao } from "./js/views/impressao.js";
@@ -223,8 +223,18 @@ function seletorDePlanta() {
   updateBadge();
 }
 
-async function atualizarChat() {
+// A disponibilidade da IA muda raramente (configuração do administrador):
+// ao trocar de tela, só consulta de novo depois de um minuto.
+let chatConsultadoEm = 0;
+const CHAT_VALIDADE_MS = 60000;
+
+async function atualizarChat({ seVencido = false } = {}) {
   if (!shellBuilt) return;
+  if (seVencido && Date.now() - chatConsultadoEm < CHAT_VALIDADE_MS) {
+    chatIa?.atualizarEscopo();
+    return;
+  }
+  chatConsultadoEm = Date.now();
   const consulta = ++consultaChat;
   const dados = state.acessoDelegado ? null : await api.get("/ia/disponibilidade").catch(() => null);
   if (!shellBuilt || consulta !== consultaChat) return;
@@ -243,6 +253,7 @@ async function atualizarChat() {
 function destroyShell() {
   if (fabEl) { fabEl.remove(); fabEl = null; }
   clearInterval(timerChat);
+  chatConsultadoEm = 0;
   window.removeEventListener("focus", atualizarChat);
   consultaChat++;
   chatIa?.elemento.remove();
@@ -730,9 +741,29 @@ function renderRoute(path) {
 
   if (path === "selecao") {
     stopScanner();
-    destroyShell();
     ctx.setFab(null);
-    renderSelecao(document.getElementById("app"));
+    // Logo depois do login: quem marcou "Abrir sempre" pula esta tela.
+    if (sessionStorage.getItem("nexus.aposLogin")) {
+      sessionStorage.removeItem("nexus.aposLogin");
+      const fixo = inventarioFixo();
+      if (fixo) { state.setDominio(fixo); router.go("home"); return; }
+    }
+    // Com um inventário válido, a escolha aparece dentro do sistema (menu e
+    // barra do topo à vista). Sem nenhum, só a tela de aviso.
+    if (!state.podeInventario(state.dominio) && state.inventariosPermitidos().length) {
+      state.setDominio(state.inventariosPermitidos()[0]);
+    }
+    if (!state.podeInventario(state.dominio)) {
+      destroyShell();
+      ctx.setChrome(false);
+      renderSelecao(document.getElementById("app"));
+      return;
+    }
+    if (!shellBuilt) buildShell();
+    ctx.setChrome(true);
+    updateNav(path);
+    updateBadge();
+    renderSelecao(document.getElementById("view"));
     return;
   }
 
@@ -751,7 +782,7 @@ function renderRoute(path) {
 
   if (!shellBuilt) buildShell();
   chatIa?.atualizarEscopo();
-  atualizarChat();
+  atualizarChat({ seVencido: true });
   ctx.setChrome(true);
   updateNav(path);
   updateBadge();
