@@ -1185,4 +1185,47 @@ CREATE TABLE IF NOT EXISTS redefinicoes_senha (
 );
 CREATE INDEX IF NOT EXISTS ix_redefinicoes_senha_usuario_id ON redefinicoes_senha (usuario_id);
 
+-- Código de localidade no hostname (ex.: TAT em NTAT0001) → planta.
+CREATE TABLE IF NOT EXISTS plantas_localidades_hostname (
+    codigo VARCHAR(3) PRIMARY KEY,
+    planta_id INTEGER NOT NULL REFERENCES plantas(id) ON DELETE CASCADE
+);
+CREATE INDEX IF NOT EXISTS ix_plantas_localidades_hostname_planta_id ON plantas_localidades_hostname (planta_id);
+
+-- Monitor de impressoras: limites (escopo 0 = geral; demais = id da planta).
+CREATE TABLE IF NOT EXISTS politicas_monitor_impressoras (
+    escopo_id INTEGER PRIMARY KEY,
+    valores JSONB NOT NULL
+);
+
+-- Monitor de impressoras: estado atual de cada impressora.
+CREATE TABLE IF NOT EXISTS estados_monitor_impressoras (
+    ativo_id INTEGER PRIMARY KEY REFERENCES ativos(id) ON DELETE CASCADE,
+    endereco VARCHAR(120),
+    tentativa_em TIMESTAMPTZ,
+    sucesso_em TIMESTAMPTZ,
+    amostra_em TIMESTAMPTZ,
+    comunicacao VARCHAR(30) NOT NULL DEFAULT 'aguardando',
+    falhas INTEGER NOT NULL DEFAULT 0,
+    pedido_em TIMESTAMPTZ,
+    em_coleta BOOLEAN NOT NULL DEFAULT FALSE,
+    coletar_contador BOOLEAN NOT NULL DEFAULT FALSE,
+    suprimentos JSONB NOT NULL DEFAULT '[]'::jsonb,
+    alertas_abertos JSONB NOT NULL DEFAULT '{}'::jsonb
+);
+CREATE INDEX IF NOT EXISTS ix_estados_monitor_impressoras_pedido_em ON estados_monitor_impressoras (pedido_em);
+
+-- Monitor de impressoras: histórico (quedas, retornos, toner, contadores).
+CREATE TABLE IF NOT EXISTS eventos_monitor_impressoras (
+    id SERIAL PRIMARY KEY,
+    ativo_id INTEGER NOT NULL REFERENCES ativos(id) ON DELETE CASCADE,
+    planta_id INTEGER NOT NULL REFERENCES plantas(id),
+    momento TIMESTAMPTZ NOT NULL,
+    tipo VARCHAR(32) NOT NULL,
+    dados JSONB NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_eventos_monitor_impressoras_ativo_id ON eventos_monitor_impressoras (ativo_id);
+CREATE INDEX IF NOT EXISTS ix_eventos_monitor_impressoras_planta_id ON eventos_monitor_impressoras (planta_id);
+CREATE INDEX IF NOT EXISTS ix_eventos_monitor_impressoras_momento ON eventos_monitor_impressoras (momento);
+
 COMMIT;

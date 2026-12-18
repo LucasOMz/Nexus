@@ -16,11 +16,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from typing import Any
+from urllib.parse import quote
 
-from sqlalchemy import String, cast, or_
-from sqlalchemy.orm import Session
+from sqlalchemy import String, and_, cast, func, or_
+from sqlalchemy.orm import Session, aliased
 
-from app.models.core import Ativo, Planta, Produto, Usuario
+from app.models.core import Ativo, Localizacao, Planta, Produto, Transferencia, Usuario
 from app.models.impressora import AtivoImpressora
 from app.models.software import Software
 from app.models.ti import AtivoTI
@@ -42,12 +43,15 @@ class Achado:
     titulo: str
     detalhe: str
     rota: str
+    icone: str = ""
 
 
 @dataclass
 class Resultado:
     termo: str
     grupos: dict[str, list[Achado]] = field(default_factory=dict)
+    # Quantos existem de fato em cada grupo (a lista mostra só os primeiros).
+    totais: dict[str, int] = field(default_factory=dict)
 
     @property
     def total(self) -> int:
@@ -60,8 +64,9 @@ class Resultado:
             "grupos": [
                 {
                     "nome": nome,
+                    "total": self.totais.get(nome, len(itens)),
                     "itens": [
-                        {"titulo": a.titulo, "detalhe": a.detalhe, "rota": a.rota}
+                        {"titulo": a.titulo, "detalhe": a.detalhe, "rota": a.rota, "icone": a.icone}
                         for a in itens
                     ],
                 }
@@ -98,7 +103,85 @@ def _detalhe_do_ativo(a, termo: str) -> str:
     return " · ".join(x for x in campos if x)
 
 
-def buscar(db: Session, termo: str, planta_id: int | None = None, *, permissoes: dict | None = None) -> Resultado:
+STATUS_ROTULO = {
+    "estoque": "Estoque", "reservado": "Reservado", "em_uso": "Em uso",
+    "manutencao": "Em manutenção", "descartado": "Descartado", "emprestado": "Emprestado",
+}
+_EM_ANDAMENTO = ("aguardando_destino", "aguardando_admin", "em_transito")
+
+
+def _palavras(termo: str) -> list[str]:
+    """As palavras do termo, sem repetir; uma palavra solta de 1 letra não filtra."""
+    vistas: list[str] = []
+    for p in termo.split():
+        if p.lower() not in (v.lower() for v in vistas) and (len(p) >= 2 or len(termo.split()) == 1):
+            vistas.append(p)
+    return vistas or [termo]
+
+
+def _titulo_do_ativo(a) -> str:
+    base = a.patrimonio or getattr(a, "hostname", None) or f"Ativo {a.id}"
+    nome = " ".join(x for x in (a.marca, a.modelo) if x)
+    return f"{base} · {nome}" if nome and nome != base else base
+
+
+def _em_transito(db: Session, ids: list[int]) -> dict[int, str]:
+    """Origem → destino dos ativos que estão sendo transferidos."""
+    if not ids:
+        return {}
+    saida: dict[int, str] = {}
+    pendentes = (
+        db.query(Transferencia)
+        .filter(Transferencia.ativo_id.in_(ids), or_(
+            Transferencia.status.in_(_EM_ANDAMENTO),
+            and_(Transferencia.status == "aprovada", Transferencia.requer_envio.is_(True)),
+        ))
+        .order_by(Transferencia.id.desc())
+        .all()
+    )
+    for t in pendentes:
+        if t.ativo_id in saida:
+            continue
+        origem = t.planta_origem.nome if t.planta_origem else "?"
+        destino = t.planta_destino.nome if t.planta_destino else "?"
+        saida[t.ativo_id] = f"{origem} → {destino}"
+    return saida
+
+
+def _linha_do_ativo(a, termo: str, transito: str | None = None) -> str:
+    """Situação · com quem · onde — o que se pergunta ao procurar um ativo.
+
+    Se o termo casou num campo técnico (hostname, IP, série), ele vem antes:
+    sem isso, a pessoa não entende por que aquele resultado apareceu.
+    """
+    alvo = (termo or "").strip().lower()
+    ti = getattr(a, "ti", None)
+    imp = getattr(a, "impressora", None)
+    host = (getattr(ti, "hostname", None) or getattr(imp, "hostname", None) or "").strip()
+    ip = (getattr(ti, "ip", None) or getattr(imp, "ip", None) or "").strip()
+    tecnico = next((v for v in (host, ip, a.numero_serie) if alvo and v and alvo in v.lower()), None)
+    if transito:
+        partes = [tecnico, "Em trânsito", transito]
+    else:
+        status = str(getattr(a.status, "value", a.status) or "")
+        pessoa = (a.emprestado_para.nome if getattr(a, "emprestado_para", None) else None) \
+            or getattr(a, "ultimo_usuario", None)
+        local = a.localizacao.nome if getattr(a, "localizacao", None) else None
+        partes = [tecnico, STATUS_ROTULO.get(status, status), pessoa, local]
+        if not tecnico and not pessoa and not local:
+            # Nada além da situação: completa com o que ajuda a distinguir.
+            partes.append(_detalhe_do_ativo_sem_modelo(a, host))
+    return " · ".join(dict.fromkeys(x for x in partes if x))
+
+
+def _detalhe_do_ativo_sem_modelo(a, host: str) -> str:
+    return " · ".join(x for x in (host, a.numero_serie) if x)
+
+
+def buscar(
+    db: Session, termo: str, planta_id: int | None = None, *, permissoes: dict | None = None,
+    ver_usuarios: bool = True, ver_plantas: bool | None = None,
+) -> Resultado:
     """Procura o termo nas entidades visíveis.
 
     `planta_id` restringe aos ativos da planta do usuário. `None` = todas
@@ -111,45 +194,55 @@ def buscar(db: Session, termo: str, planta_id: int | None = None, *, permissoes:
         return r
 
     # --- Ativos -----------------------------------------------------------
-    q = db.query(Ativo).filter(Ativo.deleted_at.is_(None))
+    # Cada palavra precisa casar em algum campo: "dell 5440" acha o "Dell
+    # Latitude 5440", e "latitude ana" acha o Latitude que está com a Ana.
+    pessoa = aliased(Usuario)
+    q = (
+        db.query(Ativo)
+        .filter(Ativo.deleted_at.is_(None))
+        .outerjoin(AtivoTI, AtivoTI.ativo_id == Ativo.id)
+        .outerjoin(AtivoImpressora, AtivoImpressora.ativo_id == Ativo.id)
+        .outerjoin(pessoa, pessoa.id == Ativo.emprestado_para_id)
+        .outerjoin(Localizacao, Localizacao.id == Ativo.localizacao_id)
+    )
     if planta_id is not None:
         q = q.filter(Ativo.planta_id == planta_id)
     if permissoes is not None:
         inventarios = permissoes["inventarios"]
         q = q.filter(Ativo.dominio.in_(inventarios if "ativos" in permissoes["modulos"] else []))
-    ativos = (
-        q.outerjoin(AtivoTI, AtivoTI.ativo_id == Ativo.id)
-        .outerjoin(AtivoImpressora, AtivoImpressora.ativo_id == Ativo.id)
-        .filter(
-            or_(
-                _contem(Ativo.patrimonio, limpo),
-                _contem(Ativo.numero_serie, limpo),
-                _contem(Ativo.modelo, limpo),
-                _contem(Ativo.marca, limpo),
-                # O HOSTNAME não está no ativo: vive na ficha técnica, em TI
-                # ou em impressora. Sem as duas junções, buscar "NTAT" não
-                # achava nada — e é por esse nome que a máquina é conhecida
-                # na rede, mais do que pelo patrimônio.
-                _contem(AtivoTI.hostname, limpo),
-                _contem(AtivoImpressora.hostname, limpo),
-                _contem(AtivoTI.ip, limpo),
-                _contem(AtivoImpressora.ip, limpo),
-            )
-        )
-        .order_by(Ativo.patrimonio)
-        .limit(POR_GRUPO)
-        .all()
-    )
+    for palavra in _palavras(limpo):
+        q = q.filter(or_(
+            _contem(Ativo.patrimonio, palavra),
+            _contem(Ativo.numero_serie, palavra),
+            _contem(Ativo.modelo, palavra),
+            _contem(Ativo.marca, palavra),
+            # O HOSTNAME não está no ativo: vive na ficha técnica, em TI
+            # ou em impressora. Sem as duas junções, buscar "NTAT" não
+            # achava nada — e é por esse nome que a máquina é conhecida
+            # na rede, mais do que pelo patrimônio.
+            _contem(AtivoTI.hostname, palavra),
+            _contem(AtivoImpressora.hostname, palavra),
+            _contem(AtivoTI.ip, palavra),
+            _contem(AtivoImpressora.ip, palavra),
+            # Pessoa e sala: "o notebook da Ana", "o que tem na sala 204".
+            _contem(Ativo.ultimo_usuario, palavra),
+            _contem(pessoa.nome, palavra),
+            _contem(Localizacao.nome, palavra),
+        ))
+    total_ativos = q.with_entities(func.count(func.distinct(Ativo.id))).scalar() or 0
+    # Patrimônio idêntico ao digitado vem primeiro: quem digita "PAT-1047"
+    # quer aquele, não o PAT-10470.
+    exato = func.lower(func.coalesce(Ativo.patrimonio, "")) == limpo.lower()
+    ativos = q.order_by(exato.desc(), Ativo.patrimonio).limit(POR_GRUPO).all()
+    transito = _em_transito(db, [a.id for a in ativos])
+    r.totais["Ativos"] = total_ativos
     r.grupos["Ativos"] = [
         Achado(
             grupo="Ativos",
-            # O patrimônio identifica; sem ele, o hostname é o que sobra.
-            titulo=a.patrimonio or getattr(a, "hostname", None) or f"Ativo {a.id}",
-            # O detalhe mostra o que ajuda a escolher entre parecidos — e o
-            # hostname vem PRIMEIRO quando foi ele que casou, senão a pessoa
-            # não entende por que aquele resultado apareceu.
-            detalhe=_detalhe_do_ativo(a, limpo),
-            rota=f"#/ativos/{a.id}",
+            titulo=_titulo_do_ativo(a),
+            detalhe=_linha_do_ativo(a, limpo, transito.get(a.id)),
+            rota=f"#/ativos?id={a.id}",
+            icone="print" if str(getattr(a.dominio, "value", a.dominio)) == "impressora" else "ativos",
         )
         for a in ativos
     ]
@@ -173,7 +266,8 @@ def buscar(db: Session, termo: str, planta_id: int | None = None, *, permissoes:
             grupo="Produtos",
             titulo=p.nome,
             detalhe=f"SKU {p.sku}" if p.sku else "",
-            rota=f"#/produtos/{p.id}",
+            rota=f"#/produtos?busca={quote(p.nome or '')}",
+            icone="produtos",
         )
         for p in produtos
     ]
@@ -209,12 +303,15 @@ def buscar(db: Session, termo: str, planta_id: int | None = None, *, permissoes:
             titulo=s.nome,
             detalhe=s.fabricante or "",
             rota="#/software",
+            icone="software",
         )
         for s in softwares
     ]
 
     # --- Usuários ---------------------------------------------------------
-    usuarios = (
+    # Lista de contas é da administração: para os demais, a busca não vira um
+    # catálogo de nomes e e-mails da empresa.
+    usuarios = [] if not ver_usuarios else (
         db.query(Usuario)
         .filter(
             Usuario.deleted_at.is_(None),
@@ -229,7 +326,8 @@ def buscar(db: Session, termo: str, planta_id: int | None = None, *, permissoes:
             grupo="Usuários",
             titulo=u.nome,
             detalhe=u.email or "",
-            rota=f"#/admin/usuarios?busca={u.email}",
+            rota="#/admin?aba=usuarios",
+            icone="user",
         )
         for u in usuarios
     ]
@@ -237,7 +335,7 @@ def buscar(db: Session, termo: str, planta_id: int | None = None, *, permissoes:
     # --- Plantas (só para quem vê todas) ---------------------------------
     # Quem está preso a uma planta não ganha resultado de planta: não teria o
     # que fazer com ele.
-    if planta_id is None:
+    if (planta_id is None) if ver_plantas is None else ver_plantas:
         plantas = (
             db.query(Planta)
             .filter(
@@ -253,7 +351,8 @@ def buscar(db: Session, termo: str, planta_id: int | None = None, *, permissoes:
                 grupo="Plantas",
                 titulo=f"{p.sigla} — {p.nome}",
                 detalhe="",
-                rota="#/admin/plantas",
+                rota="#/admin?aba=plantas",
+                icone="plantas",
             )
             for p in plantas
         ]

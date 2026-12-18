@@ -9,9 +9,11 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
-from app.core.permissoes import permissoes_efetivas
+from app.core.permissoes import acessa_todas_as_plantas, permissoes_efetivas
+from app.core.planta import planta_ativa
 from app.database import get_db
 from app.models.core import Usuario
+from app.models.enums import PapelUsuario
 from app.services import busca as servico
 
 router = APIRouter(prefix="/busca", tags=["busca"])
@@ -19,16 +21,22 @@ router = APIRouter(prefix="/busca", tags=["busca"])
 
 @router.get("", response_model=dict)
 def buscar(
-    q: str = Query(default="", description="Termo pesquisado."),
+    q: str = Query(default="", max_length=120, description="Termo pesquisado."),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
+    planta_id: int | None = Depends(planta_ativa),
 ) -> dict:
-    """Procura o termo em ativos, produtos, usuários e plantas.
+    """Procura o termo em ativos, produtos, software, usuários e plantas.
 
-    Respeita a planta do usuário: quem está preso a uma planta não encontra
-    ativos de outra. Sem isso, a busca furaria o isolamento multi-tenant, que
-    é justamente o que o resto do sistema protege.
+    Respeita a planta ativa (a do seletor no topo, ou a única do usuário):
+    quem está preso a uma planta não encontra ativos de outra. Sem isso, a
+    busca furaria o isolamento multi-tenant, que é justamente o que o resto
+    do sistema protege.
     """
     escopo = permissoes_efetivas(user) if hasattr(user, "_permissoes_acesso") else None
-    resultado = servico.buscar(db, q, planta_id=user.planta_id, permissoes=escopo)
+    resultado = servico.buscar(
+        db, q, planta_id=planta_id, permissoes=escopo,
+        ver_usuarios=user.papel == PapelUsuario.ADMIN,
+        ver_plantas=acessa_todas_as_plantas(user),
+    )
     return resultado.para_dict()

@@ -1887,6 +1887,11 @@ export async function renderAtivos(root) {
   const novo = root.querySelector(".ativos-novo");
   if (novo) novo.disabled = false;
   ctx.setFab(state.canWrite ? { label: "Novo Ativo", icon: "add", onClick: () => openForm(null, lookups) } : null);
+  // Vindo da busca (Ctrl+K → "Novo ativo"): abre o cadastro uma vez e limpa o endereço.
+  if (/[?&]novo=1/.test(location.hash)) {
+    history.replaceState(null, "", "#/ativos");
+    if (state.canWrite) openForm(null, lookups);
+  }
   carregarVisoes();
   refresh();
 }

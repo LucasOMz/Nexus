@@ -1,28 +1,25 @@
 /**
- * Busca global (Ctrl+K) — acha dados **e** telas.
- *
- * ## Duas buscas, uma janela
+ * Busca global (Ctrl+K) — acha dados, telas **e** ações.
  *
  * ```
- * "contratos"  →  Ir para: Contratos            ← navega, sem ir ao servidor
- * "TI-0042"    →  Ativos: Notebook · TI-0042    ← consulta a API
+ * "latitude 54"  →  Ativos · 4               ← consulta a API
+ *                   Telas e ações:
+ *                     Ver todos em Ativos     ← leva à lista já filtrada
+ *                     Abrir manutenção para PAT-1047
+ * "contratos"    →  Contratos (tela)          ← local, sem ir ao servidor
+ * "> novo"       →  só ações: Novo ativo …
  * ```
  *
- * A primeira é **local**: as telas do sistema já estão no cliente, e procurar
- * por elas no servidor gastaria uma requisição por tecla para responder algo
- * que o navegador já sabe. Também funciona **offline** e **antes** do login do
- * usuário na API — que é quando alguém mais precisa se orientar.
+ * As telas e as ações são **locais**: já estão no cliente, e procurar por elas
+ * no servidor gastaria uma requisição por tecla para responder algo que o
+ * navegador já sabe. Também funcionam **offline**.
  *
- * ## Por que "Ir para" vem primeiro
+ * ## Quem vem primeiro
  *
- * Quem digita "contratos" quer **abrir a tela**, não ver os contratos
- * cadastrados. Inverter a ordem faria o Enter abrir um contrato quando a
- * intenção era abrir a lista.
- *
- * ## Com o campo vazio, a janela lista as telas
- *
- * Vira um menu de atalhos: Ctrl+K e Enter. É o que um `command palette` faz, e
- * custa nada — a lista já está em memória.
+ * Quem digita "contratos" quer **abrir a tela**; quem digita "latitude 54"
+ * quer **o equipamento**. Por isso uma tela cujo nome começa com o termo vem
+ * antes dos dados; nos outros casos, os dados vêm antes e as telas e ações
+ * ficam embaixo — como no Enter, que abre o primeiro da lista.
  *
  * @module views/busca
  */
@@ -33,24 +30,32 @@ import { el, icon } from "../ui.js";
 // Espera o usuário parar de digitar antes de consultar. Sem isto, "notebook"
 // dispararia 8 requisições — uma por tecla.
 const ESPERA_MS = 220;
-
-// Duas letras é o mínimo para a busca na API. As telas, por serem locais,
-// procuram com uma letra — mas manter o mesmo mínimo deixa o comportamento
-// previsível.
 const MINIMO = 2;
 
 let aberto = null;
 
-/**
- * As telas do sistema, para o "Ir para".
- *
- * Preenchido por `ligarAtalhoDeBusca(MODULOS)`. Vem do `app.js` em vez de uma
- * lista própria: duplicar aqui faria a busca oferecer telas que não existem
- * mais no dia em que alguém renomeasse ou removesse uma.
- */
+/** As telas do sistema (o `MODULOS` do `app.js`). */
 let TELAS = {};
 
-/** O atalho está disponível? Usado pelo handler global de teclado. */
+/**
+ * Ações que a busca oferece. `pode` decide se aparecem para quem está logado;
+ * `palavras` ajudam a achar ("chamado" acha "Abrir manutenção").
+ */
+const ACOES = [
+  { id: "novo-ativo", titulo: "Novo ativo", icone: "add", rota: "#/ativos?novo=1",
+    palavras: "cadastrar criar equipamento incluir", pode: () => state.podeModulo("ativos") && state.canWrite },
+  { id: "manutencao", titulo: "Abrir manutenção", icone: "manutencoes", rota: "#/manutencoes?novo=1",
+    palavras: "chamado conserto reparo defeito os", pode: () => state.podeModulo("manutencoes") && state.canWrite },
+  { id: "ler", titulo: "Ler etiqueta (QR)", icone: "qr", rota: "#/scanner",
+    palavras: "scanner leitura camera conferir", pode: () => state.podeModulo("scanner") },
+  { id: "relatorio-status", titulo: "Relatório · Ativos por status", icone: "relatorios", rota: "#/relatorios",
+    palavras: "grafico situacao estoque uso dashboard", pode: () => state.podeModulo("relatorios") },
+  { id: "transferir", titulo: "Transferir ativo entre plantas", icone: "movimentacoes", rota: "#/movimentacoes",
+    palavras: "enviar mover planta filial", pode: () => state.podeModulo("movimentacoes") },
+  { id: "avisos", titulo: "Ver avisos", icone: "bell", rota: "#/avisos",
+    palavras: "notificacoes alertas sino", pode: () => state.podeModulo("avisos") },
+];
+
 export function buscaAberta() {
   return aberto !== null;
 }
@@ -62,211 +67,194 @@ export function fecharBusca() {
   aberto = null;
 }
 
-/**
- * Baixa a caixa e tira os acentos, para comparar.
- *
- * "manutencoes" precisa achar "Manutenções" — num sistema em português, exigir
- * o acento certo seria exigir que a pessoa adivinhe a grafia do rótulo.
- */
+/** Sem caixa e sem acento: "manutencoes" acha "Manutenções". */
 function normalizar(texto) {
-  return String(texto || "")
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .trim();
+  return String(texto || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
 }
 
-/**
- * As telas que casam com o termo.
- *
- * Vazio devolve **todas** as permitidas — é o menu de atalhos. Com termo,
- * filtra por rótulo, id do módulo, ou o que o rótulo significa.
- *
- * Respeita `state.podeModulo`: oferecer uma tela que o usuário não pode abrir
- * seria um atalho para o 403.
- */
+function podeVer(fn) {
+  try { return fn(); } catch { return true; }   // sem estado de permissão (boot): não bloqueia
+}
+
+/** Todas as palavras do termo aparecem no texto? */
+function casa(texto, termo) {
+  const alvo = normalizar(texto);
+  return normalizar(termo).split(/\s+/).filter(Boolean).every((p) => alvo.includes(p));
+}
+
 function telasQueCasam(termo) {
   const alvo = normalizar(termo);
   const saida = [];
-
   for (const [id, meta] of Object.entries(TELAS)) {
-    if (!meta?.rotulo) continue;
-    try {
-      if (!state.podeModulo(id)) continue;
-    } catch {
-      // Sem estado de permissão (ex.: durante o boot) não bloqueia.
+    if (!meta?.rotulo || !podeVer(() => state.podeModulo(id))) continue;
+    if (!alvo || casa(`${meta.rotulo} ${id}`, alvo)) {
+      saida.push({ titulo: meta.rotulo, rota: `#/${id}`, icone: meta.icone || "home", detalhe: "Tela",
+        comeca: normalizar(meta.rotulo).startsWith(alvo) });
     }
-
-    if (!alvo) {
-      saida.push({ id, rotulo: meta.rotulo, rota: id });
-      continue;
-    }
-
-    // Casa pelo rótulo, pelo id, ou por palavras soltas do rótulo —
-    // "monitor" acha "Monitor de impressoras", e "impressoras" também.
-    const rotulo = normalizar(meta.rotulo);
-    const bate = rotulo.includes(alvo)
-      || normalizar(id).includes(alvo)
-      || rotulo.split(/\s+/).some((p) => p.startsWith(alvo));
-
-    if (bate) saida.push({ id, rotulo: meta.rotulo, rota: id });
   }
-
-  // Quem começa com o termo vem antes: "con" → Contratos antes de
-  // "Certificado de descarte".
-  saida.sort((a, b) => {
-    const pa = normalizar(a.rotulo).startsWith(alvo) ? 0 : 1;
-    const pb = normalizar(b.rotulo).startsWith(alvo) ? 0 : 1;
-    return pa - pb || a.rotulo.localeCompare(b.rotulo, "pt-BR");
-  });
-
+  saida.sort((a, b) => (b.comeca - a.comeca) || a.titulo.localeCompare(b.titulo, "pt-BR"));
   return saida;
 }
 
-/**
- * Abre a janela de busca.
- *
- * Não usa o `dialog()` padrão de propósito: a busca precisa de um campo que
- * recebe foco imediato, navegação por setas e Enter — um formulário próprio,
- * não um aviso com botões.
- */
+function acoesQueCasam(termo) {
+  return ACOES.filter((a) => podeVer(a.pode) && (!termo || casa(`${a.titulo} ${a.palavras}`, termo)));
+}
+
+/** Encurta o termo para caber na frase "Ver todos os "…" em Ativos". */
+function resumo(termo) {
+  const t = termo.length > 14 ? `${termo.slice(0, 12)}…` : termo;
+  return t.charAt(0).toUpperCase() + t.slice(1);
+}
+
 export function abrirBusca() {
   if (aberto) { aberto.campo.focus(); return; }
 
   const campo = el("input", {
-    class: "busca-campo",
-    type: "search",
-    placeholder: "Buscar ou ir para uma tela… (ex.: contratos)",
-    autocomplete: "off",
-    spellcheck: "false",
+    class: "busca-campo", type: "search", autocomplete: "off", spellcheck: "false",
+    placeholder: "Buscar ativo, patrimônio ou ir para um módulo",
+    "aria-label": "Buscar", role: "combobox", "aria-expanded": "true", "aria-controls": "busca-lista",
   });
-  const lista = el("div", { class: "busca-lista" });
-  const rodape = el("div", { class: "busca-rodape" });
+  const lista = el("div", { class: "busca-lista", id: "busca-lista", role: "listbox" });
+  const rodape = el("div", { class: "busca-rodape" },
+    el("span", { class: "busca-dicas" },
+      el("span", {}, el("kbd", {}, "↑↓"), " navegar"),
+      el("span", {}, el("kbd", {}, "Enter"), " abrir"),
+      el("span", {}, el("kbd", {}, ">"), " só ações")),
+    el("span", { class: "busca-ajuda" }, "Busca por patrimônio, série, hostname, pessoa ou tela"));
 
-  const caixa = el("div", { class: "busca-caixa card elevated" },
+  const caixa = el("div", { class: "busca-caixa card elevated", role: "dialog", "aria-label": "Busca" },
     el("div", { class: "busca-topo" },
-      el("span", { class: "busca-lupa", html: icon("search", 20) }),
+      el("span", { class: "busca-lupa", html: icon("search", 22) }),
       campo,
-      el("kbd", { class: "busca-esc" }, "Esc"),
-    ),
+      el("kbd", { class: "busca-esc", title: "Fechar" }, "Esc")),
     lista,
-    rodape,
-  );
-  const overlay = el("div", { class: "busca-overlay", onclick: (e) => {
-    if (e.target === overlay) fecharBusca();
-  } }, caixa);
+    rodape);
+  const overlay = el("div", { class: "busca-overlay", onclick: (e) => { if (e.target === overlay) fecharBusca(); } }, caixa);
 
-  // Índice do item destacado. Navegar por setas é o que torna a busca rápida:
-  // digitar e apertar Enter, sem tirar a mão do teclado.
   let destacado = 0;
   let itens = [];
   let timer = null;
-  // Cada consulta leva um número; só a última pode pintar o resultado. Sem
-  // isto, uma resposta lenta de "not" chegaria DEPOIS de "notebook" e
-  // sobrescreveria a lista certa.
+  // Só a última consulta pode pintar: uma resposta lenta de "lat" não pode
+  // sobrescrever a de "latitude".
   let geracao = 0;
 
-  /**
-   * Desenha as telas e os dados.
-   *
-   * `dados` pode ser `null` — e mesmo assim as telas aparecem. É o que faz a
-   * busca servir sem rede e antes da resposta da API.
-   */
-  function pintar(dados, termo) {
+  function grupoDeDados(g) {
+    return { nome: `${g.nome} · ${g.total ?? g.itens.length}`,
+      itens: g.itens.map((it) => ({ ...it, icone: it.icone || "search" })) };
+  }
+
+  /** `dados` pode ser `null`: telas e ações aparecem mesmo sem a API. */
+  function pintar(dados, entrada) {
     lista.innerHTML = "";
     itens = [];
     destacado = 0;
 
-    const telas = telasQueCasam(termo);
+    const soAcoes = entrada.startsWith(">");
+    const termo = (soAcoes ? entrada.slice(1) : entrada).trim();
     const grupos = [];
 
-    if (telas.length) {
-      grupos.push({
-        nome: termo ? "Ir para" : "Telas",
-        itens: telas.slice(0, termo ? 8 : 30).map((t) => ({
-          titulo: t.rotulo,
-          detalhe: "tela",
-          rota: t.rota,
-        })),
-      });
+    if (soAcoes) {
+      const acoes = acoesQueCasam(termo);
+      if (acoes.length) grupos.push({ nome: "Ações", itens: acoes });
+    } else if (!termo) {
+      const acoes = acoesQueCasam("");
+      if (acoes.length) grupos.push({ nome: "Ações", itens: acoes });
+      grupos.push({ nome: "Telas", itens: telasQueCasam("") });
+    } else {
+      const telas = telasQueCasam(termo).slice(0, 6);
+      const ativos = (dados?.grupos || []).find((g) => g.nome === "Ativos");
+      const extras = [];
+      if (ativos?.total) {
+        extras.push({ titulo: `Ver todos os "${resumo(termo)}" em Ativos`, icone: "filter",
+          rota: `#/ativos?busca=${encodeURIComponent(termo)}`,
+          lado: `${ativos.total} resultado${ativos.total === 1 ? "" : "s"}` });
+        const primeiro = ativos.itens[0];
+        const id = /[?&]id=(\d+)/.exec(primeiro?.rota || "")?.[1];
+        if (id && podeVer(ACOES[1].pode)) {
+          extras.push({ titulo: `Abrir manutenção para ${primeiro.titulo.split(" · ")[0]}`, icone: "manutencoes",
+            rota: `#/manutencoes?novo=1&ativo=${id}` });
+        }
+      }
+      const acoes = acoesQueCasam(termo).filter((a) => !(extras.length > 1 && a.id === "manutencao"));
+      const telasEAcoes = [...extras, ...telas, ...acoes];
+
+      const telaPrimeiro = telas[0]?.comeca;
+      const dadosAgrupados = (dados?.grupos || []).map(grupoDeDados);
+      if (telaPrimeiro && telasEAcoes.length) grupos.push({ nome: "Telas e ações", itens: telasEAcoes });
+      grupos.push(...dadosAgrupados);
+      if (!telaPrimeiro && telasEAcoes.length) grupos.push({ nome: "Telas e ações", itens: telasEAcoes });
     }
 
-    for (const g of dados?.grupos || []) grupos.push(g);
-
-    if (!grupos.length) {
-      const msg = !termo
-        ? "Digite para buscar, ou escolha uma tela."
-        : "Nada encontrado.";
+    if (!grupos.some((g) => g.itens.length)) {
+      const msg = soAcoes ? "Nenhuma ação com esse nome."
+        : termo.length < MINIMO ? "Digite ao menos 2 letras para buscar nos dados."
+          : "Nada encontrado. Tente o patrimônio, a série ou o nome da pessoa.";
       lista.append(el("p", { class: "busca-vazio muted" }, msg));
-      rodape.textContent = "";
       return;
     }
 
     for (const g of grupos) {
+      if (!g.itens.length) continue;
       lista.append(el("p", { class: "busca-grupo" }, g.nome));
       for (const it of g.itens) {
         const i = itens.length;
         const linha = el("button", {
-          type: "button",
-          class: "busca-item",
+          type: "button", class: "busca-item", role: "option", id: `busca-op-${i}`,
           onclick: () => ir(it.rota),
-          onmouseenter: () => { destacado = i; marcar(); },
+          onmousemove: () => { if (destacado !== i) { destacado = i; marcar(); } },
         },
-          el("span", { class: "busca-item-titulo" }, it.titulo),
-          it.detalhe ? el("span", { class: "busca-item-detalhe" }, it.detalhe) : null,
-        );
+          el("span", { class: "busca-item-icone", html: icon(it.icone || "search", 20) }),
+          el("span", { class: "busca-item-texto" },
+            el("span", { class: "busca-item-titulo" }, it.titulo),
+            it.detalhe && it.detalhe !== "Tela" ? el("span", { class: "busca-item-detalhe" }, it.detalhe) : null),
+          it.lado ? el("span", { class: "busca-item-lado" }, it.lado) : null,
+          el("kbd", { class: "busca-item-enter" }, "Enter"));
         itens.push({ el: linha, rota: it.rota });
         lista.append(linha);
       }
     }
     marcar();
-
-    const nTelas = telas.length;
-    const nDados = dados?.total ?? 0;
-    const partes = [];
-    if (nTelas) partes.push(`${nTelas} tela(s)`);
-    if (nDados) partes.push(`${nDados} resultado(s)`);
-    rodape.textContent = `${partes.join(" · ") || "—"} · ↑↓ navegar · Enter abrir`;
   }
 
   function marcar() {
-    itens.forEach((it, i) => it.el.classList.toggle("destacado", i === destacado));
-    itens[destacado]?.el.scrollIntoView({ block: "nearest" });
+    itens.forEach((it, i) => {
+      it.el.classList.toggle("destacado", i === destacado);
+      it.el.setAttribute("aria-selected", i === destacado ? "true" : "false");
+    });
+    if (itens[destacado]) {
+      campo.setAttribute("aria-activedescendant", itens[destacado].el.id);
+      itens[destacado].el.scrollIntoView({ block: "nearest" });
+    }
   }
 
   function ir(rota) {
     fecharBusca();
-    // O roteador escuta `hashchange`: trocar o hash navega sem recarregar.
     location.hash = String(rota).replace(/^#/, "");
   }
 
   async function consultar() {
-    const termo = campo.value.trim();
-
-    // Campo vazio: só as telas, sem tocar na rede.
-    if (!termo) { pintar(null, ""); return; }
-
-    // Com uma letra, as telas já respondem — a API ainda não.
-    if (termo.length < MINIMO) { pintar(null, termo); return; }
+    const entrada = campo.value.trim();
+    const termo = entrada.replace(/^>/, "").trim();
+    if (entrada.startsWith(">") || termo.length < MINIMO) { pintar(null, entrada); return; }
 
     const meu = ++geracao;
     try {
       let dados = null;
       if (!state.acessoDelegado && (!state.escopoAcesso || state.podeModulo("ativos"))) {
-        dados = await api.get(`/busca?q=${encodeURIComponent(termo)}`);
+        dados = await api.get("/busca", { q: termo });
       } else if (state.podeModulo("ativos")) {
-        const ativos = await api.get("/ativos", { dominio: state.dominio, search: termo, size: 8 });
-        const itens = ativos.items.map(a => ({ titulo: a.patrimonio || a.numero_serie,
-          detalhe: a.modelo || a.hostname, rota: `#/ativos?destaque=${a.id}` }));
-        dados = { total: ativos.total, grupos: itens.length ? [{ nome: "Ativos", itens }] : [] };
+        const ativos = await api.get("/ativos", { dominio: state.dominio, search: termo, size: 5 });
+        const lista = ativos.items.map((a) => ({
+          titulo: [a.patrimonio || a.numero_serie, [a.marca, a.modelo].filter(Boolean).join(" ")].filter(Boolean).join(" · "),
+          detalhe: a.hostname || "", rota: `#/ativos?id=${a.id}`, icone: "ativos" }));
+        dados = { total: ativos.total, grupos: lista.length ? [{ nome: "Ativos", total: ativos.total, itens: lista }] : [] };
       }
-      if (meu !== geracao) return;   // chegou atrasada: descarta
-      pintar(dados, termo);
+      if (meu !== geracao) return;
+      pintar(dados, entrada);
     } catch (e) {
       if (meu !== geracao) return;
-      // A API falhou, mas as telas são locais: continua útil.
-      pintar(null, termo);
-      if (!telasQueCasam(termo).length) {
+      pintar(null, entrada);   // as telas e ações continuam úteis sem a API
+      if (!itens.length) {
         lista.innerHTML = "";
         lista.append(el("p", { class: "busca-vazio text-error" }, e.message));
       }
@@ -275,6 +263,9 @@ export function abrirBusca() {
 
   campo.addEventListener("input", () => {
     clearTimeout(timer);
+    const entrada = campo.value.trim();
+    // Telas e ações respondem na hora; os dados, depois da pausa.
+    if (entrada.startsWith(">") || entrada.length < MINIMO) { geracao++; pintar(null, entrada); return; }
     timer = setTimeout(consultar, ESPERA_MS);
   });
 
@@ -283,8 +274,7 @@ export function abrirBusca() {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault();
       if (!itens.length) return;
-      const passo = e.key === "ArrowDown" ? 1 : -1;
-      destacado = (destacado + passo + itens.length) % itens.length;
+      destacado = (destacado + (e.key === "ArrowDown" ? 1 : -1) + itens.length) % itens.length;
       marcar();
       return;
     }
@@ -297,31 +287,20 @@ export function abrirBusca() {
   document.addEventListener("keydown", teclas, true);
   document.body.append(overlay);
   aberto = { overlay, campo, teclas };
-
-  // Foco imediato: quem apertou Ctrl+K quer digitar, não clicar.
   campo.focus();
   pintar(null, "");
 }
 
 /**
- * Liga o atalho global.
- *
- * `modulos` é o `MODULOS` do `app.js` — recebido por parâmetro, e não
- * importado, para não criar dependência circular (o `app.js` importa este
- * arquivo para ligar o atalho).
- *
- * Ctrl+K (e Cmd+K no Mac). O `preventDefault` é essencial: sem ele, o
- * Ctrl+K do navegador — que foca a barra de endereços no Firefox — vence, e
- * a busca nunca abre.
+ * Liga o atalho global Ctrl+K (Cmd+K no Mac). O `preventDefault` é essencial:
+ * sem ele, o atalho do navegador vence e a busca nunca abre.
  */
 export function ligarAtalhoDeBusca(modulos = null) {
   if (modulos) TELAS = modulos;
-
   document.addEventListener("keydown", (e) => {
-    const cmd = e.ctrlKey || e.metaKey;
-    if (cmd && e.key.toLowerCase() === "k") {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
       e.preventDefault();
-      if (!state.access) return;      // só faz sentido logado
+      if (!state.access) return;
       abrirBusca();
     }
   });

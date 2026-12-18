@@ -48,9 +48,9 @@ export async function openForm(lookups, ativoFixo = null) {
 
   const campoAtivo = ativoFixo
     ? el("div", { class: "field" },
-        el("label", {}, "Ativo lido"),
+        el("label", {}, "Ativo"),
         el("div", { style: "font-weight:600" }, `${ativoFixo.patrimonio} — ${ativoFixo.modelo || "sem modelo"}`),
-        el("span", { class: "hint" }, "Já identificado pela leitura. Ao abrir, o ativo entra em manutenção."))
+        el("span", { class: "hint" }, "Ao abrir, o ativo entra em manutenção."))
     : el("div", { class: "field" },
         el("label", {}, "Ativo *"),
         seletor.elemento,
@@ -314,6 +314,17 @@ export async function renderManutencoes(root) {
     return;
   }
   if (!corpo.isConnected) return;
+  // Vindo da busca (Ctrl+K → "Abrir manutenção"): abre o chamado, já com o
+  // ativo quando ele veio no endereço.
+  const pedido = new URLSearchParams(location.hash.split("?")[1] || "");
+  if (pedido.get("novo") === "1") {
+    history.replaceState(null, "", "#/manutencoes");
+    if (state.canWrite) {
+      const ativoId = Number(pedido.get("ativo"));
+      const ativo = ativoId ? await api.get(`/ativos/${ativoId}`).catch(() => null) : null;
+      openForm(lookups, ativo);
+    }
+  }
   if (!dados.itens.length) {
     corpo.replaceChildren(emptyState("manutencoes", "Nenhuma manutenção",
       "Abra um chamado quando um equipamento quebrar: o prazo, o orçamento e a garantia ficam acompanhados aqui."));
