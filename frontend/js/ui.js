@@ -317,3 +317,18 @@ export const STATUS_LABEL = {
 export function statusBadge(status) {
   return `<span class="badge ${status}"><span class="dot"></span>${STATUS_LABEL[status] || status}</span>`;
 }
+
+/**
+ * Abre uma janela da barra superior logo abaixo do botão que a abriu, com a
+ * borda direita alinhada à dele: os controles ficam no canto direito, e a
+ * janela acompanha o botão em vez de abrir no fim da barra. Nunca sai da tela.
+ */
+export function alinharAoBotao(janela, botao, ancora, folga = 8) {
+  const caixa = ancora.getBoundingClientRect();
+  const alvo = botao.getBoundingClientRect();
+  const largura = janela.offsetWidth;
+  const esquerda = Math.min(Math.max(alvo.right - largura, 8), window.innerWidth - largura - 8);
+  janela.style.left = `${Math.max(esquerda, 8) - caixa.left}px`;
+  janela.style.right = "auto";
+  janela.style.top = `${alvo.bottom - caixa.top + folga}px`;
+}

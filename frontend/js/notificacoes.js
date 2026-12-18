@@ -7,7 +7,7 @@
  * @module notificacoes
  */
 import { api } from "./api.js";
-import { el, icon } from "./ui.js";
+import { el, icon, alinharAoBotao } from "./ui.js";
 
 // Reconsulta de tempos em tempos: o sino precisa estar certo mesmo com a
 // página aberta o dia inteiro.
@@ -131,8 +131,11 @@ export function sinoNotificacoes() {
   function alternar() {
     if (aberto) { fechar(); return; }
     aberto = abrirPainel(dados, fechar);
-    botao.parentElement.style.position = "relative";
-    botao.parentElement.append(aberto);
+    // Abre sob o sino, alinhada a ele, e não no fim da barra.
+    const ancora = botao.parentElement;
+    ancora.style.position = "relative";
+    ancora.append(aberto);
+    alinharAoBotao(aberto, botao, ancora, 8);
     // Um tick de espera para o clique atual não fechar o painel na hora.
     setTimeout(() => {
       document.addEventListener("click", foraDoPainel);

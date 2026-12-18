@@ -11,7 +11,7 @@ import { monitorarSessao } from "./js/sessao.js";
 import { criarChatIa } from "./js/chat_ia.js";
 import { Router } from "./js/router.js";
 import { ctx } from "./js/context.js";
-import { el, icon, toast, mostrarErro, dialog } from "./js/ui.js";
+import { el, icon, toast, mostrarErro, dialog, alinharAoBotao } from "./js/ui.js";
 import { abrirBusca, ligarAtalhoDeBusca } from "./js/views/busca.js";
 import { APP_VERSION } from "./js/version.js";
 import { renderLogin } from "./js/views/login.js";
@@ -515,21 +515,11 @@ function seletorInventario() {
       })),
     );
 
-    // Fica no contêiner do botão, mas alinhado ao PRÓPRIO botão: preso ao
-    // canto direito do contêiner, o menu abria longe dele, no fim da barra.
+    // Fica no contêiner do botão, mas alinhado ao PRÓPRIO botão.
     const ancora = botao.parentElement;
     ancora.style.position = "relative";
     ancora.append(menu);
-    const caixa = ancora.getBoundingClientRect();
-    const alvo = botao.getBoundingClientRect();
-    const largura = menu.offsetWidth;
-    // Abre a partir da borda esquerda do botão; se não couber na tela, a
-    // borda direita do menu acompanha a do botão.
-    let esquerda = alvo.left - caixa.left;
-    if (alvo.left + largura > window.innerWidth - 8) esquerda = alvo.right - caixa.left - largura;
-    menu.style.left = `${Math.max(esquerda, 8 - caixa.left)}px`;
-    menu.style.right = "auto";
-    menu.style.top = `${alvo.bottom - caixa.top + 6}px`;
+    alinharAoBotao(menu, botao, ancora, 6);
 
     // Um tick para o clique atual não fechar o menu na hora.
     setTimeout(() => {
