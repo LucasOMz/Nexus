@@ -2684,7 +2684,8 @@ button.gw-kpi:hover { border-color: var(--md-sys-color-primary); }
 
 /* ============ Seleção de inventário (tela 25) ============ */
 .sel-wrap { max-width: 1680px; padding: 72px 52px 40px; }
-#app > .sel-wrap { margin: 0 auto; min-height: 100vh; }
+#app > .sel-wrap { margin: 0 auto; min-height: 100vh; min-height: 100dvh; box-sizing: border-box;
+  display: flex; flex-direction: column; justify-content: center; width: 100%; max-width: 1280px; }
 .sel-titulo { margin: 0 0 10px; font-size: clamp(1.9rem, 3vw, 2.6rem); font-weight: 780; letter-spacing: -.02em; }
 .sel-sub { margin: 0 0 30px; font-size: 1.05rem; color: var(--md-sys-color-on-surface-variant); }
 .sel-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 24px; }
@@ -2706,15 +2707,8 @@ button.gw-kpi:hover { border-color: var(--md-sys-color-primary); }
 .sel-abrir { width: 100%; min-height: 48px; margin-top: auto; font-size: 1.02rem; gap: 8px; }
 .sel-abrir.outline { background: transparent; border: 1px solid var(--md-sys-color-outline-variant); color: var(--md-sys-color-on-surface); }
 .sel-abrir.outline:hover { background: var(--md-sys-color-surface-container-low); }
-.sel-fixo { display: flex; align-items: center; gap: 18px; margin-top: 28px; padding: 22px 30px; border-radius: 14px; cursor: pointer;
-  background: var(--md-sys-color-surface-container-lowest, var(--md-sys-color-surface)); border: 1px solid var(--md-sys-color-outline-variant); }
-.sel-fixo-ic { color: var(--md-sys-color-primary); display: grid; }
-.sel-fixo-txt { flex: 1; display: flex; flex-direction: column; gap: 2px; }
-.sel-fixo-txt span { color: var(--md-sys-color-on-surface-variant); font-size: .95rem; }
-.sel-fixo input { width: 22px; height: 22px; accent-color: var(--md-sys-color-primary); margin: 0; }
 @media (max-width: 700px) {
   .sel-wrap { padding: 28px 16px; }
   .sel-card { padding: 22px; }
   .sel-numeros { gap: 20px; }
-  .sel-fixo { padding: 16px 18px; }
-}
+  }

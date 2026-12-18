@@ -15,7 +15,7 @@ import { el, icon, toast, mostrarErro, dialog } from "./js/ui.js";
 import { abrirBusca, ligarAtalhoDeBusca } from "./js/views/busca.js";
 import { APP_VERSION } from "./js/version.js";
 import { renderLogin } from "./js/views/login.js";
-import { renderSelecao, renderHome, inventarioFixo } from "./js/views/inventario.js";
+import { renderSelecao, renderHome } from "./js/views/inventario.js";
 import { mostrarConviteDoTour } from "./js/views/tour_novidades.js";
 import { renderAtivos } from "./js/views/ativos.js";
 import { renderImpressao } from "./js/views/impressao.js";
@@ -515,10 +515,21 @@ function seletorInventario() {
       })),
     );
 
-    // Ancorado na barra superior, que já serve de referência de posição.
+    // Fica no contêiner do botão, mas alinhado ao PRÓPRIO botão: preso ao
+    // canto direito do contêiner, o menu abria longe dele, no fim da barra.
     const ancora = botao.parentElement;
     ancora.style.position = "relative";
     ancora.append(menu);
+    const caixa = ancora.getBoundingClientRect();
+    const alvo = botao.getBoundingClientRect();
+    const largura = menu.offsetWidth;
+    // Abre a partir da borda esquerda do botão; se não couber na tela, a
+    // borda direita do menu acompanha a do botão.
+    let esquerda = alvo.left - caixa.left;
+    if (alvo.left + largura > window.innerWidth - 8) esquerda = alvo.right - caixa.left - largura;
+    menu.style.left = `${Math.max(esquerda, 8 - caixa.left)}px`;
+    menu.style.right = "auto";
+    menu.style.top = `${alvo.bottom - caixa.top + 6}px`;
 
     // Um tick para o clique atual não fechar o menu na hora.
     setTimeout(() => {
@@ -742,28 +753,11 @@ function renderRoute(path) {
   if (path === "selecao") {
     stopScanner();
     ctx.setFab(null);
-    // Logo depois do login: quem marcou "Abrir sempre" pula esta tela.
-    if (sessionStorage.getItem("nexus.aposLogin")) {
-      sessionStorage.removeItem("nexus.aposLogin");
-      const fixo = inventarioFixo();
-      if (fixo) { state.setDominio(fixo); router.go("home"); return; }
-    }
-    // Com um inventário válido, a escolha aparece dentro do sistema (menu e
-    // barra do topo à vista). Sem nenhum, só a tela de aviso.
-    if (!state.podeInventario(state.dominio) && state.inventariosPermitidos().length) {
-      state.setDominio(state.inventariosPermitidos()[0]);
-    }
-    if (!state.podeInventario(state.dominio)) {
-      destroyShell();
-      ctx.setChrome(false);
-      renderSelecao(document.getElementById("app"));
-      return;
-    }
-    if (!shellBuilt) buildShell();
-    ctx.setChrome(true);
-    updateNav(path);
-    updateBadge();
-    renderSelecao(document.getElementById("view"));
+    // Tela cheia: só os cartões dos inventários, sem menu nem barra do topo.
+    const vinhaDoSistema = shellBuilt;
+    destroyShell();
+    ctx.setChrome(false);
+    renderSelecao(document.getElementById("app"), { recarregar: vinhaDoSistema });
     return;
   }
 

@@ -43,16 +43,12 @@ const INVENTARIOS = {
     desc: "Parque de impressão próprio e locado, toner e contadores" },
 };
 const POR_EXTENSO = ["nenhum", "um", "dois", "três", "quatro"];
-const chaveFixo = () => `nexus.inventarioFixo.${state.user?.id ?? "anon"}`;
-
-/** O inventário que abre direto depois do login, se a pessoa escolheu um. */
-export function inventarioFixo() {
-  const d = localStorage.getItem(chaveFixo());
-  return d && state.podeInventario(d) ? d : null;
-}
-
-/** Tela de seleção de inventário (após o login e pelo "Trocar inventário"). */
-export function renderSelecao(root) {
+/**
+ * Tela de seleção de inventário, em tela cheia (sem menu nem barra do topo).
+ * `recarregar`: veio de dentro do sistema; trocar de inventário recarrega a
+ * página, como o seletor do topo, porque tudo é filtrado por inventário.
+ */
+export function renderSelecao(root, { recarregar = false } = {}) {
   document.title = "Selecionar inventário — Nexus";
   ctx.setFab(null);
 
@@ -63,9 +59,7 @@ export function renderSelecao(root) {
   function abrir(d) {
     const trocou = d !== state.dominio;
     state.setDominio(d);
-    // Dentro do sistema, trocar de inventário recarrega (como o seletor do
-    // topo): tudo, do menu aos contadores, é filtrado por inventário.
-    if (trocou && document.getElementById("view")) {
+    if (trocou && recarregar) {
       location.hash = "#/home";
       location.reload();
       return;
@@ -104,24 +98,6 @@ export function renderSelecao(root) {
         html: icon("logout", 18) + " Sair" }));
   } else {
     conteudo.push(el("div", { class: `sel-cards n${qtd}` }, ...cards));
-    if (qtd > 1) {
-      const caixa = el("input", { type: "checkbox", id: "sel-fixo" });
-      const rotulo = el("b", {});
-      const desenhar = () => {
-        const fixo = inventarioFixo();
-        caixa.checked = fixo === atual;
-        rotulo.textContent = `Abrir sempre o ${INVENTARIOS[atual]?.titulo || atual}`;
-      };
-      caixa.addEventListener("change", () => {
-        if (caixa.checked) localStorage.setItem(chaveFixo(), atual);
-        else localStorage.removeItem(chaveFixo());
-      });
-      desenhar();
-      conteudo.push(el("label", { class: "sel-fixo", for: "sel-fixo" },
-        el("span", { class: "sel-fixo-ic", html: icon("pin", 20) }),
-        el("span", { class: "sel-fixo-txt" }, rotulo, el("span", {}, "pula esta tela nos próximos acessos")),
-        caixa));
-    }
   }
   root.replaceChildren(el("div", { class: "sel-wrap" }, ...conteudo));
 

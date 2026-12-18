@@ -352,7 +352,6 @@ export function renderLogin(root, avisoInicial, { tokenRedefinicao } = {}) {
   }
 
   function entrarNoSistema() {
-    sessionStorage.setItem("nexus.aposLogin", "1");
     location.hash = "#/selecao";
     location.reload();
   }

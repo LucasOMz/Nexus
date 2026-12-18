@@ -79,7 +79,6 @@ const ICONS = {
   mais: '<circle cx="12" cy="5" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="12" cy="19" r="1.5"/>',
   seta: '<path d="M6 9l6 6 6-6"/>',
   setaDir: '<path d="M5 12h14M13 6l6 6-6 6"/>',
-  pin: '<path d="M12 17v5"/><path d="M9 3h6l-1 6 4 4H6l4-4z"/>',
   bandeira: '<path d="M4 21V4h13l-2 4 2 4H4"/>',
   paleta: '<circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="9.5" r="1"/><circle cx="15.5" cy="9.5" r="1"/><circle cx="9" cy="15" r="1"/>',
   chevL: '<path d="M15 18l-6-6 6-6"/>',
