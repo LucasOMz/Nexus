@@ -68,6 +68,34 @@ export const EQUIPMENT_TYPES = [
     keywords: 'nobreak ups energia',
   },
   {
+    id: 'firewall', label: 'Firewall', cat: 'rede', desc: 'Firewall / UTM', dims: [0.44, 0.1, 0.3],
+    keywords: 'firewall utm fortigate sophos pfsense segurança',
+  },
+  {
+    id: 'monitor', label: 'Monitor', cat: 'rede', desc: 'Monitor / tela', dims: [0.62, 0.62, 0.2],
+    keywords: 'monitor tela display tv',
+  },
+  {
+    id: 'projector', label: 'Projetor', cat: 'rede', desc: 'Projetor (teto)', dims: [0.34, 0.5, 0.28],
+    elevation: 2.6, labelBelow: true,
+    keywords: 'projetor datashow sala de reunião',
+  },
+  {
+    id: 'smartphone', label: 'Celular', cat: 'rede', desc: 'Celular corporativo', dims: [0.08, 0.01, 0.16],
+    elevation: 0.75,
+    keywords: 'celular smartphone telefone móvel',
+  },
+  {
+    id: 'tablet', label: 'Tablet', cat: 'rede', desc: 'Tablet corporativo', dims: [0.25, 0.01, 0.18],
+    elevation: 0.75,
+    keywords: 'tablet ipad',
+  },
+  {
+    id: 'scanner', label: 'Coletor de dados', cat: 'logistica', desc: 'Coletor / leitor de código', dims: [0.14, 0.25, 0.12],
+    elevation: 0.75,
+    keywords: 'coletor leitor código de barras scanner zebra honeywell',
+  },
+  {
     id: 'phone', label: 'Telefone IP', cat: 'rede', desc: 'Telefone VoIP', dims: [0.24, 0.12, 0.22],
     keywords: 'telefone ip voip ramal',
   },

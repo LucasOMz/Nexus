@@ -819,6 +819,67 @@ function forklift() {
   return g;
 }
 
+function firewall() {
+  const g = newGroup('firewall');
+  const shell = M('#7c2d12', { roughness: 0.42, metalness: 0.5 });
+  box(g, 0.44, 0.07, 0.3, shell, 0, 0.1, 0);
+  box(g, 0.42, 0.012, 0.28, M('#1c1917'), 0, 0.06, 0);
+  box(g, 0.36, 0.028, 0.01, M('#1c1917'), 0.02, 0.1, 0.151);
+  for (let i = 0; i < 8; i++) {
+    box(g, 0.022, 0.016, 0.008, M('#44403c'), -0.14 + i * 0.034, 0.1, 0.156, { cast: false });
+    led(g, '#34d399', -0.14 + i * 0.034, 0.122, 0.157, 0.0045);
+  }
+  led(g, '#f97316', -0.19, 0.11, 0.157, 0.008);
+  [[-0.19, 0.13], [0.19, 0.13], [-0.19, -0.13], [0.19, -0.13]].forEach(([x, z]) => cyl(g, 0.016, 0.018, 0.02, M('#111827'), x, 0.01, z));
+  return g;
+}
+
+function monitorModel() {
+  const g = newGroup('monitor');
+  const plastico = M('#1f2937', { roughness: 0.5, metalness: 0.2 });
+  box(g, 0.26, 0.014, 0.18, plastico, 0, 0.007, 0);
+  box(g, 0.05, 0.26, 0.04, plastico, 0, 0.14, -0.03);
+  box(g, 0.62, 0.38, 0.03, plastico, 0, 0.42, 0);
+  screen(g, 0.58, 0.34, 0, 0.42, 0.016, '#38bdf8');
+  return g;
+}
+
+function projector() {
+  const g = newGroup('projector');
+  const corpo = M('#e5e7eb', { roughness: 0.55, metalness: 0.15 });
+  // Fixado no teto: haste para cima, corpo pendurado.
+  cyl(g, 0.02, 0.02, 0.45, M('#94a3b8', { metalness: 0.6 }), 0, 0.2, 0);
+  box(g, 0.34, 0.11, 0.28, corpo, 0, -0.06, 0);
+  cyl(g, 0.045, 0.05, 0.05, M('#0f172a'), 0.08, -0.06, 0.16, { rx: Math.PI / 2 });
+  cyl(g, 0.035, 0.035, 0.01, basic('#bae6fd'), 0.08, -0.06, 0.188, { rx: Math.PI / 2 });
+  led(g, '#34d399', -0.12, -0.02, 0.141, 0.006);
+  return g;
+}
+
+function smartphone() {
+  const g = newGroup('smartphone');
+  box(g, 0.08, 0.008, 0.16, M('#111827', { roughness: 0.3, metalness: 0.4 }), 0, 0.004, 0);
+  screen(g, 0.07, 0.145, 0, 0.0085, 0, '#60a5fa', { rx: -Math.PI / 2 });
+  return g;
+}
+
+function tablet() {
+  const g = newGroup('tablet');
+  box(g, 0.25, 0.01, 0.18, M('#374151', { roughness: 0.35, metalness: 0.4 }), 0, 0.005, 0);
+  screen(g, 0.23, 0.16, 0, 0.0105, 0, '#34d399', { rx: -Math.PI / 2 });
+  return g;
+}
+
+function scannerModel() {
+  const g = newGroup('scanner');
+  // Coletor de dados na base de carga.
+  box(g, 0.14, 0.05, 0.12, M('#1f2937'), 0, 0.025, 0);
+  const corpo = box(g, 0.08, 0.2, 0.035, M('#f59e0b', { roughness: 0.5 }), 0, 0.15, 0, { rx: -0.25 });
+  box(corpo, 0.06, 0.07, 0.004, M('#0f172a'), 0, 0.04, 0.019, { cast: false });
+  led(g, '#34d399', 0.05, 0.055, 0.05, 0.006);
+  return g;
+}
+
 function unknown() {
   const g = newGroup('unknown');
   const shell = M('#475569', { roughness: 0.6, metalness: 0.3 });
@@ -840,6 +901,12 @@ const BUILDERS = {
   printer,
   nobreak,
   phone,
+  firewall,
+  monitor: monitorModel,
+  projector,
+  smartphone,
+  tablet,
+  scanner: scannerModel,
   cnc,
   conveyor,
   lathe,

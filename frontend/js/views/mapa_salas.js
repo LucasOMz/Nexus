@@ -19,8 +19,39 @@ const SIN = 0.5;
 const SEM_ANDAR = "";
 
 const CHAVE_CAMADAS = "nexus.mapa.camadas";
-const camadas = { ativos: true, impressoras: true, alertas: true, rede: false, ...lerJson(CHAVE_CAMADAS) };
+const camadas = { ativos: true, impressoras: true, alertas: true, rede: true, estacoes: true, ...lerJson(CHAVE_CAMADAS) };
 let rotacao = 0;
+
+// Altura, em pixels, de um metro "para cima" na perspectiva isométrica.
+const ALTURA = ESCALA * 0.9;
+const MAX_ESTACOES = 14;
+
+/**
+ * Volume de cada tipo de equipamento: [largura, profundidade, base, altura, classe], em metros.
+ * Um tipo pode ter mais de uma peça (a mesa e o monitor em cima dela).
+ */
+const VOLUMES = {
+  desktop: [[1.2, 0.7, 0, 0.74, "mesa"], [0.55, 0.12, 0.74, 0.42, "tela"]],
+  notebook: [[1.1, 0.65, 0, 0.74, "mesa"], [0.38, 0.28, 0.74, 0.05, "tela"]],
+  printer: [[0.65, 0.55, 0, 0.95, "impressora"]],
+  switch: [[0.6, 0.5, 0, 0.9, "suporte"], [0.62, 0.38, 0.9, 0.14, "rede"]],
+  router: [[0.5, 0.4, 0, 0.9, "suporte"], [0.42, 0.3, 0.9, 0.12, "rede"]],
+  firewall: [[0.6, 0.5, 0, 0.9, "suporte"], [0.55, 0.36, 0.9, 0.12, "seguranca"]],
+  rack: [[0.7, 0.8, 0, 2.0, "rack"]],
+  server: [[0.5, 0.75, 0, 1.0, "rack"]],
+  ap: [[0.45, 0.45, 2.55, 0.08, "wifi"]],
+  antenna: [[0.14, 0.14, 0, 2.3, "mastro"], [0.36, 0.1, 1.9, 0.6, "wifi"]],
+  camera: [[0.26, 0.26, 2.45, 0.22, "camera"]],
+  nobreak: [[0.32, 0.45, 0, 0.5, "energia"]],
+};
+
+const ICONE_TIPO = {
+  printer: "print", switch: "switchRede", router: "switchRede", firewall: "shield", rack: "server", server: "server",
+  ap: "wifi", antenna: "antena", camera: "camera", nobreak: "bateria", phone: "telefone", monitor: "tela",
+  projector: "tela", smartphone: "celular", tablet: "celular", scanner: "scanner", notebook: "notebook", desktop: "ativos",
+};
+const iconeTipo = (tipo) => ICONE_TIPO[tipo] || "ativos";
+const normalizar = (v) => String(v ?? "").normalize("NFD").replace(/\p{Diacritic}/gu, "").toLowerCase();
 
 function lerJson(chave) {
   try { return JSON.parse(localStorage.getItem(chave) || "{}"); } catch { return {}; }
@@ -112,6 +143,10 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
   let editando = false;
   let rascunho = null;              // salas em edição: id -> {andar, ret}
   let vista = null;                 // {x, y, w, h} do viewBox
+  let destaque = null;              // ativo encontrado pela busca
+  let focar = null;                 // sala para aproximar no próximo desenho
+  // "Ver no mapa" (ficha do ativo): #/mapa?ativo=ID.
+  let pedidoAtivo = Number(new URLSearchParams(location.hash.split("?")[1] || "").get("ativo")) || null;
   const unidade = plantas.find((p) => p.id === Number(planta));
   const nomePlanta = unidade?.nome || unidade?.sigla || `Planta ${planta}`;
 
@@ -128,7 +163,130 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     const andares = listaAndares();
     const salvo = localStorage.getItem(chaveAndar);
     andar = andares.includes(andar) ? andar : andares.includes(salvo) ? salvo : andares[0] ?? SEM_ANDAR;
+    if (pedidoAtivo) {
+      const id = pedidoAtivo;
+      pedidoAtivo = null;
+      history.replaceState(null, "", "#/mapa");
+      if (localizar(id)) return;
+    }
     desenhar();
+  }
+
+  /** Todos os ativos das salas (de todos os andares), com a sala de cada um. */
+  function todosItens() {
+    return dados.salas.flatMap((sala) => (sala.itens || []).map((item) => ({ item, sala })));
+  }
+
+  /** Vai ao andar e à sala do ativo e o destaca. Devolve se achou. */
+  function localizar(id) {
+    const achado = todosItens().find(({ item }) => item.id === Number(id));
+    if (!achado) {
+      desenhar();
+      explicarAusencia(Number(id));
+      return false;
+    }
+    andar = achado.sala.andar || SEM_ANDAR;
+    localStorage.setItem(chaveAndar, andar);
+    selecionada = achado.sala.id;
+    destaque = achado.item.id;
+    vista = null;
+    focar = achado.sala.id;
+    desenhar();
+    return true;
+  }
+
+  /** Diz por que o ativo pedido não está em nenhuma sala. */
+  async function explicarAusencia(id) {
+    const a = await api.get(`/ativos/${id}`).catch(() => null);
+    if (signal.aborted) return;
+    if (!a) { toast("Ativo não encontrado ou fora do seu acesso."); return; }
+    const nome = a.patrimonio || `#${id}`;
+    if (a.status === "descartado") toast(`${nome} foi descartado: ativos descartados saem do mapa.`);
+    else if (a.planta_id && a.planta_id !== Number(planta)) toast(`${nome} é de outra planta: troque a planta no topo.`);
+    else if (!a.departamento_id && !a.localizacao_id) toast(`${nome} não tem departamento nem local: sem isso ele não entra em nenhuma sala.`);
+    else toast(`${nome} não está em nenhuma sala do mapa.`);
+  }
+
+  function caixaBusca() {
+    const entrada = el("input", { type: "search", placeholder: "Encontrar ativo: patrimônio, usuário, hostname…",
+      "aria-label": "Encontrar ativo no mapa", autocomplete: "off" });
+    const lista = el("div", { class: "map-busca-lista", role: "listbox", hidden: "" });
+    const mostrar = () => {
+      const termos = normalizar(entrada.value).split(/\s+/).filter(Boolean);
+      if (!termos.length) { lista.hidden = true; return; }
+      const achados = todosItens().filter(({ item, sala }) => {
+        const texto = normalizar([item.patrimonio, item.hostname, item.quem, item.marca, item.modelo, item.numero_serie,
+          item.tipo_rotulo, item.categoria, sala.nome].join(" "));
+        return termos.every((t) => texto.includes(t));
+      }).slice(0, 8);
+      lista.replaceChildren(...(achados.length ? achados.map(({ item, sala }) => el("button", { type: "button", role: "option",
+        class: "map-busca-item", onmousedown: (e) => e.preventDefault(),
+        onclick: () => { entrada.value = ""; lista.hidden = true; localizar(item.id); } },
+      el("span", { class: "map-linha-icone", html: icon(iconeTipo(item.tipo), 17) }),
+      el("span", { class: "map-linha-texto" },
+        el("b", {}, item.patrimonio || item.hostname || `Ativo #${item.id}`),
+        el("span", { class: "muted" }, [item.tipo_rotulo, item.quem, `${sala.nome} · ${nomeAndar(sala.andar || SEM_ANDAR)}`]
+          .filter(Boolean).join(" · ")))))
+        : [el("p", { class: "muted map-busca-vazio" }, "Nada encontrado nas salas desta planta.")]));
+      lista.hidden = false;
+    };
+    entrada.addEventListener("input", mostrar);
+    entrada.addEventListener("focus", mostrar);
+    entrada.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") { e.preventDefault(); lista.querySelector("button")?.click(); }
+      if (e.key === "Escape") lista.hidden = true;
+    });
+    entrada.addEventListener("blur", () => { lista.hidden = true; });
+    return el("div", { class: "map-busca" }, el("span", { class: "map-busca-ic", html: icon("search", 17) }), entrada, lista);
+  }
+
+  /** Muda a sala de andar na hora (fora do modo de edição). */
+  async function moverDeAndar(sala, destino) {
+    try {
+      // Sem retângulo: no andar novo a sala se encaixa sozinha ao lado das outras.
+      await api.put(`/mapas/${planta}/salas`, { salas: [{ id: sala.id, andar: destino || null }] });
+      andar = destino || SEM_ANDAR;
+      localStorage.setItem(chaveAndar, andar);
+      selecionada = sala.id;
+      vista = null;
+      toast(`${sala.nome} agora está em ${destino || "Sem andar"}`);
+      await carregar();
+    } catch (e) { mostrarErro(e, "mudar a sala de andar"); }
+  }
+
+  function pedirNovoAndar(aoEscolher) {
+    const campo = el("input", { maxlength: "40", placeholder: "Ex.: Térreo, 1º andar, Mezanino", required: true });
+    dialog({
+      title: "Novo andar",
+      body: el("div", { class: "field" }, el("label", {}, "Nome do andar"), campo),
+      actions: [
+        { label: "Cancelar", variant: "text" },
+        { label: "Mover para este andar", variant: "filled", onClick: (fechar) => {
+          const nome = campo.value.trim();
+          if (!nome) { campo.focus(); return; }
+          fechar();
+          aoEscolher(nome);
+        } },
+      ],
+    });
+    setTimeout(() => campo.focus(), 50);
+  }
+
+  /** Seletor de andar: lista os existentes, "Sem andar" e "Novo andar…". */
+  function seletorAndar(atual, aoEscolher) {
+    const andares = [...new Set([...dados.andares, ...(rascunho ? Object.values(rascunho).map((x) => x.andar).filter(Boolean) : [])])];
+    const sel = el("select", { "aria-label": "Andar da sala" },
+      el("option", { value: "" }, dados.andares.length ? "Sem andar" : "Andar único"),
+      ...andares.map((a) => el("option", { value: a }, a)),
+      el("option", { value: "__novo" }, "Novo andar…"));
+    sel.value = atual || "";
+    sel.addEventListener("change", () => {
+      if (sel.value === "__novo") {
+        sel.value = atual || "";
+        pedirNovoAndar(aoEscolher);
+      } else if (sel.value !== (atual || "")) aoEscolher(sel.value);
+    });
+    return sel;
   }
 
   function listaAndares() {
@@ -165,9 +323,10 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     const segmentos = andares.length > 1
       ? el("div", { class: "lt-modos", role: "tablist", "aria-label": "Andar" }, ...andares.map((a) =>
         el("button", { type: "button", role: "tab", class: a === andar ? "ativo" : "", "aria-selected": String(a === andar),
-          onclick: () => { andar = a; localStorage.setItem(chaveAndar, a); selecionada = null; vista = null; desenhar(); } }, nomeAndar(a))))
+          onclick: () => { andar = a; localStorage.setItem(chaveAndar, a); selecionada = null; vista = null; desenhar(); } },
+        nomeAndar(a), el("span", { class: "map-andar-qtd" }, String(dados.salas.filter((s) => (s.andar || SEM_ANDAR) === a).length)))))
       : null;
-    const acoes = el("div", { class: "map-topo-acoes" }, seletorPlanta, segmentos,
+    const acoes = el("div", { class: "map-topo-acoes" }, editando ? null : caixaBusca(), seletorPlanta, segmentos,
       editando ? null : el("button", { type: "button", class: "btn outline", html: icon("cube3d", 17) + " Planta detalhada",
         title: "Paredes, planta baixa e a posição de cada equipamento", onclick: abrirDetalhada }),
       dados.editar && !editando ? el("button", { type: "button", class: "btn outline", html: icon("edit", 17) + " Editar planta",
@@ -176,11 +335,13 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
         title: "Cada sala é um departamento da planta", onclick: novaSala }) : null,
       editando ? el("button", { type: "button", class: "btn text", onclick: cancelarEdicao }, "Cancelar") : null,
       editando ? el("button", { type: "button", class: "btn filled", html: icon("check", 17) + " Salvar planta", onclick: salvarEdicao }) : null);
-    const sub = ["Onde está cada equipamento", nomePlanta, listaAndares().length > 1 || dados.andares.length ? nomeAndar(andar) : null]
+    const sub = [dados.escopo ? `Parque de ${dados.escopo.join(", ")}` : "Onde está cada equipamento", nomePlanta,
+      listaAndares().length > 1 || dados.andares.length ? nomeAndar(andar) : null]
       .filter(Boolean).join(" · ");
     return el("div", { class: "ativos-topo row between wrap" },
       el("div", {}, el("h1", { class: "page-title" }, editando ? "Editar planta" : "Mapa 3D"),
-        el("p", { class: "page-sub" }, editando ? "Arraste as salas para a posição real · puxe o canto para redimensionar" : sub)),
+        el("p", { class: "page-sub" }, editando
+          ? "Arraste as salas para a posição real · puxe o canto para redimensionar · troque o andar no painel ao lado" : sub)),
       acoes);
   }
 
@@ -218,6 +379,18 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     const xs = cantos.map((c) => c[0]), ys = cantos.map((c) => c[1]);
     const total = { x: Math.min(...xs) - 30, y: Math.min(...ys) - 30, w: Math.max(...xs) - Math.min(...xs) + 60, h: Math.max(...ys) - Math.min(...ys) + 70 };
     vista ??= { ...total };
+    const alvo = focar && salas.find((s) => s.id === focar);
+    focar = null;
+    if (alvo && !editando) {
+      // Aproxima a sala encontrada, com folga para o pino e o nome.
+      const r = ret(alvo);
+      const pts = [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h]].map(([x, y]) => projetar(x, y));
+      const px = pts.map((p) => p[0]), py = pts.map((p) => p[1]);
+      const w = Math.max(Math.max(...px) - Math.min(...px) + 160, total.w * 0.35);
+      const h = Math.max(Math.max(...py) - Math.min(...py) + 200, total.h * 0.35);
+      const cx = (Math.max(...px) + Math.min(...px)) / 2, cy = (Math.max(...py) + Math.min(...py)) / 2 - 30;
+      vista = { x: cx - w / 2, y: cy - h / 2, w, h };
+    }
 
     const desenho = svg("svg", { class: `map-svg${editando ? " editando" : ""}`, role: "img",
       "aria-label": `Planta de ${nomeAndar(andar)}`, viewBox: `${vista.x} ${vista.y} ${vista.w} ${vista.h}` });
@@ -235,7 +408,8 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     for (const s of salas) {
       const r = ret(s);
       const tom = editando ? "" : camadas.alertas && s.alerta ? ` alerta-${s.alerta}` : "";
-      const g = svg("g", { class: `map-sala${s.id === selecionada ? " selecionada" : ""}${tom}`, "data-id": s.id, tabindex: "0",
+      const achada = !editando && destaque && (s.itens || []).some((i) => i.id === destaque) ? " encontrada" : "";
+      const g = svg("g", { class: `map-sala${s.id === selecionada ? " selecionada" : ""}${tom}${achada}`, "data-id": s.id, tabindex: "0",
         role: "button", "aria-label": `${s.nome}: ${plural(s.ativos, "ativo", "ativos")}` },
       svg("title", {}, s.nome),
       svg("rect", { x: r.x + 0.15, y: r.y + 0.15, width: Math.max(r.w - 0.3, 0.5), height: Math.max(r.h - 0.3, 0.5), rx: 0.35 }));
@@ -245,15 +419,6 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
       if ((camadas.ativos || editando) && r.h > 3) {
         const partes = [plural(s.ativos, "ativo", "ativos"), s.impressoras ? plural(s.impressoras, "impressora", "impressoras") : null].filter(Boolean).join(" · ");
         g.append(svg("text", { x: r.x + 0.9, y: r.y + 3.1, class: "map-sala-sub" }, document.createTextNode(partes)));
-      }
-      if (!editando) {
-        const pontos = s.pontos.filter((p) => (p.tipo === "impressora" && camadas.impressoras) || (p.tipo === "rede" && camadas.rede));
-        pontos.forEach((p, i) => {
-          const cx = r.x + r.w * (i + 1) / (pontos.length + 1);
-          const cy = r.y + Math.max(r.h * 0.66, Math.min(4.2, r.h - 1));
-          g.append(svg("circle", { cx, cy, r: 0.75, class: `map-ponto ${p.situacao}` },
-            svg("title", {}, `${p.patrimonio || ""} · ${rotuloPonto(p)}`)));
-        });
       }
       if (editando) g.append(svg("rect", { x: r.x + r.w - 1.1, y: r.y + r.h - 1.1, width: 0.9, height: 0.9, rx: 0.2, class: "map-alca" }));
       g.addEventListener("click", () => {
@@ -268,6 +433,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
 
     if (!editando) desenho.append(espessura);
     desenho.append(plano);
+    if (!editando) desenho.append(desenharVolumes(salas, ret, projetar, desenho));
 
     const zoom = (f) => {
       const cx = vista.x + vista.w / 2, cy = vista.y + vista.h / 2;
@@ -281,7 +447,8 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     else ligarArraste(desenho);
 
     const chips = el("div", { class: "map-camadas", role: "group", "aria-label": "Camadas" }, ...[
-      ["ativos", "Ativos por sala"], ["impressoras", "Impressoras"], ["alertas", "Alertas"], ["rede", "Pontos de rede"],
+      ["ativos", "Ativos por sala"], ["estacoes", "Estações de trabalho"], ["impressoras", "Impressoras"],
+      ["rede", "Rede e infraestrutura"], ["alertas", "Alertas"],
     ].map(([chave, rotulo]) => el("button", { type: "button", role: "switch", class: "map-camada", "aria-checked": String(camadas[chave]),
       onclick: () => { camadas[chave] = !camadas[chave]; localStorage.setItem(CHAVE_CAMADAS, JSON.stringify(camadas)); desenhar(); } },
     el("span", { class: "map-camada-check", html: camadas[chave] ? icon("check", 14) : "" }), rotulo)));
@@ -294,7 +461,9 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
         onclick: () => { vista = null; desenhar(); } }));
     const legenda = editando ? null : el("div", { class: "map-legenda" },
       el("span", { class: "map-chave ok" }, "Impressora ok"), el("span", { class: "map-chave toner" }, "Toner baixo"),
-      el("span", { class: "map-chave sem_resposta" }, "Sem resposta"), el("span", { class: "map-chave rede" }, "Rede"));
+      el("span", { class: "map-chave sem_resposta" }, "Sem resposta"), el("span", { class: "map-chave rede" }, "Rede"),
+      el("span", { class: "map-chave wifi" }, "Wi-Fi"), el("span", { class: "map-chave seguranca" }, "Segurança"),
+      el("span", { class: "map-chave estacao" }, "Estação"));
     palco.replaceChildren(...[desenho, editando ? null : chips, controles, legenda].filter(Boolean));
   }
 
@@ -466,37 +635,31 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
         return;
       }
       const r = rascunho[s.id];
-      const andares = [...new Set([...dados.andares, ...Object.values(rascunho).map((x) => x.andar).filter(Boolean)])];
-      const sel = el("select", {}, el("option", { value: "" }, dados.andares.length ? "Sem andar" : "Andar único"),
-        ...andares.map((a) => el("option", { value: a }, a)), el("option", { value: "__novo" }, "Novo andar…"));
-      sel.value = r.andar || "";
-      const novo = el("input", { type: "text", maxlength: "40", placeholder: "Ex.: 2º andar", hidden: "" });
-      sel.addEventListener("change", () => { novo.hidden = sel.value !== "__novo"; if (!novo.hidden) novo.focus(); });
+      // Trocar o andar vale na hora (no rascunho): a sala vai para o outro
+      // andar e a tela acompanha. O tamanho continua no "Aplicar".
+      const sel = seletorAndar(r.andar, (destino) => {
+        r.andar = destino;
+        andar = destino || SEM_ANDAR;
+        normalizarNovoAndar(s.id);
+        toast(`${s.nome} foi para ${destino || "Sem andar"} · salve a planta para gravar`);
+        vista = null;
+        desenhar();
+      });
       const largura = el("input", { type: "number", min: "2", max: "200", step: "0.5", value: r.geo.largura });
       const altura = el("input", { type: "number", min: "2", max: "200", step: "0.5", value: r.geo.altura });
       caixa.replaceChildren(
         el("span", { class: "muted map-sala-andar" }, "Sala selecionada"),
         el("h2", { class: "map-sala-nome-h" }, s.nome),
-        el("div", { class: "field" }, el("label", {}, "Andar"), sel, novo),
+        el("div", { class: "field" }, el("label", {}, "Andar"), sel),
         el("div", { class: "map-medidas" },
           el("div", { class: "field" }, el("label", {}, "Largura (m)"), largura),
           el("div", { class: "field" }, el("label", {}, "Profundidade (m)"), altura)),
         el("button", { type: "button", class: "btn outline", onclick: () => {
-          const destino = sel.value === "__novo" ? novo.value.trim() : sel.value;
-          if (sel.value === "__novo" && !destino) { toast("Dê um nome ao novo andar"); return; }
-          r.andar = destino;
           r.geo.largura = Math.max(2, Number(largura.value) || r.geo.largura);
           r.geo.altura = Math.max(2, Number(altura.value) || r.geo.altura);
-          if ((destino || SEM_ANDAR) !== andar) {
-            // A sala foi para outro andar: entra no canto livre dele.
-            r.geo.x = -1000;
-            toast(`${s.nome} foi para ${destino || "Sem andar"}`);
-            andar = destino || SEM_ANDAR;
-            normalizarNovoAndar(s.id);
-          }
           vista = null;
           desenhar();
-        } }, "Aplicar"),
+        } }, "Aplicar tamanho"),
         el("p", { class: "ct-painel-nota" }, "Tudo é gravado ao clicar em Salvar planta."));
     };
     atualizarPainelEdicao();
@@ -538,34 +701,139 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     }
     for (const p of s.pontos.filter((x) => x.tipo === "rede")) {
       linhas.push(el("button", { type: "button", class: "map-linha", onclick: () => { location.hash = `#/ativos?busca=${encodeURIComponent(p.patrimonio || "")}&destaque=${p.ativo_id}`; } },
-        el("span", { class: "map-linha-icone rede", html: icon("server", 19) }),
-        el("span", { class: "map-linha-texto" }, el("b", {}, p.patrimonio || "Equipamento de rede"),
+        el("span", { class: `map-linha-icone rede${p.ativo_id === destaque ? " destaque" : ""}`, html: icon(iconeTipo(p.modelo3d), 19) }),
+        el("span", { class: "map-linha-texto" }, el("b", {}, [p.patrimonio || "Equipamento de rede", p.rotulo].filter(Boolean).join(" · ")),
           el("span", { class: "muted" }, [p.marca, p.modelo].filter(Boolean).join(" ") || "Rede")),
         el("span", { class: "map-chevron", html: icon("chevR", 16) })));
     }
     for (const g of s.grupos) {
       const nome = g.nome.toLowerCase();
-      linhas.push(el("button", { type: "button", class: "map-linha",
-        onclick: () => { location.hash = `#/ativos?local=${s.id}${g.categoria_id ? `&categoria=${g.categoria_id}` : ""}`; } },
-      el("span", { class: "map-linha-icone", html: icon(/monitor|tela/.test(nome) ? "tela" : "ativos", 19) }),
+      const itens = (s.itens || []).filter((i) => (i.categoria || "Outros equipamentos") === g.nome
+        && !s.pontos.some((p) => p.ativo_id === i.id));
+      const detalhe = el("div", { class: "map-itens", hidden: "" }, ...itens.map(linhaItem));
+      const aberto = itens.some((i) => i.id === destaque);
+      if (aberto) detalhe.hidden = false;
+      const seta = el("span", { class: "map-chevron", html: icon(aberto ? "down" : "chevR", 16) });
+      linhas.push(el("button", { type: "button", class: "map-linha", "aria-expanded": String(aberto),
+        onclick: (e) => {
+          detalhe.hidden = !detalhe.hidden;
+          e.currentTarget.setAttribute("aria-expanded", String(!detalhe.hidden));
+          seta.innerHTML = icon(detalhe.hidden ? "chevR" : "down", 16);
+        } },
+      el("span", { class: "map-linha-icone", html: icon(iconeTipo(itens[0]?.tipo) || "ativos", 19) }),
       el("span", { class: "map-linha-texto" }, el("b", {}, `${g.quantidade} ${g.quantidade === 1 ? nome : pluralizar(nome)}`),
         el("span", { class: "muted" }, g.modelos.join(" · ") || "—")),
-      el("span", { class: "map-chevron", html: icon("chevR", 16) })));
+      seta), detalhe);
     }
     linhas.push(linhaConferencia(s));
+    const achado = (s.itens || []).find((i) => i.id === destaque);
 
     const divergencias = s.conferencia?.fora_do_lugar.length || 0;
+    const linhaAndar = dados.editar
+      ? el("div", { class: "map-andar-linha" }, el("label", {}, el("span", { html: icon("plantas", 16) }), "Andar"),
+        seletorAndar(s.andar, (destino) => moverDeAndar(s, destino)))
+      : null;
     return el("section", { class: "card ct-painel map-sala-painel" },
+      achado ? cartaoEncontrado(achado, s) : null,
       el("div", { class: "lt-lista-topo" },
         el("div", {}, el("span", { class: "muted map-sala-andar" }, `${nomeAndar(andar)} · selecionada`),
-          el("h2", { class: "map-sala-nome-h" }, s.nome)),
+          el("h2", { class: "map-sala-nome-h" }, s.nome),
+          s.gestor ? el("span", { class: "muted map-gestor" }, `Gestor da área: ${s.gestor}`) : null),
         el("button", { type: "button", class: "btn outline small", onclick: () => { location.hash = `#/ativos?local=${s.id}`; } }, "Abrir na lista")),
       el("div", { class: "map-numeros" },
         el("div", {}, el("b", {}, String(s.ativos)), el("span", {}, s.ativos === 1 ? "ativo" : "ativos")),
         el("div", {}, el("b", {}, String(s.pessoas)), el("span", {}, s.pessoas === 1 ? "pessoa" : "pessoas")),
         el("div", { class: divergencias ? "aviso" : "" }, el("b", {}, String(divergencias)), el("span", {}, divergencias === 1 ? "divergência" : "divergências"))),
+      linhaAndar,
       el("h3", { class: "map-secao" }, "Nesta sala"),
       ...linhas);
+  }
+
+  function linhaItem(i) {
+    return el("button", { type: "button", class: `map-item${i.id === destaque ? " destaque" : ""}`,
+      onclick: () => { location.hash = `#/ativos?id=${i.id}`; } },
+    el("span", { class: "map-item-ic", html: icon(iconeTipo(i.tipo), 15) }),
+    el("b", {}, i.patrimonio || i.hostname || `#${i.id}`),
+    el("span", { class: "muted" }, [i.quem, [i.marca, i.modelo].filter(Boolean).join(" ")].filter(Boolean).join(" · ") || i.tipo_rotulo));
+  }
+
+  function cartaoEncontrado({ id, patrimonio, hostname, tipo, tipo_rotulo, quem, marca, modelo }, s) {
+    return el("div", { class: "map-encontrado" },
+      el("span", { class: "map-linha-icone ok", html: icon(iconeTipo(tipo), 19) }),
+      el("div", { class: "map-linha-texto" },
+        el("span", { class: "muted" }, `Encontrado em ${s.nome} · ${nomeAndar(s.andar || SEM_ANDAR)}`),
+        el("b", {}, [patrimonio || hostname || `Ativo #${id}`, tipo_rotulo].filter(Boolean).join(" · ")),
+        el("span", { class: "muted" }, [quem, [marca, modelo].filter(Boolean).join(" ")].filter(Boolean).join(" · "))),
+      el("div", { class: "map-encontrado-acoes" },
+        el("button", { type: "button", class: "btn outline small", onclick: () => { location.hash = `#/ativos?id=${id}`; } }, "Abrir ficha"),
+        el("button", { type: "button", class: "btn text small", "aria-label": "Limpar destaque",
+          onclick: () => { destaque = null; desenhar(); }, html: icon("close", 16) })));
+  }
+
+  // --- Equipamentos em volume ---------------------------------------------------
+  /**
+   * Desenha cada equipamento como um bloco em perspectiva dentro da sala:
+   * switch baixo e largo, rack alto, access point no teto, antena em mastro,
+   * estação = mesa com monitor. A posição é a ordem dentro da sala (o mapa
+   * por salas não guarda coordenada por ativo; a planta detalhada guarda).
+   */
+  function desenharVolumes(salas, ret, projetar, desenho) {
+    const camada = svg("g", { class: "map-volumes" });
+    const blocos = [];
+    for (const s of salas) {
+      const r = ret(s);
+      const infra = s.pontos.filter((p) => p.tipo === "rede" && camadas.rede)
+        .map((p) => ({ id: p.ativo_id, tipo: p.modelo3d, titulo: `${p.patrimonio || ""} · ${p.rotulo || "Rede"}` }));
+      const impressoras = s.pontos.filter((p) => p.tipo === "impressora" && camadas.impressoras)
+        .map((p) => ({ id: p.ativo_id, tipo: "printer", situacao: p.situacao, titulo: `${p.patrimonio || ""} · ${rotuloPonto(p)}` }));
+      const estacoes = camadas.estacoes ? (s.itens || []).filter((i) => i.tipo === "desktop" || i.tipo === "notebook")
+        .sort((a, b) => (b.id === destaque) - (a.id === destaque))
+        .slice(0, MAX_ESTACOES)
+        .map((i) => ({ id: i.id, tipo: i.tipo, titulo: [i.patrimonio, i.quem].filter(Boolean).join(" · ") })) : [];
+      const fila = [...infra, ...impressoras, ...estacoes];
+      if (!fila.length) continue;
+      // Área livre: abaixo do nome da sala, com margem nas bordas.
+      const topo = r.h > 6 ? 3.9 : r.h * 0.42;
+      const area = { x: r.x + 0.7, y: r.y + topo, w: r.w - 1.4, h: r.h - topo - 0.5 };
+      if (area.w < 1 || area.h < 0.8) continue;
+      const colunas = Math.max(1, Math.floor(area.w / 1.55));
+      const linhas = Math.max(1, Math.floor(area.h / 1.25));
+      fila.slice(0, colunas * linhas).forEach((item, n) => {
+        const cx = area.x + (n % colunas + 0.5) * (area.w / colunas);
+        const cy = area.y + (Math.floor(n / colunas) + 0.5) * (area.h / linhas);
+        blocos.push({ ...item, cx, cy, sala: s.id });
+      });
+    }
+    // Pintor: o que está mais ao fundo é desenhado antes.
+    blocos.sort((a, b) => (a.cx + a.cy) - (b.cx + b.cy));
+    const P = (x, y, z) => { const [sx, sy] = projetar(x, y); return `${sx},${sy - z * ALTURA}`; };
+    for (const b of blocos) {
+      const g = svg("g", { class: `map-volume${b.id === destaque ? " destaque" : ""}${b.situacao ? ` sit-${b.situacao}` : ""}`,
+        "data-ativo": b.id }, svg("title", {}, b.titulo));
+      for (const [w, d, base, h, classe] of VOLUMES[b.tipo] || VOLUMES.desktop) {
+        const x = b.cx - w / 2, y = b.cy - d / 2, z0 = base, z1 = base + h;
+        g.append(
+          svg("polygon", { class: `map-vol ${classe} lado-a`, points: [P(x + w, y, z0), P(x + w, y + d, z0), P(x + w, y + d, z1), P(x + w, y, z1)].join(" ") }),
+          svg("polygon", { class: `map-vol ${classe} lado-b`, points: [P(x, y + d, z0), P(x + w, y + d, z0), P(x + w, y + d, z1), P(x, y + d, z1)].join(" ") }),
+          svg("polygon", { class: `map-vol ${classe} topo`, points: [P(x, y, z1), P(x + w, y, z1), P(x + w, y + d, z1), P(x, y + d, z1)].join(" ") }));
+      }
+      if (b.id === destaque) {
+        // Pino sobre o ativo encontrado.
+        const [px, py] = projetar(b.cx, b.cy);
+        const alto = py - 3.4 * ALTURA;
+        g.append(svg("line", { class: "map-pino-haste", x1: px, y1: py - 1.2 * ALTURA, x2: px, y2: alto }),
+          svg("circle", { class: "map-pino", cx: px, cy: alto, r: 7 }));
+      }
+      g.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (performance.now() - (desenho.fimArraste || 0) < 250) return;
+        selecionada = b.sala;
+        destaque = b.id;
+        desenhar();
+      });
+      camada.append(g);
+    }
+    return camada;
   }
 
   function linhaConferencia(s) {

@@ -13,10 +13,11 @@ const passoLista = 60;
 const formatar = (valor, casas = 1) =>
   Number(valor).toLocaleString("pt-BR", { maximumFractionDigits: casas });
 // O mapa por salas é a entrada; a planta detalhada (paredes e posições) fica
-// a um clique. O perfil leitor só tem a detalhada: ela filtra pelo departamento.
+// a um clique. O perfil de consulta (gestor da área) também entra por ele: o
+// servidor mostra só os departamentos da pessoa. Pedir um ativo (?ativo=ID)
+// sempre abre o mapa por salas, que é onde a busca acontece.
 const CHAVE_VISAO = "nexus.mapa.visao";
-const temMapaPorSalas = () => state.user?.papel !== "leitor";
-const visaoMapa = () => temMapaPorSalas() && localStorage.getItem(CHAVE_VISAO) !== "detalhada" ? "salas" : "detalhada";
+const visaoMapa = () => /[?&]ativo=/.test(location.hash) || localStorage.getItem(CHAVE_VISAO) !== "detalhada" ? "salas" : "detalhada";
 function trocarVisao(visao) {
   localStorage.setItem(CHAVE_VISAO, visao);
   ctx.rerender();
@@ -57,8 +58,20 @@ export async function renderMapa(root) {
   const pagina = el("section", { class: "mapa-workspace" }, skeleton(5));
   root.replaceChildren(pagina);
 
-  const planta = state.acessaTodasPlantas ? state.plantaAtiva : state.plantaId;
+  let planta = state.acessaTodasPlantas ? state.plantaAtiva : state.plantaId;
   const opcoes = api.get("/plantas/opcoes").catch(() => []);
+  // "Ver no mapa" com "Todas as plantas": abre direto a planta do ativo.
+  const pedidoAtivo = Number(new URLSearchParams(location.hash.split("?")[1] || "").get("ativo")) || null;
+  if (!planta && pedidoAtivo && state.acessaTodasPlantas) {
+    const ativo = await api.get(`/ativos/${pedidoAtivo}`).catch(() => null);
+    if (signal.aborted) return;
+    if (ativo?.planta_id) {
+      planta = ativo.planta_id;
+      state.plantaAtiva = planta;
+      const seletor = document.querySelector(".seletor-planta");
+      if (seletor) seletor.value = String(planta);
+    }
+  }
   if (!planta) {
     const lista = state.isAdmin ? await opcoes : [];
     if (signal.aborted) return;
@@ -229,7 +242,7 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
   const tentarSalvar = botao("Tentar salvar", () => store.flushSave().catch(() => {}), { classe: "mapa-button-quiet" });
   tentarSalvar.hidden = true;
   const editar = botao("Editar mapa", alternarEdicao, { classe: "mapa-button-primary", icone: "edit" });
-  const porSalas = temMapaPorSalas() ? botao("Mapa por salas", () => trocarVisao("salas"), { icone: "porta" }) : null;
+  const porSalas = botao("Mapa por salas", () => trocarVisao("salas"), { icone: "porta" });
   const cabAcoes = el("div", { class: "mapa-cab-acoes" }, estado, tentarSalvar, porSalas, canWrite ? editar : null);
 
   const busca = el("input", { type: "search", placeholder: "Buscar patrimônio, nome ou modelo", "aria-label": "Buscar equipamentos" });

@@ -147,7 +147,11 @@ export async function renderFichaAtivo(root, id) {
           el("span", { class: "muted" }, "Ao ser lido numa conferência, o local e a data aparecem aqui.")]))),
     el("dl", { class: "fa-dados" },
       ...par("Responsável", r ? [r.nome, r.departamento].filter(Boolean).join(" · ") : "—"),
-      ...par("Local", local),
+      ...par("Local", ativo.dominio === "ti" || ativo.dominio === "impressora"
+        ? el("span", {}, `${local} `, state.podeModulo("mapa") && local !== "—" && ativo.status !== "descartado"
+          ? el("a", { class: "fa-link-ic", href: `#/mapa?ativo=${id}`, title: "Ver no mapa 3D",
+            "aria-label": "Ver onde fica no mapa 3D", html: icon("cube3d", 15) }) : null)
+        : local),
       ...par("Categoria", ficha.categoria || "—"),
       ...par("Aquisição", aquisicao),
       ...par("Valor", valor),

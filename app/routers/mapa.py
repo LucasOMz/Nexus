@@ -36,6 +36,7 @@ from app.database import get_db
 from app.models.core import Ativo, Departamento, Planta, Usuario
 from app.models.enums import Dominio, PapelUsuario, TipoItem
 from app.models.mapa import MapaProjeto
+from app.services.tipo_equipamento import tipo_do_ativo
 
 router = APIRouter(prefix="/mapas", tags=["mapa 3d"])
 _usuario_mapa = require_module("mapa")
@@ -156,13 +157,31 @@ def _exigir_edicao(user: Usuario = Depends(_usuario_mapa)) -> Usuario:
     return user
 
 
-def _departamento_consulta(db: Session, user: Usuario, planta_id: int) -> Departamento | None:
+def departamentos_visiveis(db: Session, user: Usuario, planta_id: int) -> list[Departamento] | None:
+    """Os departamentos que o perfil de consulta enxerga no mapa. ``None`` = todos.
+
+    O próprio departamento da pessoa e **os que ela gere** (``Departamento.gestor``):
+    o gestor da área entra no sistema e vê o parque do seu setor, sem editar.
+    A equipe de TI (e o auditor) continua vendo a planta inteira.
+    """
     if user.papel != PapelUsuario.LEITOR:
         return None
-    departamento = db.get(Departamento, user.departamento_id) if user.departamento_id else None
-    if departamento is None or departamento.deleted_at is not None or departamento.planta_id not in (None, planta_id):
+    lista = (
+        db.query(Departamento)
+        .filter(Departamento.deleted_at.is_(None),
+                (Departamento.planta_id == planta_id) | Departamento.planta_id.is_(None),
+                (Departamento.gestor_id == user.id)
+                | (Departamento.id == (user.departamento_id or 0)))
+        .order_by(Departamento.nome)
+        .all()
+    )
+    if not lista:
         raise HTTPException(403, "Peça ao administrador para vincular sua conta a um departamento desta unidade.")
-    return departamento
+    return lista
+
+
+def _departamento_consulta(db: Session, user: Usuario, planta_id: int) -> list[Departamento] | None:
+    return departamentos_visiveis(db, user, planta_id)
 
 
 def _aplicar_posicao(ativo: Ativo, dados: PosicaoEntrada | None) -> None:
@@ -341,7 +360,7 @@ def ativos_do_mapa(
     )
     if departamento is not None:
         consulta = consulta.filter(
-            Ativo.departamento_id == departamento.id,
+            Ativo.departamento_id.in_([d.id for d in departamento]),
             Ativo.dominio == Dominio.TI,
             Ativo.tipo_item == TipoItem.ATIVO,
         )
@@ -360,6 +379,7 @@ def ativos_do_mapa(
             "marca": a.marca,
             "status": a.status.value if hasattr(a.status, "value") else a.status,
             "departamento": a.departamento.nome if a.departamento else None,
+            "tipo3d": tipo_do_ativo(a),
             "localizacao": a.localizacao.nome if a.localizacao else None,
             "hostname": a.ti.hostname if a.ti else (impressora.hostname if impressora else None),
             "ip": a.ti.ip if a.ti and departamento is None else None,
@@ -385,7 +405,7 @@ def ativos_do_mapa(
         "pendentes": pendentes,
         "acesso": {
             "editar": _pode_editar(user),
-            "departamento": departamento.nome if departamento is not None else None,
+            "departamento": ", ".join(d.nome for d in departamento) if departamento is not None else None,
         },
     }
 

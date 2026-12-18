@@ -9,6 +9,9 @@ const statusVisual = {
 };
 
 function tipoDoAtivo(ativo) {
+  // O servidor classifica pela categoria, modelo, marca e hostname
+  // (services/tipo_equipamento.py): switch, access point, antena, câmera...
+  if (ativo.tipo3d) return ativo.tipo3d;
   if (ativo.dominio === "impressora") return "printer";
   const modelo = ativo.modelo || "";
   if (/notebook|laptop|thinkpad|latitude|vivobook|macbook|elitebook|ideapad/i.test(modelo)) return "notebook";

@@ -19,8 +19,8 @@ from app.core.permissoes import permissoes_efetivas
 from app.core.planta import planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.contagem import Contagem, ContagemItem, StatusContagem
-from app.models.core import Ativo, Localizacao, Usuario
-from app.models.enums import Dominio, PapelUsuario, StatusAtivo
+from app.models.core import Ativo, Departamento, Localizacao, Usuario
+from app.models.enums import Dominio, StatusAtivo, TipoItem
 from app.models.impressora import EstadoMonitorImpressora
 from app.routers.mapa import (
     _ativos_autorizados,
@@ -28,32 +28,20 @@ from app.routers.mapa import (
     _pode_editar,
     _usuario_mapa,
     _verificar_planta,
+    departamentos_visiveis,
 )
 from app.services import conferencias, salas_departamento
 from app.services import monitor_impressoras as monitor
 from app.services.audit_service import audit
+from app.services.tipo_equipamento import INFRAESTRUTURA, ROTULOS, tipo_do_ativo
 
 router = APIRouter(prefix="/mapas", tags=["mapa 3d"])
 
-# Equipamento de rede: aparece como "ponto de rede" no mapa.
-_REDE = ("switch", "roteador", "router", "access point", "firewall", "rack", "rede", "wi-fi", "wifi", "modem")
 _FORA = (StatusAtivo.DESCARTADO,)
-
-
-def _exigir_consulta_completa(user: Usuario) -> None:
-    # A consulta por departamento (perfil leitor) vê só os próprios ativos: o
-    # mapa por salas mostraria a planta inteira.
-    if user.papel == PapelUsuario.LEITOR:
-        raise HTTPException(403, "O mapa por salas é da equipe de TI. Use a planta detalhada.")
 
 
 def _valor(v):
     return getattr(v, "value", v)
-
-
-def _e_rede(ativo: Ativo) -> bool:
-    texto = " ".join(filter(None, [ativo.categoria.nome if ativo.categoria else "", ativo.modelo or ""])).lower()
-    return any(p in texto for p in _REDE)
 
 
 def _quem(ativo: Ativo) -> str | None:
@@ -138,17 +126,29 @@ def salas(
 ) -> dict:
     """As salas da planta com os ativos, as impressoras e as divergências de cada uma."""
     _verificar_planta(db, planta_id, planta)
-    _exigir_consulta_completa(user)
+    # Perfil de consulta (gestor da área): só os departamentos dele, sem editar.
+    visiveis = departamentos_visiveis(db, user, planta_id)
     if salas_departamento.sincronizar(db, planta_id):
         db.commit()
 
-    ativos = (
+    consulta = (
         _ativos_autorizados(db, user, planta_id)
         .filter(Ativo.status.notin_(_FORA))
-        .options(selectinload(Ativo.categoria), selectinload(Ativo.emprestado_para))
-        .all()
+        .options(selectinload(Ativo.categoria), selectinload(Ativo.emprestado_para), selectinload(Ativo.ti),
+                 selectinload(Ativo.departamento))
     )
+    if visiveis is not None:
+        consulta = consulta.filter(Ativo.departamento_id.in_([d.id for d in visiveis]),
+                                   Ativo.dominio == Dominio.TI, Ativo.tipo_item == TipoItem.ATIVO)
+    ativos = consulta.all()
     locais = _salas_da_planta(db, planta_id, {a.localizacao_id for a in ativos if a.localizacao_id})
+    if visiveis is not None:
+        ids_visiveis = {d.id for d in visiveis}
+        locais = [s for s in locais if s.departamento_id in ids_visiveis]
+    gestores = {d.id: d.gestor.nome for d in db.query(Departamento)
+                .options(selectinload(Departamento.gestor))
+                .filter(Departamento.id.in_([s.departamento_id for s in locais if s.departamento_id] or [0]))
+                if d.gestor}
     sala_do_departamento = _salas_por_departamento(locais)
     avulsas = _avulsas(locais)
     por_sala: dict[int | None, list[Ativo]] = defaultdict(list)
@@ -173,18 +173,27 @@ def salas(
         itens = por_sala.get(sala.id, [])
         pontos = []
         grupos: dict[tuple[int | None, str], list[Ativo]] = defaultdict(list)
+        lista = []
         for a in itens:
+            tipo = tipo_do_ativo(a)
+            lista.append({
+                "id": a.id, "patrimonio": a.patrimonio, "tipo": tipo, "tipo_rotulo": ROTULOS.get(tipo, "Equipamento"),
+                "marca": a.marca, "modelo": a.modelo, "categoria": a.categoria.nome if a.categoria else None,
+                "quem": _quem(a), "status": _valor(a.status),
+                "hostname": a.ti.hostname if a.ti else None,
+                "numero_serie": a.numero_serie if visiveis is None else None,
+            })
             if a.dominio == Dominio.IMPRESSORA:
                 s = _situacao_impressora(estados.get(a.id), politica)
-                pontos.append({"tipo": "impressora", "ativo_id": a.id, "patrimonio": a.patrimonio,
+                pontos.append({"tipo": "impressora", "modelo3d": "printer", "ativo_id": a.id, "patrimonio": a.patrimonio,
                                "marca": a.marca, "modelo": a.modelo, **s})
                 if s["situacao"] != "ok":
                     alertas.append({"ativo_id": a.id, "patrimonio": a.patrimonio, "sala_id": sala.id,
                                     "sala": sala.nome, "andar": sala.andar, "tipo": s["situacao"],
                                     "desde": s["desde"], "texto": s["alerta"]})
-            elif _e_rede(a):
-                pontos.append({"tipo": "rede", "ativo_id": a.id, "patrimonio": a.patrimonio,
-                               "marca": a.marca, "modelo": a.modelo, "situacao": "rede"})
+            elif tipo in INFRAESTRUTURA:
+                pontos.append({"tipo": "rede", "modelo3d": tipo, "rotulo": ROTULOS[tipo], "ativo_id": a.id,
+                               "patrimonio": a.patrimonio, "marca": a.marca, "modelo": a.modelo, "situacao": "rede"})
             else:
                 nome = a.categoria.nome if a.categoria else "Outros equipamentos"
                 grupos[(a.categoria_id, nome)].append(a)
@@ -196,6 +205,7 @@ def salas(
             "id": sala.id,
             "nome": sala.nome,
             "departamento_id": sala.departamento_id,
+            "gestor": gestores.get(sala.departamento_id),
             "andar": sala.andar,
             "x": sala.mapa_x, "y": sala.mapa_y, "largura": sala.mapa_largura, "altura": sala.mapa_altura,
             "ativos": len(itens),
@@ -203,6 +213,7 @@ def salas(
             "pessoas": len({q for q in map(_quem, itens) if q}),
             "alerta": "sem_resposta" if "sem_resposta" in sit_impressoras else ("toner" if "toner" in sit_impressoras else None),
             "pontos": pontos,
+            "itens": sorted(lista, key=lambda i: (i["tipo"], i["patrimonio"] or "")),
             "grupos": sorted((
                 {"categoria_id": cid, "nome": nome, "quantidade": len(lista),
                  "modelos": [m for m, _ in Counter(
@@ -222,6 +233,8 @@ def salas(
         "sem_sala": len(por_sala.get(None, [])),
         "alertas": alertas,
         "editar": _pode_editar(user),
+        # Perfil de consulta: o mapa mostra só os departamentos da pessoa.
+        "escopo": [d.nome for d in visiveis] if visiveis is not None else None,
     }
 
 
