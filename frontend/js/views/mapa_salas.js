@@ -134,6 +134,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
   const ciclo = new AbortController();
   const { signal } = ciclo;
   ctx.limpar = () => ciclo.abort();
+  signal.addEventListener("abort", () => { vista3d?.destruir(); vista3d = null; });
 
   const podeMonitorar = state.podeModulo("monitor") && state.podeInventario("impressora");
   const chaveAndar = `nexus.mapa.andar.${planta}`;
@@ -145,6 +146,9 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
   let vista = null;                 // {x, y, w, h} do viewBox
   let destaque = null;              // ativo encontrado pela busca
   let focar = null;                 // sala para aproximar no próximo desenho
+  let vista3d = null;               // cena 3D da visão por departamento (WebGL)
+  let modulo3d = null;
+  let versaoDados = 0;
   // "Ver no mapa" (ficha do ativo): #/mapa?ativo=ID.
   let pedidoAtivo = Number(new URLSearchParams(location.hash.split("?")[1] || "").get("ativo")) || null;
   const unidade = plantas.find((p) => p.id === Number(planta));
@@ -152,7 +156,13 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
 
   async function carregar() {
     try {
-      dados = await api.get(`/mapas/${planta}/salas`);
+      const [resposta, mod] = await Promise.all([
+        api.get(`/mapas/${planta}/salas`),
+        modulo3d ? modulo3d : import("../../lib/mapa3d/departamentos3d.js").catch(() => null),
+      ]);
+      dados = resposta;
+      modulo3d = mod;
+      versaoDados++;
     } catch (e) {
       if (signal.aborted) return;
       if (e.status === 403) { abrirDetalhada(); return; }
@@ -327,8 +337,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
         nomeAndar(a), el("span", { class: "map-andar-qtd" }, String(dados.salas.filter((s) => (s.andar || SEM_ANDAR) === a).length)))))
       : null;
     const acoes = el("div", { class: "map-topo-acoes" }, editando ? null : caixaBusca(), seletorPlanta, segmentos,
-      editando ? null : el("button", { type: "button", class: "btn outline", html: icon("cube3d", 17) + " Planta detalhada",
-        title: "Paredes, planta baixa e a posição de cada equipamento", onclick: abrirDetalhada }),
+      editando ? null : seletorVisao("departamentos", abrirDetalhada),
       dados.editar && !editando ? el("button", { type: "button", class: "btn outline", html: icon("edit", 17) + " Editar planta",
         onclick: iniciarEdicao }) : null,
       dados.editar && !editando ? el("button", { type: "button", class: "btn filled", html: icon("plus", 17) + " Nova sala",
@@ -365,7 +374,40 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     desenharPalco(palco, salas);
   }
 
+  function obterVista3d() {
+    if (vista3d || !modulo3d) return vista3d;
+    try {
+      vista3d = modulo3d.criarVistaDepartamentos({
+        aoSelecionarSala: (id) => { selecionada = id; focar = id; desenhar(); },
+        aoSelecionarAtivo: (id, sala) => { selecionada = sala; destaque = id; desenhar(); },
+      });
+    } catch (e) {
+      // Sem WebGL: fica a perspectiva desenhada em SVG.
+      console.warn("[Mapa] 3D indisponível", e);
+      modulo3d = null;
+    }
+    return vista3d;
+  }
+
   function desenharPalco(palco, salas) {
+    if (!editando && obterVista3d()) {
+      palco.classList.add("map-palco-3d");
+      const alvo = focar;
+      focar = null;
+      vista3d.mostrar({ salas, selecionada, destaque, camadas: { ...camadas }, focar: alvo,
+        chaveDados: `${versaoDados}|${andar}` });
+      const controles = el("div", { class: "map-zoom", role: "group", "aria-label": "Navegação" },
+        el("button", { type: "button", title: "Aproximar", "aria-label": "Aproximar", html: icon("plus", 18), onclick: () => vista3d.zoom(0.75) }),
+        el("button", { type: "button", title: "Afastar", "aria-label": "Afastar", html: icon("menos", 18), onclick: () => vista3d.zoom(1.33) }),
+        el("button", { type: "button", title: "Girar 90°", "aria-label": "Girar 90°", html: icon("girar", 18), onclick: () => vista3d.girar() }),
+        el("button", { type: "button", title: "Enquadrar", "aria-label": "Enquadrar o andar", html: icon("foco", 18), onclick: () => vista3d.enquadrar() }));
+      const legenda = el("div", { class: "map-legenda" },
+        el("span", { class: "map-chave ok" }, "Impressora ok"), el("span", { class: "map-chave toner" }, "Toner baixo"),
+        el("span", { class: "map-chave sem_resposta" }, "Sem resposta"), el("span", { class: "map-chave wifi" }, "Cobertura Wi-Fi"),
+        el("span", { class: "map-chave dica" }, "Arraste para girar · role para aproximar"));
+      palco.replaceChildren(vista3d.el, chipsCamadas(), controles, legenda);
+      return;
+    }
     const b = limites(salas);
     const passos = editando ? 0 : rotacao;
     const vertical = passos % 2 === 1;
@@ -446,12 +488,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     if (editando) ligarEdicao(desenho, salas);
     else ligarArraste(desenho);
 
-    const chips = el("div", { class: "map-camadas", role: "group", "aria-label": "Camadas" }, ...[
-      ["ativos", "Ativos por sala"], ["estacoes", "Estações de trabalho"], ["impressoras", "Impressoras"],
-      ["rede", "Rede e infraestrutura"], ["alertas", "Alertas"],
-    ].map(([chave, rotulo]) => el("button", { type: "button", role: "switch", class: "map-camada", "aria-checked": String(camadas[chave]),
-      onclick: () => { camadas[chave] = !camadas[chave]; localStorage.setItem(CHAVE_CAMADAS, JSON.stringify(camadas)); desenhar(); } },
-    el("span", { class: "map-camada-check", html: camadas[chave] ? icon("check", 14) : "" }), rotulo)));
+    const chips = chipsCamadas();
     const controles = el("div", { class: "map-zoom", role: "group", "aria-label": "Navegação" },
       el("button", { type: "button", title: "Aproximar", "aria-label": "Aproximar", html: icon("plus", 18), onclick: () => zoom(1 / 1.25) }),
       el("button", { type: "button", title: "Afastar", "aria-label": "Afastar", html: icon("menos", 18), onclick: () => zoom(1.25) }),
@@ -465,6 +502,15 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
       el("span", { class: "map-chave wifi" }, "Wi-Fi"), el("span", { class: "map-chave seguranca" }, "Segurança"),
       el("span", { class: "map-chave estacao" }, "Estação"));
     palco.replaceChildren(...[desenho, editando ? null : chips, controles, legenda].filter(Boolean));
+  }
+
+  function chipsCamadas() {
+    return el("div", { class: "map-camadas", role: "group", "aria-label": "Camadas" }, ...[
+      ["ativos", "Ativos por sala"], ["estacoes", "Estações de trabalho"], ["impressoras", "Impressoras"],
+      ["rede", "Rede e infraestrutura"], ["alertas", "Alertas"],
+    ].map(([chave, rotulo]) => el("button", { type: "button", role: "switch", class: "map-camada", "aria-checked": String(camadas[chave]),
+      onclick: () => { camadas[chave] = !camadas[chave]; localStorage.setItem(CHAVE_CAMADAS, JSON.stringify(camadas)); desenhar(); } },
+    el("span", { class: "map-camada-check", html: camadas[chave] ? icon("check", 14) : "" }), rotulo)));
   }
 
   function ligarArraste(desenho) {
@@ -896,6 +942,16 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
 
   root.replaceChildren(el("div", { class: "card" }, el("p", { class: "muted", style: "margin:0" }, "Carregando o mapa…")));
   await carregar();
+}
+
+/** Alterna entre a visão geral (planta baixa) e a visão por departamento. */
+export function seletorVisao(atual, trocar) {
+  return el("div", { class: "lt-modos map-visoes", role: "tablist", "aria-label": "Visão do mapa" }, ...[
+    ["geral", "Visão geral", "grade", "Planta baixa da unidade, com paredes e a posição de cada equipamento"],
+    ["departamentos", "Por departamento", "porta", "Cada departamento em 3D, com os computadores e equipamentos dele"],
+  ].map(([id, rotulo, ic, titulo]) => el("button", { type: "button", role: "tab", class: id === atual ? "ativo" : "",
+    "aria-selected": String(id === atual), title: titulo, html: `${icon(ic, 16)} ${rotulo}`,
+    onclick: () => { if (id !== atual) trocar(id); } })));
 }
 
 function pluralizar(nome) {

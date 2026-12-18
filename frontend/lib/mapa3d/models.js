@@ -232,6 +232,92 @@ function radioRing(parent, radius, color, y, opacity = 0.3) {
   return mesh;
 }
 
+/* Caixa de cantos arredondados (geometria compartilhada por medida).
+   frontal = false: cantos arredondados vistos de cima (gabinete, tampo).
+   frontal = true: cantos arredondados vistos de frente (tela, painel). */
+const rboxCache = new Map();
+function rboxGeo(w, h, d, r = 0.02, b = 0.006, frontal = false) {
+  const key = [w, h, d, r, b, frontal ? 1 : 0].join('|');
+  if (rboxCache.has(key)) return rboxCache.get(key);
+  const [sw, sh, prof] = frontal ? [w, h, d] : [w, d, h];
+  const bv = Math.max(0, Math.min(b, prof / 3, sw / 4, sh / 4));
+  const hw = sw / 2 - bv;
+  const hh = sh / 2 - bv;
+  const rr = Math.max(0, Math.min(r, hw * 0.98, hh * 0.98));
+  const f = new THREE.Shape();
+  f.moveTo(-hw + rr, -hh);
+  f.lineTo(hw - rr, -hh);
+  f.quadraticCurveTo(hw, -hh, hw, -hh + rr);
+  f.lineTo(hw, hh - rr);
+  f.quadraticCurveTo(hw, hh, hw - rr, hh);
+  f.lineTo(-hw + rr, hh);
+  f.quadraticCurveTo(-hw, hh, -hw, hh - rr);
+  f.lineTo(-hw, -hh + rr);
+  f.quadraticCurveTo(-hw, -hh, -hw + rr, -hh);
+  const geo = new THREE.ExtrudeGeometry(f, {
+    depth: Math.max(prof - 2 * bv, 0.0005), bevelEnabled: bv > 0, bevelSize: bv, bevelThickness: bv,
+    bevelSegments: 2, curveSegments: 5,
+  });
+  if (!frontal) geo.rotateX(-Math.PI / 2);
+  geo.center();
+  geo.userData.shared = true;
+  rboxCache.set(key, geo);
+  return geo;
+}
+
+function rbox(parent, w, h, d, material, x = 0, y = 0, z = 0, r = 0.02, b = 0.006, opts = {}) {
+  const mesh = new THREE.Mesh(rboxGeo(w, h, d, r, b, !!opts.frontal), material);
+  mesh.position.set(x, y, z);
+  if (opts.rx) mesh.rotation.x = opts.rx;
+  if (opts.ry) mesh.rotation.y = opts.ry;
+  mesh.castShadow = opts.cast !== false;
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+/** Plano deitado (y para cima) com a face para cima. */
+function tampo(parent, w, d, material, x, y, z) {
+  const mesh = new THREE.Mesh(new THREE.PlaneGeometry(w, d), material);
+  mesh.rotation.x = -Math.PI / 2;
+  mesh.position.set(x, y, z);
+  mesh.receiveShadow = true;
+  parent.add(mesh);
+  return mesh;
+}
+
+function tecladoMaterial(claro = false) {
+  const chave = claro ? 'teclado-claro' : 'teclado';
+  if (textureCache.has(chave)) return textureCache.get(chave);
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 160;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = claro ? '#8b939d' : '#1b222b';
+  ctx.fillRect(0, 0, 512, 160);
+  ctx.fillStyle = claro ? '#2a313a' : '#3b4653';
+  const tecla = (x, y, w, h) => {
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, h, 4);
+    ctx.fill();
+  };
+  const linhas = [15, 14, 13, 12];
+  linhas.forEach((n, l) => {
+    const passo = 496 / 15;
+    const off = 8 + l * passo * 0.25;
+    for (let i = 0; i < n; i++) tecla(off + i * passo, 8 + l * 30, passo - 5, 25);
+  });
+  tecla(8, 128, 70, 24);
+  tecla(140, 128, 220, 24);
+  tecla(430, 128, 74, 24);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 4;
+  const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.65, metalness: 0.15 });
+  textureCache.set(chave, mat);
+  return mat;
+}
+
 function newGroup(typeId) {
   const g = new THREE.Group();
   g.userData.typeId = typeId;
@@ -262,46 +348,55 @@ const C = {
 
 function desktop() {
   const g = newGroup('desktop');
-  const shell = M('#1f2937', { roughness: 0.5, metalness: 0.45 });
-  const panel = M('#0f172a', { roughness: 0.35, metalness: 0.55 });
+  const preto = M('#1b222b', { roughness: 0.4, metalness: 0.35 });
+  const grafite = M('#2d3743', { roughness: 0.5, metalness: 0.4 });
+  const aluminio = M('#b9c1ca', { roughness: 0.28, metalness: 0.78 });
 
-  // Gabinete
-  box(g, 0.2, 0.44, 0.42, shell, 0.27, 0.24, 0);
-  box(g, 0.17, 0.35, 0.006, panel, 0.27, 0.25, 0.213);
-  led(g, '#34d399', 0.33, 0.4, 0.219, 0.008);
-  box(g, 0.03, 0.04, 0.01, M('#334155'), 0.21, 0.4, 0.218);
-  for (let i = 0; i < 3; i++) box(g, 0.16, 0.004, 0.3, M('#0b1220', { roughness: 0.9 }), 0.27, 0.45, 0, { cast: false });
+  // Gabinete mini-torre
+  rbox(g, 0.18, 0.38, 0.38, preto, 0.36, 0.19, -0.04, 0.02, 0.006);
+  rbox(g, 0.15, 0.31, 0.012, grafite, 0.36, 0.2, 0.152, 0.012, 0.003, { frontal: true });
+  for (let i = 0; i < 6; i++) box(g, 0.1, 0.004, 0.004, M('#0d1218'), 0.36, 0.08 + i * 0.017, 0.159, { cast: false });
+  cyl(g, 0.011, 0.011, 0.006, aluminio, 0.36, 0.33, 0.159, { rx: Math.PI / 2, segments: 16 });
+  led(g, '#38bdf8', 0.36, 0.305, 0.16, 0.005);
 
-  // Monitor
-  cyl(g, 0.12, 0.13, 0.012, panel, -0.06, 0.008, 0.02);
-  box(g, 0.055, 0.2, 0.04, shell, -0.06, 0.11, -0.01);
-  box(g, 0.54, 0.33, 0.028, panel, -0.06, 0.39, 0.0);
-  screen(g, 0.49, 0.275, -0.06, 0.39, 0.016, '#22d3ee');
-  led(g, '#34d399', 0.17, 0.25, 0.015, 0.006);
+  // Monitor: pé oval, haste e tela de borda fina
+  const pe = cyl(g, 0.105, 0.11, 0.012, aluminio, -0.05, 0.006, 0.0, { segments: 32 });
+  pe.scale.z = 0.72;
+  rbox(g, 0.05, 0.25, 0.022, aluminio, -0.05, 0.13, -0.045, 0.01, 0.004, { frontal: true });
+  const tela = new THREE.Group();
+  tela.position.set(-0.05, 0.38, -0.02);
+  tela.rotation.x = -0.07;
+  g.add(tela);
+  rbox(tela, 0.6, 0.36, 0.022, preto, 0, 0, 0, 0.012, 0.004, { frontal: true });
+  rbox(tela, 0.22, 0.15, 0.035, preto, 0, -0.01, -0.02, 0.03, 0.006, { frontal: true });
+  screen(tela, 0.578, 0.322, 0, 0.012, 0.0118, '#22d3ee');
+  led(tela, '#e2e8f0', 0.27, -0.168, 0.0115, 0.003);
 
-  // Teclado e mouse
-  box(g, 0.32, 0.014, 0.12, M('#111827'), -0.04, 0.008, 0.27);
-  for (let r = 0; r < 3; r++) {
-    for (let k = 0; k < 9; k++) {
-      box(g, 0.024, 0.003, 0.02, M('#334155'), -0.17 + k * 0.032, 0.017, 0.24 + r * 0.03, { cast: false });
-    }
-  }
-  box(g, 0.055, 0.02, 0.085, shell, 0.23, 0.012, 0.27, { ry: 0.1 });
+  // Teclado e mouse sobre o mouse pad
+  rbox(g, 0.4, 0.016, 0.135, grafite, -0.05, 0.008, 0.25, 0.012, 0.004);
+  tampo(g, 0.38, 0.115, tecladoMaterial(), -0.05, 0.0165, 0.25);
+  tampo(g, 0.22, 0.18, M('#141a21', { roughness: 0.95, metalness: 0 }), 0.25, 0.0012, 0.26);
+  const mouse = sphere(g, 0.03, preto, 0.25, 0.012, 0.26);
+  mouse.scale.set(0.03, 0.017, 0.048);
   return g;
 }
 
 function notebook() {
   const g = newGroup('notebook');
-  const shell = M('#334155', { roughness: 0.42, metalness: 0.55 });
-  box(g, 0.36, 0.018, 0.26, shell, 0, 0.012, 0);
-  box(g, 0.3, 0.003, 0.1, M('#0f172a'), 0, 0.022, 0.03, { cast: false });
+  const aluminio = M('#aab3bd', { roughness: 0.3, metalness: 0.72 });
+  const preto = M('#161c23', { roughness: 0.45, metalness: 0.2 });
+  rbox(g, 0.34, 0.016, 0.235, aluminio, 0, 0.008, 0, 0.014, 0.004);
+  tampo(g, 0.29, 0.1, tecladoMaterial(), 0, 0.0164, -0.03);
+  tampo(g, 0.11, 0.065, M('#9da6b0', { roughness: 0.22, metalness: 0.6 }), 0, 0.0164, 0.07);
 
   const lid = new THREE.Group();
-  lid.position.set(0, 0.02, -0.13);
-  lid.rotation.x = -0.2;
+  lid.position.set(0, 0.016, -0.115);
+  lid.rotation.x = -0.3;
   g.add(lid);
-  box(lid, 0.36, 0.23, 0.012, shell, 0, 0.115, 0);
-  screen(lid, 0.325, 0.195, 0, 0.115, 0.007, '#22d3ee');
+  rbox(lid, 0.34, 0.225, 0.008, aluminio, 0, 0.1125, -0.004, 0.012, 0.003, { frontal: true });
+  rbox(lid, 0.334, 0.219, 0.002, preto, 0, 0.1125, 0.0005, 0.01, 0.0008, { frontal: true });
+  screen(lid, 0.306, 0.19, 0, 0.116, 0.0018, '#22d3ee');
+  led(g, '#34d399', 0.15, 0.0165, 0.1, 0.003);
   return g;
 }
 
@@ -442,56 +537,82 @@ function camera() {
 
 function printer(compact = false) {
   const g = newGroup('printer');
-  const carcaca = M('#dfded8', { roughness: 0.66, metalness: 0 });
-  const tampa = M('#f5f2eb', { roughness: 0.62, metalness: 0 });
-  const grafite = M('#28313b', { roughness: 0.78, metalness: 0 });
-  const carenagem = compact ? box : carenagemImpressora;
+  const corpo = M('#e7e5df', { roughness: 0.6, metalness: 0 });
+  const tampa = M('#f5f3ee', { roughness: 0.55, metalness: 0 });
+  const grafite = M('#28313b', { roughness: 0.7, metalness: 0.05 });
 
-  carenagem(g, 0.51, 0.045, 0.46, grafite, 0, 0.0225, 0);
-  carenagem(g, 0.55, 0.3, 0.51, carcaca, 0, 0.19, 0);
-  box(g, 0.53, 0.18, 0.13, grafite, 0, 0.42, -0.18);
-  for (const x of [-0.23, 0.23]) box(g, 0.09, 0.18, 0.49, carcaca, x, 0.42, 0);
-  carenagem(g, 0.57, 0.076, 0.54, tampa, 0, 0.548, -0.008);
-  carenagem(g, 0.50, 0.044, 0.39, tampa, 0, 0.608, -0.06);
-  box(g, 0.40, 0.018, 0.35, grafite, 0, 0.348, 0.085);
-  box(g, 0.21, 0.004, 0.22, basic('#fdfdf8'), -0.025, 0.36, 0.187, { rx: -0.035, cast: false });
+  // Base com duas gavetas de papel
+  rbox(g, 0.52, 0.22, 0.48, corpo, 0, 0.11, 0, 0.035, 0.01);
+  // Corpo com a saída de papel escavada na frente
+  rbox(g, 0.52, 0.2, 0.48, corpo, 0, 0.33, 0, 0.035, 0.01);
+  rbox(g, 0.4, 0.075, 0.03, grafite, -0.03, 0.335, 0.232, 0.012, 0.004, { frontal: true });
+  // Scanner e alimentador automático
+  rbox(g, 0.54, 0.07, 0.49, tampa, 0, 0.465, -0.005, 0.035, 0.012);
+  rbox(g, 0.44, 0.045, 0.3, tampa, 0, 0.52, -0.07, 0.03, 0.012);
+  tampo(g, 0.3, 0.2, grafite, 0, 0.5435, -0.07);
+  tampo(g, 0.2, 0.14, basic('#fbfbf6'), 0, 0.545, -0.07);
   if (compact) return g;
 
-  const gaveta = M('#c6cbd0', { roughness: 0.66, metalness: 0 });
-  for (const y of [0.106, 0.22]) {
-    carenagem(g, 0.49, 0.104, 0.026, gaveta, 0, y, 0.264);
-    box(g, 0.14, 0.018, 0.004, grafite, 0, y + 0.022, 0.278, { cast: false });
+  for (const y of [0.075, 0.165]) {
+    box(g, 0.46, 0.004, 0.004, M('#b9bbb8'), 0, y + 0.04, 0.242, { cast: false });
+    rbox(g, 0.12, 0.016, 0.012, grafite, 0, y, 0.243, 0.006, 0.002, { frontal: true });
   }
-  box(g, 0.468, 0.012, 0.345, grafite, 0, 0.589, -0.06);
-  const painel = carenagem(g, 0.145, 0.07, 0.032, grafite, 0.20, 0.495, 0.265);
-  painel.rotation.x = -0.25;
-  box(painel, 0.086, 0.041, 0.003, basic('#79a9bf'), -0.015, 0.005, 0.017, { cast: false });
-  box(painel, 0.019, 0.014, 0.003, tampa, 0.049, 0.005, 0.017, { cast: false });
-  for (let i = 0; i < 3; i++) {
-    box(g, 0.104 - i * 0.017, 0.001, 0.005, basic('#93a4b0'), -0.045, 0.361 + i * 0.0005, 0.22 + i * 0.015, { cast: false });
+  // Folha impressa saindo
+  tampo(g, 0.2, 0.16, basic('#fdfdf8'), -0.03, 0.308, 0.17);
+  // Painel touch inclinado
+  const painel = new THREE.Group();
+  painel.position.set(0.16, 0.46, 0.25);
+  painel.rotation.x = -0.95;
+  g.add(painel);
+  rbox(painel, 0.18, 0.1, 0.02, grafite, 0, 0, 0, 0.014, 0.005, { frontal: true });
+  screen(painel, 0.14, 0.074, 0, 0, 0.0105, '#38bdf8', { variant: 'chart' });
+  led(g, '#34d399', -0.21, 0.39, 0.242, 0.006);
+  return g;
+}
+
+/** Mesa de escritório: tampo de madeira clara e pés em painel. */
+function desk() {
+  const g = newGroup('desk');
+  const madeira = M('#dcc7a5', { roughness: 0.72, metalness: 0 });
+  const metal = M('#c9cfd6', { roughness: 0.4, metalness: 0.55 });
+  const painel = M('#e9e6df', { roughness: 0.8, metalness: 0 });
+  rbox(g, 1.4, 0.03, 0.72, madeira, 0, 0.735, 0, 0.025, 0.006);
+  for (const x of [-0.66, 0.66]) {
+    rbox(g, 0.05, 0.03, 0.66, metal, x, 0.015, 0, 0.012, 0.004);
+    rbox(g, 0.05, 0.7, 0.05, metal, x, 0.37, 0, 0.012, 0.004);
+    rbox(g, 0.05, 0.03, 0.6, metal, x, 0.705, 0, 0.012, 0.004);
+  }
+  box(g, 1.3, 0.3, 0.014, painel, 0, 0.55, -0.32);
+  return g;
+}
+
+/** Cadeira giratória. A frente do assento aponta para +Z. */
+function chair() {
+  const g = newGroup('chair');
+  const tecido = M('#2f3b4c', { roughness: 0.9, metalness: 0 });
+  const metal = M('#1d242d', { roughness: 0.38, metalness: 0.65 });
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    box(g, 0.27, 0.022, 0.035, metal, Math.cos(a) * 0.13, 0.055, Math.sin(a) * 0.13, { ry: -a });
+    sphere(g, 0.024, metal, Math.cos(a) * 0.26, 0.024, Math.sin(a) * 0.26);
+  }
+  cyl(g, 0.022, 0.026, 0.36, aluminioCadeira(), 0, 0.24, 0, { segments: 12 });
+  rbox(g, 0.48, 0.07, 0.46, tecido, 0, 0.46, 0.01, 0.07, 0.022);
+  const encosto = new THREE.Group();
+  encosto.position.set(0, 0.8, -0.23);
+  encosto.rotation.x = -0.12;
+  g.add(encosto);
+  rbox(encosto, 0.44, 0.52, 0.06, tecido, 0, 0, 0, 0.09, 0.02, { frontal: true });
+  box(g, 0.05, 0.3, 0.03, metal, 0, 0.58, -0.22);
+  for (const x of [-0.25, 0.25]) {
+    box(g, 0.03, 0.2, 0.03, metal, x, 0.58, 0.0);
+    rbox(g, 0.06, 0.025, 0.26, tecido, x, 0.69, 0.02, 0.012, 0.006);
   }
   return g;
 }
 
-function carenagemImpressora(parent, w, h, d, material, x, y, z) {
-  const bevel = Math.min(0.009, w / 8, h / 4, d / 4);
-  const largura = w / 2 - bevel;
-  const fundo = d / 2 - bevel;
-  const forma = new THREE.Shape();
-  forma.moveTo(-largura, -fundo);
-  forma.lineTo(largura, -fundo);
-  forma.lineTo(largura, fundo);
-  forma.lineTo(-largura, fundo);
-  forma.closePath();
-  const corpo = new THREE.ExtrudeGeometry(forma, {
-    depth: h - 2 * bevel, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2,
-  });
-  corpo.rotateX(-Math.PI / 2);
-  corpo.center();
-  const mesh = new THREE.Mesh(corpo, material);
-  mesh.position.set(x, y, z);
-  parent.add(mesh);
-  return mesh;
+function aluminioCadeira() {
+  return M('#9aa3ad', { roughness: 0.3, metalness: 0.75 });
 }
 
 function nobreak() {
@@ -899,6 +1020,8 @@ const BUILDERS = {
   antenna,
   camera,
   printer,
+  desk,
+  chair,
   nobreak,
   phone,
   firewall,

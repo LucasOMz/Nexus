@@ -5,7 +5,7 @@ import { criarPlantaConsulta } from "../mapa_planta.js";
 import { state } from "../state.js";
 import { dialog, el, icon, mostrarErro, skeleton, STATUS_LABEL as statusAtivo, toast } from "../ui.js";
 import { abrirDetalhes } from "./ativo_detalhes.js";
-import { renderMapaSalas } from "./mapa_salas.js";
+import { renderMapaSalas, seletorVisao } from "./mapa_salas.js";
 import { abrirMonitoramentoImpressora, barraSuprimento, comunicacaoImpressora, consultarSituacaoImpressora } from "./monitor_impressoras.js";
 
 const tipoAtivo = { ti: "TI", impressora: "Impressora" };
@@ -242,7 +242,7 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
   const tentarSalvar = botao("Tentar salvar", () => store.flushSave().catch(() => {}), { classe: "mapa-button-quiet" });
   tentarSalvar.hidden = true;
   const editar = botao("Editar mapa", alternarEdicao, { classe: "mapa-button-primary", icone: "edit" });
-  const porSalas = botao("Mapa por salas", () => trocarVisao("salas"), { icone: "porta" });
+  const porSalas = seletorVisao("geral", () => trocarVisao("salas"));
   const cabAcoes = el("div", { class: "mapa-cab-acoes" }, estado, tentarSalvar, porSalas, canWrite ? editar : null);
 
   const busca = el("input", { type: "search", placeholder: "Buscar patrimônio, nome ou modelo", "aria-label": "Buscar equipamentos" });
