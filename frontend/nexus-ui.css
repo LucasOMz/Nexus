@@ -2817,3 +2817,11 @@ button.gw-kpi:hover { border-color: var(--md-sys-color-primary); }
 .map-chave.dica::before { display: none; }
 @media (max-width: 1000px) { .map3d { height: 480px; } }
 @media (max-width: 600px) { .map3d { height: 380px; } .map3d-rotulo { padding: 4px 8px 5px 9px; } .map3d-rotulo small { display: none; } }
+
+/* Mapa 3D: gerenciar andares */
+.map-andares-lista { display: grid; gap: 10px; }
+.map-andar-item { display: flex; align-items: center; gap: 8px; }
+.map-andar-campo { flex: 1; display: grid; gap: 3px; min-width: 0; }
+.map-andar-campo input { width: 100%; }
+.map-andar-campo .muted { font-size: 12px; }
+.map-andar-item .perigo { color: var(--md-sys-color-error); }

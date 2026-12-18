@@ -121,3 +121,9 @@ def test_planta_detalhada_traz_o_tipo_e_o_gestor_ve_os_setores_dele(client):
     assert {i["patrimonio"]: i["tipo3d"] for i in itens} == {"GT-0": "switch", "GT-1": "notebook", "GT-2": "desktop"}
     assert corpo["acesso"]["editar"] is False
     assert sorted(corpo["acesso"]["departamento"].split(", ")) == ["Financeiro G", "RH G"]
+
+
+def test_gestor_nao_renomeia_nem_exclui_andar(client, auth_headers):
+    gestor, _ = _cenario()
+    assert client.post("/api/v1/mapas/1/andares/renomear", headers=gestor, json={"de": "1º", "para": "2º"}).status_code == 403
+    assert client.post("/api/v1/mapas/1/andares/excluir", headers=gestor, json={"nome": "1º"}).status_code == 403

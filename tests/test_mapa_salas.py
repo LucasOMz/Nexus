@@ -171,3 +171,55 @@ def test_corrigir_na_sala_do_departamento_passa_o_ativo_para_ele(client, auth_he
         from app.models.core import Ativo
         assert db.get(Ativo, a["id"]).departamento_id == ti
     assert _salas_por_nome(client, h)["TI"]["ativos"] == 1
+
+
+def _andar(client, h, sala, andar, **geo):
+    r = client.put("/api/v1/mapas/1/salas", headers=h, json={"salas": [{"id": sala, "andar": andar, **geo}]})
+    assert r.status_code == 200, r.text
+
+
+def test_renomear_andar_troca_em_todas_as_salas_e_mantem_a_posicao(client, auth_headers):
+    a, b = _local(client, auth_headers, "Sala A"), _local(client, auth_headers, "Sala B")
+    _ativo(client, auth_headers, "MS-RA", localizacao_id=a)
+    _ativo(client, auth_headers, "MS-RB", localizacao_id=b)
+    _andar(client, auth_headers, a, "1 andar", x=2, y=3, largura=6, altura=5)
+    _andar(client, auth_headers, b, "1 andar")
+
+    r = client.post("/api/v1/mapas/1/andares/renomear", headers=auth_headers, json={"de": "1 andar", "para": "1º andar"})
+    assert r.status_code == 200, r.text
+    assert r.json() == {"ok": True, "salas": 2, "juntou": False}
+    corpo = client.get("/api/v1/mapas/1/salas", headers=auth_headers).json()
+    assert corpo["andares"] == ["1º andar"]
+    assert _sala(corpo, a)["andar"] == _sala(corpo, b)["andar"] == "1º andar"
+    assert _sala(corpo, a)["x"] == 2, "renomear não mexe na posição"
+
+
+def test_renomear_para_andar_existente_junta_os_dois(client, auth_headers):
+    a, b = _local(client, auth_headers, "Sala C"), _local(client, auth_headers, "Sala D")
+    _ativo(client, auth_headers, "MS-RC", localizacao_id=a)
+    _ativo(client, auth_headers, "MS-RD", localizacao_id=b)
+    _andar(client, auth_headers, a, "Térreo")
+    _andar(client, auth_headers, b, "Terreo", x=1, y=1, largura=4, altura=4)
+    r = client.post("/api/v1/mapas/1/andares/renomear", headers=auth_headers, json={"de": "Terreo", "para": "Térreo"})
+    assert r.json()["juntou"] is True
+    corpo = client.get("/api/v1/mapas/1/salas", headers=auth_headers).json()
+    assert corpo["andares"] == ["Térreo"]
+    assert _sala(corpo, b)["x"] is None, "no andar de destino a sala se encaixa ao lado das outras"
+
+
+def test_excluir_andar_manda_as_salas_para_sem_andar(client, auth_headers):
+    a = _local(client, auth_headers, "Sala E")
+    _ativo(client, auth_headers, "MS-AND", localizacao_id=a)
+    _andar(client, auth_headers, a, "Mezanino", x=1, y=1, largura=4, altura=4)
+
+    r = client.post("/api/v1/mapas/1/andares/excluir", headers=auth_headers, json={"nome": "Mezanino"})
+    assert r.status_code == 200, r.text
+    corpo = client.get("/api/v1/mapas/1/salas", headers=auth_headers).json()
+    assert "Mezanino" not in corpo["andares"]
+    sala = _sala(corpo, a)
+    assert sala["andar"] is None and sala["x"] is None
+    assert sala["ativos"] == 1, "a sala e os ativos continuam"
+
+    assert client.post("/api/v1/mapas/1/andares/excluir", headers=auth_headers, json={"nome": "Mezanino"}).status_code == 404
+    assert client.post("/api/v1/mapas/1/andares/renomear", headers=auth_headers,
+                       json={"de": "Mezanino", "para": "X"}).status_code == 404

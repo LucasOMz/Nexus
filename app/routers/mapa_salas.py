@@ -304,6 +304,82 @@ def salvar_salas(
     return {"ok": True, "salas": len(ids)}
 
 
+# --- Andares ------------------------------------------------------------------
+#
+# O andar não é um cadastro à parte: é o texto gravado em cada sala. Existe
+# enquanto alguma sala estiver nele. Renomear troca o texto em todas as salas
+# do andar; excluir manda as salas para "Sem andar", onde se encaixam sozinhas.
+
+class RenomearAndar(BaseModel):
+    de: str = Field(min_length=1, max_length=40)
+    para: str = Field(min_length=1, max_length=40)
+
+
+class ExcluirAndar(BaseModel):
+    nome: str = Field(min_length=1, max_length=40)
+
+
+def _salas_no_andar(db: Session, planta_id: int, nome: str) -> list[Localizacao]:
+    return (db.query(Localizacao)
+            .filter(Localizacao.deleted_at.is_(None), Localizacao.andar == nome,
+                    (Localizacao.planta_id == planta_id) | Localizacao.planta_id.is_(None))
+            .all())
+
+
+@router.post("/{planta_id}/andares/renomear")
+def renomear_andar(
+    planta_id: int,
+    dados: RenomearAndar,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(_exigir_edicao),
+    planta: int | None = Depends(planta_ativa_obrigatoria),
+) -> dict:
+    """Troca o nome do andar em todas as salas dele. Se o nome novo já for de
+    outro andar, as salas passam para lá (os dois andares viram um)."""
+    _verificar_planta(db, planta_id, planta, bloquear=True)
+    de, para = dados.de.strip(), dados.para.strip()
+    if not para:
+        raise HTTPException(422, "Dê um nome ao andar.")
+    salas = _salas_no_andar(db, planta_id, de)
+    if not salas:
+        raise HTTPException(404, "Nenhuma sala está neste andar.")
+    juntou = de != para and bool(_salas_no_andar(db, planta_id, para))
+    for sala in salas:
+        sala.andar = para
+        if juntou:
+            # No andar de destino a sala se encaixa ao lado das que já estão lá.
+            sala.mapa_x = sala.mapa_y = sala.mapa_largura = sala.mapa_altura = None
+    audit(db, user, "renomear_andar", "planta", planta_id,
+          ip=request.client.host if request.client else None, diff={"andar": [de, para], "salas": len(salas)})
+    db.commit()
+    return {"ok": True, "salas": len(salas), "juntou": juntou}
+
+
+@router.post("/{planta_id}/andares/excluir")
+def excluir_andar(
+    planta_id: int,
+    dados: ExcluirAndar,
+    request: Request,
+    db: Session = Depends(get_db),
+    user: Usuario = Depends(_exigir_edicao),
+    planta: int | None = Depends(planta_ativa_obrigatoria),
+) -> dict:
+    """Tira o andar: as salas dele vão para "Sem andar". Nada é apagado além do nome."""
+    _verificar_planta(db, planta_id, planta, bloquear=True)
+    nome = dados.nome.strip()
+    salas = _salas_no_andar(db, planta_id, nome)
+    if not salas:
+        raise HTTPException(404, "Nenhuma sala está neste andar.")
+    for sala in salas:
+        sala.andar = None
+        sala.mapa_x = sala.mapa_y = sala.mapa_largura = sala.mapa_altura = None
+    audit(db, user, "excluir_andar", "planta", planta_id,
+          ip=request.client.host if request.client else None, diff={"andar": nome, "salas": len(salas)})
+    db.commit()
+    return {"ok": True, "salas": len(salas)}
+
+
 @router.post("/{planta_id}/salas/{sala_id}/corrigir")
 def corrigir_sala(
     planta_id: int,

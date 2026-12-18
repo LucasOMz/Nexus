@@ -286,6 +286,62 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     setTimeout(() => campo.focus(), 50);
   }
 
+  /**
+   * Renomear ou excluir andares. O andar é o texto gravado nas salas: renomear
+   * troca em todas; excluir manda as salas para "Sem andar". Vale na hora.
+   */
+  function gerenciarAndares() {
+    const lista = el("div", { class: "map-andares-lista" });
+    let janela = null;
+    const recarregar = async () => {
+      await carregar();
+      if (!dados.andares.length) { janela?.close(); return; }
+      montar();
+    };
+    const montar = () => lista.replaceChildren(...dados.andares.map((nome) => {
+      const qtd = dados.salas.filter((s) => s.andar === nome).length;
+      const campo = el("input", { value: nome, maxlength: "40", "aria-label": `Nome do andar ${nome}` });
+      const salvar = el("button", { type: "button", class: "btn outline small", disabled: "" }, "Renomear");
+      campo.addEventListener("input", () => { salvar.disabled = !campo.value.trim() || campo.value.trim() === nome; });
+      campo.addEventListener("keydown", (e) => { if (e.key === "Enter" && !salvar.disabled) salvar.click(); });
+      salvar.addEventListener("click", async () => {
+        const para = campo.value.trim();
+        const junta = dados.andares.includes(para);
+        if (junta && !await confirmSheet("Juntar andares?",
+          `Já existe o andar “${para}”. As salas de “${nome}” vão para ele e os dois viram um só.`, { confirmLabel: "Juntar", danger: false })) return;
+        salvar.disabled = true;
+        try {
+          await api.post(`/mapas/${planta}/andares/renomear`, { de: nome, para });
+          if (localStorage.getItem(chaveAndar) === nome) localStorage.setItem(chaveAndar, para);
+          toast(junta ? `“${nome}” foi juntado a “${para}”` : `Andar renomeado para “${para}”`);
+          await recarregar();
+        } catch (e) { mostrarErro(e, "renomear o andar"); salvar.disabled = false; }
+      });
+      const excluir = el("button", { type: "button", class: "btn text small perigo", title: `Excluir ${nome}`,
+        "aria-label": `Excluir o andar ${nome}`, html: icon("trash", 17) });
+      excluir.addEventListener("click", async () => {
+        if (!await confirmSheet(`Excluir “${nome}”?`,
+          `${plural(qtd, "sala vai", "salas vão")} para “Sem andar” e se encaixa${qtd === 1 ? "" : "m"} sozinha${qtd === 1 ? "" : "s"} lá. `
+          + "Nenhum departamento ou ativo é apagado.", { confirmLabel: "Excluir andar" })) return;
+        try {
+          await api.post(`/mapas/${planta}/andares/excluir`, { nome });
+          toast(`Andar “${nome}” excluído`);
+          await recarregar();
+        } catch (e) { mostrarErro(e, "excluir o andar"); }
+      });
+      return el("div", { class: "map-andar-item" },
+        el("div", { class: "map-andar-campo" }, campo, el("span", { class: "muted" }, plural(qtd, "sala", "salas"))),
+        salvar, excluir);
+    }));
+    montar();
+    janela = dialog({
+      title: "Andares",
+      body: el("div", {}, el("p", { class: "muted", style: "margin-top:0" },
+        "Um andar existe enquanto alguma sala estiver nele. Para criar um, mude uma sala de andar e escolha “Novo andar…”."), lista),
+      actions: [{ label: "Fechar", variant: "filled" }],
+    });
+  }
+
   /** Seletor de andar: lista os existentes, "Sem andar" e "Novo andar…". */
   function seletorAndar(atual, aoEscolher) {
     const andares = [...new Set([...dados.andares, ...(rascunho ? Object.values(rascunho).map((x) => x.andar).filter(Boolean) : [])])];
@@ -344,6 +400,8 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
       editando ? null : seletorVisao("departamentos", abrirDetalhada),
       dados.editar && !editando ? el("button", { type: "button", class: "btn outline", html: icon("edit", 17) + " Editar planta",
         onclick: iniciarEdicao }) : null,
+      dados.editar && !editando && dados.andares.length ? el("button", { type: "button", class: "btn outline",
+        html: icon("plantas", 17) + " Andares", title: "Renomear ou excluir andares", onclick: gerenciarAndares }) : null,
       dados.editar && !editando ? el("button", { type: "button", class: "btn filled", html: icon("plus", 17) + " Nova sala",
         title: "Cada sala é um departamento da planta", onclick: novaSala }) : null,
       editando ? el("button", { type: "button", class: "btn text", onclick: cancelarEdicao }, "Cancelar") : null,
