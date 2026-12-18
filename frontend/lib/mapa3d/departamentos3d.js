@@ -391,7 +391,7 @@ export function criarVistaDepartamentos({ aoSelecionarSala, aoSelecionarAtivo })
   function enquadrarRet(r, { perto = false, alvo = null, imediato = false } = {}) {
     const centro = alvo || new THREE.Vector3(r.x + r.w / 2, 0.6, r.y + r.h / 2);
     const raio = Math.max(Math.hypot(r.w, r.h) / 2, perto ? 2.2 : 4);
-    const dist = Math.min(raio / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * (camera.aspect < 1 ? (perto ? 0.85 : 1.0) : perto ? 0.6 : 0.82), 150);
+    const dist = Math.min(raio / Math.sin(THREE.MathUtils.degToRad(camera.fov / 2)) * (camera.aspect < 1 ? (perto ? 0.85 : 1.0) : perto ? 0.6 : 1.05), 150);
     // Mantém o ângulo horizontal atual; inclinação de ~52° em relação ao chão.
     const atual = camera.position.clone().sub(controles.target);
     const az = atual.lengthSq() > 0.01 ? Math.atan2(atual.x, atual.z) : Math.PI / 4;
@@ -540,6 +540,22 @@ export function criarVistaDepartamentos({ aoSelecionarSala, aoSelecionarAtivo })
       el.remove();
     },
   };
+}
+
+/**
+ * Retângulo de uma sala mostrada sozinha (o "mapa" do departamento): grande o
+ * bastante para caber cada estação numa mesa e cada impressora e equipamento de
+ * rede encostado na parede do fundo. Não depende das camadas ligadas, para a
+ * sala não mudar de tamanho ao ligar ou desligar uma camada.
+ */
+export function dimensionarSala(sala) {
+  const estacoes = (sala.itens || []).filter((i) => ESTACAO.has(i.tipo)).length;
+  const fundo = (sala.pontos || []).filter((p) => p.tipo === 'impressora' || (p.tipo === 'rede' && CHAO.has(p.modelo3d))).length;
+  const cols = estacoes ? Math.min(Math.max(Math.ceil(Math.sqrt(estacoes * 1.6)), 2), 10) : 0;
+  const linhas = cols ? Math.ceil(estacoes / cols) : 0;
+  const w = Math.max(2 * MARGEM + cols * CELULA.w + 0.4, 2 * MARGEM + fundo * 1.0 + 0.4, 7);
+  const h = Math.max(2 * ESPESSURA + (fundo ? 1.25 : 0.35) + linhas * CELULA.d + 0.25 + 0.5, 5.5);
+  return { x: 0, y: 0, w: Math.round(w * 10) / 10, h: Math.round(h * 10) / 10 };
 }
 
 function calcularLimites(salas) {

@@ -1,10 +1,13 @@
 /**
- * Mapa 3D por salas: cada andar da planta em perspectiva isométrica.
+ * Mapa 3D por departamento: cada departamento tem o seu mapa, escolhido no
+ * seletor do topo. O gestor da área só recebe do servidor os departamentos dele,
+ * então só vê o próprio parque; a TI escolhe entre todos.
  *
  * Cada departamento da planta é uma sala — não precisa de desenho. Mostra onde está cada
  * equipamento, como estão as impressoras e o que a última conferência achou
- * fora do lugar. Sem retângulo gravado, a sala é encaixada sozinha; em
- * "Editar planta" a TI arrasta e redimensiona as salas e define o andar.
+ * fora do lugar. Na consulta a sala aparece sozinha, do tamanho que o conteúdo
+ * pede; em "Editar planta" a TI vê o andar inteiro, arrasta e redimensiona as
+ * salas e define o andar.
  */
 import { api } from "../api.js";
 import { ctx } from "../context.js";
@@ -138,6 +141,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
 
   const podeMonitorar = state.podeModulo("monitor") && state.podeInventario("impressora");
   const chaveAndar = `nexus.mapa.andar.${planta}`;
+  const chaveDepto = `nexus.mapa.depto.${planta}`;
   let dados = null;
   let andar = null;
   let selecionada = null;
@@ -330,7 +334,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
           return sel;
         })())
       : el("span", { class: "map-planta" }, el("span", { html: icon("building", 17) }), nomePlanta);
-    const segmentos = andares.length > 1
+    const segmentos = !editando ? seletorDepartamento() : andares.length > 1
       ? el("div", { class: "lt-modos", role: "tablist", "aria-label": "Andar" }, ...andares.map((a) =>
         el("button", { type: "button", role: "tab", class: a === andar ? "ativo" : "", "aria-selected": String(a === andar),
           onclick: () => { andar = a; localStorage.setItem(chaveAndar, a); selecionada = null; vista = null; desenhar(); } },
@@ -344,14 +348,62 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
         title: "Cada sala é um departamento da planta", onclick: novaSala }) : null,
       editando ? el("button", { type: "button", class: "btn text", onclick: cancelarEdicao }, "Cancelar") : null,
       editando ? el("button", { type: "button", class: "btn filled", html: icon("check", 17) + " Salvar planta", onclick: salvarEdicao }) : null);
-    const sub = [dados.escopo ? `Parque de ${dados.escopo.join(", ")}` : "Onde está cada equipamento", nomePlanta,
-      listaAndares().length > 1 || dados.andares.length ? nomeAndar(andar) : null]
+    const atual = !editando && dados.salas.find((s) => s.id === selecionada);
+    const sub = (atual
+      ? [atual.gestor ? `Gestor da área: ${atual.gestor}` : "Parque do departamento", nomePlanta,
+        dados.andares.length ? nomeAndar(atual.andar || SEM_ANDAR) : null]
+      : [dados.escopo ? `Parque de ${dados.escopo.join(", ")}` : "Onde está cada equipamento", nomePlanta,
+        listaAndares().length > 1 || dados.andares.length ? nomeAndar(andar) : null])
       .filter(Boolean).join(" · ");
     return el("div", { class: "ativos-topo row between wrap" },
-      el("div", {}, el("h1", { class: "page-title" }, editando ? "Editar planta" : "Mapa 3D"),
+      el("div", {}, el("h1", { class: "page-title" }, editando ? "Editar planta" : atual ? atual.nome : "Mapa 3D"),
         el("p", { class: "page-sub" }, editando
           ? "Arraste as salas para a posição real · puxe o canto para redimensionar · troque o andar no painel ao lado" : sub)),
       acoes);
+  }
+
+  /**
+   * Cada departamento tem o seu mapa: o seletor troca qual se vê. A lista vem do
+   * servidor já recortada pelo acesso — o gestor da área só tem os dele.
+   */
+  function seletorDepartamento() {
+    const salas = [...dados.salas].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
+    const opcao = (s) => el("option", { value: s.id }, `${s.nome} · ${plural(s.ativos, "ativo", "ativos")}`);
+    if (salas.length === 1) {
+      return el("span", { class: "map-planta map-depto" }, el("span", { html: icon("porta", 17) }), salas[0].nome);
+    }
+    const porAndar = dados.andares.length > 1 || (dados.andares.length && salas.some((s) => !s.andar));
+    const grupos = porAndar
+      ? listaAndares().map((a) => {
+        const doAndar = salas.filter((s) => (s.andar || SEM_ANDAR) === a);
+        return doAndar.length ? el("optgroup", { label: nomeAndar(a) }, ...doAndar.map(opcao)) : null;
+      })
+      : salas.map(opcao);
+    const sel = el("select", { "aria-label": "Departamento", onchange: () => escolherDepartamento(Number(sel.value)) }, ...grupos);
+    sel.value = String(selecionada);
+    return el("label", { class: "map-planta map-depto", title: "Departamento" }, el("span", { html: icon("porta", 17) }), sel);
+  }
+
+  function escolherDepartamento(id) {
+    selecionada = id;
+    destaque = null;
+    vista = null;
+    localStorage.setItem(chaveDepto, String(id));
+    desenhar();
+  }
+
+  /** O departamento em foco: o escolhido, o último visto ou o de mais ativos. */
+  function departamentoAtual() {
+    const existe = (id) => dados.salas.some((s) => s.id === id);
+    if (!existe(selecionada)) {
+      const salvo = Number(localStorage.getItem(chaveDepto));
+      selecionada = existe(salvo) ? salvo : [...dados.salas].sort((a, b) => b.ativos - a.ativos)[0].id;
+    }
+    localStorage.setItem(chaveDepto, String(selecionada));
+    const sala = dados.salas.find((s) => s.id === selecionada);
+    andar = sala.andar || SEM_ANDAR;
+    // Sozinho no palco, com o tamanho que o conteúdo pede.
+    return { ...sala, ret: modulo3d?.dimensionarSala ? modulo3d.dimensionarSala(sala) : { x: 0, y: 0, w: 12, h: 9 } };
   }
 
   // --- Desenho --------------------------------------------------------------
@@ -363,7 +415,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
         + "em Administração — e os ativos do departamento aparecem nela.")));
       return;
     }
-    const salas = salasDoAndar();
+    const salas = editando ? salasDoAndar() : [departamentoAtual()];
     if (!selecionada || !salas.some((s) => s.id === selecionada)) {
       selecionada = [...salas].sort((a, b) => b.ativos - a.ativos)[0]?.id ?? null;
     }
@@ -395,12 +447,12 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
       const alvo = focar;
       focar = null;
       vista3d.mostrar({ salas, selecionada, destaque, camadas: { ...camadas }, focar: alvo,
-        chaveDados: `${versaoDados}|${andar}` });
+        chaveDados: `${versaoDados}|${selecionada}` });
       const controles = el("div", { class: "map-zoom", role: "group", "aria-label": "Navegação" },
         el("button", { type: "button", title: "Aproximar", "aria-label": "Aproximar", html: icon("plus", 18), onclick: () => vista3d.zoom(0.75) }),
         el("button", { type: "button", title: "Afastar", "aria-label": "Afastar", html: icon("menos", 18), onclick: () => vista3d.zoom(1.33) }),
         el("button", { type: "button", title: "Girar 90°", "aria-label": "Girar 90°", html: icon("girar", 18), onclick: () => vista3d.girar() }),
-        el("button", { type: "button", title: "Enquadrar", "aria-label": "Enquadrar o andar", html: icon("foco", 18), onclick: () => vista3d.enquadrar() }));
+        el("button", { type: "button", title: "Enquadrar", "aria-label": "Enquadrar o departamento", html: icon("foco", 18), onclick: () => vista3d.enquadrar() }));
       const legenda = el("div", { class: "map-legenda" },
         el("span", { class: "map-chave ok" }, "Impressora ok"), el("span", { class: "map-chave toner" }, "Toner baixo"),
         el("span", { class: "map-chave sem_resposta" }, "Sem resposta"), el("span", { class: "map-chave wifi" }, "Cobertura Wi-Fi"),
@@ -782,7 +834,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     return el("section", { class: "card ct-painel map-sala-painel" },
       achado ? cartaoEncontrado(achado, s) : null,
       el("div", { class: "lt-lista-topo" },
-        el("div", {}, el("span", { class: "muted map-sala-andar" }, `${nomeAndar(andar)} · selecionada`),
+        el("div", {}, el("span", { class: "muted map-sala-andar" }, nomeAndar(andar)),
           el("h2", { class: "map-sala-nome-h" }, s.nome),
           s.gestor ? el("span", { class: "muted map-gestor" }, `Gestor da área: ${s.gestor}`) : null),
         el("button", { type: "button", class: "btn outline small", onclick: () => { location.hash = `#/ativos?local=${s.id}`; } }, "Abrir na lista")),
@@ -930,13 +982,13 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     const itens = alertas.map((a) => el("button", { type: "button", class: "map-linha",
       onclick: () => { selecionada = a.sala_id; desenhar(); } },
     el("span", { class: `map-linha-icone ${a.tipo}`, html: icon(a.tipo === "sem_resposta" ? "semSinal" : "print", 19) }),
-    el("span", { class: "map-linha-texto" }, el("b", {}, `${a.patrimonio} · ${a.sala}`),
+    el("span", { class: "map-linha-texto" }, el("b", {}, a.patrimonio),
       el("span", { class: "muted" }, a.tipo === "sem_resposta"
         ? (a.desde ? `Sem resposta desde ${hora(a.desde)}` : "Sem resposta")
         : a.texto || "Toner baixo"))));
     return el("section", { class: "card ct-painel" },
-      el("h2", { class: "ct-painel-titulo" }, "Alertas no andar"),
-      ...(itens.length ? itens : [el("p", { class: "muted map-vazio" }, "Nenhuma impressora com problema neste andar.")]),
+      el("h2", { class: "ct-painel-titulo" }, "Alertas do departamento"),
+      ...(itens.length ? itens : [el("p", { class: "muted map-vazio" }, "Nenhuma impressora com problema neste departamento.")]),
       dados.sem_sala ? el("p", { class: "ct-painel-nota" }, `${plural(dados.sem_sala, "ativo", "ativos")} desta planta sem sala cadastrada não aparece${dados.sem_sala === 1 ? "" : "m"} no mapa.`) : null);
   }
 
