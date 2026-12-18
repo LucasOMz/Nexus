@@ -646,8 +646,8 @@ def conformidade(db: Session = Depends(get_db),
 
     ## De onde vem o "instalado"
 
-    De softwares_instalados, alimentada pelo OCS Inventory. Quando a tabela
-    está vazia (OCS ainda não configurado), o cruzamento cai para as
+    De softwares_instalados, alimentada pelo agente do Nexus. Quando a tabela
+    está vazia (agente ainda não instalado), o cruzamento cai para as
     **atribuições** — o que o operador registrou como em uso. É menos exato e
     continua respondendo "quantos seats estão livres".
 

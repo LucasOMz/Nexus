@@ -121,7 +121,7 @@ Reusa a auditoria, que **já registra** tudo. Falta a tela que mostra.
 
 **O item mais caro e o mais importante deste bloco.**
 
-Hoje o OCS conta **máquinas** e a licença conta **seats**. Para Microsoft 365
+Hoje o agente conta **máquinas** e a licença conta **seats**. Para Microsoft 365
 e Adobe, o seat é **por pessoa** — e uma pessoa usa dois dispositivos.
 Comparar máquinas com seats **acusa excesso falso**, e a empresa compra
 licença que não falta.
@@ -145,7 +145,7 @@ O pedido original: *"relatórios que expliquem por que algo está conforme ou
 fora de conformidade"*.
 
 - [ ] Por linha: licenciado, instalado, a diferença **e a causa**
-- [ ] Quais nomes do OCS casaram e formaram o número
+- [ ] Quais nomes coletados pelo agente casaram e formaram o número
 - [ ] Quando não casou: qual padrão tentou e falhou
 - [ ] Exportar CSV
 

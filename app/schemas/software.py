@@ -63,7 +63,7 @@ class SoftwareIn(SemVazios):
     categoria: str | None = Field(default=None, max_length=80)
     plataforma: PlataformaSoftware = PlataformaSoftware.WINDOWS
     descricao: str | None = None
-    # Padrões separados por `;`, casados contra o nome reportado pelo OCS.
+    # Padrões separados por `;`, casados contra o nome reportado pelo agente.
     padroes: str | None = None
     site: str | None = Field(default=None, max_length=300)
     obrigatorio: bool = False
@@ -239,7 +239,7 @@ class LinhaConformidade(BaseModel):
     instalado: int
     diferenca: int
     situacao: SituacaoConformidade
-    # Os nomes que o OCS reportou, para explicar POR QUE contou assim.
+    # Os nomes que o agente reportou, para explicar POR QUE contou assim.
     origens: list[str] = Field(default_factory=list)
     # Software que a empresa exige em toda máquina. Quando aparece com
     # `instalado = 0`, é a pendência mais importante do relatório: alguém
@@ -272,7 +272,7 @@ class ResumoConformidade(BaseModel):
     proibido: int = 0
     custo_mensal: Decimal
     linhas: list[LinhaConformidade] = Field(default_factory=list)
-    # A **última coleta no OCS** — não a hora desta consulta.
+    # A **última coleta do agente** — não a hora desta consulta.
     #
     # Nulo significa "nunca coletado", e é a resposta honesta: devolver a hora
     # atual faria um inventário de três meses parecer recém-atualizado, que é

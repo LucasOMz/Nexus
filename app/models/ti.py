@@ -28,13 +28,6 @@ class AtivoTI(Base):
     ram_gb: Mapped[int | None] = mapped_column(Integer)
     armazenamento_gb: Mapped[int | None] = mapped_column(Integer)
 
-    # --- Origem no OCS Inventory ---
-    # Preenchido só quando o ativo veio da integração. Serve para (a) não
-    # recriar o que já existe e (b) saber quanto do parque é inventariado.
-    ocs_id: Mapped[str | None] = mapped_column(String(40), index=True)
-    # Quando o OCS viu a máquina pela última vez (texto, como o OCS envia).
-    ocs_ultimo_contato: Mapped[str | None] = mapped_column(String(40))
-
     # --- inventário do agente ---------------------------------------
     #
     # O payload completo que o agente enviou, em JSON. Colunas para

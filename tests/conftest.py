@@ -49,9 +49,8 @@ if "memory" not in settings.database_url and settings.database_url != "sqlite://
         "Verifique DATABASE_URL no .env e as variáveis definidas acima."
     )
 
-# O agendador da sincronização com o OCS roda numa linha de execução própria e
-# abriria sessões de banco em paralelo com os testes. Aqui ele fica desligado;
-# o comportamento dele é testado diretamente em tests/test_ocs.py.
+# Os agendadores rodam numa linha de execução própria e abririam sessões de
+# banco em paralelo com os testes. Aqui ficam desligados.
 settings.scheduler_ativo = False
 
 engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)

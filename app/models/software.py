@@ -56,9 +56,9 @@ if TYPE_CHECKING:
 class Software(BaseModel, Base):
     """O produto de software, sem relação com quantas licenças existem dele.
 
-    ## `padroes` — o campo que faz o cruzamento com o OCS funcionar
+    ## `padroes` — o campo que faz o cruzamento com o inventário funcionar
 
-    O OCS Inventory reporta `Microsoft Office LTSC Professional Plus 2021`.
+    O agente reporta `Microsoft Office LTSC Professional Plus 2021`.
     A licença está cadastrada como `Office 2021`. Comparar por igualdade **não
     acha nada** — e um relatório de conformidade que não acha nada é inútil.
 
@@ -80,7 +80,7 @@ class Software(BaseModel, Base):
     )
     descricao: Mapped[str | None] = mapped_column(Text)
 
-    # Padrões separados por `;`. Casados contra o nome reportado pelo OCS.
+    # Padrões separados por `;`. Casados contra o nome reportado pelo agente.
     padroes: Mapped[str | None] = mapped_column(Text)
     site: Mapped[str | None] = mapped_column(String(300))
 
@@ -235,18 +235,18 @@ class AtribuicaoLicenca(BaseModel, Base):
     # Versão instalada, quando difere da licenciada — comum em parque misto.
     versao_instalada: Mapped[str | None] = mapped_column(String(60))
     data_atribuicao: Mapped[date | None] = mapped_column(Date)
-    # Nome como o OCS reportou. É o que permite explicar por que a
+    # Nome como o agente reportou. É o que permite explicar por que a
     # conformidade contou (ou não) esta instalação.
     origem: Mapped[str | None] = mapped_column(String(40))
     observacoes: Mapped[str | None] = mapped_column(Text)
 
 
 class SoftwareInstalado(BaseModel, Base):
-    """O que o OCS Inventory reportou instalado numa máquina.
+    """O que o agente do Nexus reportou instalado numa máquina.
 
     ## Por que é uma tabela, e não um campo
 
-    Uma máquina tem dezenas de programas, e o OCS reenvia a lista a cada
+    Uma máquina tem dezenas de programas, e o agente reenvia a lista a cada
     coleta. Guardar como campo repetiria a lista inteira a cada sincronização.
 
     ## Por que o nome cru é guardado
@@ -267,13 +267,13 @@ class SoftwareInstalado(BaseModel, Base):
     ativo_id: Mapped[int] = mapped_column(ForeignKey("ativos.id"), index=True)
     ativo: Mapped["Ativo | None"] = relationship()
 
-    # Nome exatamente como o OCS reportou, sem normalização.
+    # Nome exatamente como o agente reportou, sem normalização.
     nome: Mapped[str] = mapped_column(String(300), index=True)
     versao: Mapped[str | None] = mapped_column(String(80))
     fabricante: Mapped[str | None] = mapped_column(String(120))
     # Para o relatório poder separar TI de impressoras.
     dominio: Mapped[str | None] = mapped_column(String(20), index=True)
-    origem: Mapped[str] = mapped_column(String(40), default="ocs")
+    origem: Mapped[str] = mapped_column(String(40), default="agente")
     coletado_em: Mapped[datetime | None] = mapped_column(DateTime)
 
     # Qual software cadastrado reconheceu esta instalação. Nulo = nenhum.

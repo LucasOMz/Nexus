@@ -78,8 +78,6 @@ DISPENSADAS: dict[str, str] = {
     "emprestimo_itens": "dívida anterior",
     "checklist_itens": "dívida anterior",
     "filtros_salvos": "dívida anterior",
-    "ocs_config": "dívida anterior",
-    "ocs_sincronizacoes": "dívida anterior",
     "qr_zerados": "dívida anterior",
     "reportes_erro": "dívida anterior",
     "transferencias": "dívida anterior",

@@ -586,7 +586,7 @@ CREATE TABLE IF NOT EXISTS softwares (
     plataforma   VARCHAR(20) NOT NULL DEFAULT 'windows',
     descricao    TEXT,
     -- Padrões de reconhecimento separados por ';', casados contra o nome que
-    -- o OCS reporta. Sem eles o cruzamento não acha nada — ver
+    -- o agente reporta. Sem eles o cruzamento não acha nada — ver
     -- app/services/conformidade.py.
     padroes      TEXT,
     site         VARCHAR(300),
@@ -621,7 +621,7 @@ CREATE TABLE IF NOT EXISTS licencas (
     seats            INTEGER NOT NULL DEFAULT 1,
     -- Como a licença é CONTADA: por máquina ou por pessoa.
     --
-    -- O OCS conta máquinas; a licença conta seats. Para Office LTSC os dois
+    -- O agente conta máquinas; a licença conta seats. Para Office LTSC os dois
     -- são a mesma coisa. Para Microsoft 365 e Adobe CC NÃO são — o seat é
     -- por pessoa, e uma pessoa pode usar dois computadores.
     --
@@ -651,17 +651,17 @@ CREATE INDEX IF NOT EXISTS ix_licencas_validade ON licencas(validade);
 -- exigir varredura da tabela inteira a cada cadastro.
 CREATE INDEX IF NOT EXISTS ix_licencas_chave_hash ON licencas(chave_hash);
 
--- --- Software instalado (o que o OCS reporta) ----------------------------
+-- --- Software instalado (o que o agente do Nexus reporta) ---------------
 CREATE TABLE IF NOT EXISTS softwares_instalados (
     id           SERIAL PRIMARY KEY,
     ativo_id     INTEGER NOT NULL REFERENCES ativos(id),
-    -- O nome como o OCS mandou, SEM normalizar: é o que permite explicar
+    -- O nome como o agente mandou, SEM normalizar: é o que permite explicar
     -- depois por que uma instalação contou (ou não) e corrigir o padrão.
     nome         VARCHAR(300) NOT NULL,
     versao       VARCHAR(80),
     fabricante   VARCHAR(120),
     dominio      VARCHAR(20),
-    origem       VARCHAR(40) NOT NULL DEFAULT 'ocs',
+    origem       VARCHAR(40) NOT NULL DEFAULT 'agente',
     coletado_em  TIMESTAMPTZ,
     -- Qual software cadastrado reconheceu esta instalação. Nulo = nenhum,
     -- e nulo é o caso que vira "sem licença" no relatório.
@@ -1173,17 +1173,8 @@ CREATE INDEX IF NOT EXISTS ix_avisos_usuario_usuario_id ON avisos_usuario (usuar
 CREATE INDEX IF NOT EXISTS ix_avisos_usuario_tipo ON avisos_usuario (tipo);
 CREATE INDEX IF NOT EXISTS ix_avisos_usuario_criado_em ON avisos_usuario (criado_em);
 
--- "Esqueci a senha": só o hash do link, válido por 30 minutos e uma vez.
-CREATE TABLE IF NOT EXISTS redefinicoes_senha (
-    id SERIAL PRIMARY KEY,
-    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
-    token_hash VARCHAR(64) NOT NULL UNIQUE,
-    criado_em TIMESTAMPTZ NOT NULL DEFAULT now(),
-    expira_em TIMESTAMPTZ NOT NULL,
-    usado_em TIMESTAMPTZ,
-    ip VARCHAR(64)
-);
-CREATE INDEX IF NOT EXISTS ix_redefinicoes_senha_usuario_id ON redefinicoes_senha (usuario_id);
+-- "Esqueci a senha" saiu: a senha é a da rede e se troca no AD.
+DROP TABLE IF EXISTS redefinicoes_senha;
 
 -- Código de localidade no hostname (ex.: TAT em NTAT0001) → planta.
 CREATE TABLE IF NOT EXISTS plantas_localidades_hostname (
@@ -1227,5 +1218,13 @@ CREATE TABLE IF NOT EXISTS eventos_monitor_impressoras (
 CREATE INDEX IF NOT EXISTS ix_eventos_monitor_impressoras_ativo_id ON eventos_monitor_impressoras (ativo_id);
 CREATE INDEX IF NOT EXISTS ix_eventos_monitor_impressoras_planta_id ON eventos_monitor_impressoras (planta_id);
 CREATE INDEX IF NOT EXISTS ix_eventos_monitor_impressoras_momento ON eventos_monitor_impressoras (momento);
+
+-- A integração com o OCS Inventory saiu: o inventário vem só do agente do Nexus.
+-- Instalações antigas apagam o que sobrou dela (inclusive a senha guardada).
+DROP TABLE IF EXISTS ocs_sincronizacoes;
+DROP TABLE IF EXISTS ocs_config;
+DROP INDEX IF EXISTS ix_ativos_ti_ocs_id;
+ALTER TABLE ativos_ti DROP COLUMN IF EXISTS ocs_id;
+ALTER TABLE ativos_ti DROP COLUMN IF EXISTS ocs_ultimo_contato;
 
 COMMIT;

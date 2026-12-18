@@ -2,7 +2,6 @@
 from app.models.acesso import AjusteAcessoUsuario, GrupoAcesso, UsuarioGrupoAcesso
 from app.models.agente import CodigoInstalacao, EquipamentoPendente, TokenAgente
 from app.models.aviso import AvisoUsuario
-from app.models.senha import RedefinicaoSenha
 from app.models.base import Base, BaseModel, CreatedAtModel, sa_enum
 from app.models.chat_ia import ChatInventarioMensagem
 from app.models.contagem import Contagem, ContagemItem, ResultadoItem, StatusContagem
@@ -104,7 +103,6 @@ __all__ = [
     "TemplateNotificacao",
     "AvisoUsuario",
     "ChecklistItem",
-    "RedefinicaoSenha",
     "ItemDescarte",
     "LoteDescarte",
     "Emprestimo",

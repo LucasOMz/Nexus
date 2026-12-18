@@ -115,7 +115,7 @@ async def lifespan(_app: FastAPI):
     if settings.auto_create_tables:
         init_db()
 
-        # Mesma proteção do OCS, e pelo mesmo motivo: recurso acessório que
+        # Proteção de recurso acessório: algo que
         # não sobe não pode virar indisponibilidade total. Sem SMTP
         # configurado, o ciclo simplesmente não envia nada — e é o estado
         # normal numa instalação que ainda não ligou o e-mail.

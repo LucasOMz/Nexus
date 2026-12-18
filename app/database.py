@@ -266,6 +266,42 @@ def _ampliar_coluna_do_segredo_mfa(bind) -> None:
             conexao.execute(text("ALTER TABLE usuarios ALTER COLUMN mfa_segredo TYPE TEXT"))
 
 
+def _remover_residuos_do_ocs(bind) -> list[str]:
+    """Apaga o que sobrou da integração com o OCS Inventory, que saiu do sistema.
+
+    As tabelas guardavam a configuração da integração, com a senha. As colunas
+    em `ativos_ti` não são mais lidas por ninguém. Idempotente: num banco limpo não
+    encontra nada e não faz nada.
+    """
+    import logging
+
+    from sqlalchemy import inspect, text
+
+    insp = inspect(bind)
+    tabelas = set(insp.get_table_names())
+    feito: list[str] = []
+    with bind.begin() as conexao:
+        for tabela in ("ocs_sincronizacoes", "ocs_config"):
+            if tabela in tabelas:
+                conexao.execute(text(f"DROP TABLE {tabela}"))
+                feito.append(tabela)
+    if "ativos_ti" in tabelas:
+        colunas = {c["name"] for c in insp.get_columns("ativos_ti")}
+        indices = {i["name"] for i in insp.get_indexes("ativos_ti")}
+        for coluna in ("ocs_id", "ocs_ultimo_contato"):
+            if coluna not in colunas:
+                continue
+            try:
+                with bind.begin() as conexao:
+                    for indice in [i for i in indices if i and coluna in i]:
+                        conexao.execute(text(f"DROP INDEX IF EXISTS {indice}"))
+                    conexao.execute(text(f"ALTER TABLE ativos_ti DROP COLUMN {coluna}"))
+                feito.append(f"ativos_ti.{coluna}")
+            except Exception:  # noqa: BLE001 — coluna órfã e vazia não impede o sistema de subir
+                logging.getLogger("app").warning("Não foi possível remover ativos_ti.%s", coluna, exc_info=True)
+    return feito
+
+
 def init_db() -> None:
     """Cria/atualiza o schema e garante o usuário administrador inicial.
 
@@ -283,6 +319,9 @@ def init_db() -> None:
     if novas:
         logging.getLogger("app").info("Colunas adicionadas automaticamente: %s", ", ".join(novas))
     _ampliar_coluna_do_segredo_mfa(engine)
+    removidos = _remover_residuos_do_ocs(engine)
+    if removidos:
+        logging.getLogger("app").info("Restos do OCS removidos: %s", ", ".join(removidos))
 
     # Relaxa colunas que o modelo passou a aceitar vazias. Precisa vir
     # antes de qualquer escrita: sem isso, a primeira gravacao sem o

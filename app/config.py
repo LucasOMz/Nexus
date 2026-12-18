@@ -83,7 +83,7 @@ class Settings(BaseSettings):
     # REPORTE_ERRO_ATIVO=false no .env — a tela some e a API recusa envios.
     reporte_erro_ativo: bool = True
 
-    # --- Agendador (sincronizacao automatica com o OCS) --------------------
+    # --- Agendadores (tarefas periodicas em segundo plano) -----------------
     # Nos testes fica desligado (conftest.py), para nao abrir sessoes de
     # banco em paralelo com os testes.
     scheduler_ativo: bool = True

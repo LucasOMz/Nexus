@@ -1,6 +1,6 @@
 """Monitoramento de impressoras por SNMP.
 
-O OCS enxerga bem computador e mal impressora. Aqui a coleta é direta, pelo
+O agente do Nexus roda em computador; impressora não instala agente. Aqui a coleta é direta, pelo
 protocolo que a impressora já fala — e o **contador de páginas deixa de ser
 manual**.
 

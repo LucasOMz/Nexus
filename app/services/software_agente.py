@@ -113,11 +113,10 @@ def registrar_software(
         if len(linhas) >= MAX_ITENS:
             break
 
-    # Só o que o agente gravou. O que veio do OCS fica: enquanto a migração
-    # não termina, os dois convivem, e apagar o do OCS perderia histórico.
+    # A coleta nova substitui a lista inteira da máquina, inclusive o que
+    # tenha vindo do antigo OCS: o agente é a única fonte.
     db.query(SoftwareInstalado).filter(
         SoftwareInstalado.ativo_id == ativo_id,
-        SoftwareInstalado.origem == ORIGEM_AGENTE,
     ).delete(synchronize_session=False)
 
     if linhas:

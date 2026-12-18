@@ -12,7 +12,7 @@ tomada.
 | Cifra da chave, com rotação (`app/core/segredos.py`) | ✅ |
 | Exclusão do `diff` da auditoria | ✅ |
 | API completa, com `/revelar` auditado e permissão própria | ✅ |
-| Coleta no OCS Inventory | ✅ |
+| Coleta pelo agente do Nexus | ✅ |
 | Conformidade por padrão de reconhecimento | ✅ |
 | Tela com 4 áreas | ✅ |
 | Financeiro e busca integrados | ✅ |
@@ -252,20 +252,20 @@ precisa **omitir** o campo — não basta não usá-lo.
 ```
 Software: Microsoft Office LTSC 2021
   Licenciado ....... 50 seats
-  Instalado ........ 63       ← OCS Inventory já reporta isso
+  Instalado ........ 63       ← o agente do Nexus já reporta isso
   ─────────────────────────────
   Situação ......... ⚠️ 13 ACIMA DO LICENCIADO
 ```
 
-### Por que o OCS resolve metade do problema
+### Por que o agente resolve metade do problema
 
-O sistema **já tem** OCS Inventory integrado (`app/routers/ocs.py`). Ele
+O agente do Nexus (`app/services/software_agente.py`)
 reporta o software instalado em cada máquina. Cruzar isso com as licenças
 compradas dá o número que interessa — **sem digitação**.
 
 ### Como comparar dois nomes diferentes
 
-O OCS reporta `Microsoft Office LTSC Professional Plus 2021`; a licença está
+O agente reporta `Microsoft Office LTSC Professional Plus 2021`; a licença está
 cadastrada como `Office 2021`. Comparar por igualdade não acha nada.
 
 Cada `Software` guarda uma lista de **padrões de reconhecimento**:
@@ -275,7 +275,7 @@ padroes = ["microsoft office*2021", "office ltsc*"]
 ```
 
 E o relatório de conformidade cruza por esses padrões. Sem isso, o cruzamento
-com o OCS é inútil na prática — foi o que motivou o campo.
+com o inventário é inútil na prática — foi o que motivou o campo.
 
 ### Os quatro estados
 
@@ -383,7 +383,7 @@ em 30 máquinas sem nenhuma licença cadastrada não aparece em nenhum relatóri
 de conformidade tradicional — porque não há linha de licença para comparar.
 
 A tela precisa de uma seção **"Instalado e não licenciado"**, alimentada só
-pelo OCS.
+pelo agente.
 
 ---
 
@@ -403,7 +403,7 @@ pelo OCS.
 | Padrão `_condicoes` (relatórios) | filtros valendo em todos os blocos |
 
 **Quase nada é novo.** O que é novo de verdade é: a cifra, a exclusão do
-`diff` e o cruzamento com o OCS.
+`diff` e o cruzamento com o inventário do agente.
 
 ---
 
@@ -418,7 +418,7 @@ pelo OCS.
 | Indexar a chave na busca global | transforma a busca em vazamento |
 | Incluir a chave no CSV por padrão | o arquivo circula por e-mail |
 | Somar patrimônio + locação + assinatura | número sem significado |
-| Comparar software por nome exato com o OCS | nunca casa, e o módulo perde a utilidade |
+| Comparar software por nome exato com o inventário | nunca casa, e o módulo perde a utilidade |
 | Tratar assinatura como ativo imobilizado | não é patrimônio — é serviço |
 
 ---
@@ -439,7 +439,7 @@ pelo OCS.
      schemas que OMITEM a chave
      permissões: licencas, licencas.ver_chave
      rotas CRUD + /revelar (auditado) + /conformidade
-5. Cruzamento com o OCS
+5. Cruzamento com o inventário do agente
      campo `padroes` no Software + relatório de conformidade
 6. Tela dedicada
      4 áreas, abrindo por Conformidade

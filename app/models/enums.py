@@ -189,7 +189,7 @@ class MetricaLicenca(StrEnum):
 
     ## O problema que este campo resolve
 
-    O OCS conta **máquinas**. A licença conta **seats**. Para o Office LTSC,
+    O agente conta **máquinas**. A licença conta **seats**. Para o Office LTSC,
     os dois são a mesma coisa: o direito acompanha o computador.
 
     Para Microsoft 365 e Adobe CC, **não são**: o seat é por PESSOA, e uma

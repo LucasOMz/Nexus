@@ -22,11 +22,6 @@ const CORES = {
 function irPara(item, fechar) {
   fechar();
 
-  // Aviso da integração com o OCS: abre o painel já na aba certa.
-  if (item.painel === "ocs") {
-    location.hash = "#/admin?aba=ocs";
-    return;
-  }
 
   // Transferência pendente: leva direto para a tela de decisão.
   if (item.transferencia_id) {

@@ -366,7 +366,7 @@ function detalheTitulos(d) {
           el("th", {}, "Situação"))),
         el("tbody", {}, ...linhas))),
     el("p", { class: "muted", style: "font-size:12px;margin:12px 0 0" },
-      "O \"instalado\" vem da coleta do agente (ou do OCS). Se a taxa de reconhecimento "
+      "O \"instalado\" vem da coleta do agente do Nexus. Se a taxa de reconhecimento "
       + "estiver baixa, ajuste os padrões do software antes de concluir que "
       + "há uso irregular."));
 }
@@ -583,7 +583,7 @@ async function abaSoftware(caixa) {
   if (!lista.length) {
     caixa.append(vazio("Nenhum software cadastrado",
       "Cadastre o software e os padrões de reconhecimento — é por eles que o "
-      + "OCS vai casar o que está instalado."));
+      + "agente vai casar o que está instalado."));
     return;
   }
 
@@ -599,7 +599,7 @@ async function abaSoftware(caixa) {
             s.obrigatorio ? el("span", { class: "chip", style: "margin-left:8px" }, "Obrigatório") : null),
           el("td", {}, s.fabricante || "—"),
           el("td", {}, s.plataforma || "—"),
-          // Sem padrão, o software nunca casa com o OCS — e apareceria como
+          // Sem padrão, o software nunca casa com o inventário — e apareceria como
           // "sem licença" para sempre. O aviso é aqui, não no relatório.
           el("td", {}, s.padroes
             ? el("code", { style: "font-size:11.5px" }, s.padroes)
@@ -633,7 +633,7 @@ function formSoftware(caixa) {
         "Separados por ponto e vírgula. Use * para curinga. "
         + "Ex.: microsoft office*2021; office ltsc*"),
       el("p", { class: "recado info", style: "margin:10px 0 0" },
-        "Os padrões são o que faz o cruzamento com o OCS funcionar. Sem eles, "
+        "Os padrões são o que faz o reconhecimento do que o agente coleta funcionar. Sem eles, "
         + "o software aparece como \"sem licença\" mesmo estando instalado."),
       marcar("obrigatorio", "Obrigatório em toda máquina", "A ausência vira pendência na conformidade."),
       marcar("proibido", "Proibido pela empresa", "Encontrado em qualquer máquina, vira risco de auditoria (ex.: uTorrent).")),

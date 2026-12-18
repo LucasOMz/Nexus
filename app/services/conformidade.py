@@ -12,7 +12,7 @@ coisa:
 
 **Comparar por nome exato não acha nada.**
 
-O OCS reporta `Microsoft Office LTSC Professional Plus 2021`.
+O agente reporta `Microsoft Office LTSC Professional Plus 2021`.
 A licença está cadastrada como `Office 2021`.
 `"office ltsc professional plus 2021" == "office 2021"` é `False`.
 
@@ -48,13 +48,13 @@ from app.models.software import (
 def normalizar(nome: str | None) -> str:
     """Padroniza um nome de software para comparação.
 
-    O OCS varia maiúsculas, espaços duplos e sufixos de versão entre
+    O agente varia maiúsculas, espaços duplos e sufixos de versão entre
     coletas — a comparação não pode depender disso.
 
     ## Por que também remove acento
 
     Num sistema em português, `Antivírus`, `Configuração`, `Impressão` e
-    `Aplicação` são comuns. O OCS reporta com acento; o operador digita o
+    `Aplicação` são comuns. O agente reporta com acento; o operador digita o
     padrão sem (`antivirus*`) — e os dois **não casavam**.
 
     A consequência era o número mentindo: o software sumia da contagem de
@@ -64,7 +64,7 @@ def normalizar(nome: str | None) -> str:
     ## O que NÃO é alterado
 
     O **nome original continua gravado** em `softwares_instalados.nome`. Esta
-    função só padroniza para comparar; a tela mostra o texto como o OCS
+    função só padroniza para comparar; a tela mostra o texto como o agente
     mandou, com acento. Sem isso, a evidência de por que uma instalação
     contou (ou não) se perderia.
 
@@ -86,12 +86,12 @@ def casa(nome_instalado: str, padroes: list[str]) -> bool:
 
     ## Por que curinga, e não igualdade
 
-    O nome que o OCS reporta carrega edição, idioma e sufixo de build:
+    O nome que o agente reporta carrega edição, idioma e sufixo de build:
     `Microsoft Office LTSC Professional Plus 2021 - pt-br`. Exigir igualdade
     obrigaria a cadastrar uma variação por idioma.
 
     Com `*`, o padrão `microsoft office*2021*` cobre todas — e é o que o
-    operador consegue escrever sem consultar a lista do OCS.
+    operador consegue escrever sem consultar a lista do agente.
     """
     alvo = normalizar(nome_instalado)
     if not alvo:
@@ -102,7 +102,7 @@ def casa(nome_instalado: str, padroes: list[str]) -> bool:
             continue
         if "*" in padrao or "?" in padrao:
             # `fnmatch` ancora no início: `acrobat*` NÃO casa
-            # `adobe acrobat pro dc`. O nome que o OCS reporta quase sempre
+            # `adobe acrobat pro dc`. O nome que o agente reporta quase sempre
             # começa pelo fabricante, então o padrão precisa valer em
             # QUALQUER posição — daí o `*` dos dois lados.
             alvo_padrao = padrao
@@ -206,7 +206,7 @@ def situacao(licenciado: int, instalado: int) -> SituacaoConformidade:
 def instalados_por_nome(
     db: Session, dominio: str | None = None, planta_id: int | None = None
 ) -> list[tuple[str, int]]:
-    """Nomes instalados e quantas máquinas têm cada um — **do OCS**.
+    """Nomes instalados e quantas máquinas têm cada um — **do agente**.
 
     Agrupado no banco: um parque de 5.000 máquinas pode reportar 300.000
     linhas de software, e trazer isso para a memória só para contar seria
@@ -231,11 +231,11 @@ def instalados_por_nome(
 def instalados_das_atribuicoes(
     db: Session, planta_id: int | None = None,
 ) -> list[tuple[str, int]]:
-    """Alternativa ao OCS: o que o operador registrou como em uso.
+    """Alternativa ao agente: o que o operador registrou como em uso.
 
     ## Por que existe
 
-    Nem toda instalação tem OCS. Sem ele, o cruzamento ficaria vazio — e um
+    Nem toda máquina tem o agente. Sem ele, o cruzamento ficaria vazio — e um
     relatório vazio é lido como "está tudo certo", que é a pior conclusão
     possível.
 
@@ -244,7 +244,7 @@ def instalados_das_atribuicoes(
     seats estão livres.
 
     A chave é o **nome do software**, para o resultado ter a mesma forma do
-    caminho do OCS e o resto do código não precisar saber qual dos dois rodou.
+    caminho do agente e o resto do código não precisar saber qual dos dois rodou.
     """
     consulta = (
         db.query(Software.nome, func.count(func.distinct(AtribuicaoLicenca.id)))
@@ -300,9 +300,9 @@ def _licencas_vivas(software: Software) -> list[Licenca]:
 def usuarios_distintos(db: Session, software_id: int) -> int:
     """Quantas PESSOAS distintas usam este software.
 
-    ## Por que não vem do OCS
+    ## Por que não vem do agente
 
-    `Ativo` não guarda quem usa a máquina. O OCS sabe que o programa está
+    `Ativo` não guarda quem usa a máquina. O agente sabe que o programa está
     instalado no computador da Maria — e não que é a Maria quem o usa.
 
     Então a contagem por pessoa vem das **atribuições**: quem foi designado.
@@ -374,8 +374,8 @@ def calcular(db: Session, softwares: list[Software],
 
         # A MÉTRICA decide o que se compara.
         #
-        # Por dispositivo: instalações contadas pelo OCS — o que ele sabe
-        # medir. Por pessoa: atribuições a usuários distintos, porque o OCS
+        # Por dispositivo: instalações contadas pelo agente — o que ele sabe
+        # medir. Por pessoa: atribuições a usuários distintos, porque o agente
         # não sabe de quem é a máquina (`Ativo` não tem responsável).
         #
         # A licença manda. Se alguma do software é por pessoa, a comparação
@@ -547,7 +547,7 @@ def explicar(linha: dict, padroes: list[str]) -> dict:
         # Quando não casou nada, os padrões são a pista mais útil: quase
         # sempre o problema está neles, e não na licença.
         "alerta_padrao": (
-            "Nenhum nome do OCS casou com os padrões deste software. "
+            "Nenhum nome coletado pelo agente casou com os padrões deste software. "
             "Os números acima podem estar incompletos."
             if (not linha.get("origens") and padroes and inst == 0)
             else None
@@ -564,7 +564,7 @@ def ordenar(linhas: list[dict]) -> list[dict]:
 
 
 def ultima_coleta(db: Session) -> datetime | None:
-    """Quando o OCS reportou software pela última vez.
+    """Quando o agente reportou software pela última vez.
 
     ## Por que não é datetime.now()
 
@@ -617,7 +617,7 @@ def para_csv(linhas: list[dict]) -> str:
 def resumo(linhas: list[dict], coletado_em: datetime | None = None) -> dict:
     """Os números do topo da tela.
 
-    coletado_em é a data REAL da coleta no OCS — ver ultima_coleta. O
+    coletado_em é a data REAL da coleta do agente — ver ultima_coleta. O
     padrão None significa "nunca coletado", e é a resposta certa quando
     não houve coleta nenhuma.
     """

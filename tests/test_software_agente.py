@@ -132,8 +132,8 @@ class TestColetaDeSoftware:
         assert db.query(SoftwareInstalado).count() == 0
         db.close()
 
-    def test_nao_apaga_o_que_veio_do_ocs(self):
-        """Durante a migração os dois convivem; só o do agente é substituído."""
+    def test_coleta_substitui_o_que_veio_do_antigo_ocs(self):
+        """O agente é a única fonte: a coleta nova troca a lista inteira."""
         db, ativo = _banco()
 
         db.add(SoftwareInstalado(
@@ -144,7 +144,7 @@ class TestColetaDeSoftware:
         software_agente.registrar_software(db, ativo.id, [{"nome": "Do agente", "versao": "1"}])
 
         nomes = {x.nome for x in db.query(SoftwareInstalado).all()}
-        assert nomes == {"Do OCS", "Do agente"}, nomes
+        assert nomes == {"Do agente"}, nomes
         db.close()
 
 

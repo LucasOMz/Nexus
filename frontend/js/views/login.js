@@ -13,8 +13,8 @@
  * 3. **troca de senha** — quando a senha foi definida pelo administrador
  * 4. **cadastro do MFA** — quando a conta é nova
  *
- * Fora do fluxo: **esqueci a senha** (pede o link por e-mail) e **redefinir**
- * (abre pelo link, com o token).
+ * Não há "Esqueci a senha": a senha é a da rede. Quem a esqueceu troca no
+ * domínio (AD) e a senha nova vale no próximo login.
  *
  * @module views/login
  */
@@ -47,14 +47,14 @@ function botaoOlho(entrada) {
   return b;
 }
 
-export function renderLogin(root, avisoInicial, { tokenRedefinicao } = {}) {
+export function renderLogin(root, avisoInicial) {
   document.title = "Entrar — Nexus";
   root.innerHTML = "";
   root.classList.add("lg-raiz");
 
   const credenciais = { identificador: "", senha: "" };
   let desafioMfa = "";
-  let tela = { ad_ativo: true, mfa_administrador: false, recuperar_por_email: false, versao: "", ambiente: "" };
+  let tela = { ad_ativo: true, mfa_administrador: false, versao: "", ambiente: "" };
 
   const rodape = el("p", { class: "lg-rodape" });
   const frase = el("p", { class: "lg-frase" });
@@ -102,11 +102,6 @@ export function renderLogin(root, avisoInicial, { tokenRedefinicao } = {}) {
       autocomplete: "current-password", required: "" });
     const manter = el("input", { type: "checkbox", id: "login-manter" });
     manter.checked = localStorage.getItem(CHAVE_MANTER) !== "0";
-    const esqueci = el("button", { type: "button", class: "lg-link" }, "Esqueci a senha");
-    esqueci.addEventListener("click", () => {
-      credenciais.identificador = identificador.value.trim();
-      mostrarEsqueci();
-    });
     const botao = el("button", { class: "btn filled lg-botao", type: "submit" }, "Entrar");
     const nota = el("p", { class: "lg-nota" }, ic("shield", 15),
       "Contas de administrador pedem o código do aplicativo autenticador no próximo passo.");
@@ -119,8 +114,7 @@ export function renderLogin(root, avisoInicial, { tokenRedefinicao } = {}) {
       campo("login-senha", "Senha", senha, "cadeado", botaoOlho(senha)),
       el("div", { class: "lg-linha" },
         el("label", { class: "lg-manter", for: "login-manter" }, manter,
-          el("span", {}, "Manter conectado neste computador")),
-        esqueci),
+          el("span", {}, "Manter conectado neste computador"))),
       botao,
       nota,
     );
@@ -226,84 +220,6 @@ export function renderLogin(root, avisoInicial, { tokenRedefinicao } = {}) {
   }
 
   // -------------------------------------------------------------------------
-  function mostrarEsqueci() {
-    const identificador = el("input", { id: "esqueci-id", type: "text", autocomplete: "username",
-      autocapitalize: "none", spellcheck: "false", required: "", value: credenciais.identificador });
-    const botao = el("button", { class: "btn filled lg-botao", type: "submit" }, "Enviar link");
-    const voltar = el("button", { class: "btn text lg-voltar", type: "button", onclick: () => mostrarSenha() }, "Voltar para o login");
-    const resultado = el("div");
-
-    const sub = tela.recuperar_por_email
-      ? "Enviamos um link para o e-mail cadastrado na sua conta."
-      : "A recuperação por e-mail não está configurada nesta instalação.";
-    const form = el("form", { class: "lg-form" },
-      ...cabecalho("Esqueci a senha", sub),
-      tela.ad_ativo ? el("div", { class: "recado info" },
-        "Se você entra com o usuário de rede, a senha é a mesma do computador: troque-a pelo procedimento de TI da empresa.") : null,
-      tela.recuperar_por_email ? campo("esqueci-id", "Usuário ou e-mail", identificador, "user") : null,
-      resultado,
-      tela.recuperar_por_email ? botao : el("p", { class: "lg-nota" }, "Peça ao administrador do Nexus para redefinir sua senha."),
-      voltar,
-    );
-    form.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      botao.disabled = true;
-      botao.textContent = "Enviando…";
-      try {
-        const r = await fetch("/api/v1/auth/esqueci-senha", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ identificador: identificador.value.trim() }),
-        });
-        const data = await r.json().catch(() => ({}));
-        if (!r.ok) throw erroDeResposta(r.status, data);
-        resultado.replaceChildren(el("div", { class: "recado ok" }, data.mensagem));
-        botao.textContent = "Enviar de novo";
-      } catch (e) {
-        mostrarErro(e);
-        botao.textContent = "Enviar link";
-      }
-      botao.disabled = false;
-    });
-    miolo.replaceChildren(form);
-    setTimeout(() => identificador.focus?.(), 60);
-  }
-
-  // -------------------------------------------------------------------------
-  function mostrarRedefinir(token) {
-    const nova = el("input", { id: "redef-nova", type: "password", autocomplete: "new-password", required: "" });
-    const confirma = el("input", { id: "redef-confirma", type: "password", autocomplete: "new-password", required: "" });
-    const botao = el("button", { class: "btn filled lg-botao", type: "submit" }, "Salvar senha nova");
-    const form = el("form", { class: "lg-form" },
-      ...cabecalho("Senha nova", "Escolha a senha que você vai usar a partir de agora."),
-      campo("redef-nova", "Nova senha", nova, "cadeado", botaoOlho(nova)),
-      el("span", { class: "dica lg-dica" }, "Pelo menos 8 caracteres, com letras e números."),
-      campo("redef-confirma", "Repita a nova senha", confirma, "cadeado"),
-      botao,
-      el("p", { class: "lg-nota" }, ic("shield", 15), "Ao salvar, todas as sessões abertas com a senha antiga são encerradas."),
-    );
-    form.addEventListener("submit", async (ev) => {
-      ev.preventDefault();
-      botao.disabled = true;
-      botao.textContent = "Salvando…";
-      try {
-        const r = await fetch("/api/v1/auth/redefinir-senha", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token, senha_nova: nova.value, confirmacao: confirma.value }),
-        });
-        const data = await r.json().catch(() => ({}));
-        if (!r.ok) throw erroDeResposta(r.status, data);
-        mostrarSenha(data.mensagem);
-      } catch (e) {
-        mostrarErro(e);
-        botao.disabled = false;
-        botao.textContent = "Salvar senha nova";
-      }
-    });
-    miolo.replaceChildren(form);
-    setTimeout(() => nova.focus(), 60);
-  }
-
-  // -------------------------------------------------------------------------
   async function tentar(codigo) {
     try {
       const confirmar = Boolean(codigo && desafioMfa);
@@ -356,10 +272,9 @@ export function renderLogin(root, avisoInicial, { tokenRedefinicao } = {}) {
     location.reload();
   }
 
-  // Mostra a etapa já com o que a instalação oferece (AD, MFA, e-mail); sem
+  // Mostra a etapa já com o que a instalação oferece (AD, MFA); sem
   // resposta em 1,5 s, segue com o padrão.
   Promise.race([pronto, new Promise((r) => setTimeout(r, 1500))]).then(() => {
-    if (tokenRedefinicao) mostrarRedefinir(tokenRedefinicao);
-    else mostrarSenha(avisoInicial);
+    mostrarSenha(avisoInicial);
   });
 }

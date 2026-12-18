@@ -1,6 +1,6 @@
 """SNMP de impressora: leitura de contador, suprimento e status.
 
-O OCS enxerga bem computador e mal impressora. Este módulo conversa direto
+O agente do Nexus roda em computador; impressora não instala agente. Este módulo conversa direto
 com a impressora pelo protocolo que ela já fala — SNMP — e traz o que o
 cadastro não tem: **contador real, nível de tonner e alarme ativo**.
 

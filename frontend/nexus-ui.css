@@ -2626,8 +2626,6 @@ button.gw-kpi:hover { border-color: var(--md-sys-color-primary); }
 .lg-linha { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: -2px 0 18px; flex-wrap: wrap; }
 .lg-manter { display: flex; align-items: center; gap: 8px; cursor: pointer; font-size: .95rem; }
 .lg-manter input { width: 18px; height: 18px; accent-color: var(--md-sys-color-primary); margin: 0; }
-.lg-link { border: 0; background: none; padding: 0; font: inherit; font-weight: 650; color: var(--md-sys-color-primary); cursor: pointer; }
-.lg-link:hover { text-decoration: underline; }
 .lg-botao { width: 100%; min-height: 46px; font-size: 1rem; }
 .lg-voltar { width: 100%; margin-top: 8px; }
 .lg-nota { display: flex; gap: 6px; justify-content: center; align-items: flex-start; text-align: center; margin: 16px 0 0;

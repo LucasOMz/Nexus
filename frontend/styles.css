@@ -1445,7 +1445,7 @@ text.chart-value { font-size: 11px; font-weight: 600; fill: var(--md-sys-color-o
 }
 .leitura-hora { margin-left: auto; font-size: 11.5px; }
 
-/* Reconciliacao OCS: comparacao lado a lado */
+/* Divergencias da contagem: comparacao lado a lado */
 .div-lado { display: inline-flex; gap: 5px; align-items: baseline; }
 .div-seta { color: var(--md-sys-color-on-surface-variant); font-weight: 700; }
 .linha-divergencia code {

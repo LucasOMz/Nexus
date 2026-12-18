@@ -1,6 +1,7 @@
 # Agente de inventário — desenho
 
-Substitui o OCS Inventory. Roda em segundo plano nas estações Windows, coleta
+Única fonte do inventário automático (o OCS Inventory foi desligado e removido
+do Nexus). Roda em segundo plano nas estações Windows, coleta
 hardware e software, e envia ao Nexus.
 
 > **Este documento é o plano.** Nada foi implementado. Ele existe para ser
@@ -17,7 +18,7 @@ hardware e software, e envia ao Nexus.
 | **MDM instala por comando, silencioso** | o instalador recebe parâmetros na linha de comando |
 | **Não roda em servidores** | sem exigência de hardening de servidor; é agente de estação |
 | **Máquinas fora da rede, futuramente** | envio **de dentro para fora**, por HTTPS público |
-| **Substitui o OCS** | o OCS é desligado ao final da transição; não fica em paralelo para sempre |
+| **Substitui o OCS** | concluído: a integração com o OCS foi removida do Nexus |
 
 ### Servidor e estação são ambientes diferentes
 
@@ -340,26 +341,14 @@ payload **não** deve incluir nome de usuário, arquivos ou conteúdo.
 
 ---
 
-## 10. Transição do OCS
+## 10. Transição do OCS — concluída
 
-**Não desligue no primeiro dia.**
-
-```
-Fase 1  Agente entra em um grupo piloto (50–100 máquinas)
-        OCS continua, e as duas fontes alimentam as MESMAS tabelas
-
-Fase 2  Relatório de divergência, por grupo:
-          "OCS vê 8.412 · agente vê 8.397 · 15 de diferença"
-        Cada uma das 15 é investigada — é onde aparecem os bugs
-
-Fase 3  Agente em todo o parque, OCS ainda ligado
-
-Fase 4  Divergência zero por 30 dias → OCS desligado
-```
-
-> **O relatório de divergência é o produto mais valioso desta fase.** Sem ele,
-> os erros do agente só apareceriam meses depois, com o OCS já apagado e sem
-> referência para comparar.
+O OCS Inventory foi desligado e a integração saiu do Nexus. O agente é a única
+fonte do inventário automático de hardware e software. Ao subir, o Nexus apaga
+o que sobrou da integração no banco (tabelas `ocs_config` e
+`ocs_sincronizacoes`, colunas `ocs_id` e `ocs_ultimo_contato` de `ativos_ti`), e
+a primeira coleta do agente em cada máquina substitui a lista de software que
+tinha vindo do OCS.
 
 ---
 
@@ -373,7 +362,6 @@ Fase 4  Divergência zero por 30 dias → OCS desligado
 | 4 | Tela de credenciais e novas máquinas | 1, 2 | 3 dias |
 | 5 | Agente: coleta + envio + fila | 2 | 1 semana |
 | 6 | Agente: serviço + instalador + assinatura | 5 | 4 dias |
-| 7 | Relatório de divergência OCS × agente | 2 | 2 dias |
 | 8 | Piloto e ajuste | todos | 2 semanas |
 
 **~6 semanas de desenvolvimento**, mais o piloto.

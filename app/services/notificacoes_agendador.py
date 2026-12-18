@@ -11,7 +11,7 @@ o `EmailEnviado` funciona como trava de repetição e o envio grava antes de
 considerar concluído, a duplicata é improvável, mas não impossível. Com uma réplica
 — o caso normal deste sistema — não existe o problema.
 
-## A regra que veio do OCS, e vale mais aqui
+## A regra que vale para todo agendador
 
 **Falha no agendador não pode derrubar a aplicação.** Já aconteceu neste
 projeto: `can't start new thread` no boot virou laço de reinício no container,
