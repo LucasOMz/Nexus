@@ -4,11 +4,11 @@ Agente Windows que coleta o inventário da máquina e envia ao Nexus.
 
 ## Instalar e conectar por linha de comando
 
-Baixe o instalador nos [assets da release](https://github.com/LucasOMz/Nexus/releases/tag/v1.0.0).
+Baixe o instalador nos [assets da release](https://github.com/LucasOMz/Nexus/releases/tag/agente-v1.1.0).
 Execute em terminal administrativo no Windows:
 
 ```powershell
-msiexec.exe /i "NexusAgente-1.0.0.msi" /qn /norestart SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO" /L*v "nexus-agente-instalacao.log"
+msiexec.exe /i "NexusAgente-1.1.0.msi" /qn /norestart SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO" /L*v "nexus-agente-instalacao.log"
 ```
 
 Substitua `SERVER` pelo endereço base do Nexus e `CODIGO` pelo código de
@@ -17,6 +17,20 @@ dois juntos. O serviço faz o vínculo e o primeiro envio automaticamente.
 Para atualizar um agente já vinculado, omita `SERVER` e `CODIGO`.
 
 Para Linux, consulte a [instalação e configuração pelo terminal](linux/README.md).
+
+### Instalador de teste (sem serviço)
+
+`installer_nexus.exe`, nos mesmos assets, instala só para o usuário atual, sem
+administrador e sem serviço: a própria bandeja coleta e envia enquanto o
+usuário está conectado. Serve para testar; para o parque, use o MSI.
+
+```powershell
+.\installer_nexus.exe --quiet --servidor http://192.168.7.19:4545 --codigo SEU-CODIGO-DE-INSTALACAO
+```
+
+Sem `--quiet`, abre a janela de instalação. Outras opções: `--sem-inicializacao`
+(não inicia com o Windows) e `--uninstall [--quiet] [--purge]`. Códigos de saída:
+0 ok, 3 instalado com vínculo pendente, 1 falha, 2 uso inválido.
 
 **Estado atual**: coletor, registro e envio funcionando.
 
@@ -174,51 +188,67 @@ máquina**.
 
 ## Instalar
 
-`powershell
-powershell -ExecutionPolicy Bypass -File .\instalar.ps1
-    -Servidor http://10.0.0.5:4545 -Codigo AAAA-BBBB-CCCC
-`
+A distribuição é **só o MSI** (`dist\NexusAgente-<versão>.msi`). Instalação
+silenciosa, já vinculada:
 
-**O instalador faz quatro coisas:**
+```powershell
+msiexec /i NexusAgente-1.1.0.msi /qn SERVER=https://nexus.empresa.local CODIGO=AAAA-BBBB-CCCC
+```
 
-1. gente.exe registrar — troca o codigo pelo token (o codigo nao fica)
-2. Tarefa **Coleta** — SYSTEM, a cada 12 h, inicio em hora aleatoria
-3. Tarefa **Logon** — no logon do usuario, para capturar *quem* usa
-4. Primeiro envio, para falhar na hora se algo estiver errado
+Detalhes, atualização e remoção em [docs/instalacao-silenciosa.md](docs/instalacao-silenciosa.md).
 
-### Por que tarefas agendadas, e nao um servico
+**O MSI instala:**
 
-| | Servico Windows | **Tarefa agendada** |
-|---|---|---|
-| Codigo | ServiceBase + start/stop + recuperacao | um comando |
-| Processo residente | sim, 24 h | nao |
-| Maquina desligada na hora | voce trata | Windows reexecuta |
+1. `C:\Program Files\Nexus\Agente\agente.exe`
+2. o serviço **NexusAgente** (LocalSystem, início automático) — quem coleta e envia
+3. o ícone da bandeja no logon de cada usuário (`HKLM\...\Run`, `--logon`)
+4. o atalho **Nexus Agente** no Menu Iniciar
 
-**Duas tarefas** porque um processo SYSTEM **nao enxerga a sessao do
-usuario** — nao ha como responder "quem esta logado" sem rodar no contexto
-dele.
+> `instalar.ps1` / `desinstalar.ps1` são do desenho antigo (tarefas
+> agendadas) e não devem ser usados em máquinas com o MSI.
 
-### Silencioso (GPO / SCCM)
+### Por que um serviço
 
-`powershell
-instalar.ps1 -Servidor ... -Codigo ... -Silencioso
-`
+| Necessidade | Por que exige serviço |
+|---|---|
+| Coletar sem ninguém logado | servidores, salas de reunião, máquinas no boot |
+| Coleta imediata pedida no Nexus | o agente consulta ações a cada minuto |
+| Credencial da máquina protegida | token com DPAPI de máquina, pasta só SYSTEM/Administradores |
+| Usuário comum não desliga a coleta | o serviço não é controlado pela bandeja |
+| Uma instância por máquina | sessões múltiplas não duplicam envio |
+
+O ícone da bandeja é **só interface**: fechá-lo não para a coleta.
+
+### A janela do agente
+
+Clique no ícone (ou Menu Iniciar → Nexus Agente). Uma tela única mostra:
+situação, servidor, ativo vinculado, último envio, intervalo de coleta,
+**conexão** (endereço + código) e diagnóstico. Não há UAC nem segunda janela:
+a bandeja envia o pedido ao serviço por um named pipe local, e o serviço grava.
+
+- **Primeira configuração:** livre para quem está na máquina.
+- **Trocar o vínculo de uma máquina já vinculada:** exige a **senha do agente**
+  definida no Nexus (Administração → Agente Nexus), validada pelo servidor
+  atual. Sem senha definida, a troca pela bandeja fica bloqueada; um
+  administrador da máquina pode usar `agente.exe registrar --servidor URL --codigo CÓDIGO`.
+
+### Intervalo de coleta
+
+Definido no Nexus, em **Administração → Agente Nexus → Coleta do agente**:
+inventário de hardware (15 min a 24 h, padrão 1 h) e softwares instalados
+(1 a 168 h). O agente recebe os valores na resposta de cada envio — mudar no
+Nexus vale para a frota inteira no ciclo seguinte, sem reinstalar.
+
+### Antivírus e assinatura
+
+Veja [docs/antivirus-e-assinatura.md](docs/antivirus-e-assinatura.md).
 
 ### Desinstalar
 
-`powershell
-powershell -ExecutionPolicy Bypass -File .\desinstalar.ps1
-`
-
-Remove as tarefas e o token. **Nao remove o ativo no servidor** — apagar o
-historico de um equipamento por causa de uma desinstalacao seria errado.
-Para impedir novos envios, revogue o token em Administracao -> Agente Nexus.
+Pelo Painel de Controle ou `msiexec /x`. **Não remove o ativo no servidor** —
+apagar o histórico de um equipamento por causa de uma desinstalação seria
+errado. Para impedir novos envios, revogue o token em Administração → Agente Nexus.
 
 ## Pendente
 
-- [ ] `registrar` e `enviar` (dependem do endpoint no servidor)
-- [ ] DPAPI para guardar o token
-- [ ] Serviço Windows (`LocalSystem`) para coletar no boot
-- [ ] Tarefa agendada no logon (usuário da sessão)
-- [ ] Instalador MSI com modo silencioso
-- [ ] Assinatura de código (SmartScreen bloqueia sem ela)
+- [ ] Assinatura de código com o certificado da empresa (o build já suporta: `-CertificadoSha1` / `-CertificadoPfx`)

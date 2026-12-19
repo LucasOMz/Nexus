@@ -107,9 +107,10 @@ namespace AgenteNexus
                 _pedidoManual.Set();
             }
         }
-        // 1 hora. A coleta e barata quando o hardware nao muda: o servidor
-        // compara o hash e faz um UPDATE em vez de criar historico.
-        private int _intervaloMinutos = 60;
+        // O intervalo entre inventários vem do Nexus (Administração → Agente
+        // Nexus), na resposta de cada envio: `Configuracao.MinutosEntreColetas`.
+        // 60 minutos enquanto o servidor nunca respondeu. A coleta é barata
+        // quando o hardware não muda: o servidor compara o hash e só atualiza.
 
         public ServicoAgente()
         {
@@ -123,8 +124,11 @@ namespace AgenteNexus
         {
             _rodando = true;
             _parar.Reset();
-            _canalLocal = new CanalLocal();
-            new Thread(_canalLocal.Rodar) { IsBackground = true }.Start();
+            if (!Modo.Autonomo)
+            {
+                _canalLocal = new CanalLocal(() => _pedidoManual.Set());
+                new Thread(_canalLocal.Rodar) { IsBackground = true }.Start();
+            }
             _thread = new Thread(Laco);
             _thread.IsBackground = true;
             _thread.Start();
@@ -140,6 +144,16 @@ namespace AgenteNexus
             if (_thread != null && !_thread.Join(TimeSpan.FromSeconds(30)))
                 _thread.Abort();
         }
+
+        // ---- modo de teste: o mesmo laço, dentro do processo da bandeja ----
+
+        /// <summary>O laço em execução na bandeja (modo de teste), ou nulo.</summary>
+        internal static ServicoAgente Local;
+
+        internal void IniciarLocal() { OnStart(null); }
+        internal void PararLocal() { OnStop(); }
+        internal void SolicitarColeta() { OnCustomCommand(SincronizarAgora); }
+        internal void Acordar() { if (_rodando) _pedidoManual.Set(); }
 
         protected override void OnShutdown()
         {
@@ -277,6 +291,7 @@ namespace AgenteNexus
                     // O resultado só existe no Nexus se o agente responder pela API.
                     return "comunicacao_ok";
                 case "status_servico":
+                    if (Modo.Autonomo) return "servico_em_execucao";
                     try
                     {
                         using (var servico = new ServiceController("NexusAgente"))
@@ -334,11 +349,9 @@ namespace AgenteNexus
                     }
                     Comandos.EnviarSilencioso();
 
-                    // Software tem relógio próprio, mas agora no mesmo passo
-                    // do inventário: uma vez por hora. O ciclo do serviço já
-                    // roda de hora em hora, e `EnviarSoftwareSeVencido`
-                    // confere se passou o intervalo — então não há envio
-                    // dobrado.
+                    // Software tem relógio próprio: `EnviarSoftwareSeVencido`
+                    // só envia quando o intervalo de software passou, então
+                    // conferir aqui e na espera abaixo não gera envio dobrado.
                     // O intervalo vem do servidor; 1 hora e o padrao quando ele nunca
                     // respondeu (primeira instalacao, servidor fora do ar).
                     var cfgAtual = Configuracao.Carregar();
@@ -363,13 +376,26 @@ namespace AgenteNexus
 
                 ConsultarAcoes();
 
-                for (int i = 0; i < _intervaloMinutos && _rodando; i++)
+                // Dorme em fatias de 1 minuto: cada fatia consulta as ações
+                // remotas (coleta imediata pedida no Nexus) e deixa o OnStop
+                // responder rápido. O prazo é relido a cada fatia, então um
+                // intervalo menor recebido do Nexus vale já neste ciclo.
+                var inicioEspera = DateTime.UtcNow;
+                while (_rodando)
                 {
-                    manual = WaitHandle.WaitAny(sinais, TimeSpan.FromMinutes(1)) == 1;
+                    var corrente = Configuracao.Carregar();
+                    if (corrente != null && (corrente.RegistroPendente || corrente.AtivoId <= 0)) break;
+                    int minutos = corrente == null ? 60 : corrente.MinutosEntreColetas();
+                    var restante = inicioEspera.AddMinutes(minutos) - DateTime.UtcNow;
+                    if (restante <= TimeSpan.Zero) break;
+                    manual = WaitHandle.WaitAny(sinais, restante < TimeSpan.FromMinutes(1) ? restante : TimeSpan.FromMinutes(1)) == 1;
                     if (!_rodando || manual) break;
-                    var atual = Configuracao.Carregar();
-                    if (atual != null && (atual.RegistroPendente || atual.AtivoId <= 0)) break;
-                    if (i + 1 < _intervaloMinutos) ConsultarAcoes();
+                    if (DateTime.UtcNow - inicioEspera >= TimeSpan.FromMinutes(minutos)) continue;
+                    ConsultarAcoes();
+                    // Software com intervalo menor que o do inventário não
+                    // espera o próximo inventário. A checagem é só uma data.
+                    Comandos.EnviarSoftwareSeVencido(corrente != null && corrente.IntervaloSoftwareHoras > 0
+                        ? corrente.IntervaloSoftwareHoras : 1);
                 }
             }
         }

@@ -1,4 +1,4 @@
-# Compila o Agente Nexus e o instalador — sem SDK.
+# Compila o Agente Nexus — sem SDK.
 #
 # ## Por que não MSBuild / dotnet
 #
@@ -10,25 +10,28 @@
 # A limitação: é **C# 5**. Sem interpolação de string, sem membros de
 # expressão, sem `nameof`.
 #
-# ## Dois arquivos, um público
+# ## Saída
 #
-#   bin\agente.exe              UM binário para todos os modos:
-#                                 (sem argumento) bandeja
-#                                 --servico       serviço
-#                                 coletar / registrar / enviar
+#   bin\agente.exe   UM binário para todos os modos:
+#                      (sem argumento) bandeja
+#                      --servico       serviço
+#                      coletar / registrar / enviar
 #
-#   dist\nexus-agente-setup.exe O ÚNICO que o técnico abre.
-#                               Embute o agente e o instalar.ps1.
-#
-# Antes existiam três binários e nenhum era obviamente "o de instalar".
-# Agora é um só, e o resto é matéria-prima.
+# A distribuição é o MSI (build-msi.ps1), que chama este script. O antigo
+# setup.exe autoextraível foi removido: um executável que carrega outro
+# executável e scripts PowerShell embutidos e os grava em disco é exatamente
+# o padrão de "dropper" que o Defender pune — e o MSI já faz tudo isso de
+# forma transparente e auditável.
 #
 # ## Se o Windows bloquear o script
 #
 #   powershell -ExecutionPolicy Bypass -File .\build.ps1
 
 param(
-    [switch]$Rodar, [switch]$SomenteAgente
+    # -SomenteAgente: mantido por compatibilidade (o MSI o usa); hoje a build já
+    # produz só o agente.
+    [switch]$Rodar, [switch]$SomenteAgente,
+    [string]$CertificadoSha1, [string]$CertificadoPfx
 )
 
 $ErrorActionPreference = "Stop"
@@ -61,7 +64,8 @@ $fontes = @(
     (Join-Path $src "ConsoleSobDemanda.cs"),
     (Join-Path $src "Tema.cs"),
     (Join-Path $src "Privilegio.cs"),
-    (Join-Path $src "ColetorSoftware.cs")
+    (Join-Path $src "ColetorSoftware.cs"),
+    (Join-Path $src "Ui\Vidro.cs")
 )
 foreach ($f in $fontes) {
     if (-not (Test-Path $f)) { throw "Fonte ausente: $f" }
@@ -71,6 +75,8 @@ foreach ($f in $fontes) {
 # 1. Agente — um binário, todos os modos
 # =====================================================================
 $exeAgente = Join-Path $bin "agente.exe"
+# Janelas em WPF (Ui\Vidro.cs + Ui\Tema.xaml): vem com o próprio .NET Framework 4.x.
+$wpf = Join-Path (Split-Path $csc) "WPF"
 # Icone embutido no .exe: e o que o Windows mostra ao procurar o arquivo, e
 # o que aparece na barra de tarefas.
 $icone = Join-Path $raiz "installer\nexus.ico"
@@ -78,7 +84,7 @@ $marca = Join-Path $raiz "installer\nexus-256.png"
 # A bandeja inicia na sessão do usuário. Ações administrativas pedem elevação sob demanda.
 $manifesto = Join-Path $src "agente.manifest"
 
-& $csc /nologo /target:winexe /main:AgenteNexus.Programa "/win32icon:$icone" "/resource:$icone,Nexus.ico" "/resource:$marca,Nexus.png" "/win32manifest:$manifesto" "/out:$exeAgente" /platform:anycpu /optimize+ `
+& $csc /nologo /target:winexe /main:AgenteNexus.Programa "/win32icon:$icone" "/resource:$icone,Nexus.ico" "/resource:$marca,Nexus.png" "/resource:$(Join-Path $src 'Ui\Tema.xaml'),Nexus.Tema.xaml" "/win32manifest:$manifesto" "/out:$exeAgente" /platform:anycpu /optimize+ `
     /reference:System.dll `
     /reference:System.Core.dll `
     /reference:System.Management.dll `
@@ -87,40 +93,30 @@ $manifesto = Join-Path $src "agente.manifest"
     /reference:System.ServiceProcess.dll `
     /reference:System.Windows.Forms.dll `
     /reference:System.Drawing.dll `
+    /reference:System.Xaml.dll `
+    "/reference:$wpf\WindowsBase.dll" `
+    "/reference:$wpf\PresentationCore.dll" `
+    "/reference:$wpf\PresentationFramework.dll" `
     $fontes
 if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar o agente (codigo $LASTEXITCODE)." }
 Write-Host "[ok] $exeAgente  ($([math]::Round((Get-Item $exeAgente).Length / 1KB, 1)) KB)"
-if ($SomenteAgente) { return }
 
 # =====================================================================
-# 2. Instalador (embute o agente e o script)
+# 2. Assinatura Authenticode (opcional, recomendada)
 # =====================================================================
-$exeSetup = Join-Path $dist "nexus-agente-setup.exe"
-$scriptInstalar = Join-Path $raiz "instalar.ps1"
-$scriptDesinstalar = Join-Path $raiz "desinstalar.ps1"
-$manifesto = Join-Path $src "setup.manifest"
-
-if (-not (Test-Path $scriptInstalar)) { throw "instalar.ps1 ausente." }
-if (-not (Test-Path $scriptDesinstalar)) { throw "desinstalar.ps1 ausente." }
-
-& $csc /nologo /target:winexe "/win32icon:$icone" "/out:$exeSetup" /platform:anycpu /optimize+ `
-    "/win32manifest:$manifesto" `
-    "/resource:$exeAgente,agente.exe" `
-    "/resource:$scriptInstalar,instalar.ps1" `
-    "/resource:$scriptDesinstalar,desinstalar.ps1" `
-    /reference:System.dll /reference:System.Core.dll `
-    /reference:System.Windows.Forms.dll /reference:System.Drawing.dll `
-    (Join-Path $src "Instalador.cs")
-if ($LASTEXITCODE -ne 0) { throw "Falha ao compilar o instalador (codigo $LASTEXITCODE)." }
-Write-Host "[ok] $exeSetup  ($([math]::Round((Get-Item $exeSetup).Length / 1KB, 1)) KB)"
-
-Write-Host ""
-Write-Host "Distribua apenas: dist\nexus-agente-setup.exe"
-Write-Host ""
-Write-Host "Instalacao silenciosa:"
-Write-Host "  nexus-agente-setup.exe /S SERVER=http://ip:4545 CODIGO=AAAA-BBBB-CCCC"
-Write-Host "Atualizacao silenciosa:"
-Write-Host "  nexus-agente-setup.exe /S /ATUALIZAR"
+#
+# Binário assinado é o fator que mais pesa na reputação do SmartScreen e do
+# Defender. Informe o certificado de assinatura de código da empresa por
+# impressão digital (no repositório de certificados do usuário ou da máquina)
+# ou por arquivo .pfx. Sem certificado, a build segue sem assinar.
+#
+#   .\build.ps1 -CertificadoSha1 0123ABCD...
+#   .\build.ps1 -CertificadoPfx C:\certs\empresa.pfx   (pede a senha)
+if ($CertificadoSha1 -or $CertificadoPfx) {
+    & (Join-Path $raiz 'scripts\assinar.ps1') -Arquivo $exeAgente -CertificadoSha1 $CertificadoSha1 -CertificadoPfx $CertificadoPfx
+} else {
+    Write-Host "[aviso] agente.exe NAO assinado. Veja docs\antivirus-e-assinatura.md."
+}
 
 if ($Rodar) {
     Write-Host ""

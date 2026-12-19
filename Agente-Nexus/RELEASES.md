@@ -11,8 +11,10 @@ Para lançar uma versão:
 3. Faça commit e push das alterações dos dois agentes.
 4. Crie e envie a tag `agente-v1.0.1` apontando para esse commit.
 
-O workflow **Agentes Windows e Linux** compila MSI e DEB, testa instalação,
-atualização e remoção e publica ambos com `SHA256SUMS.txt` na mesma release.
+O workflow **Agentes Windows e Linux** compila MSI, DEB e o instalador de
+teste (`installer_nexus.exe`), testa instalação, atualização e remoção e publica
+todos com `SHA256SUMS.txt` na mesma release. A descrição da release vem de
+`NOTAS-DA-VERSAO.md`: atualize esse arquivo junto com `VERSION`.
 Se qualquer plataforma falhar, nenhuma publicação é feita. A execução manual
 em Actions também publica/atualiza a release `v<VERSION>`, útil para a v1.0.0.
 Tags `v<VERSION>` do sistema também disparam a compilação se tiverem a mesma

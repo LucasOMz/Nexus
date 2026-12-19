@@ -10,7 +10,16 @@ using System.Web.Script.Serialization;
 
 namespace AgenteNexus
 {
-    /// <summary>Operações locais da bandeja. A credencial fica no serviço.</summary>
+    /// <summary>
+    /// Operações locais da bandeja. A credencial fica no serviço.
+    ///
+    /// ## Por que a bandeja não grava a configuração sozinha
+    ///
+    /// A bandeja roda como o usuário, sem elevação. A configuração e o token
+    /// ficam numa pasta que só SYSTEM e Administradores leem. Em vez de pedir
+    /// UAC e abrir um segundo processo elevado (o fluxo antigo), a bandeja
+    /// pede ao serviço por este canal, e o serviço decide se autoriza.
+    /// </summary>
     internal sealed class CanalLocal : IDisposable
     {
         private const string Nome = "NexusAgente.Painel.v1";
@@ -20,17 +29,26 @@ namespace AgenteNexus
         private readonly object _acesso = new object();
         private NamedPipeServerStream _atual;
         private bool _encerrado;
+        private readonly Action _aoVincular;
+
+        internal CanalLocal(Action aoVincular)
+        {
+            _aoVincular = aoVincular;
+        }
 
         private sealed class Pedido
         {
             public string Operacao { get; set; }
             public string Valor { get; set; }
+            public string Servidor { get; set; }
+            public string Senha { get; set; }
         }
 
-        private sealed class Resposta
+        internal sealed class Resposta
         {
             public bool Ok { get; set; }
             public StatusVinculo Status { get; set; }
+            public string Mensagem { get; set; }
         }
 
         internal void Rodar()
@@ -57,7 +75,7 @@ namespace AgenteNexus
                         servidor.WaitForConnection();
                         try
                         {
-                            var resposta = Processar(servidor, Ler<Pedido>(servidor, 1500));
+                            var resposta = Processar(servidor, Ler<Pedido>(servidor, 1500), _aoVincular);
                             Escrever(servidor, resposta);
                             // Disconnect descarta dados ainda não lidos. Aguarda a confirmação do cliente.
                             LerBytes(servidor, 1, DateTime.UtcNow.AddMilliseconds(600));
@@ -81,7 +99,7 @@ namespace AgenteNexus
             }
         }
 
-        private static Resposta Processar(NamedPipeServerStream servidor, Pedido pedido)
+        private static Resposta Processar(NamedPipeServerStream servidor, Pedido pedido, Action aoVincular)
         {
             string identidade = null;
             servidor.RunAsClient(() =>
@@ -101,14 +119,71 @@ namespace AgenteNexus
                     string erro;
                     var cfg = Configuracao.Carregar(out erro);
                     return new Resposta { Ok = true, Status = EstadoPainel.Gerar(cfg, erro) };
-                case "senha":
-                    return new Resposta { Ok = (pedido.Valor ?? "").Length <= 128
-                        && Comandos.ValidarSenhaFechamento(pedido.Valor) };
+                case "vincular":
+                    var vinculo = ExecutarVinculo(pedido.Servidor, pedido.Valor, pedido.Senha);
+                    if (vinculo.Ok && aoVincular != null) aoVincular();
+                    return vinculo;
                 case "termo":
                     return new Resposta { Ok = ConfirmarTermo(pedido.Valor, identidade) };
                 default:
                     return new Resposta();
             }
+        }
+
+        /// <summary>
+        /// Vincula a máquina a um servidor com um código de instalação.
+        ///
+        /// Primeira configuração (sem vínculo ativo): liberada para o usuário
+        /// da estação — é o que o técnico faz ao instalar. Troca de um vínculo
+        /// que já funciona: só com a senha do agente validada pelo Nexus atual.
+        /// </summary>
+        private static Resposta ExecutarVinculo(string servidor, string codigo, string senha)
+        {
+            servidor = (servidor ?? "").Trim().TrimEnd('/');
+            codigo = (codigo ?? "").Trim();
+            Uri url;
+            if (servidor.Length > 300 || !Uri.TryCreate(servidor, UriKind.Absolute, out url)
+                || (url.Scheme != Uri.UriSchemeHttp && url.Scheme != Uri.UriSchemeHttps)
+                || !string.IsNullOrEmpty(url.UserInfo) || !string.IsNullOrEmpty(url.Query) || !string.IsNullOrEmpty(url.Fragment))
+                return new Resposta { Mensagem = "Informe o endereço completo do Nexus, começando com https:// ou http://." };
+            if (codigo.Length < 4 || codigo.Length > 64)
+                return new Resposta { Mensagem = "Informe o código de instalação gerado no Nexus." };
+            if ((senha ?? "").Length > 128)
+                return new Resposta { Mensagem = "Senha inválida." };
+
+            string erro;
+            var atual = Configuracao.Carregar(out erro);
+            if (erro != null) return new Resposta { Mensagem = erro };
+            bool vinculado = atual != null && atual.AtivoId > 0 && !atual.RegistroPendente && atual.Token() != null;
+            if (vinculado)
+            {
+                switch (Comandos.AutorizarTroca(atual, senha))
+                {
+                    case Comandos.Autorizacao.SenhaIncorreta:
+                        return new Resposta { Mensagem = "Senha do agente incorreta." };
+                    case Comandos.Autorizacao.SemSenhaDefinida:
+                        return new Resposta { Mensagem = "Para trocar o vínculo por aqui, defina a senha do agente no Nexus "
+                            + "(Administração → Agente Nexus). Um administrador também pode executar "
+                            + "\"agente.exe registrar --servidor URL --codigo CÓDIGO\" num prompt elevado." };
+                    case Comandos.Autorizacao.ServidorIndisponivel:
+                        return new Resposta { Mensagem = "O Nexus atual não respondeu, e a troca precisa da autorização dele. "
+                            + "Tente de novo, ou peça a um administrador para executar \"agente.exe registrar\" num prompt elevado." };
+                }
+            }
+
+            int r;
+            try { r = Comandos.Registrar(url.AbsoluteUri.TrimEnd('/'), codigo); }
+            catch (Exception ex)
+            {
+                ServicoAgente.Registrar("Falha ao vincular pela bandeja: " + ex.GetType().Name);
+                return new Resposta { Mensagem = "Não foi possível concluir o vínculo. Detalhes no servico.log." };
+            }
+            ServicoAgente.Registrar("Vínculo solicitado pela bandeja: resultado " + r);
+            if (r == 0) return new Resposta { Ok = true, Mensagem = "Máquina vinculada. A primeira coleta já foi solicitada." };
+            if (r == 3) return new Resposta { Ok = true, Mensagem = "O servidor não respondeu agora. O código foi guardado e o agente tenta de novo sozinho." };
+            return new Resposta { Mensagem = vinculado
+                ? "O novo servidor recusou o código. O vínculo atual foi mantido."
+                : "O servidor recusou o código. Confira se ele ainda vale e se o endereço está certo." };
         }
 
         private static bool ConfirmarTermo(string codigo, string identidade)
@@ -181,17 +256,17 @@ namespace AgenteNexus
             return new JavaScriptSerializer().Deserialize<T>(Encoding.UTF8.GetString(LerBytes(fluxo, tamanho, prazo)));
         }
 
-        private static Resposta Chamar(string operacao, string valor, int tempo)
+        private static Resposta Chamar(Pedido pedido, int tempo, int conectar = 250)
         {
             try
             {
                 using (var cliente = new NamedPipeClientStream(".", Nome, DireitosCliente,
                     PipeOptions.Asynchronous, TokenImpersonationLevel.Identification, HandleInheritability.None))
                 {
-                    cliente.Connect(250);
+                    cliente.Connect(conectar);
                     var dono = cliente.GetAccessControl().GetOwner(typeof(SecurityIdentifier));
                     if (!DadosProtegidos.Sistema.Equals(dono)) return new Resposta();
-                    Escrever(cliente, new Pedido { Operacao = operacao, Valor = valor });
+                    Escrever(cliente, pedido);
                     var resposta = Ler<Resposta>(cliente, tempo) ?? new Resposta();
                     try { cliente.WriteByte(1); }
                     catch (IOException) { }
@@ -203,12 +278,38 @@ namespace AgenteNexus
 
         internal static StatusVinculo Status()
         {
-            return Chamar("status", null, 400).Status ?? EstadoPainel.Ler()
+            if (Modo.Autonomo)
+            {
+                string erro;
+                var cfg = Configuracao.Carregar(out erro);
+                return EstadoPainel.Gerar(cfg, erro);
+            }
+            return Chamar(new Pedido { Operacao = "status" }, 400).Status ?? EstadoPainel.Ler()
                 ?? new StatusVinculo { Erro = "A configuração do agente ainda não pôde ser consultada." };
         }
 
-        internal static bool ValidarSenha(string senha) { return Chamar("senha", senha, 35000).Ok; }
-        internal static bool EnviarTermo(string codigo) { return Chamar("termo", codigo, 35000).Ok; }
+        internal static Resposta Vincular(string servidor, string codigo, string senha)
+        {
+            if (Modo.Autonomo)
+            {
+                var local = ExecutarVinculo(servidor, codigo, senha);
+                if (local.Ok && ServicoAgente.Local != null) ServicoAgente.Local.Acordar();
+                return local;
+            }
+            // Coleta do hardware + registro + validação da senha: até ~70 s.
+            var r = Chamar(new Pedido { Operacao = "vincular", Servidor = servidor, Valor = codigo, Senha = senha }, 75000, 2000);
+            if (r.Mensagem == null && !r.Ok)
+                r.Mensagem = "O serviço do agente não respondeu. Confira se ele está em execução.";
+            return r;
+        }
+
+        internal static bool EnviarTermo(string codigo)
+        {
+            if (Modo.Autonomo)
+                using (var usuario = WindowsIdentity.GetCurrent())
+                    return ConfirmarTermo(codigo, usuario.Name);
+            return Chamar(new Pedido { Operacao = "termo", Valor = codigo }, 35000).Ok;
+        }
 
         public void Dispose()
         {

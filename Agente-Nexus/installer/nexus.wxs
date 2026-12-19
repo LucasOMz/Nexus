@@ -39,7 +39,7 @@
   <Product Id="*"
            Name="Nexus Agente"
            Language="1046"
-           Version="1.0.0"
+           Version="1.1.0"
            Manufacturer="Nexus"
            UpgradeCode="8F3A2C41-7B6E-4D92-A1F5-3C8E9D2B6A47">
 

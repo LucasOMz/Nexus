@@ -30,6 +30,10 @@ class Agent:
         self.status = self.load('status.json', {})
         self.status.update(servico='Em execução', versao=VERSION, hostname=socket.gethostname(), ocupado=False)
         self.last_manual = float('-inf')
+        # Relógio próprio do software: o inventário segue o intervalo em
+        # minutos definido no Nexus; o software, o intervalo em horas.
+        self.software_due = 0.0
+        self.software_interval = 3600
         self.pending = self.load('resultado.json', None)
         self.generation = 0
 
@@ -85,7 +89,7 @@ class Agent:
             self.wake.set()
         return {'mensagem': 'Conexão configurada. Primeira coleta solicitada automaticamente.'}
 
-    def send_collection(self, config):
+    def send_collection(self, config, force_software=True):
         self.publish(ocupado=True, etapa='Coletando hardware', tentativa_em=now(), erro='')
         started = time.monotonic()
         data = collect()
@@ -93,17 +97,26 @@ class Agent:
         result = api(config['servidor'], '/api/v1/agente/inventario', data, config['token'])
         if not result.get('ok'):
             raise AgentError('O Nexus não confirmou o inventário.')
-        self.publish(sucesso_em=now(), duracao_segundos=round(time.monotonic() - started, 2),
-                     etapa='Coletando pacotes instalados')
+        self.publish(sucesso_em=now(), duracao_segundos=round(time.monotonic() - started, 2))
+        self.software_interval = max(1, min(168, int(result.get('intervalo_software_horas', 1)))) * 3600
+        if force_software or time.monotonic() >= self.software_due:
+            self.send_software(config)
+        return max(15, min(1440, int(result.get('intervalo_inventario_minutos', 60)))) * 60
+
+    def send_software(self, config):
+        self.publish(etapa='Coletando pacotes instalados')
         try:
             packages = software()
             result_sw = api(config['servidor'], '/api/v1/agente/software', {'software': packages}, config['token'])
             if not result_sw.get('ok'):
                 raise AgentError('O Nexus não confirmou o inventário de software.')
+            self.software_due = time.monotonic() + self.software_interval
             self.publish(software_em=now(), pacotes=len(packages), aviso='')
         except AgentError as exc:
+            # Nova tentativa só no próximo intervalo: um Nexus fora do ar não
+            # deve receber uma lista de pacotes a cada consulta de 30 s.
+            self.software_due = time.monotonic() + self.software_interval
             self.publish(aviso=str(exc))
-        return max(1, min(168, int(result.get('intervalo_software_horas', 1)))) * 3600
 
     def remote(self, config):
         if self.pending:
@@ -158,7 +171,7 @@ class Agent:
                 try:
                     if manual or moment >= next_collection:
                         worked = True
-                        interval = self.send_collection(config)
+                        interval = self.send_collection(config, force_software=manual)
                         next_collection = time.monotonic() + interval + random.uniform(0, 30)
                         failures = 0
                         self.publish(proxima_em_segundos=interval)
@@ -166,6 +179,9 @@ class Agent:
                         worked = True
                         next_poll = time.monotonic() + 30 + random.uniform(0, 10)
                         self.remote(config)
+                        # Software com intervalo menor que o do inventário.
+                        if self.software_due and time.monotonic() >= self.software_due:
+                            self.send_software(config)
                     if worked:
                         self.publish(ocupado=False, etapa='Aguardando próximo ciclo', erro='')
                 except Exception as exc:

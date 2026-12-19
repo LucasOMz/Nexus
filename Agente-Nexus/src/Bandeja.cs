@@ -1,221 +1,305 @@
-﻿using System;
-using System.Drawing;
+using System;
 using System.Security.Principal;
 using System.ServiceProcess;
 using System.Text.RegularExpressions;
-using System.Windows.Forms;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Threading;
+using Nexus.Vidro;
+using WinForms = System.Windows.Forms;
 
 namespace AgenteNexus
 {
-    /// <summary>Tela de configuração — primeira execução.</summary>
-    public class JanelaConfiguracao : Form
+    /// <summary>
+    /// A janela do agente: situação, coleta, conexão e diagnóstico numa tela só,
+    /// no visual de vidro do Nexus (Ui\Vidro.cs, Ui\Tema.xaml).
+    ///
+    /// ## Por que uma janela só
+    ///
+    /// Antes, "Configurar conexão" abria um segundo processo elevado (UAC),
+    /// pedia a senha numa janela e só então mostrava o formulário em outra.
+    /// Agora a conexão é uma seção desta janela: o usuário preenche, e o
+    /// serviço (SYSTEM) recebe o pedido pelo `CanalLocal`, confere a senha
+    /// no Nexus quando a máquina já está vinculada, e grava.
+    /// </summary>
+    public class JanelaAgente : JanelaVidro
     {
-        private readonly Campo _servidor;
-        private readonly Campo _codigo;
-        private readonly Label _erro;
-        private readonly Botao _conectar;
+        private readonly TextBlock _servico;
+        private readonly Border _ponto;
+        private readonly Border _seloSituacao;
+        private readonly TextBlock _situacao;
+        private readonly TextBlock _explicacao;
+        private readonly TextBlock _servidor;
+        private readonly TextBlock _ativo;
+        private readonly TextBlock _ultima;
+        private readonly TextBlock _proxima;
+        private readonly TextBlock _diagnostico;
+        private readonly Button _sincronizar;
+        private readonly Button _alternar;
+
+        private readonly Border _conexao;
+        private readonly TextBox _campoServidor;
+        private readonly TextBox _campoCodigo;
+        private readonly FrameworkElement _blocoSenha;
+        private readonly PasswordBox _campoSenha;
+        private readonly ContentControl _avisoConexao;
+        private readonly Button _conectar;
+
+        private bool _conexaoAberta;
+        private bool _abriuSozinha;
+        private bool _semConfiguracao;
+        private bool _vinculado;
         private bool _conectando;
+        private bool _sincronizando;
+        private string _falhaManual;
+        private string _tentativaAoSolicitar;
+        private DateTime _solicitadoEm;
+        private string _tipoSituacao;
 
-        public JanelaConfiguracao()
+        public JanelaAgente() : base("Agente Nexus", "AGENTE NEXUS", 820, double.NaN, true)
         {
-            Tema.PrepararJanela(this, "Configurar conexão — Agente Nexus", new Size(540, 374));
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            StartPosition = FormStartPosition.CenterParent;
-            MaximizeBox = MinimizeBox = false;
+            // ------------------------------------------------------ serviço (barra de cima)
+            var linhaServico = new StackPanel { Orientation = Orientation.Horizontal };
+            _ponto = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Margin = new Thickness(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
+            _servico = new TextBlock { FontSize = 12, FontWeight = FontWeights.SemiBold, Foreground = V.Res("TextDim"), VerticalAlignment = VerticalAlignment.Center };
+            linhaServico.Children.Add(_ponto);
+            linhaServico.Children.Add(_servico);
+            var pilulaServico = Cartao(linhaServico, 0);
+            pilulaServico.CornerRadius = new CornerRadius(22);
+            pilulaServico.Padding = new Thickness(14, 0, 16, 0);
+            pilulaServico.Height = 44;
+            Barra.Children.Add(pilulaServico);
 
-            var cabecalho = Tema.CriarCabecalho("Configurar conexão", Environment.MachineName);
-            cabecalho.Dock = DockStyle.Top;
-            cabecalho.Height = 78;
-            var atual = Configuracao.Carregar();
-            var instrucoes = new Label
-            {
-                Text = "Informe o endereço do Nexus e um código de instalação de Administração → Sistema → Agente Nexus.",
-                Font = Tema.Normal, ForeColor = Tema.TextoSuave, Bounds = new Rectangle(24, 96, 492, 43),
-            };
-            var rotuloServidor = new Label
-            {
-                Text = "Endereço do servidor", Font = Tema.Negrito, ForeColor = Tema.Texto,
-                Bounds = new Rectangle(24, 145, 492, 20),
-            };
-            _servidor = new Campo(false) { Left = 24, Top = 168, Width = 492 };
-            _servidor.Caixa.AccessibleName = rotuloServidor.Text;
-            _servidor.Text = atual == null ? "" : atual.Servidor;
+            var pilha = new StackPanel();
 
-            var rotuloCodigo = new Label
-            {
-                Text = "Código de instalação", Font = Tema.Negrito, ForeColor = Tema.Texto,
-                Bounds = new Rectangle(24, 223, 492, 20),
-            };
-            _codigo = new Campo(false) { Left = 24, Top = 246, Width = 492 };
-            _codigo.Caixa.AccessibleName = rotuloCodigo.Text;
-            _erro = new Label
-            {
-                Font = Tema.Pequena, ForeColor = Tema.Vermelho, Bounds = new Rectangle(24, 291, 492, 32),
-            };
+            // ------------------------------------------------------ situação
+            var heroi = new Grid();
+            heroi.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            heroi.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            heroi.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            _seloSituacao = V.Selo("\uE73E", "Good", 58, false);
+            _seloSituacao.Margin = new Thickness(0, 2, 18, 0);
+            heroi.Children.Add(_seloSituacao);
+            var textos = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            textos.Children.Add(V.Sobrelinha("SITUAÇÃO  ·  " + Environment.MachineName.ToUpperInvariant()));
+            _situacao = V.Manchete("", 26);
+            _situacao.Margin = new Thickness(0, 2, 0, 2);
+            textos.Children.Add(_situacao);
+            _explicacao = V.Corpo("");
+            textos.Children.Add(_explicacao);
+            Grid.SetColumn(textos, 1);
+            heroi.Children.Add(textos);
+            _sincronizar = V.Primario("Sincronizar agora", "\uE895");
+            _sincronizar.VerticalAlignment = VerticalAlignment.Center;
+            _sincronizar.Margin = new Thickness(18, 0, 0, 0);
+            _sincronizar.Click += delegate { Sincronizar(); };
+            Grid.SetColumn(_sincronizar, 2);
+            heroi.Children.Add(_sincronizar);
+            pilha.Children.Add(Cartao(heroi, 22));
 
-            var cancelar = new Botao
+            // ------------------------------------------------------ dados
+            var dados = new UniformGrid { Columns = 2, Margin = new Thickness(-6, 8, -6, 0) };
+            dados.Children.Add(Dado("\uE774", "Servidor", out _servidor));
+            dados.Children.Add(Dado("\uE7F8", "Ativo vinculado", out _ativo));
+            dados.Children.Add(Dado("\uE930", "Último envio bem-sucedido", out _ultima));
+            dados.Children.Add(Dado("\uE916", "Coleta automática (definida no Nexus)", out _proxima));
+            pilha.Children.Add(dados);
+
+            // ------------------------------------------------------ conexão
+            var conexao = new StackPanel();
+            conexao.Children.Add(V.Sobrelinha("CONEXÃO COM O NEXUS"));
+            var ajuda = new TextBlock
             {
-                Text = "Cancelar", Preenchido = false, Left = 218, Top = 328, Width = 140,
-                DialogResult = DialogResult.Cancel,
+                Text = "Endereço do Nexus e um código de instalação gerado em Administração › Agente Nexus.",
+                FontSize = 12.5, Foreground = V.Res("TextDim"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 12),
             };
-            _conectar = new Botao
+            conexao.Children.Add(ajuda);
+            var campos = new Grid();
+            campos.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            campos.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(14) });
+            campos.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(220) });
+            campos.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            campos.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            _campoServidor = new TextBox();
+            campos.Children.Add(V.Campo("Endereço do servidor", _campoServidor));
+            _campoCodigo = new TextBox { CharacterCasing = CharacterCasing.Upper };
+            var blocoCodigo = V.Campo("Código de instalação", _campoCodigo);
+            Grid.SetColumn(blocoCodigo, 2);
+            campos.Children.Add(blocoCodigo);
+            _campoSenha = new PasswordBox();
+            _blocoSenha = V.Campo("Senha do agente (exigida para trocar um vínculo ativo)", _campoSenha);
+            _blocoSenha.Margin = new Thickness(0, 12, 0, 0);
+            Grid.SetRow(_blocoSenha, 1);
+            campos.Children.Add(_blocoSenha);
+            _conectar = V.Primario("Conectar", "\uE71B");
+            _conectar.VerticalAlignment = VerticalAlignment.Bottom;
+            _conectar.Margin = new Thickness(0, 12, 0, 0);
+            _conectar.Click += delegate { Conectar(); };
+            Grid.SetRow(_conectar, 1);
+            Grid.SetColumn(_conectar, 2);
+            campos.Children.Add(_conectar);
+            conexao.Children.Add(campos);
+            _avisoConexao = new ContentControl();
+            conexao.Children.Add(_avisoConexao);
+            _conexao = Cartao(conexao, 20);
+            _conexao.Margin = new Thickness(0, 8, 0, 0);
+            _conexao.Visibility = Visibility.Collapsed;
+            pilha.Children.Add(_conexao);
+
+            // ------------------------------------------------------ diagnóstico
+            var diag = new StackPanel();
+            diag.Children.Add(V.Sobrelinha("DIAGNÓSTICO"));
+            _diagnostico = new TextBlock { FontSize = 12.5, Foreground = V.Res("TextDim"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 6, 0, 0) };
+            var rolagem = new ScrollViewer { Content = _diagnostico, MaxHeight = 96, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+            System.Windows.Automation.AutomationProperties.SetName(_diagnostico, "Diagnóstico");
+            diag.Children.Add(rolagem);
+            var cartaoDiag = Cartao(diag, 18);
+            cartaoDiag.Margin = new Thickness(0, 8, 0, 0);
+            pilha.Children.Add(cartaoDiag);
+
+            // ------------------------------------------------------ ações
+            var acoes = new DockPanel { Margin = new Thickness(0, 16, 0, 0), LastChildFill = false };
+            _alternar = V.Secundario("Configurar conexão", "\uE713");
+            _alternar.Click += delegate { MostrarConexao(!_conexaoAberta); };
+            acoes.Children.Add(_alternar);
+            var versao = new TextBlock
             {
-                Text = atual == null ? "Conectar" : "Atualizar vínculo", Left = 368, Top = 328, Width = 148,
+                Text = "Versão " + VersaoDoArquivo() + "  ·  " + Environment.MachineName,
+                FontSize = 11.5, VerticalAlignment = VerticalAlignment.Center,
+                // Fica sobre o canto escuro do fundo líquido.
+                Foreground = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(225, 255, 255, 255)),
             };
-            _conectar.Click += (s, e) => Conectar();
-            Controls.AddRange(new Control[] { cabecalho, instrucoes, rotuloServidor, _servidor,
-                rotuloCodigo, _codigo, _erro, cancelar, _conectar });
-            AcceptButton = _conectar;
-            CancelButton = cancelar;
-            FormClosing += (s, e) => { if (_conectando && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
-            Shown += (s, e) => (atual == null ? _servidor.Caixa : _codigo.Caixa).Focus();
+            DockPanel.SetDock(versao, Dock.Right);
+            acoes.Children.Add(versao);
+            pilha.Children.Add(acoes);
+
+            Corpo.Children.Add(pilha);
+            Loaded += delegate
+            {
+                if (_semConfiguracao && !_abriuSozinha)
+                {
+                    _abriuSozinha = true;
+                    MostrarConexao(true);
+                }
+                else _sincronizar.Focus();
+            };
+            Recarregar();
+        }
+
+        /// <summary>Versão do .exe (a do produto, mantida por scripts\sync-version.py).</summary>
+        private static string VersaoDoArquivo()
+        {
+            try
+            {
+                var v = new Version(System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(JanelaAgente).Assembly.Location).FileVersion);
+                return v.ToString(3);
+            }
+            catch (Exception) { return "?"; }
+        }
+
+        private UIElement Dado(string glifo, string titulo, out TextBlock valor)
+        {
+            var linha = new DockPanel();
+            var bola = new Border { Width = 38, Height = 38, CornerRadius = new CornerRadius(19), Margin = new Thickness(0, 0, 12, 0), Background = V.Res("Surface4") };
+            var g = V.Glifo(glifo, 16, "AccentText");
+            g.SetResourceReference(TextBlock.ForegroundProperty, "AccentText");
+            g.HorizontalAlignment = HorizontalAlignment.Center;
+            bola.Child = g;
+            DockPanel.SetDock(bola, Dock.Left);
+            linha.Children.Add(bola);
+            var textos = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            textos.Children.Add(new TextBlock { Text = titulo, FontSize = 11.5, Foreground = V.Res("TextMute"), TextTrimming = TextTrimming.CharacterEllipsis });
+            valor = new TextBlock { FontSize = 14, FontWeight = FontWeights.SemiBold, Foreground = V.Res("Text"), TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
+            System.Windows.Automation.AutomationProperties.SetName(valor, titulo);
+            textos.Children.Add(valor);
+            linha.Children.Add(textos);
+            var cartao = Cartao(linha, 14);
+            cartao.Margin = new Thickness(6, 6, 6, 6);
+            return cartao;
+        }
+
+        /// <summary>Abre ou fecha a seção de conexão; a janela cresce em vez de espremer o resto.</summary>
+        public void MostrarConexao(bool abrir)
+        {
+            if (_conectando && !abrir) return;
+            _conexaoAberta = abrir;
+            _conexao.Visibility = abrir ? Visibility.Visible : Visibility.Collapsed;
+            if (abrir) V.Entrar(_conexao);
+            AtualizarRotulos();
+            _conectar.IsDefault = abrir;
+            if (abrir)
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    if (string.IsNullOrWhiteSpace(_campoServidor.Text)) _campoServidor.Focus();
+                    else _campoCodigo.Focus();
+                }), DispatcherPriority.Input);
+            }
+            else _avisoConexao.Content = null;
+        }
+
+        private void AtualizarRotulos()
+        {
+            V.TextoDoBotao(_alternar, _conexaoAberta ? "Ocultar conexão" : _vinculado ? "Alterar conexão" : "Configurar conexão");
+            V.TextoDoBotao(_conectar, _conectando ? "Conectando…" : _vinculado ? "Trocar vínculo" : "Conectar");
+            _blocoSenha.Visibility = _vinculado ? Visibility.Visible : Visibility.Collapsed;
         }
 
         private async void Conectar()
         {
-            string servidor = _servidor.Text.Trim().TrimEnd('/');
-            string codigo = _codigo.Text.Trim();
-
+            if (_conectando) return;
+            string servidor = _campoServidor.Text.Trim().TrimEnd('/');
+            string codigo = _campoCodigo.Text.Trim();
             Uri endereco;
-            if (!Uri.TryCreate(servidor, UriKind.Absolute, out endereco) ||
-                (endereco.Scheme != Uri.UriSchemeHttp && endereco.Scheme != Uri.UriSchemeHttps) ||
-                !string.IsNullOrEmpty(endereco.UserInfo))
+            if (!Uri.TryCreate(servidor, UriKind.Absolute, out endereco)
+                || (endereco.Scheme != Uri.UriSchemeHttp && endereco.Scheme != Uri.UriSchemeHttps)
+                || !string.IsNullOrEmpty(endereco.UserInfo))
             {
-                _erro.Text = "Informe um endereço HTTP ou HTTPS completo.";
+                Avisar("Informe o endereço completo do Nexus, começando com https:// ou http://.", false);
                 return;
             }
             if (codigo.Length < 4)
             {
-                _erro.Text = "Informe o código de instalação gerado no painel.";
+                Avisar("Informe o código de instalação gerado no Nexus.", false);
+                return;
+            }
+            if (_vinculado && _campoSenha.Password.Length == 0)
+            {
+                Avisar("Esta máquina já está vinculada. Informe a senha do agente para trocar o vínculo.", false);
+                _campoSenha.Focus();
                 return;
             }
 
-            string acao = _conectar.Text;
             _conectando = true;
-            _servidor.Enabled = _codigo.Enabled = _conectar.Enabled = false;
-            ((Control)CancelButton).Enabled = false;
-            _conectar.Text = "Conectando...";
-            _erro.Text = "";
-
+            Ocupada = true;
+            _campoServidor.IsEnabled = _campoCodigo.IsEnabled = _campoSenha.IsEnabled = _conectar.IsEnabled = _alternar.IsEnabled = false;
+            AtualizarRotulos();
+            Avisar("Coletando o inventário e falando com o Nexus. Pode levar até um minuto…", null);
+            string senha = _campoSenha.Password;
+            CanalLocal.Resposta r;
             try
             {
-                int r = await System.Threading.Tasks.Task.Run(() => Comandos.Registrar(servidor, codigo));
-
-                // 0 = registrado; 3 = pendente (o serviço tenta de novo).
-                if (r == 0 || r == 3)
-                {
-                    _conectando = false;
-                    DialogResult = DialogResult.OK;
-                    Close();
-                    return;
-                }
-
-                _erro.Text = "Não foi possível conectar. Confira o endereço, "
-                           + "se o servidor está no ar, e se o código ainda vale.";
-            }
-            catch (Exception ex)
-            {
-                _erro.Text = "Falha: " + ex.Message;
+                r = await Task.Run(() => CanalLocal.Vincular(servidor, codigo, senha));
             }
             finally
             {
                 _conectando = false;
-                if (!IsDisposed)
-                {
-                    _servidor.Enabled = _codigo.Enabled = _conectar.Enabled = true;
-                    ((Control)CancelButton).Enabled = true;
-                    _conectar.Text = acao;
-                }
+                Ocupada = false;
             }
-        }
-    }
-
-    /// <summary>Painel local de comunicação e inventário.</summary>
-    public class JanelaStatus : Form
-    {
-        private readonly Label _servico;
-        private readonly Label _situacao;
-        private readonly Label _explicacao;
-        private readonly Label _servidor;
-        private readonly Label _ativo;
-        private readonly Label _ultima;
-        private readonly Label _tentativa;
-        private readonly TextBox _diagnostico;
-        private readonly Button _sincronizar;
-        private readonly Button _configurar;
-        private string _falhaManual;
-        private string _tentativaAoSolicitar;
-        private DateTime _solicitadoEm;
-        private bool _sincronizando;
-
-        public JanelaStatus(Action abrirConfiguracao)
-        {
-            Tema.PrepararJanela(this, "Agente Nexus", new Size(656, 465));
-            MinimumSize = Size;
-            MaximizeBox = false;
-
-            var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 5 };
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 78));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 94));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 139));
-            layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
-            layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 60));
-            layout.Controls.Add(Tema.CriarCabecalho("Agente Nexus", Environment.MachineName), 0, 0);
-
-            var resumo = new Cartao { Dock = DockStyle.Fill, Margin = new Padding(22, 10, 22, 0),
-                Padding = new Padding(16, 6, 16, 6), Cor = Tema.PrimarioClaro };
-            _servico = new Label { Dock = DockStyle.Top, Height = 18, Font = Tema.Negrito, BackColor = Color.Transparent };
-            _situacao = new Label { Dock = DockStyle.Top, Height = 28, Font = Tema.Titulo, BackColor = Color.Transparent };
-            _explicacao = new Label { Dock = DockStyle.Fill, Font = Tema.Normal, ForeColor = Tema.TextoSuave, BackColor = Color.Transparent };
-            resumo.Controls.Add(_explicacao);
-            resumo.Controls.Add(_situacao);
-            resumo.Controls.Add(_servico);
-            layout.Controls.Add(resumo, 0, 1);
-
-            var dados = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 2, Margin = new Padding(16, 8, 16, 1) };
-            dados.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            dados.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-            dados.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-            dados.RowStyles.Add(new RowStyle(SizeType.Percent, 50));
-            dados.Controls.Add(CampoStatus("Servidor", out _servidor), 0, 0);
-            dados.Controls.Add(CampoStatus("Ativo vinculado", out _ativo), 1, 0);
-            dados.Controls.Add(CampoStatus("Último envio bem-sucedido", out _ultima), 0, 1);
-            dados.Controls.Add(CampoStatus("Última tentativa", out _tentativa), 1, 1);
-            layout.Controls.Add(dados, 0, 2);
-
-            var detalhes = new Cartao { Dock = DockStyle.Fill, Margin = new Padding(22, 6, 22, 0), Padding = new Padding(14, 8, 14, 8) };
-            var tituloDetalhes = new Label { Text = "Diagnóstico", Dock = DockStyle.Top, Height = 22, Font = Tema.Negrito,
-                ForeColor = Tema.Texto, BackColor = Color.Transparent };
-            _diagnostico = new TextBox { Dock = DockStyle.Fill, Multiline = true, ReadOnly = true, ScrollBars = ScrollBars.Vertical,
-                AccessibleName = "Diagnóstico", BackColor = Color.White, BorderStyle = BorderStyle.None, ForeColor = Tema.TextoSuave };
-            detalhes.Controls.Add(_diagnostico);
-            detalhes.Controls.Add(tituloDetalhes);
-            layout.Controls.Add(detalhes, 0, 3);
-
-            var acoes = new FlowLayoutPanel { Dock = DockStyle.Fill, FlowDirection = FlowDirection.RightToLeft,
-                WrapContents = false, Margin = new Padding(22, 10, 22, 10), Padding = Padding.Empty };
-            _sincronizar = new Botao { Text = "Sincronizar agora", Width = 172, Margin = Padding.Empty };
-            _configurar = new Botao { Text = "Configurar conexão", Width = 172, Preenchido = false, Margin = new Padding(0, 0, 8, 0) };
-            _configurar.Click += (s, e) => { abrirConfiguracao(); Recarregar(); };
-            _sincronizar.Click += (s, e) => Sincronizar();
-            acoes.Controls.Add(_sincronizar);
-            acoes.Controls.Add(_configurar);
-            layout.Controls.Add(acoes, 0, 4);
-            Controls.Add(layout);
-            ActiveControl = _configurar;
-
+            _campoServidor.IsEnabled = _campoCodigo.IsEnabled = _campoSenha.IsEnabled = _conectar.IsEnabled = _alternar.IsEnabled = true;
+            _campoSenha.Clear();
+            if (r.Ok) _campoCodigo.Clear();
             Recarregar();
+            Avisar(r.Mensagem, r.Ok);
         }
 
-        private static Control CampoStatus(string titulo, out Label valor)
+        /// <summary>Mensagem da seção de conexão. `ok` nulo = andamento.</summary>
+        private void Avisar(string texto, bool? ok)
         {
-            var painel = new Cartao { Dock = DockStyle.Fill, Margin = new Padding(6, 4, 6, 4), Padding = new Padding(14, 8, 14, 6) };
-            valor = new Label { Dock = DockStyle.Fill, AutoEllipsis = true, ForeColor = Tema.Texto, Font = Tema.Negrito,
-                AccessibleName = titulo, BackColor = Color.Transparent };
-            painel.Controls.Add(valor);
-            painel.Controls.Add(new Label { Text = titulo, Dock = DockStyle.Top, Height = 20,
-                ForeColor = Tema.TextoSuave, Font = Tema.Pequena, BackColor = Color.Transparent });
-            return painel;
+            _avisoConexao.Content = string.IsNullOrEmpty(texto) ? null : V.Nota(texto, ok == null ? "info" : ok.Value ? "ok" : "erro");
         }
 
         private async void Sincronizar()
@@ -223,14 +307,20 @@ namespace AgenteNexus
             if (_sincronizando) return;
             _sincronizando = true;
             _falhaManual = null;
-            _sincronizar.Enabled = _configurar.Enabled = false;
-            _sincronizar.Text = "Sincronizando…";
+            _sincronizar.IsEnabled = false;
+            V.TextoDoBotao(_sincronizar, "Sincronizando…");
             _diagnostico.Text = "Solicitando a coleta ao serviço…";
             try
             {
                 var anterior = EstadoLocal.Ler().UltimoEnvio;
-                await System.Threading.Tasks.Task.Run(() =>
+                await Task.Run(() =>
                 {
+                    if (Modo.Autonomo)
+                    {
+                        if (ServicoAgente.Local == null) throw new InvalidOperationException();
+                        ServicoAgente.Local.SolicitarColeta();
+                        return;
+                    }
                     using (var servico = new ServiceController("NexusAgente"))
                         servico.ExecuteCommand(ServicoAgente.SincronizarAgora);
                 });
@@ -243,13 +333,9 @@ namespace AgenteNexus
             }
             finally
             {
-                if (!IsDisposed)
-                {
-                    _sincronizar.Text = "Sincronizar agora";
-                    _sincronizando = false;
-                    _configurar.Enabled = true;
-                    Recarregar();
-                }
+                V.TextoDoBotao(_sincronizar, "Sincronizar agora");
+                _sincronizando = false;
+                Recarregar();
             }
         }
 
@@ -260,28 +346,45 @@ namespace AgenteNexus
 
         internal void Recarregar(ServiceControllerStatus? servico, StatusVinculo estadoVinculo, EstadoLocal est)
         {
-            _servico.Text = "Serviço do Windows · " + EstadoServico.Rotulo(servico);
+            _servico.Text = (Modo.Autonomo ? "Modo de teste, sem serviço · " : "Serviço do Windows · ") + EstadoServico.Rotulo(servico);
+            _ponto.SetResourceReference(Border.BackgroundProperty,
+                servico == ServiceControllerStatus.Running ? "Good" : servico == null ? "Danger" : "Warn");
             var cfg = string.IsNullOrEmpty(estadoVinculo.Servidor) ? null : estadoVinculo;
+            _vinculado = estadoVinculo.Erro == null && cfg != null && cfg.AtivoId > 0 && !cfg.RegistroPendente;
             _servidor.Text = estadoVinculo.Erro != null ? "Indisponível" : cfg == null ? "Não configurado" : cfg.Servidor;
+            _servidor.ToolTip = _servidor.Text;
             _ativo.Text = estadoVinculo.Erro != null ? "Indisponível" : cfg == null ? "Não vinculado"
                 : cfg.AtivoId <= 0 || cfg.RegistroPendente ? "Aguardando vínculo" : "#" + cfg.AtivoId;
             _ultima.Text = Quando(est.UltimoSucesso);
-            _tentativa.Text = Quando(est.UltimoEnvio);
+            _proxima.Text = Proxima(cfg == null ? 0 : cfg.IntervaloInventarioMinutos, est.UltimoEnvio);
+            _proxima.ToolTip = _proxima.Text;
+            if (cfg != null && string.IsNullOrWhiteSpace(_campoServidor.Text) && !_conectando)
+                _campoServidor.Text = cfg.Servidor;
 
             if (servico == ServiceControllerStatus.Stopped)
-                MostrarSituacao("Coleta parada", "O serviço está parado no Windows.", Tema.Ambar);
+                MostrarSituacao("Coleta parada", "O serviço do agente está parado. Um administrador pode iniciá-lo pelo menu do ícone.", "aviso");
+            else if (servico == null)
+                MostrarSituacao("Serviço não encontrado", "O serviço do agente não está instalado. Reinstale o Agente Nexus.", "erro");
             else if (estadoVinculo.Erro != null)
-                MostrarSituacao("Configuração indisponível", estadoVinculo.Erro, Tema.Vermelho);
+                MostrarSituacao("Configuração indisponível", estadoVinculo.Erro, "erro");
             else if (cfg == null)
-                MostrarSituacao("Não configurado", "Informe o servidor e o código de instalação.", Tema.Ambar);
+                MostrarSituacao("Não configurado", "Informe o endereço do Nexus e o código de instalação abaixo.", "aviso");
             else if (cfg.RegistroPendente)
-                MostrarSituacao("Aguardando vínculo", "O serviço tenta vincular esta máquina automaticamente.", Tema.Ambar);
+                MostrarSituacao("Aguardando vínculo", "O agente tenta vincular esta máquina automaticamente.", "aviso");
             else if (string.IsNullOrEmpty(est.UltimoEnvio))
-                MostrarSituacao("Aguardando primeiro envio", "O serviço enviará o inventário automaticamente.", Tema.Ambar);
+                MostrarSituacao("Aguardando primeiro envio", "O inventário será enviado automaticamente em instantes.", "aviso");
             else if (est.Ok)
-                MostrarSituacao("Último envio concluído", "O agente se comunicou com o Nexus na data exibida abaixo.", Tema.Verde);
+                MostrarSituacao("Inventário em dia", "O agente se comunicou com o Nexus no último envio.", "ok");
             else
-                MostrarSituacao("Último envio falhou", "O agente tentará novamente no próximo ciclo.", Tema.Vermelho);
+                MostrarSituacao("Último envio falhou", "O agente tentará novamente no próximo ciclo. Veja o diagnóstico abaixo.", "erro");
+
+            _semConfiguracao = cfg == null && estadoVinculo.Erro == null;
+            if (IsLoaded && _semConfiguracao && !_conexaoAberta && !_abriuSozinha)
+            {
+                _abriuSozinha = true;
+                MostrarConexao(true);
+            }
+            else AtualizarRotulos();
 
             if (_sincronizando) return;
             bool aguardando = _solicitadoEm != default(DateTime) && est.UltimoEnvio == _tentativaAoSolicitar
@@ -290,29 +393,44 @@ namespace AgenteNexus
             if (_falhaManual != null)
                 _diagnostico.Text = _falhaManual;
             else if (aguardando)
-                _diagnostico.Text = "Coleta solicitada ao serviço. Aguardando atualização do último envio.";
+                _diagnostico.Text = "Coleta solicitada. Aguardando a atualização do último envio…";
             else if (estadoVinculo.Erro != null)
                 _diagnostico.Text = estadoVinculo.Erro;
             else if (!est.Ok && !string.IsNullOrWhiteSpace(est.Mensagem))
-                _diagnostico.Text = est.Mensagem;
+                _diagnostico.Text = "Última tentativa em " + Quando(est.UltimoEnvio) + ":" + Environment.NewLine + est.Mensagem;
             else
-                _diagnostico.Text = _falhaManual ?? "Nenhuma falha registrada no último envio.";
-            _sincronizar.Enabled = !aguardando && cfg != null && estadoVinculo.Erro == null && servico == ServiceControllerStatus.Running;
+                _diagnostico.Text = "Nenhuma falha registrada no último envio.";
+            _sincronizar.IsEnabled = !aguardando && cfg != null && estadoVinculo.Erro == null && servico == ServiceControllerStatus.Running;
         }
 
-        private void MostrarSituacao(string titulo, string descricao, Color cor)
+        private void MostrarSituacao(string titulo, string descricao, string tipo)
         {
-            var resumo = (Cartao)_situacao.Parent;
-            var fundo = cor == Tema.Verde ? Tema.PrimarioClaro : cor == Tema.Vermelho
-                ? Color.FromArgb(252, 235, 232) : Color.FromArgb(252, 242, 220);
-            if (resumo.Cor != fundo)
-            {
-                resumo.Cor = fundo;
-                resumo.Invalidate(true);
-            }
             _situacao.Text = titulo;
-            _situacao.ForeColor = cor;
             _explicacao.Text = descricao;
+            if (tipo == _tipoSituacao) return;
+            _tipoSituacao = tipo;
+            _seloSituacao.SetResourceReference(Border.BackgroundProperty, tipo == "ok" ? "Good" : tipo == "erro" ? "Danger" : "Warn");
+            ((TextBlock)_seloSituacao.Child).Text = tipo == "ok" ? "\uE73E" : tipo == "erro" ? "\uE711" : "\uE7BA";
+        }
+
+        internal static string RotuloIntervalo(int minutos)
+        {
+            if (minutos % 60 != 0) return minutos + " minutos";
+            int horas = minutos / 60;
+            return horas == 1 ? "1 hora" : horas + " horas";
+        }
+
+        private static string Proxima(int minutos, string ultimoEnvio)
+        {
+            if (minutos <= 0) return "Aguardando o Nexus";
+            string texto = "A cada " + RotuloIntervalo(minutos);
+            DateTime quando;
+            if (!string.IsNullOrEmpty(ultimoEnvio) && DateTime.TryParse(ultimoEnvio, out quando))
+            {
+                var proxima = quando.ToLocalTime().AddMinutes(minutos);
+                if (proxima > DateTime.Now) texto += " · próxima ≈ " + proxima.ToString("HH:mm");
+            }
+            return texto;
         }
 
         private static string Quando(string iso)
@@ -323,105 +441,99 @@ namespace AgenteNexus
         }
     }
 
-
-    /// <summary>Pedido de senha para encerrar o agente.</summary>
-    public class JanelaSenha : Form
+    /// <summary>Confirmação do termo de entrega, no mesmo visual.</summary>
+    public class JanelaTermo : JanelaVidro
     {
-        private readonly Campo _senha;
-        private readonly Func<string, bool> _verificar;
-        private bool _validando;
-        private readonly Label _erro;
+        private readonly string _identidade;
+        private readonly StackPanel _pilha = new StackPanel { Margin = new Thickness(6, 4, 6, 0) };
 
-        public JanelaSenha() : this("Encerrar o agente", "Encerrar", CanalLocal.ValidarSenha)
+        public JanelaTermo(string identidade) : base("Confirmar termo de entrega", "AGENTE NEXUS", 520, double.NaN, false)
         {
+            _identidade = identidade;
+            Corpo.Children.Add(_pilha);
+            MostrarFormulario();
         }
 
-        internal JanelaSenha(string tituloJanela, string acao, Func<string, bool> verificar)
+        private void MostrarFormulario()
         {
-            _verificar = verificar;
-            Tema.PrepararJanela(this, "Agente Nexus", new Size(460, 266));
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            StartPosition = FormStartPosition.CenterParent;
-            MaximizeBox = MinimizeBox = false;
-            var cabecalho = Tema.CriarCabecalho(tituloJanela, Environment.MachineName);
-            cabecalho.Dock = DockStyle.Top;
-            cabecalho.Height = 78;
-            var sub = new Label
+            _pilha.Children.Clear();
+            _pilha.Children.Add(V.Sobrelinha("TERMO DE ENTREGA"));
+            _pilha.Children.Add(V.Manchete("Confirmar o\nrecebimento", 28));
+            var corpo = V.Corpo("Digite o código de 10 caracteres que aparece no Nexus. A confirmação fica registrada com a sua sessão do Windows.");
+            corpo.Margin = new Thickness(0, 0, 0, 16);
+            _pilha.Children.Add(corpo);
+
+            var caixa = new StackPanel();
+            caixa.Children.Add(new TextBlock { Text = "Sessão do Windows", FontSize = 11.5, Foreground = V.Res("TextMute") });
+            caixa.Children.Add(V.Texto(_identidade, 14, "Text", FontWeights.SemiBold));
+            caixa.Children.Add(V.Separador());
+            var codigo = new TextBox
             {
-                Text = "Senha do agente definida em Administração → Sistema → Agente Nexus.",
-                Font = Tema.Pequena, ForeColor = Tema.TextoSuave,
-                Left = 22, Top = 94, Width = 416, Height = 34,
+                MaxLength = 10, CharacterCasing = CharacterCasing.Upper, FontSize = 18, Height = 46,
+                FontFamily = new System.Windows.Media.FontFamily("Cascadia Mono, Consolas"), HorizontalContentAlignment = HorizontalAlignment.Center,
             };
+            caixa.Children.Add(V.Campo("Código exibido no Nexus", codigo));
+            _pilha.Children.Add(Cartao(caixa, 18));
+            var aviso = new ContentControl();
+            _pilha.Children.Add(aviso);
 
-            _senha = new Campo(true) { Left = 22, Top = 130, Width = 416 };
-            _senha.Caixa.AccessibleName = "Senha do agente";
-
-            _erro = new Label
+            var botoes = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 20, 0, 0) };
+            var cancelar = V.Fantasma("Cancelar");
+            cancelar.IsCancel = true;
+            cancelar.Click += delegate { Close(); };
+            var confirmar = V.Primario("Confirmar neste PC", "\uE73E");
+            confirmar.IsDefault = true;
+            confirmar.Click += async delegate
             {
-                Text = "",
-                Font = Tema.Pequena,
-                ForeColor = Tema.Vermelho,
-                Left = 22, Top = 177, Width = 416, Height = 34,
-            };
-
-            var sair = new Botao { Text = acao, Left = 293, Top = 216, Width = 145 };
-            sair.Click += (s, e) => Confirmar();
-
-            var cancelar = new Botao
-            {
-                Text = "Cancelar", Preenchido = false,
-                Left = 138, Top = 216, Width = 145,
-                DialogResult = DialogResult.Cancel,
-            };
-
-            Controls.AddRange(new Control[] { cabecalho, sub, _senha, _erro, cancelar, sair });
-            AcceptButton = sair;
-            CancelButton = cancelar;
-
-            FormClosing += (s, e) => { if (_validando && e.CloseReason == CloseReason.UserClosing) e.Cancel = true; };
-            Shown += (s, e) => _senha.Caixa.Focus();
-        }
-
-        private async void Confirmar()
-        {
-            if (_validando) return;
-            string senha = _senha.Text;
-            var confirmar = (Control)AcceptButton;
-            var cancelar = (Control)CancelButton;
-            _validando = true;
-            _senha.Enabled = confirmar.Enabled = cancelar.Enabled = false;
-            _erro.ForeColor = Tema.TextoSuave;
-            _erro.Text = "Validando senha…";
-            bool autorizada = false;
-            try
-            {
-                autorizada = await System.Threading.Tasks.Task.Run(() => _verificar(senha));
-            }
-            finally
-            {
-                _validando = false;
-                if (!IsDisposed)
+                string valor = codigo.Text.Trim().ToUpperInvariant();
+                if (!Regex.IsMatch(valor, @"^[A-Z2-9]{10}$"))
                 {
-                    _senha.Enabled = confirmar.Enabled = cancelar.Enabled = true;
-                    if (autorizada)
-                        DialogResult = DialogResult.OK;
-                    else
-                    {
-                        _erro.ForeColor = Tema.Vermelho;
-                        _erro.Text = "Senha incorreta ou servidor indisponível.";
-                        _senha.Caixa.Clear();
-                        _senha.Caixa.Focus();
-                    }
+                    aviso.Content = V.Nota("Confira o código exibido no Nexus: são 10 letras e números.", "erro");
+                    return;
                 }
-            }
+                Ocupada = true;
+                codigo.IsEnabled = confirmar.IsEnabled = cancelar.IsEnabled = false;
+                aviso.Content = V.Nota("Confirmando no Nexus…", "info");
+                bool ok;
+                try { ok = await Task.Run(() => CanalLocal.EnviarTermo(valor)); }
+                catch (Exception) { ok = false; }
+                Ocupada = false;
+                if (ok) { MostrarConfirmado(); return; }
+                aviso.Content = V.Nota("O Nexus não aceitou a confirmação. Confira o código, a sessão do Windows e a conexão.", "erro");
+                codigo.IsEnabled = confirmar.IsEnabled = cancelar.IsEnabled = true;
+                codigo.Focus();
+            };
+            botoes.Children.Add(cancelar);
+            botoes.Children.Add(confirmar);
+            _pilha.Children.Add(botoes);
+            Loaded += delegate { codigo.Focus(); };
+        }
+
+        private void MostrarConfirmado()
+        {
+            _pilha.Children.Clear();
+            var selo = V.Selo("\uE73E", "Good", 60, true);
+            selo.Margin = new Thickness(0, 4, 0, 16);
+            _pilha.Children.Add(selo);
+            _pilha.Children.Add(V.Sobrelinha("TERMO DE ENTREGA"));
+            _pilha.Children.Add(V.Manchete("Confirmação\nrecebida.", 28));
+            _pilha.Children.Add(V.Corpo("O termo foi enviado ao Nexus com a sua sessão do Windows."));
+            var fechar = V.Primario("Fechar", null);
+            fechar.IsDefault = fechar.IsCancel = true;
+            fechar.HorizontalAlignment = HorizontalAlignment.Right;
+            fechar.Margin = new Thickness(0, 20, 0, 0);
+            fechar.Click += delegate { Close(); };
+            _pilha.Children.Add(fechar);
+            V.Entrar(_pilha);
         }
     }
-
 
     internal static class EstadoServico
     {
         internal static ServiceControllerStatus? Consultar()
         {
+            // Modo de teste: quem coleta é a própria bandeja, que está aberta.
+            if (Modo.Autonomo) return ServiceControllerStatus.Running;
             try
             {
                 using (var servico = new ServiceController("NexusAgente"))
@@ -445,91 +557,151 @@ namespace AgenteNexus
         }
     }
 
+    /// <summary>Cores do menu do ícone, no tom do Nexus (o padrão do Windows Forms é cinza).</summary>
+    internal sealed class CoresDoMenu : WinForms.ProfessionalColorTable
+    {
+        private static readonly System.Drawing.Color Branco = System.Drawing.Color.White;
+        private static readonly System.Drawing.Color Menta = System.Drawing.Color.FromArgb(226, 246, 235);
+        private static readonly System.Drawing.Color Borda = System.Drawing.Color.FromArgb(196, 222, 207);
+        public override System.Drawing.Color ToolStripDropDownBackground { get { return Branco; } }
+        public override System.Drawing.Color ImageMarginGradientBegin { get { return Branco; } }
+        public override System.Drawing.Color ImageMarginGradientMiddle { get { return Branco; } }
+        public override System.Drawing.Color ImageMarginGradientEnd { get { return Branco; } }
+        public override System.Drawing.Color MenuBorder { get { return Borda; } }
+        public override System.Drawing.Color MenuItemBorder { get { return Menta; } }
+        public override System.Drawing.Color MenuItemSelected { get { return Menta; } }
+        public override System.Drawing.Color SeparatorDark { get { return Borda; } }
+        public override System.Drawing.Color SeparatorLight { get { return Branco; } }
+    }
+
     /// <summary>Ícone ao lado do relógio.</summary>
     public class Bandeja : IDisposable
     {
-        private readonly NotifyIcon _icone;
-        private readonly Timer _relogio;
-        private readonly Timer _primeiroUso;
-        private JanelaStatus _janela;
+        private readonly WinForms.NotifyIcon _icone;
+        private readonly DispatcherTimer _relogio = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+        private readonly DispatcherTimer _primeiroUso = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(350) };
+        private JanelaAgente _janela;
 
         public Bandeja(System.Threading.EventWaitHandle abrirPainel)
         {
-            _icone = new NotifyIcon
+            _icone = new WinForms.NotifyIcon
             {
                 Icon = Icones.Criar(),
-                Text = "Nexus Agente",
+                Text = "Agente Nexus",
                 Visible = true,
             };
 
-            var menu = new ContextMenuStrip();
-            menu.Items.Add("Abrir painel", null, (s, e) => AbrirStatus());
-            menu.Items.Add("Confirmar termo de entrega", null, (s, e) => ConfirmarTermoEntrega());
-            menu.Items.Add("Configurar conexão", null, (s, e) => AbrirConfiguracao());
-            var iniciar = menu.Items.Add("Iniciar serviço", null, async (s, e) =>
+            var menu = new WinForms.ContextMenuStrip
             {
-                try
-                {
-                    int resultado = await System.Threading.Tasks.Task.Run(() => Privilegio.ExecutarElevado("iniciar-servico"));
-                    if (resultado != 0 && resultado != 3)
-                        MessageBox.Show("O Windows não concluiu a inicialização do serviço.", "Agente Nexus");
-                }
-                catch (Exception)
-                {
-                    MessageBox.Show("Não foi possível iniciar o serviço do Agente Nexus.", "Agente Nexus");
-                }
-                AtualizarIcone();
-            });
+                Renderer = new WinForms.ToolStripProfessionalRenderer(new CoresDoMenu()) { RoundedEdges = false },
+                Font = new System.Drawing.Font("Segoe UI", 9.75f),
+                ShowImageMargin = false,
+                Padding = new WinForms.Padding(2, 6, 2, 6),
+            };
+            var abrir = Item(menu, "Abrir Agente Nexus", () => AbrirJanela(false));
+            abrir.Font = new System.Drawing.Font(menu.Font, System.Drawing.FontStyle.Bold);
+            Item(menu, "Configurar conexão", () => AbrirJanela(true));
+            Item(menu, "Confirmar termo de entrega", ConfirmarTermoEntrega);
+            var iniciar = Item(menu, "Iniciar serviço (administrador)", IniciarServico);
             menu.Opening += (s, e) => iniciar.Visible = EstadoServico.Consultar() == ServiceControllerStatus.Stopped;
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("Sair", null, (s, e) =>
+            menu.Items.Add(new WinForms.ToolStripSeparator());
+            // Fechar o ícone NÃO para a coleta: quem coleta é o serviço. Por
+            // isso não pede senha nem elevação — e diz isso com todas as letras.
+            Item(menu, "Fechar ícone", () =>
             {
-                // Confirmacao: o agente deixa de reportar enquanto estiver
-                // fechado, e um clique acidental e silencioso demais.
-                // Senha definida no painel. Sem senha configurada, o servidor
-                // libera e a janela ainda pede confirmacao.
-                //
-                // Encerrar agora PARA TAMBEM o servico: a maquina deixa de
-                // reportar ate alguem abrir o agente de novo.
-                using (var pedido = new JanelaSenha())
-                {
-                    if (pedido.ShowDialog() == DialogResult.OK) Encerrar();
-                }
+                bool sim = Mensagem.Perguntar("ÍCONE DA BANDEJA", "Fechar o ícone?",
+                    Modo.Autonomo
+                        ? "Modo de teste: a coleta PARA até o próximo logon ou até você abrir o agente de novo."
+                        : "A coleta de inventário continua em segundo plano pelo serviço do Windows. O ícone volta no próximo logon.",
+                    "Fechar ícone", "Cancelar", Modo.Autonomo ? "aviso" : "info");
+                if (sim) Encerrar();
             });
             _icone.ContextMenuStrip = menu;
-            _icone.DoubleClick += (s, e) => AbrirStatus();
+            _icone.MouseClick += (s, e) => { if (e.Button == WinForms.MouseButtons.Left) AbrirJanela(false); };
 
-            _relogio = new Timer { Interval = 30000 };
-            _relogio.Tick += (s, e) => AtualizarIcone();
+            _relogio.Tick += delegate { AtualizarIcone(); };
             _relogio.Start();
 
             // O atalho do Menu Iniciar ativa o painel da bandeja da própria sessão.
-            _primeiroUso = new Timer { Interval = 350 };
-            _primeiroUso.Tick += (s, e) =>
-            {
-                if (abrirPainel.WaitOne(0)) AbrirStatus();
-            };
+            _primeiroUso.Tick += delegate { if (abrirPainel.WaitOne(0)) AbrirJanela(false); };
             _primeiroUso.Start();
 
+            AtualizarIcone();
+            AliviarMemoria();
+        }
+
+        private static WinForms.ToolStripItem Item(WinForms.ContextMenuStrip menu, string texto, Action acao)
+        {
+            var item = menu.Items.Add(texto, null, (s, e) => acao());
+            item.Padding = new WinForms.Padding(6, 5, 18, 5);
+            return item;
+        }
+
+        private async void IniciarServico()
+        {
+            try
+            {
+                int resultado = await Task.Run(() => Privilegio.ExecutarElevado("iniciar-servico"));
+                if (resultado != 0 && resultado != 3)
+                    Mensagem.Avisar("SERVIÇO DO WINDOWS", "Serviço não iniciado", "O Windows não concluiu a inicialização do serviço.", "aviso");
+            }
+            catch (Exception)
+            {
+                Mensagem.Avisar("SERVIÇO DO WINDOWS", "Serviço não iniciado", "Não foi possível iniciar o serviço do Agente Nexus.", "erro");
+            }
             AtualizarIcone();
         }
 
         private void AtualizarIcone()
         {
             var servico = EstadoServico.Consultar();
-            _icone.Text = "Nexus Agente — serviço: " + EstadoServico.Rotulo(servico);
-            if (_janela != null && _janela.Visible)
+            _icone.Text = Modo.Autonomo ? "Agente Nexus (teste) — coletando" : "Agente Nexus — serviço: " + EstadoServico.Rotulo(servico);
+            if (_janela != null && _janela.IsVisible)
                 _janela.Recarregar(servico, CanalLocal.Status(), EstadoLocal.Ler());
         }
 
-        private void AbrirStatus()
+        private void AbrirJanela(bool conexao)
         {
-            if (_janela == null || _janela.IsDisposed) _janela = new JanelaStatus(AbrirConfiguracao);
-            else _janela.Recarregar();
-            _janela.Show();
-            if (_janela.WindowState == FormWindowState.Minimized)
-                _janela.WindowState = FormWindowState.Normal;
+            if (_janela == null)
+            {
+                _janela = new JanelaAgente();
+                _janela.Closed += delegate { _janela = null; AliviarMemoria(); };
+                _janela.Show();
+            }
+            else
+            {
+                _janela.Recarregar();
+                if (_janela.WindowState == WindowState.Minimized) _janela.WindowState = WindowState.Normal;
+                _janela.Show();
+            }
+            if (conexao) _janela.MostrarConexao(true);
             _janela.Activate();
+        }
+
+        [System.Runtime.InteropServices.DllImport("psapi.dll")]
+        private static extern bool EmptyWorkingSet(IntPtr processo);
+
+        /// <summary>
+        /// A janela usa WPF, que deixa dezenas de MB em uso depois de fechada.
+        /// Na bandeja nada disso é necessário: devolve a memória ao Windows.
+        /// </summary>
+        private static void AliviarMemoria()
+        {
+            var espera = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            espera.Tick += delegate
+            {
+                espera.Stop();
+                GC.Collect();
+                GC.WaitForPendingFinalizers();
+                GC.Collect();
+                try
+                {
+                    using (var eu = System.Diagnostics.Process.GetCurrentProcess())
+                        EmptyWorkingSet(eu.Handle);
+                }
+                catch (Exception) { }
+            };
+            espera.Start();
         }
 
         private void ConfirmarTermoEntrega()
@@ -539,7 +711,8 @@ namespace AgenteNexus
             if (status.Erro != null || status.AtivoId <= 0 || !Uri.TryCreate(status.Servidor, UriKind.Absolute, out destino)
                 || destino.Scheme != Uri.UriSchemeHttps)
             {
-                MessageBox.Show("Vincule este agente ao endereço HTTPS do Nexus para confirmar a entrega.", "Termo de entrega");
+                Mensagem.Avisar("TERMO DE ENTREGA", "Agente sem vínculo HTTPS",
+                    "Vincule este agente ao endereço HTTPS do Nexus para confirmar a entrega.", "aviso");
                 return;
             }
             string identidade;
@@ -551,121 +724,27 @@ namespace AgenteNexus
                     || string.Equals(partes[0], Environment.MachineName, StringComparison.OrdinalIgnoreCase)
                     || string.Equals(partes[0], "NT AUTHORITY", StringComparison.OrdinalIgnoreCase))
                 {
-                    MessageBox.Show("Abra a bandeja na sua sessão de rede do Windows.", "Termo de entrega");
+                    Mensagem.Avisar("TERMO DE ENTREGA", "Use a sua conta de rede",
+                        "Abra o agente na sua sessão de rede do Windows (conta do domínio) para confirmar o termo.", "aviso");
                     return;
                 }
             }
-
-            using (var janela = new Form { Text = "Confirmar termo de entrega", Icon = Icones.Criar(), StartPosition = FormStartPosition.CenterScreen,
-                ClientSize = new Size(410, 225), MinimumSize = new Size(355, 235), Font = Tema.Normal, BackColor = Tema.Superficie })
-            {
-                var painel = new TableLayoutPanel { Dock = DockStyle.Fill, Padding = new Padding(18), ColumnCount = 1, AutoScroll = true };
-                var codigo = new TextBox { MaxLength = 10, CharacterCasing = CharacterCasing.Upper, Dock = DockStyle.Top };
-                var aviso = new Label { Text = "", AutoSize = true, MaximumSize = new Size(355, 0), ForeColor = Tema.TextoSuave };
-                var confirmar = new Button { Text = "Confirmar neste PC", AutoSize = true };
-                bool enviando = false;
-                painel.Controls.Add(new Label { Text = "Sessão do Windows: " + identidade, AutoSize = true, Font = Tema.Negrito });
-                painel.Controls.Add(new Label { Text = "Informe o código de 10 caracteres exibido no Nexus.", AutoSize = true });
-                painel.Controls.Add(codigo);
-                painel.Controls.Add(confirmar);
-                painel.Controls.Add(aviso);
-                janela.Controls.Add(painel);
-                janela.AcceptButton = confirmar;
-                janela.FormClosing += (s, e) => { if (enviando) e.Cancel = true; };
-                confirmar.Click += async (s, e) =>
-                {
-                    string valor = codigo.Text.Trim().ToUpperInvariant();
-                    if (!Regex.IsMatch(valor, @"^[A-Z2-9]{10}$"))
-                    {
-                        aviso.Text = "Confira o código exibido no Nexus.";
-                        return;
-                    }
-                    enviando = true;
-                    codigo.Enabled = confirmar.Enabled = false;
-                    aviso.Text = "Confirmando no Nexus...";
-                    try
-                    {
-                        if (!await System.Threading.Tasks.Task.Run(() => CanalLocal.EnviarTermo(valor)))
-                            throw new InvalidOperationException();
-                        enviando = false;
-                        janela.DialogResult = DialogResult.OK;
-                    }
-                    catch (Exception)
-                    {
-                        aviso.Text = "O Nexus não aceitou a confirmação. Confira o código, a sessão do Windows e a conexão.";
-                        enviando = false;
-                        codigo.Enabled = confirmar.Enabled = true;
-                    }
-                };
-                if (janela.ShowDialog() == DialogResult.OK)
-                    MessageBox.Show("Confirmação recebida. O termo foi enviado ao Nexus.", "Termo de entrega");
-            }
+            new JanelaTermo(identidade).ShowDialog();
         }
 
-        private bool _configurando;
-
-        private void AbrirConfiguracao()
-        {
-            if (_configurando) return;
-            _configurando = true;
-            try
-            {
-                int resultado = Privilegio.ExecutarElevado("configurar");
-                if (resultado != 0 && resultado != 3)
-                    MessageBox.Show("Não foi possível abrir as configurações do agente.", "Nexus Agente");
-                AtualizarIcone();
-            }
-            catch (Exception)
-            {
-                MessageBox.Show("Não foi possível abrir as configurações do agente.", "Nexus Agente");
-            }
-            finally
-            {
-                _configurando = false;
-            }
-        }
-
-        /// <summary>
-        /// Encerra a bandeja **e** o servico.
-        ///
-        /// ## Por que parar o servico
-        ///
-        /// Sem isto, fechar o icone nao para a coleta — e o tecnico acredita
-        /// que parou. A parada pede elevação quando necessário.
-        ///
-        /// Se a parada falhar (servico ja parado, politica), a bandeja sai
-        /// mesmo assim: nao poder fechar a janela por causa disso seria pior.
-        /// </summary>
         private void Encerrar()
         {
-            try
-            {
-                int resultado = Privilegio.ExecutarElevado("parar-servico");
-                if (resultado == 3) return;
-                if (resultado != 0) throw new InvalidOperationException("O Windows não concluiu a parada do serviço.");
-            }
-            catch (Exception ex)
-            {
-                // Sem elevacao o agente nao para o servico. Avisar e melhor
-                // que fechar em silencio e deixar a coleta rodando.
-                MessageBox.Show(
-                    "O servico nao pode ser parado sem privilegio de administrador." +
-                    Environment.NewLine + Environment.NewLine +
-                    "A coleta continua. A bandeja sera encerrada." +
-                    Environment.NewLine + Environment.NewLine +
-                    "Detalhe: " + ex.Message,
-                    "Nexus Agente", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            }
-
+            if (ServicoAgente.Local != null) ServicoAgente.Local.PararLocal();
             _relogio.Stop();
             _icone.Visible = false;
-            Application.Exit();
+            if (_janela != null) { _janela.Ocupada = false; _janela.Close(); }
+            Application.Current.Shutdown();
         }
 
         public void Dispose()
         {
-            _relogio.Dispose();
-            _primeiroUso.Dispose();
+            _relogio.Stop();
+            _primeiroUso.Stop();
             if (_icone != null) { _icone.Visible = false; _icone.Dispose(); }
         }
     }
@@ -680,7 +759,9 @@ namespace AgenteNexus
             {
                 bool primeira;
                 using (var abrirPainel = new System.Threading.EventWaitHandle(!logon,
-                    System.Threading.EventResetMode.AutoReset, @"Local\NexusAgente.AbrirPainel", out primeira))
+                    System.Threading.EventResetMode.AutoReset,
+                    // Trava própria no modo de teste: convive com a bandeja do MSI.
+                    Modo.Autonomo ? @"Local\NexusAgente.Teste.AbrirPainel" : @"Local\NexusAgente.AbrirPainel", out primeira))
                 {
                     if (!primeira)
                     {
@@ -688,11 +769,26 @@ namespace AgenteNexus
                         return 0;
                     }
 
-                    Application.EnableVisualStyles();
-                    Application.SetCompatibleTextRenderingDefault(false);
+                    WinForms.Application.EnableVisualStyles();
+                    var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+                    V.CarregarTema(app);
+                    // Um erro numa tela não derruba o ícone (nem, no modo de teste, a coleta).
+                    app.DispatcherUnhandledException += (s, e) => e.Handled = true;
 
-                    using (var bandeja = new Bandeja(abrirPainel))
-                        Application.Run();
+                    if (Modo.Autonomo)
+                    {
+                        ServicoAgente.Local = new ServicoAgente();
+                        ServicoAgente.Local.IniciarLocal();
+                    }
+                    try
+                    {
+                        using (new Bandeja(abrirPainel))
+                            app.Run();
+                    }
+                    finally
+                    {
+                        if (ServicoAgente.Local != null) ServicoAgente.Local.PararLocal();
+                    }
                 }
                 return 0;
             }

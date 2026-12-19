@@ -49,6 +49,19 @@ namespace AgenteNexus
         // servidor estiver fora do ar.
         public int IntervaloSoftwareHoras { get; set; }
 
+        // De quantos em quantos minutos enviar o inventário de hardware.
+        //
+        // Também vem do servidor (Administração → Agente Nexus no Nexus). Zero
+        // = o servidor nunca respondeu: o serviço usa 60 minutos.
+        public int IntervaloInventarioMinutos { get; set; }
+
+        /// <summary>Intervalo efetivo do inventário, em minutos (15 a 1440).</summary>
+        public int MinutosEntreColetas()
+        {
+            int m = IntervaloInventarioMinutos;
+            return m < 15 || m > 1440 ? 60 : m;
+        }
+
         /// <summary>
         /// O último registro FALHOU e o serviço ainda vai tentar de novo.
         ///
@@ -97,6 +110,7 @@ namespace AgenteNexus
                     string protegido = DadosProtegidos.Arquivo();
                     string legado = Path.Combine(
                         Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "Nexus", "agente.json");
+                    if (Modo.Autonomo) return LerArquivo(protegido);
                     Configuracao cfg;
                     try { cfg = LerArquivo(protegido); }
                     catch (FileNotFoundException)
@@ -414,45 +428,37 @@ namespace AgenteNexus
             return Registrar(cfg.Servidor, codigo) == 0;
         }
 
+        /// <summary>Resultado de pedir ao Nexus para autorizar uma troca de vínculo.</summary>
+        internal enum Autorizacao { Liberada, SenhaIncorreta, SemSenhaDefinida, ServidorIndisponivel }
+
         /// <summary>
-        /// Confere a senha de fechamento no servidor.
+        /// Autoriza trocar o vínculo de uma máquina **já vinculada**.
         ///
-        /// ## Por que falha de rede fecha o caminho
-        ///
-        /// Esta é uma trava: se o servidor não responde, o certo é **não
-        /// fechar**. Liberar por falta de resposta transformaria uma queda de
-        /// rede em "qualquer um encerra o agente".
-        ///
-        /// O servidor devolve `ok` também quando ninguém definiu senha —
-        /// instalação nova precisa poder ser encerrada.
+        /// Exige a senha do agente definida no Nexus e validada por ele com o
+        /// token desta máquina. Sem senha definida, recusa: liberar a troca
+        /// para qualquer usuário da estação permitiria apontar o inventário
+        /// para outro servidor. Falha de rede também recusa — uma trava que
+        /// abre quando a rede cai não é trava.
         /// </summary>
-        public static bool ValidarSenhaFechamento(string senha)
+        internal static Autorizacao AutorizarTroca(Configuracao cfg, string senha)
         {
-            string erro;
-            var cfg = Configuracao.Carregar(out erro);
-            if (erro != null) return false;
-
-            // Sem servidor configurado, não há senha a pedir: não existe
-            // sistema para consultar. Desinstalar e fechar funcionam normal.
-            if (cfg == null) return true;
-
-            // Configurado mas ainda sem token (registro pendente): também
-            // libera. A máquina não está vinculada a ativo nenhum, então não
-            // há inventário a proteger — e travar aqui deixaria o técnico
-            // sem saída, porque sem token o servidor não valida nada.
-            string token = cfg.Token();
-            if (token == null) return cfg.RegistroPendente || cfg.AtivoId <= 0;
-
+            string token = cfg == null ? null : cfg.Token();
+            if (token == null) return Autorizacao.Liberada;
+            string resposta;
             try
             {
                 var corpo = new Dictionary<string, object> { { "senha", senha ?? "" } };
-                Canal.Post(cfg.Url("/agente/validar-senha"), Canal.Json(corpo), token);
-                return true;
+                resposta = Canal.Post(cfg.Url("/agente/validar-senha"), Canal.Json(corpo), token);
             }
-            catch (Exception)
+            catch (Exception ex)
             {
-                return false;
+                return ex.Message.IndexOf("senha_incorreta", StringComparison.OrdinalIgnoreCase) >= 0
+                    ? Autorizacao.SenhaIncorreta : Autorizacao.ServidorIndisponivel;
             }
+            // Servidor antigo não informa `senha_definida`: tratado como
+            // "sem senha", o lado seguro.
+            return (resposta ?? "").Replace(" ", "").IndexOf("\"senha_definida\":true", StringComparison.Ordinal) >= 0
+                ? Autorizacao.Liberada : Autorizacao.SemSenhaDefinida;
         }
 
         /// <summary>
@@ -493,18 +499,18 @@ namespace AgenteNexus
             // O servidor manda de quanto em quanto tempo enviar o software.
             // Guardar aqui permite mudar o intervalo pelo painel, sem
             // reinstalar o agente.
-            int horas = ExtrairIntervalo(resposta);
-            if (horas > 0 && horas != cfg.IntervaloSoftwareHoras)
-            {
-                cfg.IntervaloSoftwareHoras = horas;
-                cfg.Salvar();
-            }
+            int horas = ExtrairInteiro(resposta, "intervalo_software_horas", 1, 168);
+            int minutos = ExtrairInteiro(resposta, "intervalo_inventario_minutos", 15, 1440);
+            bool mudou = false;
+            if (horas > 0 && horas != cfg.IntervaloSoftwareHoras) { cfg.IntervaloSoftwareHoras = horas; mudou = true; }
+            if (minutos > 0 && minutos != cfg.IntervaloInventarioMinutos) { cfg.IntervaloInventarioMinutos = minutos; mudou = true; }
+            if (mudou) cfg.Salvar();
         }
 
 
 
         /// <summary>
-        /// Le `intervalo_software_horas` de uma resposta JSON do servidor.
+        /// Lê um inteiro de primeiro nível de uma resposta JSON do servidor.
         ///
         /// Implementado à mão porque o alvo é .NET Framework 4.0 com C# 5:
         /// não há `System.Text.Json`, e o `JavaScriptSerializer` traria uma
@@ -512,11 +518,11 @@ namespace AgenteNexus
         ///
         /// Devolve 0 quando não encontra — o chamador decide o padrão.
         /// </summary>
-        private static int ExtrairIntervalo(string json)
+        internal static int ExtrairInteiro(string json, string nome, int minimo, int maximo)
         {
             if (string.IsNullOrEmpty(json)) return 0;
 
-            const string chave = "\"intervalo_software_horas\"";
+            string chave = "\"" + nome + "\"";
             int pos = json.IndexOf(chave, StringComparison.Ordinal);
             if (pos < 0) return 0;
 
@@ -534,9 +540,9 @@ namespace AgenteNexus
             if (!int.TryParse(json.Substring(inicio, fim - inicio), out valor))
                 return 0;
 
-            // Faixa sã: 1 hora a 168 (uma semana). Valor absurdo é resposta
-            // corrompida, e vale mais o padrão que um intervalo de 10 anos.
-            return valor < 1 || valor > 168 ? 0 : valor;
+            // Fora da faixa sã é resposta corrompida: vale mais o padrão que
+            // um intervalo de 10 anos.
+            return valor < minimo || valor > maximo ? 0 : valor;
         }
 
         /// <summary>

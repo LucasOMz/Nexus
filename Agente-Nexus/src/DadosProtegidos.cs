@@ -8,6 +8,38 @@ using Microsoft.Win32;
 
 namespace AgenteNexus
 {
+    /// <summary>
+    /// Modo de teste, sem serviço: ligado quando o executável está instalado
+    /// na pasta do usuário (%LOCALAPPDATA%), como faz o installer_nexus.exe.
+    ///
+    /// Nesse modo o próprio ícone da bandeja coleta e envia, e a configuração
+    /// fica em %LOCALAPPDATA%\Nexus\Agente. Só funciona com o usuário logado e
+    /// qualquer pessoa na sessão pode fechar a coleta — serve para testar, não
+    /// para o parque. A instalação pelo MSI (Program Files) continua com o serviço.
+    /// </summary>
+    internal static class Modo
+    {
+        internal static readonly bool Autonomo = Detectar();
+
+        private static bool Detectar()
+        {
+            try
+            {
+                string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData).TrimEnd('\\') + "\\";
+                string exe = System.Reflection.Assembly.GetExecutingAssembly().Location;
+                return exe.StartsWith(local, StringComparison.OrdinalIgnoreCase);
+            }
+            catch (Exception) { return false; }
+        }
+
+        internal static string PastaUsuario()
+        {
+            string pasta = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Nexus", "Agente");
+            Directory.CreateDirectory(pasta);
+            return pasta;
+        }
+    }
+
     internal static class DadosProtegidos
     {
         internal static readonly SecurityIdentifier Sistema = new SecurityIdentifier(WellKnownSidType.LocalSystemSid, null);
@@ -15,6 +47,7 @@ namespace AgenteNexus
 
         internal static string Arquivo()
         {
+            if (Modo.Autonomo) return Path.Combine(Modo.PastaUsuario(), "agente.json");
             var pasta = new DirectoryInfo(Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "NexusAgente.Dados"));
             if (!pasta.Exists)
@@ -68,6 +101,7 @@ namespace AgenteNexus
         public string Servidor { get; set; }
         public int AtivoId { get; set; }
         public bool RegistroPendente { get; set; }
+        public int IntervaloInventarioMinutos { get; set; }
         public string Erro { get; set; }
     }
 
@@ -88,6 +122,7 @@ namespace AgenteNexus
                 Servidor = servidor,
                 AtivoId = cfg == null ? 0 : cfg.AtivoId,
                 RegistroPendente = cfg != null && cfg.RegistroPendente,
+                IntervaloInventarioMinutos = cfg == null ? 0 : cfg.MinutosEntreColetas(),
                 Erro = erro,
             };
         }

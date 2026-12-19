@@ -2,12 +2,12 @@
 
 Como instalar, configurar e remover o agente em massa, sem interação.
 
-## Pacote atual: MSI 1.0.0
+## Pacote atual: MSI 1.1.0
 
 Execute em uma sessão elevada ou pela conta SYSTEM. Para instalar e conectar automaticamente:
 
 ```cmd
-msiexec.exe /i "NexusAgente-1.0.0.msi" /qn /norestart SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO" /L*v "nexus-agente-instalacao.log"
+msiexec.exe /i "NexusAgente-1.1.0.msi" /qn /norestart SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO" /L*v "nexus-agente-instalacao.log"
 ```
 
 `SERVER` é o endereço base do Nexus, sem `/#/home`. `CODIGO` é o código de instalação gerado em **Administração → Sistema → Agente Nexus**, não o token permanente da máquina. Informe ambos juntos.
@@ -20,7 +20,7 @@ Para atualizar um MSI já vinculado, execute o mesmo comando sem `SERVER` e `COD
 
 | Item | |
 |---|---|
-| **Pacote** | `dist\NexusAgente-1.0.0.msi` |
+| **Pacote** | `dist\NexusAgente-1.1.0.msi` |
 | **Requisitos** | Windows 10 ou 11, .NET Framework 4.0+, administrador |
 | **Servidor** | Nexus 3.70.0 ou superior |
 
@@ -33,13 +33,13 @@ Execute o instalador com uma conta administradora ou por SYSTEM. A bandeja abre 
 ### Comando básico
 
 ```cmd
-msiexec /i "NexusAgente-1.0.0.msi" /qn SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO"
+msiexec /i "NexusAgente-1.1.0.msi" /qn SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO"
 ```
 
 ### Com log (recomendado para diagnóstico)
 
 ```cmd
-msiexec /i "NexusAgente-1.0.0.msi" /qn SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO" /l*v "%TEMP%\nexus-instalacao.log"
+msiexec /i "NexusAgente-1.1.0.msi" /qn SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO" /l*v "%TEMP%\nexus-instalacao.log"
 ```
 
 ### O que é instalado
@@ -70,12 +70,12 @@ E criado:
 ## 2. Configurar no próprio MSI
 
 ```cmd
-msiexec /i NexusAgente-1.0.0.msi /qn /norestart SERVER="https://nexus.empresa.local" CODIGO="AAAA-BBBB-CCCC"
+msiexec /i NexusAgente-1.1.0.msi /qn /norestart SERVER="https://nexus.empresa.local" CODIGO="AAAA-BBBB-CCCC"
 ```
 
 Gere o código em **Administração → Sistema → Agente Nexus**. Você pode usar um código de implantação para o lote e distribuir o mesmo comando. O serviço tenta vincular a máquina ao iniciar e envia o inventário assim que o vínculo é concluído. Se o Nexus estiver inacessível, o serviço tenta novamente.
 
-Em estações já vinculadas, execute a atualização sem `SERVER` e `CODIGO`. Em uma instalação nova sem os parâmetros, abra **Configurar conexão** na bandeja.
+Em estações já vinculadas, execute a atualização sem `SERVER` e `CODIGO`. Em uma instalação nova sem os parâmetros, clique no ícone da bandeja: a janela do agente abre com a seção **Conexão** pronta para o endereço e o código (sem UAC).
 
 ### Por que não dá para colocar o token no pacote
 
@@ -124,11 +124,11 @@ servidor estiver acessível ou quando o ativo existir.
 
 ### Passo a passo
 
-**1.** Copie o `NexusAgente-1.0.0.msi` para um compartilhamento de rede acessível
+**1.** Copie o `NexusAgente-1.1.0.msi` para um compartilhamento de rede acessível
 por **SYSTEM** nas estações:
 
 ```
-\\servidor\deploy$\NexusAgente-1.0.0.msi
+\\servidor\deploy$\NexusAgente-1.1.0.msi
 ```
 
 **2.** No GPMC, crie uma GPO e vincule ao OU das estações.
@@ -190,18 +190,18 @@ compartilhamento pode registrá-lo em outras máquinas.
 | Campo | Valor |
 |---|---|
 | **Tipo** | Windows Installer (`*.msi`) |
-| **Programa** | `msiexec /i "NexusAgente-1.0.0.msi" /qn` |
+| **Programa** | `msiexec /i "NexusAgente-1.1.0.msi" /qn` |
 | **Detecção** | Chave de registro `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NexusAgente` |
 | **Contexto** | Sistema (não usuário) |
 
-**O contexto "Sistema" é obrigatório** — o MSI cria serviço e tarefa agendada.
+**O contexto "Sistema" é obrigatório** — o MSI cria serviço e a entrada de logon da bandeja.
 
 ### Intune
 
 Empacote como **Win32 app** usando o [IntuneWinAppUtil], com:
 
 ```cmd
-Instalação:       msiexec /i "NexusAgente-1.0.0.msi" /qn
+Instalação:       msiexec /i "NexusAgente-1.1.0.msi" /qn
 Desinstalação:    msiexec /x "{GUID do produto}" /qn
 Detecção:         chave de registro acima
 ```
@@ -217,15 +217,15 @@ Test-Path "C:\Program Files\Nexus\Agente\agente.exe"
 # 2. o serviço existe e está rodando
 Get-Service NexusAgente
 
-# 3. a tarefa de logon existe
-schtasks /query /tn "Nexus Agente"
+# 3. a bandeja abre no logon
+Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Run" -Name NexusAgente
 
 # 4. aparece em Aplicativos e recursos
 Get-ItemProperty "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NexusAgente" |
     Select-Object DisplayName, DisplayVersion, InstallLocation
 
-# 5. a máquina se registrou?
-Test-Path "C:\ProgramData\Nexus\agente.json"
+# 5. a máquina se registrou? (pasta restrita: rode como administrador)
+Test-Path "C:\ProgramData\NexusAgente.Dados\agente.json"
 ```
 
 **Se o item 5 for `False`**, a configuração (etapa 2) não rodou.
@@ -237,7 +237,7 @@ Test-Path "C:\ProgramData\Nexus\agente.json"
 ### Comando
 
 ```cmd
-msiexec /x NexusAgente-1.0.0.msi /qn
+msiexec /x NexusAgente-1.1.0.msi /qn
 ```
 
 **Ou pelo GUID do produto** (não precisa do arquivo):
@@ -250,7 +250,7 @@ msiexec /x "{GUID}" /qn
 
 - arquivo e pasta de instalação
 - serviços `NexusAgente`
-- tarefa agendada
+- entrada de logon da bandeja
 - entrada de Aplicativos e recursos
 - atalho do Menu Iniciar
 
@@ -270,12 +270,13 @@ Remove-Item "$env:LOCALAPPDATA\Nexus" -Recurse -Force
 > **O ativo no servidor continua existindo.** Para o servidor parar de aceitar
 > a máquina, revogue o token em **Administração → Agente Nexus**.
 
-### A senha de fechamento não bloqueia a desinstalação
+### A senha do agente não bloqueia a desinstalação
 
 O `msiexec /x` não passa pelo agente — o Windows Installer remove os arquivos
 por conta própria.
 
-**Por desenho.** A senha protege o fechamento pelo ícone, não a remoção.
+**Por desenho.** A senha protege a troca de vínculo pela bandeja, não a
+remoção (que já exige administrador).
 
 ---
 
@@ -305,34 +306,26 @@ Get-EventLog -LogName Application -Source NexusAgente -Newest 10
 **Causa comum:** agente não configurado. Sem servidor, ele ainda sobe — mas
 registra erro no ciclo.
 
-### A tarefa agendada não existe
-
-As custom actions usam `Return="ignore"` — falham em silêncio.
-
-**Verifique manualmente:**
-
-```powershell
-schtasks /create /f /tn "Nexus Agente" ^
-   /tr "C:\Program Files\Nexus\Agente\agente.exe" ^
-   /sc onlogon /rl highest
-```
-
-**Se isso funcionar e o MSI não criou**, rode o MSI com log e procure por
-`CriarTarefaLogon`.
-
 ### O ícone não aparece depois de instalar
 
-**É esperado.** O MSI não abre janela na sessão do usuário — quem inicia é a
-tarefa de logon.
+**É esperado.** O MSI não abre janela na sessão do usuário — quem inicia o
+ícone é a entrada `NexusAgente` em `HKLM\Software\Microsoft\Windows\CurrentVersion\Run`,
+no próximo logon.
 
 **Saídas:**
 
 - sair e entrar novamente no Windows
 - abrir pelo Menu Iniciar → `Nexus Agente`
 
-### A senha de fechamento não é pedida
+### "Para trocar o vínculo por aqui, defina a senha do agente"
 
-O agente instalado é anterior à versão com validação de senha. **Reinstale.**
+A máquina já está vinculada e o Nexus não tem senha do agente definida. Defina
+em **Administração → Agente Nexus → Senha do agente**, ou troque como
+administrador da máquina:
+
+```powershell
+& "C:\Program Files\Nexus\Agente\agente.exe" registrar --servidor https://novo-nexus --codigo AAAA-BBBB-CCCC
+```
 
 ---
 
@@ -356,9 +349,9 @@ O agente instalado é anterior à versão com validação de senha. **Reinstale.
 
 ```mermaid
 graph LR
-    A[MSI instalado<br/>serviço + tarefa] --> B[Registrar<br/>servidor + código]
+    A[MSI instalado<br/>serviço + bandeja] --> B[Registrar<br/>servidor + código]
     B --> C[Token cifrado<br/>na máquina]
-    C --> D[Coleta a cada 1 h]
+    C --> D[Coleta no intervalo<br/>definido no Nexus]
     D --> E[Servidor grava<br/>inventário]
 ```
 
@@ -367,4 +360,4 @@ porque o token nasce por máquina.**
 
 ---
 
-*Última atualização: versão 1.0.0 do agente.*
+*Última atualização: versão 1.1.0 do agente.*

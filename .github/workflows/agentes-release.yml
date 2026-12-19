@@ -61,6 +61,10 @@ jobs:
             }
           }
           ./Agente-Nexus/build-msi.ps1
+      - name: Compilar instalador de teste
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./Agente-Nexus/build-instalador-teste.ps1 -Saida (Join-Path $PWD 'Agente-Nexus/dist/installer_nexus.exe')
       - name: Testar instalação, atualização e remoção Windows
         if: runner.os == 'Windows'
         shell: pwsh
@@ -86,6 +90,22 @@ jobs:
           if ((Get-Content $marker) -ne 'preservar') { throw 'Dados removidos na atualização' }
           Invoke-Msi "/x `"$msi`" /qn /norestart /L*v `"$env:RUNNER_TEMP\remove.log`""
           if (Get-Service NexusAgente -ErrorAction SilentlyContinue) { throw 'Serviço não removido' }
+      - name: Testar instalador de teste (sem serviço)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $inst = (Resolve-Path Agente-Nexus/dist/installer_nexus.exe).Path
+          $pasta = Join-Path $env:LOCALAPPDATA 'Programs/Nexus Agente'
+          $chave = 'HKCU:/Software/Microsoft/Windows/CurrentVersion/Uninstall/NexusAgenteTeste'
+          $p = [Diagnostics.Process]::Start($inst, '--quiet --sem-inicializacao'); $p.WaitForExit()
+          if ($p.ExitCode -ne 0) { throw "Instalação de teste falhou: $($p.ExitCode)" }
+          if (-not (Test-Path (Join-Path $pasta 'agente.exe'))) { throw 'agente.exe não instalado' }
+          if (-not (Test-Path $chave)) { throw 'Registro de desinstalação ausente' }
+          Get-Process agente -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$pasta*" } | Stop-Process -Force
+          $p = [Diagnostics.Process]::Start((Join-Path $pasta 'Desinstalar.exe'), '--uninstall --quiet --purge'); $p.WaitForExit()
+          if ($p.ExitCode -ne 0) { throw "Remoção de teste falhou: $($p.ExitCode)" }
+          Start-Sleep -Seconds 6
+          if ((Test-Path (Join-Path $pasta 'agente.exe')) -or (Test-Path $chave)) { throw 'Instalação de teste não foi removida' }
       - name: Testar e empacotar Linux
         if: runner.os == 'Linux'
         run: |
@@ -109,6 +129,7 @@ jobs:
           name: agente-${{ runner.os }}
           path: |
             Agente-Nexus/dist/NexusAgente-${{ env.AGENT_VERSION }}.msi
+            Agente-Nexus/dist/installer_nexus.exe
             Agente-Nexus/linux/dist/nexus-agente_${{ env.AGENT_VERSION }}_all.deb
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
@@ -140,11 +161,15 @@ jobs:
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
           msi=$(find release-assets -name "NexusAgente-$version.msi")
           deb=$(find release-assets -name "nexus-agente_${version}_all.deb")
-          test -f "$msi" && test -f "$deb"
-          cp "$msi" "$deb" "$RUNNER_TEMP/"
+          teste=$(find release-assets -name "installer_nexus.exe")
+          test -f "$msi" && test -f "$deb" && test -f "$teste"
+          notas="$GITHUB_WORKSPACE/Agente-Nexus/NOTAS-DA-VERSAO.md"
+          cp "$msi" "$deb" "$teste" "$RUNNER_TEMP/"
           cd "$RUNNER_TEMP"
-          sha256sum "NexusAgente-$version.msi" "nexus-agente_${version}_all.deb" > SHA256SUMS.txt
-          if ! gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
-            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Agentes Nexus $version" --notes "Agentes Windows (MSI) e Linux Debian/Ubuntu (DEB), versão $version."
+          sha256sum "NexusAgente-$version.msi" installer_nexus.exe "nexus-agente_${version}_all.deb" > SHA256SUMS.txt
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
+            gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "Agentes Nexus $version" --notes-file "$notas"
+          else
+            gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Agentes Nexus $version" --notes-file "$notas"
           fi
-          gh release upload "$tag" "NexusAgente-$version.msi" "nexus-agente_${version}_all.deb" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+          gh release upload "$tag" "NexusAgente-$version.msi" installer_nexus.exe "nexus-agente_${version}_all.deb" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"

@@ -19,7 +19,7 @@ find "$STAGE/usr/lib/nexus-agente/nexus_agent" "$STAGE/lib" "$STAGE/usr/share" -
 for script in postinst prerm postrm; do install -m 755 "$ROOT/packaging/$script" "$STAGE/DEBIAN/$script"; done
 cat > "$STAGE/DEBIAN/control" <<'CONTROL'
 Package: nexus-agente
-Version: 1.0.0
+Version: 1.1.0
 Section: admin
 Priority: optional
 Architecture: all
@@ -28,4 +28,4 @@ Depends: python3 (>= 3.10), python3-gi, gir1.2-gtk-3.0, policykit-1 | polkitd, p
 Description: Agente Nexus para inventario Linux
  Coleta periodica, acoes remotas controladas e interface GTK de acompanhamento.
 CONTROL
-dpkg-deb --root-owner-group --build "$STAGE" "$ROOT/dist/nexus-agente_1.0.0_all.deb"
+dpkg-deb --root-owner-group --build "$STAGE" "$ROOT/dist/nexus-agente_1.1.0_all.deb"

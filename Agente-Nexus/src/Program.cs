@@ -8,16 +8,28 @@
 //
 // ## Modos
 //
-//   coletar    lê o hardware e imprime o JSON (não precisa de servidor)
-//   registrar  troca o código de instalação pelo token da máquina
-//   enviar     envia o inventário com o token guardado
+//   --servico   serviço do Windows (NexusAgente, LocalSystem): coleta e envia
+//   (nenhum)    ícone na bandeja + janela única de status e conexão
+//   coletar     lê o hardware e imprime o JSON (não precisa de servidor)
+//   registrar   troca o código de instalação pelo token da máquina
+//   enviar      envia o inventário com o token guardado
+//
+// ## O que ele coleta
+//
+// Fabricante, modelo, serial, CPU, memória, discos, rede, monitores, BIOS,
+// placa, GPU, sistema, tempo ligado, último usuário a fazer logon e a lista
+// de programas instalados (nome, versão, editor). Tudo via WMI e registro.
 //
 // ## O que ele NÃO faz
 //
-// - Não abre porta de escuta.
-// - Não aceita comando do servidor: só envia. Um impostor na rede não tem o
-//   que mandar esta máquina fazer.
-// - Não acessa documentos, navegador ou qualquer dado do usuário.
+// - Não abre porta de escuta na rede (o canal com a bandeja é um named pipe
+//   local, restrito a SYSTEM e a usuários interativos).
+// - Não executa comandos arbitrários vindos do servidor. Ele consulta uma
+//   lista FECHADA de ações (coletar agora, testar comunicação, status do
+//   serviço); qualquer outro tipo é ignorado.
+// - Não lê documentos, navegador, e-mail, teclado ou tela do usuário.
+// - Não injeta código em outros processos, não manipula tokens e não usa
+//   PowerShell nem scripts em tempo de execução.
 //
 // =====================================================================
 
@@ -31,8 +43,18 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Web.Script.Serialization;
 
-[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
+// Metadados completos: é o que o Windows mostra em Propriedades → Detalhes e o
+// que o Defender e o SmartScreen leem ao avaliar um binário desconhecido. Um
+// executável sem empresa, descrição e versão parece descartável — e é tratado
+// como tal.
+[assembly: System.Reflection.AssemblyTitle("Agente Nexus")]
+[assembly: System.Reflection.AssemblyDescription("Agente de inventário de TI do Nexus: coleta hardware e software instalados e envia ao servidor Nexus da empresa.")]
+[assembly: System.Reflection.AssemblyCompany("Nexus")]
 [assembly: System.Reflection.AssemblyProduct("Agente Nexus")]
+[assembly: System.Reflection.AssemblyCopyright("Nexus")]
+[assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.1.0.0")]
+[assembly: System.Runtime.InteropServices.ComVisible(false)]
 
 namespace AgenteNexus
 {
@@ -563,7 +585,7 @@ namespace AgenteNexus
 
             if (modo == "bandeja" || modo == "tray" || modo == "--logon")
                 return EntradaBandeja.Iniciar(modo == "--logon");
-            if (modo == "configurar" || modo == "enviar-manual" || modo == "parar-servico" || modo == "iniciar-servico")
+            if (modo == "iniciar-servico")
             {
                 try { return Privilegio.ExecutarOperacao(modo); }
                 catch (Exception) { return 1; }
@@ -615,7 +637,7 @@ namespace AgenteNexus
             Console.Error.WriteLine("  agente.exe coletar");
             Console.Error.WriteLine("  agente.exe registrar --servidor URL --codigo CODIGO");
             Console.Error.WriteLine("  agente.exe enviar");
-            Console.Error.WriteLine("  agente.exe bandeja          (ou sem argumento)");
+            Console.Error.WriteLine("  agente.exe bandeja          (ou sem argumento: ícone e janela do agente)");
             Console.Error.WriteLine("  agente.exe --servico        (uso do Windows)");
             return 2;
         }
