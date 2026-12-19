@@ -31,6 +31,23 @@ const DIAS = [
   { valor: 30, rotulo: "30 dias" },
 ];
 
+/** Opções do intervalo de inventário, em minutos (o servidor aceita 15–1440). */
+const INTERVALOS_INVENTARIO = [
+  { valor: 15, rotulo: "15 minutos" },
+  { valor: 30, rotulo: "30 minutos" },
+  { valor: 60, rotulo: "1 hora" },
+  { valor: 120, rotulo: "2 horas" },
+  { valor: 240, rotulo: "4 horas" },
+  { valor: 360, rotulo: "6 horas" },
+  { valor: 720, rotulo: "12 horas" },
+  { valor: 1440, rotulo: "24 horas" },
+];
+
+function rotuloMinutos(min) {
+  const o = INTERVALOS_INVENTARIO.find((x) => x.valor === min);
+  return o ? o.rotulo : `${min} min`;
+}
+
 /** Data legível — "expira em 3 dias" diz mais que um timestamp. */
 function quando(iso) {
   if (!iso) return "—";
@@ -73,10 +90,19 @@ export async function renderAgente(root) {
     alvo.innerHTML = "";
 
 
-    // ---------------------------------------------------- intervalo de coleta
+    // ---------------------------------------------------- intervalos de coleta
     //
-    // O agente consulta este número a cada ciclo. Mudar aqui vale para toda a
-    // frota no próximo ciclo — sem reinstalar nada, que era o incômodo.
+    // Os dois números vão na resposta de cada envio do agente: mudar aqui vale
+    // para toda a frota no ciclo seguinte, sem reinstalar nada.
+    const atualMin = Number(config && config.intervalo_inventario_minutos) || 60;
+    const opcoesInv = INTERVALOS_INVENTARIO.some((o) => o.valor === atualMin)
+      ? INTERVALOS_INVENTARIO
+      : [...INTERVALOS_INVENTARIO, { valor: atualMin, rotulo: `${atualMin} min` }]
+          .sort((a, b) => a.valor - b.valor);
+    const selectInventario = el("select", { class: "field", style: "max-width:180px" },
+      ...opcoesInv.map((o) => el("option", { value: String(o.valor) }, o.rotulo)));
+    selectInventario.value = String(atualMin);
+
     const campoHoras = el("input", {
       class: "field",
       type: "number",
@@ -86,15 +112,23 @@ export async function renderAgente(root) {
       style: "max-width:120px",
     });
 
-    const salvarHoras = el("button", {
+    const salvarIntervalos = el("button", {
       class: "btn tonal",
       onclick: async (ev) => {
         const bt = ev.currentTarget;
+        const horas = Math.round(Number(campoHoras.value));
+        if (!(horas >= 1 && horas <= 168)) {
+          toast("Softwares: informe de 1 a 168 horas.");
+          return;
+        }
         bt.disabled = true;
         try {
-          const horas = Number(campoHoras.value) || 1;
-          await api.put("/admin/config", { intervalo_software_horas: horas });
-          toast(`Agente vai enviar softwares a cada ${horas} h`);
+          const minutos = Number(selectInventario.value);
+          await api.put("/admin/config", {
+            intervalo_inventario_minutos: minutos,
+            intervalo_software_horas: horas,
+          });
+          toast(`Coleta a cada ${rotuloMinutos(minutos)} · softwares a cada ${horas} h`);
           await desenhar();
         } catch (e) {
           mostrarErro(e);
@@ -105,15 +139,20 @@ export async function renderAgente(root) {
     }, "Salvar");
 
     alvo.append(el("div", { class: "card", style: "margin-bottom:16px" },
-      el("h3", { style: "margin:0 0 6px;font-size:15px" }, "Coleta de softwares"),
+      el("h3", { style: "margin:0 0 6px;font-size:15px" }, "Coleta do agente"),
       el("p", { class: "muted", style: "margin:0 0 12px;font-size:13px" },
-        "De quantas em quantas horas cada máquina envia a lista de programas. "
-        + "O agente consulta a cada ciclo, então a mudança vale na próxima "
-        + "hora — sem reinstalar."),
-      el("div", { class: "row", style: "gap:8px;align-items:center" },
-        campoHoras,
-        el("span", { class: "muted", style: "font-size:13px" }, "hora(s)"),
-        salvarHoras)));
+        "De quanto em quanto tempo cada máquina envia o inventário de hardware "
+        + "e a lista de programas. Vale para toda a frota a partir do próximo "
+        + "envio de cada máquina — sem reinstalar. A coleta imediata pela ficha "
+        + "do ativo continua disponível a qualquer momento."),
+      el("div", { class: "row wrap", style: "gap:8px 24px;align-items:flex-end" },
+        el("label", { style: "display:grid;gap:4px;font-size:13px" },
+          el("span", { class: "muted" }, "Inventário de hardware"),
+          selectInventario),
+        el("label", { style: "display:grid;gap:4px;font-size:13px" },
+          el("span", { class: "muted" }, "Softwares instalados (horas)"),
+          campoHoras),
+        salvarIntervalos)));
 
     // ------------------------------------------------------------ gerar
     const campoRotulo = el("input", {
@@ -199,9 +238,10 @@ export async function renderAgente(root) {
 
     // ------------------------------------------------------------ senha
     //
-    // Senha para encerrar o agente. Validada no servidor A CADA tentativa,
-    // sem cache na maquina — trocar aqui invalida a antiga na hora, em toda
-    // a frota.
+    // Senha do agente: autoriza trocar, pela bandeja, o servidor/vínculo de
+    // uma máquina já vinculada. Validada no servidor A CADA tentativa, sem
+    // cache na máquina — trocar aqui invalida a antiga na hora, em toda a
+    // frota. Sem senha definida, a troca pela bandeja fica bloqueada.
     const campoSenha = el("input", {
       class: "field", type: "password",
       placeholder: senhaDefinida ? "Nova senha (deixe vazio para manter)" : "Definir senha",
@@ -210,13 +250,16 @@ export async function renderAgente(root) {
 
     const cartaoSenha = el("div", { class: "card", style: "margin-bottom:16px" },
       el("div", { class: "row between wrap", style: "gap:10px;align-items:center" },
-        el("b", {}, "Senha para fechar o agente"),
+        el("b", {}, "Senha do agente"),
         el("span", { class: "chip" + (senhaDefinida ? "" : " aviso") },
-          senhaDefinida ? "definida" : "livre")),
+          senhaDefinida ? "definida" : "não definida")),
       el("p", { class: "muted", style: "font-size:12.5px;margin:4px 0 12px" },
-        "Sem senha, qualquer um encerra o agente pelo ícone da bandeja. "
-        + "Com senha, o agente consulta o servidor a cada tentativa — "
-        + "trocar aqui invalida a anterior imediatamente."),
+        "Exigida para trocar o servidor de uma máquina já vinculada pela janela "
+        + "do agente. Sem senha, essa troca fica bloqueada na estação — um "
+        + "administrador da máquina ainda pode usar \"agente.exe registrar\". "
+        + "Fechar o ícone não para a coleta e não pede senha. "
+        + "O agente consulta o servidor a cada tentativa — trocar aqui invalida a "
+        + "anterior imediatamente."),
       campoSenha,
       el("div", { class: "row", style: "gap:8px;flex-wrap:wrap" },
         el("button", {
@@ -238,7 +281,7 @@ export async function renderAgente(root) {
           ? el("button", {
               class: "btn text small",
               onclick: async () => {
-                if (!confirm("Remover a senha? O fechamento volta a ser livre.")) return;
+                if (!confirm("Remover a senha? A troca de vínculo pela bandeja fica bloqueada.")) return;
                 try {
                   await api.post("/admin/agentes/senha", { senha: "" });
                   toast("Senha removida.");

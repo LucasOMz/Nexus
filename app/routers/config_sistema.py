@@ -26,7 +26,7 @@ router = APIRouter(prefix="/admin/config", tags=["configuracao"])
 
 # Campos que o frontend pode enviar.
 # Campos simples (nao-LDAP) que o PUT grava direto.
-_CAMPOS_SIMPLES = ("intervalo_software_horas",)
+_CAMPOS_SIMPLES = ("intervalo_software_horas", "intervalo_inventario_minutos")
 
 _CAMPOS_LOGRADOS = (
     "ldap_ativo", "ldap_servidor", "ldap_porta", "ldap_tls", "ldap_permitir_sem_tls", "ldap_base_dn",
@@ -60,6 +60,8 @@ class ConfigUpdate(BaseModel):
     # De quantas em quantas horas o agente envia a lista de programas.
     # 1 a 168 (uma semana). O agente consulta a cada ciclo.
     intervalo_software_horas: int | None = Field(default=None, ge=1, le=168)
+    # De quantos em quantos minutos o agente envia o inventário de hardware.
+    intervalo_inventario_minutos: int | None = Field(default=None, ge=15, le=1440)
 
     @field_validator("ldap_servidor")
     @classmethod
@@ -298,6 +300,7 @@ def _serializar(cfg) -> dict[str, Any]:
     # Quantas horas entre coletas de software. O agente lê isto na resposta
     # do inventário; a tela mostra para poder editar.
     dados["intervalo_software_horas"] = getattr(cfg, "intervalo_software_horas", 1) or 1
+    dados["intervalo_inventario_minutos"] = getattr(cfg, "intervalo_inventario_minutos", 60) or 60
     dados["ldap_bind_senha_definida"] = bool(cfg.ldap_bind_senha)
     dados["ldap_bind_senha_cifrada"] = esta_cifrado(cfg.ldap_bind_senha)
     dados["ldap_ultimo_teste_ok"] = cfg.ldap_ultimo_teste_ok

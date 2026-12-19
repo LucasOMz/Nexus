@@ -1189,6 +1189,7 @@ function montarPainel(painel, ativo, lookups, plantas, aoFechar) {
       podeManutencao ? acao("Manutenção", "manutencoes", () => abrirManutencao(lookups, ativo)) : null,
       acao("QR Code", "qr", () => acaoQR(ativo), "so-icone"),
     ) : null,
+    el("button", { type: "button", class: "btn outline ativos-painel-ficha", onclick: () => openDetail(ativo) }, "Abrir ficha completa"),
     el("dl", { class: "ativos-painel-dados" },
       ...linha("Com quem está", pessoa ? pessoa + (ativo.termo_entrega_assinado ? " · termo assinado" : "") : ""),
       ...(hostname ? linha("Hostname", hostname) : linha("Nº de série", ativo.numero_serie)),
@@ -1201,7 +1202,6 @@ function montarPainel(painel, ativo, lookups, plantas, aoFechar) {
     ),
     el("div", { class: "ativos-painel-secao" }, "Histórico"),
     historico,
-    el("button", { type: "button", class: "btn outline ativos-painel-ficha", onclick: () => openDetail(ativo) }, "Abrir ficha completa"),
   );
   painel.hidden = false;
 

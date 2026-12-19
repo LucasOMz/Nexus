@@ -967,10 +967,11 @@ class ConfiguracaoSistema(BaseModel, Base):
     manutencao_desde: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     manutencao_por_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))
 
-    # --- senha para encerrar o agente -----------------------------------
+    # --- senha do agente ---------------------------------------------------
     #
-    # Guardada com hash, como qualquer senha. Nula = fechamento livre, para
-    # que uma instalacao nova nao fique impossivel de encerrar.
+    # Guardada com hash, como qualquer senha. Autoriza trocar, pela bandeja,
+    # o vínculo de uma máquina já vinculada. Nula = troca pela bandeja
+    # bloqueada (o agente recebe `senha_definida: false` e recusa).
     # De quantas em quantas horas o agente envia a lista de programas.
     #
     # Fica no servidor, e nao no binario, porque mudar exige reinstalar o
@@ -979,6 +980,11 @@ class ConfiguracaoSistema(BaseModel, Base):
     # 1 hora e o padrao: software muda mais que hardware, e o ciclo do
     # servico ja e de hora em hora.
     intervalo_software_horas: Mapped[int] = mapped_column(Integer, default=1)
+
+    # De quantos em quantos minutos o agente envia o inventário de hardware.
+    # 15 min a 24 h. Vai na resposta de cada envio, como o de software: mudar
+    # aqui vale para a frota no ciclo seguinte, sem reinstalar.
+    intervalo_inventario_minutos: Mapped[int] = mapped_column(Integer, default=60)
 
     senha_fechamento_hash: Mapped[str | None] = mapped_column(String(200))
 

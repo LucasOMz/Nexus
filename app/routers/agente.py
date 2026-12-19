@@ -114,6 +114,7 @@ def inventario(
 
     cfg = config_service.obter_config(db)
     horas = getattr(cfg, "intervalo_software_horas", 1) or 1
+    minutos = getattr(cfg, "intervalo_inventario_minutos", 60) or 60
 
     # A sigla da planta vai de volta para o agente gravar no registro. É a
     # mão de volta do item 21: mover a máquina no painel atualiza a máquina
@@ -134,6 +135,7 @@ def inventario(
     return {
         "ok": True,
         "intervalo_software_horas": max(1, min(168, int(horas))),
+        "intervalo_inventario_minutos": max(15, min(1440, int(minutos))),
         "planta_sigla": sigla,
     }
 
@@ -544,13 +546,13 @@ def validar_senha(
     request: Request,
     db: Session = Depends(get_db),
 ) -> dict:
-    """Confere a senha de fechamento informada pelo agente.
+    """Confere a senha do agente (autoriza trocar o vínculo pela bandeja).
 
     Autenticado pelo **token da maquina**, nao por sessao de usuario: quem
     pergunta e o agente instalado, nao uma pessoa logada no painel.
 
-    Sem rede o agente nao consegue validar e **nao fecha** — falhar fechado
-    e o comportamento certo para uma trava.
+    Sem rede o agente nao consegue validar e **nao troca o vinculo** —
+    falhar fechado e o comportamento certo para uma trava.
     """
     cabecalho = request.headers.get("Authorization") or ""
     if not cabecalho.lower().startswith("bearer "):
@@ -559,7 +561,12 @@ def validar_senha(
         raise HTTPException(401, "token_invalido")
 
     if servico.validar_senha_fechamento(db, entrada.senha):
-        return {"ok": True}
+        from app.services import manutencao
+
+        # Sem senha definida, qualquer valor "confere". Por isso o agente
+        # precisa saber se a senha EXISTE: sem ela, recusa a troca de vínculo
+        # pela bandeja em vez de liberá-la para qualquer usuário da estação.
+        return {"ok": True, "senha_definida": bool(manutencao.configuracao(db).senha_fechamento_hash)}
     raise HTTPException(403, "senha_incorreta")
 
 
@@ -568,7 +575,7 @@ def estado_senha(
     db: Session = Depends(get_db),
     user: Usuario = Depends(require_admin),
 ) -> dict:
-    """Diz se existe senha de fechamento, sem revelar qual."""
+    """Diz se existe senha do agente, sem revelar qual."""
     from app.services import manutencao
 
     cfg = manutencao.configuracao(db)
@@ -583,7 +590,8 @@ def salvar_senha(
 ) -> dict:
     """Define ou remove a senha de fechamento do agente.
 
-    Enviar string vazia remove a senha — e o fechamento volta a ser livre.
+    Enviar string vazia remove a senha — e a troca de vínculo pela bandeja
+    fica bloqueada.
     """
     servico.definir_senha_fechamento(db, entrada.senha.strip() or None)
     return {"ok": True, "definida": bool(entrada.senha.strip())}
