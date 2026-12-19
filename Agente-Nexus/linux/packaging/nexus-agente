@@ -1,3 +1,0 @@
-#!/bin/sh
-cd /usr/lib/nexus-agente || exit 1
-exec /usr/bin/python3 -m nexus_agent.gui "$@"

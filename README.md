@@ -83,13 +83,13 @@ Em uma instalação existente, preserve os volumes, os segredos e as credenciais
 
 ## Instalação do agente
 
-Baixe o MSI nos [assets da versão 1.0.0](https://github.com/LucasOMz/Nexus/releases/tag/v1.0.0) e execute em terminal administrativo:
+Baixe `NexusAgente-Setup-1.1.0.exe` nos [assets da versão 1.1.0](https://github.com/LucasOMz/Nexus/releases/tag/agente-v1.1.0). Com dois cliques, abre a tela de instalação; para instalar em silêncio, rode em terminal administrativo:
 
 ```powershell
-msiexec.exe /i "NexusAgente-1.0.0.msi" /qn /norestart SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO" /L*v "nexus-agente-instalacao.log"
+.\NexusAgente-Setup-1.1.0.exe --quiet --servidor http://192.168.7.19:4545 --codigo SEU-CODIGO-DE-INSTALACAO
 ```
 
-Troque `SERVER` pelo endereço base do Nexus e `CODIGO` pelo código gerado em **Administração → Sistema → Agente Nexus**. Para atualizar uma máquina já vinculada, omita os dois parâmetros. Consulte também a [instalação do agente Linux](Agente-Nexus/linux/README.md).
+Troque `--servidor` pelo endereço base do Nexus e `--codigo` pelo código gerado em **Administração → Sistema → Agente Nexus**. Para atualizar uma máquina já vinculada, rode só `--quiet`; para remover, `--uninstall --quiet`. Para Linux, instale o `nexus-agente_1.1.0_all.deb` dos mesmos assets.
 
 ## Primeiro acesso
 
