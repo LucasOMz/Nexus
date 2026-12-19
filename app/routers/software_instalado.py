@@ -18,8 +18,10 @@ O indice `ix_softwares_instalados_nome` cobre o agrupamento.
 """
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func
+from sqlalchemy import and_, func, not_
 from sqlalchemy.orm import Session
 
 from app.core.deps import require_module
@@ -32,7 +34,26 @@ from app.models.software import SoftwareInstalado
 router = APIRouter(tags=["software instalado"])
 
 
-def _escopo(db: Session, planta: int | None):
+Sistema = Literal["windows", "linux"]
+
+
+def _filtro_sistema(sistema: Sistema):
+    """Condição sobre `AtivoTI.so` para separar o parque por sistema.
+
+    O agente Windows manda o nome do produto ("Windows 11 Pro"); o Linux manda
+    o nome da distribuição ("Ubuntu 24.04 LTS"), sem a palavra "Linux". Por
+    isso Linux é **qualquer sistema informado que não seja Windows**. Máquina
+    sem sistema informado não entra em nenhum dos dois filtros.
+    """
+    from app.models.ti import AtivoTI
+
+    windows = AtivoTI.so.ilike("%windows%")
+    if sistema == "windows":
+        return windows
+    return and_(AtivoTI.so.isnot(None), AtivoTI.so != "", not_(windows))
+
+
+def _escopo(db: Session, planta: int | None, sistema: Sistema | None = None):
     """Consulta base: software ativo, das maquinas da planta visivel."""
     base = (
         db.query(SoftwareInstalado)
@@ -46,12 +67,18 @@ def _escopo(db: Session, planta: int | None):
     if planta is not None:
         base = base.filter(Ativo.planta_id == planta)
 
+    if sistema is not None:
+        from app.models.ti import AtivoTI
+
+        base = base.join(AtivoTI, AtivoTI.ativo_id == Ativo.id).filter(_filtro_sistema(sistema))
+
     return base
 
 
 @router.get("/softwares/instalados")
 def listar_instalados(
     busca: str | None = Query(default=None, max_length=120),
+    sistema: Sistema | None = Query(default=None),
     db: Session = Depends(get_db),
     _: Usuario = Depends(require_module("software")),
     planta: int | None = Depends(planta_ativa),
@@ -60,8 +87,9 @@ def listar_instalados(
 
     Devolve quantas versoes diferentes existem e em quantas maquinas o
     programa aparece. O detalhe por versao fica em `/instalados/{nome}`.
+    `sistema` separa o parque Windows do Linux.
     """
-    q = _escopo(db, planta)
+    q = _escopo(db, planta, sistema)
 
     if busca:
         q = q.filter(SoftwareInstalado.nome.ilike(f"%{busca.lower()}%"))
@@ -90,6 +118,7 @@ def listar_instalados(
 @router.get("/softwares/instalados/{nome}")
 def detalhar_instalado(
     nome: str,
+    sistema: Sistema | None = Query(default=None),
     db: Session = Depends(get_db),
     _: Usuario = Depends(require_module("software")),
     planta: int | None = Depends(planta_ativa),
@@ -100,7 +129,7 @@ def detalhar_instalado(
     manda o nome que mostrou, e ele pode ter vindo com a caixa de qualquer
     máquina.
     """
-    q = _escopo(db, planta).filter(
+    q = _escopo(db, planta, sistema).filter(
         func.lower(SoftwareInstalado.nome) == nome.strip().lower()
     )
 

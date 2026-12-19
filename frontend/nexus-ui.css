@@ -2076,11 +2076,12 @@ table.data.fa-tabela { width: 100%; }
 .ca-legenda { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-left: auto; font-size: .84rem; color: var(--md-sys-color-on-surface-variant); }
 .ca-legenda span { display: inline-flex; align-items: center; gap: 6px; }
 .ca-legenda i { width: 9px; height: 9px; border-radius: 2px; background: var(--ca-cor); }
-.ca-segmento { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px;
+/* Seletor em segmentos: calendário (Semana/Mês) e filtros curtos, como o sistema em Softwares. */
+.ca-segmento, .segmento { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px;
   background: var(--md-sys-color-surface-container); border: 1px solid var(--md-sys-color-outline-variant); }
-.ca-segmento button { border: 0; background: none; font: inherit; font-weight: 600; font-size: .88rem; padding: 5px 14px;
+.ca-segmento button, .segmento button { border: 0; background: none; font: inherit; font-weight: 600; font-size: .88rem; padding: 5px 14px;
   border-radius: 8px; color: var(--md-sys-color-on-surface-variant); cursor: pointer; }
-.ca-segmento button.on { background: var(--md-sys-color-surface); color: var(--md-sys-color-on-surface); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
+.ca-segmento button.on, .segmento button.on { background: var(--md-sys-color-surface); color: var(--md-sys-color-on-surface); box-shadow: 0 1px 2px rgb(0 0 0 / .12); }
 
 /* Tons: devolução azul, reserva roxo, atraso vermelho, contrato neutro. */
 .devolucao { --ca-cor: #2563c9; --ca-fundo: #e3ecfb; --ca-texto: #1d4f9e; }

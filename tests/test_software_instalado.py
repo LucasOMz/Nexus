@@ -20,6 +20,7 @@ from app.database import get_db
 from app.main import app
 from app.models import Ativo, Planta
 from app.models.enums import Dominio, StatusAtivo, TipoItem
+from app.models.ti import AtivoTI
 from app.services import software_agente
 
 
@@ -29,7 +30,7 @@ def _sessao():
     return next(gerador)
 
 
-def _maquina(db, serie: str, planta_id: int | None = None) -> Ativo:
+def _maquina(db, serie: str, planta_id: int | None = None, so: str | None = None) -> Ativo:
     a = Ativo(
         planta_id=planta_id or 1,
         dominio=Dominio.TI,
@@ -40,6 +41,9 @@ def _maquina(db, serie: str, planta_id: int | None = None) -> Ativo:
     )
     db.add(a)
     db.commit()
+    if so is not None:
+        db.add(AtivoTI(ativo_id=a.id, so=so))
+        db.commit()
     return a
 
 
@@ -156,3 +160,58 @@ class TestDetalhe:
         assert r.status_code == 200, r.text
         assert len(r.json()["versoes"][0]["pcs"]) == 1
         db.close()
+
+
+class TestFiltroSistema:
+    """Windows e Linux separados: a distribuição Linux não traz a palavra "Linux"."""
+
+    def _parque(self, db):
+        win = _maquina(db, "W1", so="Microsoft Windows 11 Pro")
+        lin = _maquina(db, "L1", so="Ubuntu 24.04.1 LTS")
+        sem = _maquina(db, "S1")
+        software_agente.registrar_software(db, win.id, [
+            {"nome": "Google Chrome", "versao": "120"},
+            {"nome": "7-Zip", "versao": "23"},
+        ])
+        software_agente.registrar_software(db, lin.id, [
+            {"nome": "Google Chrome", "versao": "121"},
+            {"nome": "bash", "versao": "5.2"},
+        ])
+        software_agente.registrar_software(db, sem.id, [
+            {"nome": "Notepad++", "versao": "8"},
+        ])
+
+    def test_windows(self, client, auth_headers):
+        db = _sessao()
+        self._parque(db)
+        r = client.get("/api/v1/softwares/instalados?sistema=windows", headers=auth_headers)
+        assert r.status_code == 200, r.text
+        assert {x["nome"] for x in r.json()} == {"Google Chrome", "7-Zip"}
+        db.close()
+
+    def test_linux(self, client, auth_headers):
+        db = _sessao()
+        self._parque(db)
+        r = client.get("/api/v1/softwares/instalados?sistema=linux", headers=auth_headers)
+        assert {x["nome"] for x in r.json()} == {"Google Chrome", "bash"}
+        db.close()
+
+    def test_sem_filtro_mostra_tudo(self, client, auth_headers):
+        db = _sessao()
+        self._parque(db)
+        r = client.get("/api/v1/softwares/instalados", headers=auth_headers)
+        itens = {x["nome"]: x for x in r.json()}
+        assert set(itens) == {"Google Chrome", "7-Zip", "bash", "Notepad++"}
+        assert itens["Google Chrome"]["pcs"] == 2
+        db.close()
+
+    def test_detalhe_respeita_o_filtro(self, client, auth_headers):
+        db = _sessao()
+        self._parque(db)
+        r = client.get("/api/v1/softwares/instalados/Google%20Chrome?sistema=linux", headers=auth_headers)
+        assert [v["versao"] for v in r.json()["versoes"]] == ["121"]
+        db.close()
+
+    def test_valor_invalido_recusado(self, client, auth_headers):
+        r = client.get("/api/v1/softwares/instalados?sistema=mac", headers=auth_headers)
+        assert r.status_code == 422

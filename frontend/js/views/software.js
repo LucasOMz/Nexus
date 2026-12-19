@@ -427,10 +427,9 @@ async function importarContrato() {
  */
 async function abaInstalados(caixa) {
   const campoBusca = el("input", {
-    class: "field",
     type: "search",
     placeholder: "Buscar programa...",
-    style: "max-width:320px",
+    "aria-label": "Buscar programa",
   });
 
   let debounce = null;
@@ -441,16 +440,50 @@ async function abaInstalados(caixa) {
 
   const lista = el("div", {});
 
+  // Windows e Linux têm catálogos de programas sem nada em comum; misturados,
+  // a lista do Windows some no meio de centenas de pacotes do Linux.
+  let sistema = "";
+  const opcoesSistema = [["", "Todos"], ["windows", "Windows"], ["linux", "Linux"]];
+  const segmento = el("div", { class: "segmento", role: "group", "aria-label": "Sistema operacional" },
+    ...opcoesSistema.map(([valor, rotulo]) => el("button", {
+      type: "button",
+      class: valor === sistema ? "on" : "",
+      "aria-pressed": String(valor === sistema),
+      "data-sistema": valor,
+      onclick: () => escolherSistema(valor),
+    }, rotulo)));
+
+  function escolherSistema(valor) {
+    if (valor === sistema) return;
+    sistema = valor;
+    for (const b of segmento.querySelectorAll("button")) {
+      const ligado = b.dataset.sistema === valor;
+      b.classList.toggle("on", ligado);
+      b.setAttribute("aria-pressed", String(ligado));
+    }
+    desenhar();
+  }
+
+  let pedido = 0;
+
   async function desenhar() {
+    // Respostas fora de ordem (trocar o filtro durante a busca) não podem
+    // sobrescrever a lista do filtro escolhido por último.
+    const meu = ++pedido;
     lista.innerHTML = "";
     lista.append(skeleton(4));
 
     let itens;
     try {
       const busca = campoBusca.value.trim();
-      const q = busca ? "?busca=" + encodeURIComponent(busca) : "";
+      const params = new URLSearchParams();
+      if (busca) params.set("busca", busca);
+      if (sistema) params.set("sistema", sistema);
+      const q = params.toString() ? "?" + params : "";
       itens = await api.get("/softwares/instalados" + q);
+      if (meu !== pedido) return;
     } catch (e) {
+      if (meu !== pedido) return;
       lista.innerHTML = "";
       lista.append(el("div", { class: "card" },
         el("p", { class: "text-error", style: "margin:0" }, e.message)));
@@ -458,6 +491,17 @@ async function abaInstalados(caixa) {
     }
 
     lista.innerHTML = "";
+
+    if (!itens.length && (sistema || campoBusca.value.trim())) {
+      lista.append(vazio(
+        "Nenhum programa encontrado",
+        sistema
+          ? "Nenhuma máquina " + (sistema === "linux" ? "Linux" : "Windows")
+            + " enviou um programa com esse filtro."
+          : "Nenhum programa com esse nome."
+      ));
+      return;
+    }
 
     if (!itens.length) {
       lista.append(vazio(
@@ -473,7 +517,7 @@ async function abaInstalados(caixa) {
     for (const item of itens) {
       corpo.append(el("tr", {
         style: "cursor:pointer",
-        onclick: () => abrirDetalheSoftware(item.nome),
+        onclick: () => abrirDetalheSoftware(item.nome, sistema),
       },
         el("td", {},
           el("span", { style: "margin-right:6px;opacity:.6" }, "\u25b8"),
@@ -495,7 +539,9 @@ async function abaInstalados(caixa) {
 
   caixa.append(
     el("div", { class: "row between wrap", style: "gap:10px;margin-bottom:14px" },
-      campoBusca,
+      el("div", { class: "row wrap", style: "gap:10px;align-items:center;flex:1" },
+        el("label", { class: "ativos-busca" }, el("span", { html: icon("search", 18) }), campoBusca),
+        segmento),
       el("span", { class: "muted", style: "font-size:12.5px" },
         "Coleta feita pelo agente Nexus")),
     lista
@@ -515,11 +561,11 @@ async function abaInstalados(caixa) {
  * Aqui a lista fica intacta atrás: fechar a janela devolve a pessoa ao mesmo
  * ponto.
  */
-async function abrirDetalheSoftware(nome) {
+async function abrirDetalheSoftware(nome, sistema = "") {
   const corpo = el("div", {}, skeleton(3));
 
   const janela = dialog({
-    title: nome,
+    title: nome + (sistema ? (sistema === "linux" ? " · Linux" : " · Windows") : ""),
     body: corpo,
     wide: true,
     actions: [{ label: "Fechar", variant: "tonal", onClick: (fechar) => fechar() }],
@@ -529,7 +575,8 @@ async function abrirDetalheSoftware(nome) {
 
   let dados;
   try {
-    dados = await api.get("/softwares/instalados/" + encodeURIComponent(nome));
+    dados = await api.get("/softwares/instalados/" + encodeURIComponent(nome)
+      + (sistema ? "?sistema=" + sistema : ""));
   } catch (e) {
     corpo.innerHTML = "";
     corpo.append(el("p", { class: "text-error", style: "margin:0" }, e.message));
