@@ -61,6 +61,10 @@ jobs:
             }
           }
           ./Agente-Nexus/build-msi.ps1
+      - name: Compilar instalador oficial (.exe com o MSI dentro)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: ./Agente-Nexus/build-setup.ps1
       - name: Compilar instalador de teste
         if: runner.os == 'Windows'
         shell: pwsh
@@ -90,6 +94,30 @@ jobs:
           if ((Get-Content $marker) -ne 'preservar') { throw 'Dados removidos na atualização' }
           Invoke-Msi "/x `"$msi`" /qn /norestart /L*v `"$env:RUNNER_TEMP\remove.log`""
           if (Get-Service NexusAgente -ErrorAction SilentlyContinue) { throw 'Serviço não removido' }
+      - name: Testar instalador oficial
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $version = (Get-Content Agente-Nexus/VERSION -Raw).Trim()
+          $setup = (Resolve-Path "Agente-Nexus/dist/NexusAgente-Setup-$version.exe").Path
+          $env:TEMP = $env:RUNNER_TEMP; $env:TMP = $env:RUNNER_TEMP  # log do Setup junto dos outros
+          function Invoke-Setup($arguments) {
+            $p = [Diagnostics.Process]::Start($setup, $arguments); $p.WaitForExit()
+            if ($p.ExitCode -notin @(0,3010)) { throw "Setup $arguments falhou: $($p.ExitCode)" }
+          }
+          $p = [Diagnostics.Process]::Start($setup, '--quiet --servidor nada --codigo X'); $p.WaitForExit()
+          if ($p.ExitCode -ne 2) { throw "Setup aceitou servidor inválido: $($p.ExitCode)" }
+          Invoke-Setup '--quiet'
+          if ((Get-Service NexusAgente).Status -ne 'Running') { throw 'Serviço não iniciou' }
+          if ((Get-Item "$env:ProgramFiles/Nexus/Agente/agente.exe").VersionInfo.FileVersion -ne "$version.0") { throw 'Versão incorreta' }
+          if ((Get-Item $setup).VersionInfo.FileVersion -ne "$version.0") { throw 'Versão do Setup incorreta' }
+          $marker = "$env:ProgramData/Nexus/ci-setup.txt"
+          Set-Content $marker 'preservar'
+          Invoke-Setup '--quiet'
+          if ((Get-Content $marker) -ne 'preservar') { throw 'Dados removidos ao reinstalar' }
+          Invoke-Setup '--uninstall --quiet'
+          if (Get-Service NexusAgente -ErrorAction SilentlyContinue) { throw 'Serviço não removido' }
+          if (Test-Path "$env:ProgramFiles/Nexus/Agente/agente.exe") { throw 'Arquivos não removidos' }
       - name: Testar instalador de teste (sem serviço)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -128,7 +156,7 @@ jobs:
         with:
           name: agente-${{ runner.os }}
           path: |
-            Agente-Nexus/dist/NexusAgente-${{ env.AGENT_VERSION }}.msi
+            Agente-Nexus/dist/NexusAgente-Setup-${{ env.AGENT_VERSION }}.exe
             Agente-Nexus/dist/installer_nexus.exe
             Agente-Nexus/linux/dist/nexus-agente_${{ env.AGENT_VERSION }}_all.deb
           if-no-files-found: error
@@ -151,7 +179,7 @@ jobs:
           pattern: agente-*
           path: release-assets
           merge-multiple: true
-      - name: Publicar ambos na mesma release
+      - name: Publicar na release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -159,17 +187,21 @@ jobs:
           version=$(cat Agente-Nexus/VERSION)
           tag="v$version"
           if [[ "$GITHUB_REF_TYPE" == tag ]]; then tag="$GITHUB_REF_NAME"; fi
-          msi=$(find release-assets -name "NexusAgente-$version.msi")
+          setup=$(find release-assets -name "NexusAgente-Setup-$version.exe")
           deb=$(find release-assets -name "nexus-agente_${version}_all.deb")
           teste=$(find release-assets -name "installer_nexus.exe")
-          test -f "$msi" && test -f "$deb" && test -f "$teste"
+          test -f "$setup" && test -f "$deb" && test -f "$teste"
           notas="$GITHUB_WORKSPACE/Agente-Nexus/NOTAS-DA-VERSAO.md"
-          cp "$msi" "$deb" "$teste" "$RUNNER_TEMP/"
+          cp "$setup" "$deb" "$teste" "$RUNNER_TEMP/"
           cd "$RUNNER_TEMP"
-          sha256sum "NexusAgente-$version.msi" installer_nexus.exe "nexus-agente_${version}_all.deb" > SHA256SUMS.txt
+          sha256sum "NexusAgente-Setup-$version.exe" installer_nexus.exe "nexus-agente_${version}_all.deb" > SHA256SUMS.txt
           if gh release view "$tag" --repo "$GITHUB_REPOSITORY" > /dev/null 2>&1; then
             gh release edit "$tag" --repo "$GITHUB_REPOSITORY" --title "Agentes Nexus $version" --notes-file "$notas"
           else
             gh release create "$tag" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "Agentes Nexus $version" --notes-file "$notas"
           fi
-          gh release upload "$tag" "NexusAgente-$version.msi" installer_nexus.exe "nexus-agente_${version}_all.deb" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
+          # O instalador do Windows agora é só o .exe: o MSI vai dentro dele.
+          for antigo in $(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets[].name' | grep -i '\.msi$' || true); do
+            gh release delete-asset "$tag" "$antigo" --yes --repo "$GITHUB_REPOSITORY"
+          done
+          gh release upload "$tag" "NexusAgente-Setup-$version.exe" installer_nexus.exe "nexus-agente_${version}_all.deb" SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"

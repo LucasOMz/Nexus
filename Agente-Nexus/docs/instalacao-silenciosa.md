@@ -2,17 +2,19 @@
 
 Como instalar, configurar e remover o agente em massa, sem interação.
 
-## Pacote atual: MSI 1.1.0
+## Pacote atual: NexusAgente-Setup-1.1.0.exe
 
-Execute em uma sessão elevada ou pela conta SYSTEM. Para instalar e conectar automaticamente:
+Um único `.exe`: com dois cliques, abre a tela de instalação; com `--quiet`, instala sem interface. Execute em uma sessão elevada ou pela conta SYSTEM. Para instalar e conectar automaticamente:
 
 ```cmd
-msiexec.exe /i "NexusAgente-1.1.0.msi" /qn /norestart SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO" /L*v "nexus-agente-instalacao.log"
+NexusAgente-Setup-1.1.0.exe --quiet --servidor http://192.168.7.19:4545 --codigo SEU-CODIGO-DE-INSTALACAO
 ```
 
-`SERVER` é o endereço base do Nexus, sem `/#/home`. `CODIGO` é o código de instalação gerado em **Administração → Sistema → Agente Nexus**, não o token permanente da máquina. Informe ambos juntos.
+`--servidor` é o endereço base do Nexus, sem `/#/home`. `--codigo` é o código de instalação gerado em **Administração → Sistema → Agente Nexus**, não o token permanente da máquina. Informe ambos juntos.
 
-Para atualizar um MSI já vinculado, execute o mesmo comando sem `SERVER` e `CODIGO`. Os instaladores EXE antigos foram substituídos pelo MSI. O serviço faz o vínculo e o primeiro envio em segundo plano.
+Para atualizar um agente já vinculado, execute só `NexusAgente-Setup-1.1.0.exe --quiet`. O serviço faz o vínculo e o primeiro envio em segundo plano.
+
+> O MSI continua existindo, mas **dentro** do `.exe`: o Setup o extrai para uma pasta temporária, executa `msiexec /qn` e apaga a cópia. Serviço, atualização e remoção seguem a cargo do Windows Installer.
 
 ---
 
@@ -20,9 +22,9 @@ Para atualizar um MSI já vinculado, execute o mesmo comando sem `SERVER` e `COD
 
 | Item | |
 |---|---|
-| **Pacote** | `dist\NexusAgente-1.1.0.msi` |
+| **Pacote** | `NexusAgente-Setup-1.1.0.exe` (assets da release) |
 | **Requisitos** | Windows 10 ou 11, .NET Framework 4.0+, administrador |
-| **Servidor** | Nexus 3.70.0 ou superior |
+| **Servidor** | Nexus com o intervalo de coleta em Administração → Agente Nexus |
 
 Execute o instalador com uma conta administradora ou por SYSTEM. A bandeja abre na sessão do usuário.
 
@@ -33,14 +35,12 @@ Execute o instalador com uma conta administradora ou por SYSTEM. A bandeja abre 
 ### Comando básico
 
 ```cmd
-msiexec /i "NexusAgente-1.1.0.msi" /qn SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO"
+NexusAgente-Setup-1.1.0.exe --quiet --servidor http://192.168.7.19:4545 --codigo SEU-CODIGO-DE-INSTALACAO
 ```
 
-### Com log (recomendado para diagnóstico)
+### Log
 
-```cmd
-msiexec /i "NexusAgente-1.1.0.msi" /qn SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO" /l*v "%TEMP%\nexus-instalacao.log"
-```
+Todo `--quiet` grava o log detalhado do Windows Installer em `%TEMP%\NexusAgente-Setup.log` (o `%TEMP%` de quem executa; pela conta SYSTEM, `C:\Windows\Temp`).
 
 ### O que é instalado
 
@@ -57,25 +57,33 @@ E criado:
 | **Registro** | `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NexusAgente` |
 | **Menu Iniciar** | `Nexus → Nexus Agente` |
 
-### Opções úteis do msiexec
+### Opções da linha de comando
 
-| Parâmetro | Efeito |
+| Opção | Efeito |
 |---|---|
-| `/qn` | sem interface |
-| `/qb` | barra de progresso básica |
-| `/l*v arquivo.log` | log detalhado |
-| `/norestart` | não reiniciar |
-| `REBOOT=ReallySuppress` | impede reinício em qualquer caso |
+| `--quiet` | sem interface (não reinicia o Windows) |
+| `--servidor URL --codigo CÓDIGO` | vincula ao Nexus durante a instalação |
+| `--uninstall` | remove o agente, qualquer que seja a versão instalada |
 
-## 2. Configurar no próprio MSI
+### Códigos de saída
+
+| Código | Significado |
+|---|---|
+| `0` | concluído |
+| `3010` | concluído, o Windows pede reinício |
+| `2` | uso inválido (endereço ou código malformado) |
+| `1` | falha antes de chamar o Windows Installer |
+| outro | código do Windows Installer (`1603`, `1618`…; veja a seção 7) |
+
+## 2. Vincular na instalação
 
 ```cmd
-msiexec /i NexusAgente-1.1.0.msi /qn /norestart SERVER="https://nexus.empresa.local" CODIGO="AAAA-BBBB-CCCC"
+NexusAgente-Setup-1.1.0.exe --quiet --servidor https://nexus.empresa.local --codigo AAAA-BBBB-CCCC
 ```
 
 Gere o código em **Administração → Sistema → Agente Nexus**. Você pode usar um código de implantação para o lote e distribuir o mesmo comando. O serviço tenta vincular a máquina ao iniciar e envia o inventário assim que o vínculo é concluído. Se o Nexus estiver inacessível, o serviço tenta novamente.
 
-Em estações já vinculadas, execute a atualização sem `SERVER` e `CODIGO`. Em uma instalação nova sem os parâmetros, clique no ícone da bandeja: a janela do agente abre com a seção **Conexão** pronta para o endereço e o código (sem UAC).
+Em estações já vinculadas, execute a atualização sem `--servidor` e `--codigo`. Em uma instalação nova sem os parâmetros, clique no ícone da bandeja: a janela do agente abre com a seção **Conexão** pronta para o endereço e o código (sem UAC).
 
 ### Por que não dá para colocar o token no pacote
 
@@ -88,7 +96,7 @@ e cifra o seu token.
 
 ### A etapa extra: registrar por script
 
-Depois do `msiexec`, rode o registro com um código de instalação válido:
+Se a instalação foi feita sem `--servidor`/`--codigo`, rode o registro com um código de instalação válido:
 
 ```cmd
 "C:\Program Files\Nexus\Agente\agente.exe" registrar ^
@@ -124,25 +132,19 @@ servidor estiver acessível ou quando o ativo existir.
 
 ### Passo a passo
 
-**1.** Copie o `NexusAgente-1.1.0.msi` para um compartilhamento de rede acessível
-por **SYSTEM** nas estações:
+A instalação de software da GPO só aceita `.msi`; com o `.exe`, a GPO usa um
+**script de inicialização** (roda como SYSTEM, antes do logon).
+
+**1.** Copie o `NexusAgente-Setup-1.1.0.exe` para um compartilhamento de rede acessível
+por **SYSTEM** nas estações (permissão de leitura para "Computadores do domínio"):
 
 ```
-\\servidor\deploy$\NexusAgente-1.1.0.msi
+\\servidor\deploy$\NexusAgente-Setup-1.1.0.exe
 ```
 
-**2.** No GPMC, crie uma GPO e vincule ao OU das estações.
+**2.** No GPMC, crie uma GPO e vincule à OU das estações.
 
-**3.** `Configuração do Computador → Políticas → Configurações de Software →
-Instalação de Software → Novo → Pacote`
-
-**4.** Escolha **Avançado** e marque **"Ignorar linguagem"** se o pacote
-reclamar de idioma.
-
-**5.** Em **Implantação**, escolha **Atribuído**.
-
-**Isso instala o serviço.** A configuração (servidor + código) precisa da
-etapa 2 — um **script de inicialização** na mesma GPO:
+**3.** Adicione o script de inicialização:
 
 ```
 Configuração do Computador → Políticas → Configurações do Windows → Scripts →
@@ -155,19 +157,24 @@ Conteúdo do `.bat`:
 @echo off
 setlocal
 
-set AGENTE=C:\Program Files\Nexus\Agente\agente.exe
+set SETUP=\\servidor\deploy$\NexusAgente-Setup-1.1.0.exe
 set SERVIDOR=http://192.168.7.19:4545
 set CODIGO=AAAA-BBBB-CCCC
 
-rem Já configurado? Não faz nada.
-if exist "%ProgramData%\Nexus\agente.json" exit /b 0
+rem Já tem esta versão? Não faz nada.
+for /f "tokens=3" %%v in ('reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NexusAgente" /v DisplayVersion 2^>nul') do if "%%v"=="1.1.0" exit /b 0
 
-"%AGENTE%" registrar --servidor "%SERVIDOR%" --codigo "%CODIGO%"
+rem Já vinculada? Só atualiza, sem gastar uso do código.
+if exist "%ProgramData%\Nexus\agente.json" (
+    "%SETUP%" --quiet
+) else (
+    "%SETUP%" --quiet --servidor "%SERVIDOR%" --codigo "%CODIGO%"
+)
 exit /b 0
 ```
 
-> **O `if exist` é essencial.** Sem ele, o script reconfigura a máquina a cada
-> reinício, consumindo usos do código e criando tokens órfãos.
+> **As duas verificações são essenciais.** Sem elas, o script reinstala a cada
+> reinício e consome usos do código.
 
 ### ⚠️ Segurança do código na GPO
 
@@ -189,20 +196,22 @@ compartilhamento pode registrá-lo em outras máquinas.
 
 | Campo | Valor |
 |---|---|
-| **Tipo** | Windows Installer (`*.msi`) |
-| **Programa** | `msiexec /i "NexusAgente-1.1.0.msi" /qn` |
+| **Tipo** | Script Installer |
+| **Programa** | `NexusAgente-Setup-1.1.0.exe --quiet --servidor https://nexus.empresa.local --codigo AAAA-BBBB-CCCC` |
+| **Desinstalação** | `NexusAgente-Setup-1.1.0.exe --uninstall --quiet` |
 | **Detecção** | Chave de registro `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NexusAgente` |
 | **Contexto** | Sistema (não usuário) |
+| **Códigos de retorno** | `0` sucesso, `3010` reinício suave |
 
-**O contexto "Sistema" é obrigatório** — o MSI cria serviço e a entrada de logon da bandeja.
+**O contexto "Sistema" é obrigatório** — o instalador cria o serviço e a entrada de logon da bandeja.
 
 ### Intune
 
 Empacote como **Win32 app** usando o [IntuneWinAppUtil], com:
 
 ```cmd
-Instalação:       msiexec /i "NexusAgente-1.1.0.msi" /qn
-Desinstalação:    msiexec /x "{GUID do produto}" /qn
+Instalação:       NexusAgente-Setup-1.1.0.exe --quiet --servidor https://nexus.empresa.local --codigo AAAA-BBBB-CCCC
+Desinstalação:    NexusAgente-Setup-1.1.0.exe --uninstall --quiet
 Detecção:         chave de registro acima
 ```
 
@@ -237,13 +246,14 @@ Test-Path "C:\ProgramData\NexusAgente.Dados\agente.json"
 ### Comando
 
 ```cmd
-msiexec /x NexusAgente-1.1.0.msi /qn
+NexusAgente-Setup-1.1.0.exe --uninstall --quiet
 ```
 
-**Ou pelo GUID do produto** (não precisa do arquivo):
+Remove a versão instalada, qualquer que seja. Também funciona por
+**Aplicativos instalados**, ou sem o arquivo, pelo Windows Installer:
 
 ```cmd
-msiexec /x "{GUID}" /qn
+msiexec /x "{GUID do produto}" /qn
 ```
 
 **O que é removido:**
@@ -258,7 +268,7 @@ msiexec /x "{GUID}" /qn
 
 | | Por quê |
 |---|---|
-| `C:\ProgramData\Nexus\` (configuração e token) | o MSI não gerencia — o caminho tem `Permanent="yes"` |
+| `C:\ProgramData\Nexus\` (configuração e token) | o instalador não gerencia — o caminho tem `Permanent="yes"` |
 
 **Para remover também:**
 
@@ -272,7 +282,7 @@ Remove-Item "$env:LOCALAPPDATA\Nexus" -Recurse -Force
 
 ### A senha do agente não bloqueia a desinstalação
 
-O `msiexec /x` não passa pelo agente — o Windows Installer remove os arquivos
+A remoção não passa pelo agente — o Windows Installer remove os arquivos
 por conta própria.
 
 **Por desenho.** A senha protege a troca de vínculo pela bandeja, não a
@@ -282,12 +292,12 @@ remoção (que já exige administrador).
 
 ## 7. Problemas comuns
 
-### `msiexec` retorna 1603
+### Retorna 1603
 
 Falha genérica. **O log diz o motivo:**
 
 ```powershell
-Select-String -Path "$env:TEMP\nexus-instalacao.log" -Pattern "Error|error"
+Select-String -Path "$env:TEMP\NexusAgente-Setup.log" -Pattern "Error|error"
 ```
 
 **Causas frequentes:** sem elevação, serviço com o mesmo nome já existente,
@@ -308,7 +318,7 @@ registra erro no ciclo.
 
 ### O ícone não aparece depois de instalar
 
-**É esperado.** O MSI não abre janela na sessão do usuário — quem inicia o
+**É esperado no `--quiet`.** A instalação silenciosa não abre janela na sessão do usuário — quem inicia o
 ícone é a entrada `NexusAgente` em `HKLM\Software\Microsoft\Windows\CurrentVersion\Run`,
 no próximo logon.
 
@@ -349,14 +359,14 @@ administrador da máquina:
 
 ```mermaid
 graph LR
-    A[MSI instalado<br/>serviço + bandeja] --> B[Registrar<br/>servidor + código]
+    A[Setup instalado<br/>serviço + bandeja] --> B[Registrar<br/>servidor + código]
     B --> C[Token cifrado<br/>na máquina]
     C --> D[Coleta no intervalo<br/>definido no Nexus]
     D --> E[Servidor grava<br/>inventário]
 ```
 
-**O MSI faz metade. A outra metade é o `registrar` — e não há como embutir,
-porque o token nasce por máquina.**
+**O pacote é igual para todas as máquinas; o vínculo não — o token nasce por
+máquina, por isso cada uma usa o código uma vez.**
 
 ---
 

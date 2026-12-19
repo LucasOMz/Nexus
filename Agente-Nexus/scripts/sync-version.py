@@ -15,6 +15,8 @@ if major > 255 or minor > 255 or patch > 65535:
     raise SystemExit('VERSION excede os limites MSI')
 rules = [
     ('src/Program.cs', r'AssemblyFileVersion\("[\d.]+"\)', f'AssemblyFileVersion("{version}.0")'),
+    ('installer/Setup.cs', r'AssemblyVersion\("[\d.]+"\)', f'AssemblyVersion("{version}.0")'),
+    ('installer/Setup.cs', r'AssemblyFileVersion\("[\d.]+"\)', f'AssemblyFileVersion("{version}.0")'),
     ('installer/InstaladorTeste.cs', r'AssemblyVersion\("[\d.]+"\)', f'AssemblyVersion("{version}.0")'),
     ('installer/InstaladorTeste.cs', r'AssemblyFileVersion\("[\d.]+"\)', f'AssemblyFileVersion("{version}.0")'),
     ('installer/nexus.wxs', r'Version="[\d.]+"', f'Version="{version}"'),

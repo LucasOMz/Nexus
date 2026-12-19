@@ -4,17 +4,19 @@ Agente Windows que coleta o inventário da máquina e envia ao Nexus.
 
 ## Instalar e conectar por linha de comando
 
-Baixe o instalador nos [assets da release](https://github.com/LucasOMz/Nexus/releases/tag/agente-v1.1.0).
-Execute em terminal administrativo no Windows:
+Baixe `NexusAgente-Setup-1.1.0.exe` nos [assets da release](https://github.com/LucasOMz/Nexus/releases/tag/agente-v1.1.0).
+Com dois cliques, abre a tela de instalação. Para instalar em silêncio, rode em
+um terminal administrativo:
 
 ```powershell
-msiexec.exe /i "NexusAgente-1.1.0.msi" /qn /norestart SERVER="http://192.168.7.19:4545" CODIGO="SEU-CODIGO-DE-INSTALACAO" /L*v "nexus-agente-instalacao.log"
+.\NexusAgente-Setup-1.1.0.exe --quiet --servidor http://192.168.7.19:4545 --codigo SEU-CODIGO-DE-INSTALACAO
 ```
 
-Substitua `SERVER` pelo endereço base do Nexus e `CODIGO` pelo código de
-instalação gerado em **Administração → Sistema → Agente Nexus**. Informe os
-dois juntos. O serviço faz o vínculo e o primeiro envio automaticamente.
-Para atualizar um agente já vinculado, omita `SERVER` e `CODIGO`.
+`--servidor` é o endereço base do Nexus e `--codigo` é o código de instalação
+gerado em **Administração → Sistema → Agente Nexus**. Informe os dois juntos.
+O serviço faz o vínculo e o primeiro envio automaticamente. Para atualizar um
+agente já vinculado, rode só `.\NexusAgente-Setup-1.1.0.exe --quiet`.
+Para remover: `.\NexusAgente-Setup-1.1.0.exe --uninstall --quiet`.
 
 Para Linux, consulte a [instalação e configuração pelo terminal](linux/README.md).
 
@@ -22,7 +24,7 @@ Para Linux, consulte a [instalação e configuração pelo terminal](linux/READM
 
 `installer_nexus.exe`, nos mesmos assets, instala só para o usuário atual, sem
 administrador e sem serviço: a própria bandeja coleta e envia enquanto o
-usuário está conectado. Serve para testar; para o parque, use o MSI.
+usuário está conectado. Serve para testar; para o parque, use o `NexusAgente-Setup`.
 
 ```powershell
 .\installer_nexus.exe --quiet --servidor http://192.168.7.19:4545 --codigo SEU-CODIGO-DE-INSTALACAO
@@ -188,16 +190,18 @@ máquina**.
 
 ## Instalar
 
-A distribuição é **só o MSI** (`dist\NexusAgente-<versão>.msi`). Instalação
-silenciosa, já vinculada:
+A distribuição é **só o instalador `.exe`** (`dist\NexusAgente-Setup-<versão>.exe`,
+gerado por `build-setup.ps1`). Ele traz o MSI dentro e o executa em silêncio:
+quem instala vê a tela do Nexus, e o Windows Installer continua cuidando do
+serviço, da atualização e da remoção. Instalação silenciosa, já vinculada:
 
 ```powershell
-msiexec /i NexusAgente-1.1.0.msi /qn SERVER=https://nexus.empresa.local CODIGO=AAAA-BBBB-CCCC
+.\NexusAgente-Setup-1.1.0.exe --quiet --servidor https://nexus.empresa.local --codigo AAAA-BBBB-CCCC
 ```
 
 Detalhes, atualização e remoção em [docs/instalacao-silenciosa.md](docs/instalacao-silenciosa.md).
 
-**O MSI instala:**
+**O instalador instala:**
 
 1. `C:\Program Files\Nexus\Agente\agente.exe`
 2. o serviço **NexusAgente** (LocalSystem, início automático) — quem coleta e envia
@@ -205,7 +209,7 @@ Detalhes, atualização e remoção em [docs/instalacao-silenciosa.md](docs/inst
 4. o atalho **Nexus Agente** no Menu Iniciar
 
 > `instalar.ps1` / `desinstalar.ps1` são do desenho antigo (tarefas
-> agendadas) e não devem ser usados em máquinas com o MSI.
+> agendadas) e não devem ser usados em máquinas com o agente atual.
 
 ### Por que um serviço
 
@@ -245,7 +249,7 @@ Veja [docs/antivirus-e-assinatura.md](docs/antivirus-e-assinatura.md).
 
 ### Desinstalar
 
-Pelo Painel de Controle ou `msiexec /x`. **Não remove o ativo no servidor** —
+Por **Aplicativos instalados** ou `NexusAgente-Setup-1.1.0.exe --uninstall --quiet`. **Não remove o ativo no servidor** —
 apagar o histórico de um equipamento por causa de uma desinstalação seria
 errado. Para impedir novos envios, revogue o token em Administração → Agente Nexus.
 

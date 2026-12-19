@@ -28,7 +28,7 @@ $recursos = @(
     "/resource:$(Join-Path $raiz 'installer\nexus-256.png'),Nexus.png",
     "/resource:$icone,Nexus.ico"
 )
-$fontes = @((Join-Path $raiz 'installer\InstaladorTeste.cs'), (Join-Path $raiz 'src\Ui\Vidro.cs'))
+$fontes = @((Join-Path $raiz 'installer\InstaladorTeste.cs'), (Join-Path $raiz 'installer\JanelaSetup.cs'), (Join-Path $raiz 'src\Ui\Vidro.cs'))
 
 & $csc /nologo /target:winexe /platform:anycpu /optimize+ /codepage:65001 "/win32icon:$icone" "/out:$Saida" @refs @recursos @fontes
 if ($LASTEXITCODE -ne 0) { throw 'Falha ao compilar o instalador de teste.' }
