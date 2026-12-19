@@ -17,7 +17,7 @@ import zipfile
 from datetime import datetime
 from typing import Any, Callable
 
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app import __version__
 from app.core.permissoes import email_da_conta_root
@@ -89,7 +89,15 @@ def _linhas(db: Session) -> dict[str, list[dict[str, str]]]:
 
     ativos_ti, ativos_imp = [], []
     lista_ativos = []
-    for a in db.query(Ativo).filter(Ativo.deleted_at.is_(None)):
+    # Carregamento em lote: sem isto cada ativo buscava categoria, fornecedor,
+    # local, departamento, foto e fichas um por um (60 mil consultas com
+    # 20 mil ativos — a exportação passava de 30 s e o navegador desistia).
+    consulta_ativos = db.query(Ativo).filter(Ativo.deleted_at.is_(None)).options(
+        selectinload(Ativo.categoria), selectinload(Ativo.fornecedor), selectinload(Ativo.localizacao),
+        selectinload(Ativo.departamento), selectinload(Ativo.foto), selectinload(Ativo.ti),
+        selectinload(Ativo.impressora),
+    )
+    for a in consulta_ativos:
         lista_ativos.append({
             "patrimonio": a.patrimonio, "numero_serie": a.numero_serie or "", "modelo": a.modelo or "",
             "marca": a.marca or "", "dominio": _fmt(a.dominio), "tipo_item": _fmt(a.tipo_item), "status": _fmt(a.status),
@@ -120,19 +128,21 @@ def _linhas(db: Session) -> dict[str, list[dict[str, str]]]:
         {"sku": p.sku, "nome": p.nome, "descricao": p.descricao or "", "categoria": p.categoria.nome if p.categoria else "",
          "fornecedor": p.fornecedor.nome if p.fornecedor else "", "dominio": _fmt(p.dominio), "tipo_item": _fmt(p.tipo_item),
          "unidade": p.unidade or "", "estoque_minimo": _fmt(p.estoque_minimo), "preco_unitario": _fmt(p.preco_unitario)}
-        for p in db.query(Produto).filter(Produto.deleted_at.is_(None))
+        for p in db.query(Produto).filter(Produto.deleted_at.is_(None)).options(
+            selectinload(Produto.categoria), selectinload(Produto.fornecedor))
     ]
     dados["movimentacoes"] = [
         {"tipo": _fmt(m.tipo), "patrimonio": m.ativo.patrimonio if m.ativo else "",
          "produto_sku": m.produto.sku if m.produto else "", "quantidade": _fmt(m.quantidade),
          "data_mov": _fmt(m.data_mov), "observacoes": m.observacoes or ""}
-        for m in db.query(Movimentacao).filter(Movimentacao.deleted_at.is_(None))
+        for m in db.query(Movimentacao).filter(Movimentacao.deleted_at.is_(None)).options(
+            selectinload(Movimentacao.ativo), selectinload(Movimentacao.produto))
     ]
     dados["manutencoes"] = [
         {"patrimonio": m.ativo.patrimonio if m.ativo else "", "status": _fmt(m.status), "descricao": m.descricao or "",
          "custo": _fmt(m.custo), "data_abertura": _fmt(m.data_abertura), "data_conclusao": _fmt(m.data_conclusao),
          "tecnico": m.tecnico or "", "observacoes": m.observacoes or ""}
-        for m in db.query(Manutencao).filter(Manutencao.deleted_at.is_(None))
+        for m in db.query(Manutencao).filter(Manutencao.deleted_at.is_(None)).options(selectinload(Manutencao.ativo))
     ]
     return dados
 

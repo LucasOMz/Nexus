@@ -609,6 +609,7 @@ class Movimentacao(BaseModel, Base):
     """Histórico de movimentações de ativos e consumíveis."""
 
     __tablename__ = "movimentacoes"
+    __table_args__ = (Index("ix_movimentacoes_data_mov", "data_mov"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     tipo: Mapped[TipoMov] = mapped_column(sa_enum(TipoMov), nullable=False)
@@ -777,6 +778,13 @@ class LogAuditoria(CreatedAtMixin, Base):
     """Log de auditoria append-only (sem soft delete de propósito)."""
 
     __tablename__ = "logs_auditoria"
+    # Sem estes, a tela de auditoria e o Início (taxa de 30 dias) liam a
+    # tabela inteira — a que mais cresce no sistema.
+    __table_args__ = (
+        Index("ix_logs_auditoria_entidade_criado", "entidade", "created_at"),
+        Index("ix_logs_auditoria_criado", "created_at"),
+        Index("ix_logs_auditoria_usuario", "usuario_id"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     usuario_id: Mapped[int | None] = mapped_column(ForeignKey("usuarios.id"))

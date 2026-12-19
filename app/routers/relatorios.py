@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import case, func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user
 from app.core.permissoes import permissoes_efetivas, pode_inventario
@@ -92,7 +92,7 @@ def relatorio_inventario(
     )
     if status:
         q = q.filter(Ativo.status == status)
-    ativos = q.order_by(Ativo.patrimonio).all()
+    ativos = q.options(selectinload(Ativo.localizacao), selectinload(Ativo.departamento)).order_by(Ativo.patrimonio).all()
 
     headers = ["Patrimônio", "Modelo", "Marca", "S/N", "Status", "Localização", "Departamento", "Garantia", "Valor"]
     rows = []
@@ -154,7 +154,10 @@ def relatorio_movimentacoes(
         q = q.filter(Movimentacao.data_mov >= data_inicio)
     if data_fim:
         q = q.filter(Movimentacao.data_mov <= data_fim)
-    movs = q.order_by(Movimentacao.data_mov.desc()).all()
+    # Em lote: sem isto cada linha buscava o ativo e o produto um por um
+    # (80 mil movimentações → 20 mil consultas e 17 s).
+    movs = (q.options(selectinload(Movimentacao.ativo), selectinload(Movimentacao.produto))
+            .order_by(Movimentacao.data_mov.desc()).all())
     headers = ["Data", "Tipo", "Ativo", "Produto", "Qtd", "Origem", "Destino", "Observações"]
     rows = []
     for m in movs:
@@ -183,7 +186,9 @@ def relatorio_manutencoes(
             Ativo.dominio.in_(permissoes_efetivas(user)["inventarios"]),
         )
     )
-    manuts = aplicar_filtro(q, Ativo, planta_id).order_by(Manutencao.data_abertura.desc()).all()
+    manuts = (aplicar_filtro(q, Ativo, planta_id)
+              .options(selectinload(Manutencao.ativo), selectinload(Manutencao.fornecedor))
+              .order_by(Manutencao.data_abertura.desc()).all())
     headers = ["Ativo", "Status", "Abertura", "Conclusão", "Fornecedor", "Custo", "Técnico"]
     rows = [
         [

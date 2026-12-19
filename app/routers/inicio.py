@@ -68,18 +68,21 @@ def _dias(desde: datetime | date, hoje: date) -> int:
 def _taxa_30_dias(db: Session, base, ativos: list[Ativo], agora: datetime) -> float | None:
     """Taxa de uso de 30 dias atrás, desfazendo as mudanças de status do período."""
     corte = agora - timedelta(days=30)
+    # Só a janela de 30 dias (índice `entidade, created_at`); o recorte pelos
+    # ativos visíveis é feito aqui, com a lista que já veio carregada. O
+    # `IN (subconsulta dos ativos)` levava o banco a sondar log por log de
+    # cada ativo da planta — 1,3 s com 20 mil ativos.
+    visiveis = {a.id for a in ativos}
     logs = (
         db.query(LogAuditoria)
-        .join(Ativo, Ativo.id == LogAuditoria.entidade_id)
         .filter(LogAuditoria.entidade == "ativo", LogAuditoria.created_at >= corte,
-                LogAuditoria.acao.in_(("create", "status", "atribuir", "emprestimo", "devolucao")),
-                Ativo.id.in_(base.with_entities(Ativo.id)))
+                LogAuditoria.acao.in_(("create", "status", "atribuir", "emprestimo", "devolucao")))
         .order_by(LogAuditoria.created_at, LogAuditoria.id)
         .all()
     )
     antes: dict[int, str | None] = {}
     for log in logs:
-        if log.entidade_id in antes:
+        if log.entidade_id not in visiveis or log.entidade_id in antes:
             continue
         diff = log.diff or {}
         antes[log.entidade_id] = {
@@ -253,7 +256,11 @@ def _atividade(db: Session, user: Usuario, base, limite: int = 5) -> list[dict]:
     logs = (
         db.query(LogAuditoria)
         .filter(LogAuditoria.entidade == "ativo", LogAuditoria.usuario_id.isnot(None),
-                LogAuditoria.acao.notin_(_RUIDO), LogAuditoria.entidade_id.in_(base.with_entities(Ativo.id)))
+                LogAuditoria.acao.notin_(_RUIDO),
+                # EXISTS correlacionado: o banco percorre os logs do mais novo
+                # para o mais antigo e para no 5º. Com `IN (subconsulta)` ele
+                # sondava os logs de cada um dos ativos visíveis (1,3 s).
+                base.with_entities(Ativo.id).filter(Ativo.id == LogAuditoria.entidade_id).exists())
         .order_by(LogAuditoria.created_at.desc(), LogAuditoria.id.desc())
         .limit(limite)
         .all()

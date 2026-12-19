@@ -152,7 +152,14 @@ def _contratos(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
                                   Contrato.fim >= hoje - timedelta(days=30), Contrato.fim <= hoje + timedelta(days=60))
     saida = []
     financeiro = pode_modulo(user, "financeiro")
-    for c in aplicar_filtro(q, Contrato, escopo).all():
+    contratos = aplicar_filtro(q, Contrato, escopo).all()
+    # Uma contagem agrupada, em vez de uma consulta por contrato.
+    por_contrato = dict(
+        db.query(Ativo.contrato_id, func.count(Ativo.id))
+        .filter(Ativo.contrato_id.in_([c.id for c in contratos]), Ativo.deleted_at.is_(None))
+        .group_by(Ativo.contrato_id).all()
+    ) if contratos else {}
+    for c in contratos:
         dias = (c.fim - hoje).days
         tipo = {"locacao": "locação", "comodato": "comodato"}.get(getattr(c.tipo, "value", c.tipo), str(getattr(c.tipo, "value", c.tipo) or ""))
         if dias < 0:
@@ -161,7 +168,7 @@ def _contratos(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
             titulo, nivel = f"Contrato de {tipo} vence hoje", "erro"
         else:
             titulo, nivel = f"Contrato de {tipo} vence em {dias} dia{'s' if dias > 1 else ''}", "urgente" if dias <= 30 else "info"
-        n = db.query(func.count(Ativo.id)).filter(Ativo.contrato_id == c.id, Ativo.deleted_at.is_(None)).scalar() or 0
+        n = por_contrato.get(c.id, 0)
         partes = [getattr(c.fornecedor, "nome", None) or c.numero, f"{n} equipamento{'s' if n != 1 else ''}"]
         if financeiro and c.valor_mensal:
             partes.append(f"R$ {float(c.valor_mensal):,.0f}/mês".replace(",", "."))

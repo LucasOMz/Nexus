@@ -260,9 +260,13 @@ class VisaoGestor:
             base = self.p.consulta("responsavel").subquery()
             total = self.db.scalar(select(func.count()).select_from(base)) or 0
             if total:
+                # UMA subquery só: chamar `.subquery()` duas vezes cria dois
+                # aliases, e o SELECT de um com o WHERE do outro vira produto
+                # cartesiano (20 mil ativos → 480 s neste painel).
+                parque = self.p.ativos.subquery()
                 categorias = Counter(self.db.scalars(
-                    select(self.p.ativos.subquery().c.categoria).where(
-                        self.p.ativos.subquery().c.ativo_id.in_(select(base.c.ativo_id)))).all())
+                    select(parque.c.categoria).where(
+                        parque.c.ativo_id.in_(select(base.c.ativo_id)))).all())
                 principal = next(((c, n) for c, n in categorias.most_common() if c), None)
                 if principal:
                     from app.routers.inicio import plural_categoria

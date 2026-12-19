@@ -68,6 +68,28 @@ def test_visao_monta_indicadores_decisoes_riscos_e_cobertura(client, auth_header
     assert client.get(ROTA + "/visao", params={"dias": 15}, headers=_h(auth_headers)).status_code == 422
 
 
+def test_sem_responsavel_conta_cada_ativo_uma_vez(client, auth_headers):
+    """Duas subqueries do parque viravam produto cartesiano: cada categoria
+    era contada uma vez por ativo do parque (20 mil ativos → 480 s)."""
+    with TestingSession.begin() as db:
+        notebook = Categoria(nome="Notebook", planta_id=1)
+        monitor = Categoria(nome="Monitor", planta_id=1)
+        db.add_all([notebook, monitor])
+        db.flush()
+        cadastrar(db, 1, "NB-1", categoria_id=notebook.id)
+        cadastrar(db, 1, "NB-2", categoria_id=notebook.id)
+        cadastrar(db, 1, "MON-1", categoria_id=monitor.id)
+        # No estoque: fazem parte do parque, mas não do risco.
+        for i in range(4):
+            cadastrar(db, 1, f"EST-{i}", categoria_id=monitor.id).status = "estoque"
+
+    d = client.get(ROTA + "/visao", headers=_h(auth_headers))
+    assert d.status_code == 200, d.text
+    risco = {x["tipo"]: x for x in d.json()["riscos"]}["responsavel"]
+    assert risco["titulo"] == "3 ativos sem responsável"
+    assert risco["detalhe"] == "2 deles notebooks"
+
+
 def test_sem_financeiro_nao_ve_dinheiro(client):
     with TestingSession.begin() as db:
         cadastrar(db, 1, "PC-9", valor=5000)

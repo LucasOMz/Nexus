@@ -11,6 +11,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends
+from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user
@@ -162,8 +163,16 @@ def _contratos_vencendo(db: Session, user: Usuario) -> list[dict]:
     )
     q = aplicar_filtro(q, Contrato, user.planta_id)
 
+    contratos = q.order_by(Contrato.fim).all()
+    # Uma contagem agrupada, em vez de uma consulta por contrato.
+    por_contrato = dict(
+        db.query(Ativo.contrato_id, func.count(Ativo.id))
+        .filter(Ativo.contrato_id.in_([c.id for c in contratos]), Ativo.deleted_at.is_(None))
+        .group_by(Ativo.contrato_id).all()
+    ) if contratos else {}
+
     saida = []
-    for c in q.order_by(Contrato.fim).all():
+    for c in contratos:
         dias = (c.fim - date.today()).days
 
         if dias < 0:
@@ -175,11 +184,7 @@ def _contratos_vencendo(db: Session, user: Usuario) -> list[dict]:
         else:
             nivel, titulo = "info", f"Contrato {c.numero} vence {_texto_dias(dias)}"
 
-        quantos = (
-            db.query(Ativo)
-            .filter(Ativo.contrato_id == c.id, Ativo.deleted_at.is_(None))
-            .count()
-        )
+        quantos = por_contrato.get(c.id, 0)
         fornecedor = getattr(c.fornecedor, "nome", None) if c.fornecedor else None
 
         detalhe = (

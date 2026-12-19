@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, BaseModel, CreatedAtModel, sa_enum
@@ -50,6 +50,8 @@ class LeituraContador(CreatedAtModel, Base):
     """Histórico de leitura do contador de páginas da impressora."""
 
     __tablename__ = "leituras_contador"
+    # Última leitura por impressora e consumo por período.
+    __table_args__ = (Index("ix_leituras_contador_ativo_data", "ativo_id", "data_leitura"),)
 
     id: Mapped[int] = mapped_column(primary_key=True)
     ativo_id: Mapped[int] = mapped_column(ForeignKey("ativos.id", ondelete="CASCADE"), nullable=False, index=True)

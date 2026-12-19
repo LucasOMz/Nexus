@@ -119,6 +119,26 @@ class TestFormatos:
         assert "Responsáveis" in texto
         db.close()
 
+    def test_atividade_com_prazo_nao_derruba_csv_nem_pdf(self):
+        """`prazo` é data e hora; comparar com `date.today()` dava TypeError."""
+        db, b1, _b2 = _banco()
+        agora = datetime.now()
+        _atividade(db, b1, "Atrasada", prazo=agora - timedelta(days=2))
+        _atividade(db, b1, "No prazo", prazo=agora + timedelta(days=2))
+        _atividade(db, b1, "Feita", prazo=agora - timedelta(days=2), concluida_em=agora)
+        db.expire_all()  # relê do banco, como na rota
+        atividades = db.query(Atividade).order_by(Atividade.id).all()
+
+        texto = kanban_export.para_csv(atividades, {"prazo"}).decode("utf-8-sig")
+        linhas = {ln.split(";")[1]: ln for ln in texto.splitlines()[1:]}
+        assert ";sim;" in linhas["Atrasada"]
+        assert ";não;" in linhas["No prazo"]
+        assert ";não;" in linhas["Feita"], "concluída não conta como atrasada"
+
+        pdf = kanban_export.para_pdf(atividades, {"prazo"}, titulo="R", periodo="p", filtros="f")
+        assert pdf.startswith(b"%PDF")
+        db.close()
+
     def test_csv_sem_campos_opcionais_e_mais_estreito(self):
         db, b1, _b2 = _banco()
         _atividade(db, b1, "X")

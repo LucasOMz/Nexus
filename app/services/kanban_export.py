@@ -138,13 +138,13 @@ def para_csv(
 
     escritor.writerow(cabecalho)
 
-    hoje = date.today()
     for a in atividades:
         linha = [a.id, a.titulo, a.bucket.nome if a.bucket else "", _rotulo_situacao(a)]
 
         if "prazo" in campos:
-            atrasada = bool(a.prazo and not a.concluida_em and a.prazo < hoje)
-            linha += [_fmt_data(a.prazo), "sim" if atrasada else "não"]
+            # Mesma regra do quadro (`prazo` é data e hora; comparar com
+            # `date.today()` dava TypeError e derrubava a exportação).
+            linha += [_fmt_data(a.prazo), "sim" if a.atrasada else "não"]
         if "prioridade" in campos:
             linha.append(getattr(a.prioridade, "value", a.prioridade) or "")
         if "responsaveis" in campos:
@@ -195,10 +195,7 @@ def para_pdf(
     corpo.leading = 12
 
     concluidas = sum(1 for a in itens if a.concluida_em)
-    hoje = date.today()
-    atrasadas = sum(
-        1 for a in itens if a.prazo and not a.concluida_em and a.prazo < hoje
-    )
+    atrasadas = sum(1 for a in itens if a.atrasada)
 
     historia = [
         Paragraph(titulo, titulo_estilo),
