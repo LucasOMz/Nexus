@@ -73,9 +73,9 @@ const VISOES = [
 
 const ROTULO_ESTADO = {
   pendente: "Aguardando", aprovado: "Reportando", suspenso: "Suspensa",
-  recusado: "Recusada", revogado: "Revogada",
+  recusado: "Recusada", revogado: "Revogada", reconectando: "Reconectando",
 };
-const COR_ESTADO = { pendente: "aviso", aprovado: "ok", suspenso: "aviso", recusado: "erro", revogado: "erro" };
+const COR_ESTADO = { pendente: "aviso", aprovado: "ok", suspenso: "aviso", recusado: "erro", revogado: "erro", reconectando: "info" };
 const PROTECAO = { tpm: "Chave no TPM", windows: "Chave protegida pelo Windows", arquivo: "Chave em arquivo do sistema" };
 
 function haQuanto(iso) {
@@ -355,29 +355,55 @@ async function desenharMaquinas(corpo, recarregar, situacao) {
   await carregar();
 
   if (situacao === "ativos") {
-    const tokens = (await api.get("/admin/agentes/tokens").catch(() => [])).filter((t) => t.legado && !t.revogado);
-    if (tokens.length) {
-      legadosArea.append(
-        el("h3", { class: "ag-secao" }, `Agente 1.1 · token fixo (${tokens.length})`),
+    const r = await api.get("/admin/agente/vinculos-antigos").catch(() => ({ itens: [], repetidos: 0 }));
+    if (r.itens.length) {
+      const titulo = el("div", { class: "ag-secao-topo" },
+        el("h3", { class: "ag-secao" }, `Agente 1.1 · token fixo (${r.itens.length} ${r.itens.length === 1 ? "máquina" : "máquinas"})`));
+      if (r.repetidos) {
+        titulo.append(el("button", {
+          class: "btn tonal small",
+          onclick: async () => {
+            if (!await confirmSheet("Limpar vínculos repetidos",
+              `${r.repetidos} ${r.repetidos === 1 ? "vínculo antigo" : "vínculos antigos"} de reinstalações anteriores saem do histórico. `
+              + "Cada máquina fica só com o vínculo que usou por último e continua reportando normalmente.",
+              { confirmLabel: "Limpar", danger: false })) return;
+            try {
+              const x = await api.post("/admin/agente/vinculos-antigos/limpar-repetidos", {});
+              toast(`${x.removidos} ${x.removidos === 1 ? "vínculo repetido removido" : "vínculos repetidos removidos"}.`);
+              recarregar();
+            } catch (e) { mostrarErro(e); }
+          },
+        }, `Limpar ${r.repetidos} ${r.repetidos === 1 ? "repetido" : "repetidos"}`));
+      }
+      legadosArea.append(titulo,
         el("p", { class: "muted", style: "font-size:12.5px;margin:-4px 0 10px" },
           "Ao atualizar para o 1.2, cada uma migra sozinha para a chave do dispositivo, sem passar pela fila."),
-        el("div", { class: "ag-lista" }, ...tokens.map((t) => el("div", { class: "ag-linha" },
-          el("div", { class: "ag-linha-nome" },
-            el("strong", {}, t.hostname || t.patrimonio || `ativo ${t.ativo_id}`),
-            el("span", { class: "muted" }, [t.patrimonio, t.serial, t.ultimo_ip].filter(Boolean).join(" · "))),
-          selo("Agente 1.1", "info"),
-          el("span", { class: "muted ag-visto" }, haQuanto(t.ultimo_uso_em)),
-          el("button", {
-            class: "btn text small",
-            onclick: async () => {
-              if (!await confirmSheet("Revogar token", `A máquina ${t.hostname || ""} deixa de reportar até ser vinculada de novo.`, { confirmLabel: "Revogar" })) return;
-              try { await api.del(`/admin/agentes/tokens/${t.id}`); toast("Token revogado."); recarregar(); }
-              catch (e) { mostrarErro(e); }
-            },
-          }, "Revogar")))),
-      );
+        el("div", { class: "ag-lista" }, ...r.itens.map((t) => linhaAntiga(t, recarregar))));
     }
   }
+}
+
+function linhaAntiga(t, recarregar) {
+  const nome = t.hostname || t.patrimonio || `ativo ${t.ativo_id}`;
+  return el("div", { class: "ag-linha" },
+    el("div", { class: "ag-linha-nome" },
+      el("a", { href: `#/ativos?id=${t.ativo_id}`, class: "ag-link" }, el("strong", {}, nome)),
+      el("span", { class: "muted" }, [t.patrimonio, t.serial, t.ultimo_ip].filter(Boolean).join(" · "))),
+    selo("Agente 1.1", "info"),
+    t.repetidos ? selo(`+${t.repetidos} ${t.repetidos === 1 ? "vínculo antigo" : "vínculos antigos"}`, "aviso") : null,
+    el("span", { class: "muted ag-visto" }, haQuanto(t.ultimo_uso_em)),
+    el("div", { class: "ag-linha-acoes" },
+      el("button", {
+        class: "btn text small",
+        onclick: async () => {
+          if (!await confirmSheet(`Forçar reconexão de ${nome}`,
+            "Todos os vínculos desta máquina saem do histórico. Com o agente 1.2 ela se inscreve de novo sozinha "
+            + "(a mesma máquina volta como reinstalação); com o agente 1.1, só volta com um novo código de instalação.",
+            { confirmLabel: "Forçar reconexão", danger: false })) return;
+          try { await api.post(`/admin/agente/vinculos-antigos/${t.token_id}/reconectar`, {}); toast("Vínculos removidos. A máquina vai se conectar de novo."); recarregar(); }
+          catch (e) { mostrarErro(e); }
+        },
+      }, "Forçar reconexão")));
 }
 
 function linhaMaquina(d, recarregar) {
@@ -394,8 +420,38 @@ function linhaMaquina(d, recarregar) {
     }));
   }
   if (d.estado === "suspenso") acoes.push(botao("Reativar", () => transicao("reativar", null, "Máquina reativada.")));
+  if (d.estado === "aprovado" || d.estado === "suspenso") {
+    acoes.push(botao(d.suspender_por_ad ? "Não suspender pelo AD" : "Voltar a seguir o AD", async () => {
+      const excecao = d.suspender_por_ad;
+      if (!await confirmSheet(excecao ? `Exceção do AD para ${d.hostname || "máquina"}` : `${d.hostname || "Máquina"} volta a seguir o AD`,
+        excecao ? "Esta máquina continua reportando mesmo se a conta do computador for desativada no AD."
+          : "Se a conta do computador for desativada no AD, a máquina para de reportar até ser reativada.",
+        { confirmLabel: excecao ? "Criar exceção" : "Seguir o AD", danger: false })) return;
+      try {
+        await api.put(`/admin/agente/dispositivos/${d.id}/ad`, { suspender_por_ad: !excecao });
+        toast(excecao ? "Exceção criada: esta máquina não é suspensa pelo AD." : "A máquina volta a seguir a regra do AD.");
+        recarregar();
+      } catch (e) { mostrarErro(e); }
+    }));
+    acoes.push(botao("Forçar reconexão", async () => {
+      if (!await confirmSheet(`Forçar reconexão de ${d.hostname || "máquina"}`,
+        "O agente descarta a chave atual e se inscreve de novo em 1 a 2 minutos. A mesma máquina volta "
+        + "como reinstalação do mesmo ativo e esta linha é substituída pela nova conexão.",
+        { confirmLabel: "Forçar reconexão", danger: false })) return;
+      transicao("reconectar", null, "Reconexão solicitada. O agente se inscreve de novo em instantes.");
+    }));
+  }
   if (d.estado === "recusado") acoes.push(botao("Voltar para a fila", () => transicao("reconsiderar", null, "Máquina de volta à fila.")));
-  if (d.estado !== "revogado") {
+  if (!["aprovado", "suspenso"].includes(d.estado)) {
+    acoes.push(botao("Excluir do histórico", async () => {
+      if (!await confirmSheet(`Excluir ${d.hostname || "máquina"} do histórico`,
+        "O registro desta conexão é apagado. Se o agente ainda estiver instalado, ele se inscreve de novo "
+        + "e passa pela avaliação normal.", { confirmLabel: "Excluir", danger: true })) return;
+      try { await api.del(`/admin/agente/dispositivos/${d.id}`); toast("Removida do histórico."); recarregar(); }
+      catch (e) { mostrarErro(e); }
+    }));
+  }
+  if (!["revogado", "reconectando"].includes(d.estado)) {
     acoes.push(botao("Revogar", async () => {
       const motivo = await pedirMotivo(`Revogar ${d.hostname}`,
         "A chave desta máquina deixa de valer. Uma nova instalação na mesma placa precisará de aprovação manual.",
@@ -412,6 +468,7 @@ function linhaMaquina(d, recarregar) {
       el("span", { class: "muted" }, sub)),
     selo(d.suspenso_por_ad ? "Desativada no AD" : ROTULO_ESTADO[d.estado] || d.estado, COR_ESTADO[d.estado]),
     d.protecao === "tpm" ? selo("TPM", "neutro") : null,
+    (d.estado === "aprovado" || d.estado === "suspenso") && !d.suspender_por_ad ? selo("Exceção do AD", "neutro") : null,
     el("span", { class: "muted ag-visto", title: d.motivo_estado || "" }, haQuanto(d.visto_em)),
     el("div", { class: "ag-linha-acoes" }, ...acoes),
   );
@@ -475,7 +532,7 @@ async function desenharPolitica(alvo) {
   const reinstalacao = chave("Aprovar reinstalação da mesma máquina",
     "Mesma placa (UUID e serial) que já estava aprovada: formatou ou reinstalou o agente.", pol.aprovar_reinstalacao);
   const suspender = chave("Suspender quando o computador for desativado no AD",
-    "A máquina para de reportar e volta sozinha se for reativada. Dá para abrir exceção na ficha de cada ativo.",
+    "A máquina para de reportar e volta sozinha se for reativada. Exceções por máquina ficam na aba Máquinas.",
     pol.suspender_ad_desativado);
   const legado = chave("Aceitar agentes 1.1 (token fixo)",
     "Mantenha ligado até atualizar toda a frota. Ao atualizar, cada máquina migra sozinha para a chave.",

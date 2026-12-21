@@ -5845,6 +5845,8 @@ body:has(.barra-opcoes-admin) #view { padding-bottom: 120px; }
 .ag-metrica.ok b { color: var(--md-sys-color-primary); }
 .ag-abas { margin-bottom: 16px; flex-wrap: wrap; }
 .ag-secao { font-size: 14px; margin: 22px 0 10px; }
+.ag-secao-topo { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 22px; }
+.ag-secao-topo .ag-secao { margin: 0 0 10px; }
 .ag-cartao { margin-bottom: 12px; display: grid; gap: 10px; }
 .ag-cartao-topo { display: flex; align-items: center; gap: 12px; }
 .ag-icone {
@@ -5908,10 +5910,6 @@ body:has(.barra-opcoes-admin) #view { padding-bottom: 120px; }
 .ag-chave:has(input:disabled) { opacity: .55; cursor: default; }
 
 /* Ficha do ativo → bloco "Vínculo do agente" */
-.fa-vinculo { display: grid; gap: 10px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--md-sys-color-outline-variant); }
-.fa-vinculo-topo { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.fa-vinculo-topo strong { font-size: 13.5px; margin-right: auto; }
-.fa-vinculo .switch { width: auto; }
 /* Campos soltos com a classe "field" direto no input (tela do agente e diálogos). */
 input.field, select.field, textarea.field {
   display: block; margin: 0; width: 100%; font-family: inherit; font-size: 14px;

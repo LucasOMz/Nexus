@@ -293,9 +293,9 @@ def test_suspende_quando_desativado_no_ad_e_volta_quando_reativado(client, auth_
     # A sessão aberta antes deixa de valer na hora.
     assert client.post(f"{API}/agente/inventario", json={"basico": {}}, headers=h).status_code == 401
 
-    # Exceção na ficha do ativo: não suspender esta máquina.
-    vinculo = client.get(f"{API}/ativos/{_disp(m.id).ativo_id}/agente-vinculo", headers=auth_headers).json()
-    assert vinculo["dispositivo"]["suspenso_por_ad"] is True
+    # Exceção na administração do agente: não suspender esta máquina.
+    lista = client.get(f"{API}/admin/agente/dispositivos?situacao=ativos", headers=auth_headers).json()["itens"]
+    assert next(d for d in lista if d["id"] == m.id)["suspenso_por_ad"] is True
     r = client.put(f"{API}/admin/agente/dispositivos/{m.id}/ad", json={"suspender_por_ad": False}, headers=auth_headers)
     assert r.json()["estado"] == "aprovado"
     assert m.sessao().status_code == 200
@@ -440,3 +440,83 @@ def test_sem_ad_configurado_o_dominio_declarado_nao_basta(client):
         db.get(DispositivoAgente, m.id).avaliado_em = None
         db.commit()
     assert m.desafio().json()["estado"] == "aprovado"
+
+
+def test_forcar_reconexao_volta_sozinha_como_reinstalacao(client, auth_headers):
+    m = Maquina(client, no_dominio=False, dominio="WORKGROUP")
+    m.inscrever()
+    client.post(f"{API}/admin/agente/dispositivos/{m.id}/aprovar",
+                json={"acao": "criar", "planta_id": 1}, headers=auth_headers)
+    h = m.bearer()
+    ativo_id = _disp(m.id).ativo_id
+
+    r = client.post(f"{API}/admin/agente/dispositivos/{m.id}/reconectar", headers=auth_headers)
+    assert r.status_code == 200 and r.json()["estado"] == "reconectando"
+    # A sessão antiga caiu e o agente recebe "dispositivo_desconhecido".
+    assert client.post(f"{API}/agente/inventario", json={"basico": {}}, headers=h).status_code == 401
+    assert m.desafio().json()["detail"] == "dispositivo_desconhecido"
+
+    # O agente cria outra chave e se inscreve: mesma placa → reinstalação, sem fila.
+    nova = Maquina(client, no_dominio=False, dominio="WORKGROUP")
+    assert nova.inscrever().json()["estado"] == "aprovado"
+    assert _disp(nova.id).ativo_id == ativo_id and _disp(nova.id).aprovacao == "reinstalacao"
+    antiga = _disp(m.id)
+    assert antiga.estado == "substituido" and antiga.substituido_por_id == nova.id
+    lista = client.get(f"{API}/admin/agente/dispositivos?situacao=ativos", headers=auth_headers).json()["itens"]
+    assert [d["id"] for d in lista] == [nova.id]
+
+
+def test_excluir_do_historico(client, auth_headers):
+    m = Maquina(client, no_dominio=False, dominio="WORKGROUP")
+    m.inscrever()
+    client.post(f"{API}/admin/agente/dispositivos/{m.id}/recusar", json={"motivo": "teste"}, headers=auth_headers)
+    assert client.delete(f"{API}/admin/agente/dispositivos/{m.id}", headers=auth_headers).status_code == 200
+    assert _disp(m.id) is None
+    # Se o agente ainda existir, ele se inscreve de novo.
+    assert m.desafio().json()["detail"] == "dispositivo_desconhecido"
+
+    viva = Maquina(client, no_dominio=False, dominio="WORKGROUP", serial="VIVA12345")
+    viva.inscrever()
+    client.post(f"{API}/admin/agente/dispositivos/{viva.id}/aprovar",
+                json={"acao": "criar", "planta_id": 1}, headers=auth_headers)
+    # Máquina em uso não é apagada.
+    assert client.delete(f"{API}/admin/agente/dispositivos/{viva.id}", headers=auth_headers).status_code == 409
+
+
+def test_vinculos_1_1_uma_linha_por_maquina_e_limpeza_dos_repetidos(client, auth_headers):
+    from datetime import datetime, timedelta, timezone
+
+    agora = datetime.now(timezone.utc)
+    with TestingSession() as db:
+        ativo = Ativo(planta_id=1, numero_serie="REPETIDO1", dominio="ti", tipo_item="ativo", status="estoque")
+        db.add(ativo)
+        db.flush()
+        for i, dias in enumerate((47, 26, 2)):
+            db.add(TokenAgente(token_hash=agente_service.hash_segredo(f"rep-{i}"), prefixo=f"rep-{i}",
+                               ativo_id=ativo.id, hostname="LUCASMENDES", serial="REPETIDO1",
+                               ultimo_uso_em=agora - timedelta(days=dias)))
+        db.add(TokenAgente(token_hash=agente_service.hash_segredo("outra"), prefixo="outra", ativo_id=ativo.id,
+                           hostname="NLUCAS", serial="OUTRA1", ultimo_uso_em=agora))
+        db.commit()
+
+    r = client.get(f"{API}/admin/agente/vinculos-antigos", headers=auth_headers).json()
+    assert [i["hostname"] for i in r["itens"]] == ["NLUCAS", "LUCASMENDES"]
+    assert r["repetidos"] == 2 and r["itens"][1]["repetidos"] == 2
+    assert client.get(f"{API}/admin/agente/resumo", headers=auth_headers).json()["legados"] == 2
+
+    assert client.post(f"{API}/admin/agente/vinculos-antigos/limpar-repetidos",
+                       headers=auth_headers).json()["removidos"] == 2
+    r = client.get(f"{API}/admin/agente/vinculos-antigos", headers=auth_headers).json()
+    assert r["repetidos"] == 0 and len(r["itens"]) == 2
+    # O vínculo em uso (o mais recente) continua valendo.
+    assert client.post(f"{API}/agente/inventario", json={"basico": {}},
+                       headers={"Authorization": "Bearer rep-2"}).status_code == 200
+    assert client.post(f"{API}/agente/inventario", json={"basico": {}},
+                       headers={"Authorization": "Bearer rep-0"}).status_code == 401
+
+    # Forçar reconexão tira a máquina da lista.
+    alvo = next(i for i in r["itens"] if i["hostname"] == "LUCASMENDES")
+    assert client.post(f"{API}/admin/agente/vinculos-antigos/{alvo['token_id']}/reconectar",
+                       headers=auth_headers).json()["removidos"] == 1
+    r = client.get(f"{API}/admin/agente/vinculos-antigos", headers=auth_headers).json()
+    assert [i["hostname"] for i in r["itens"]] == ["NLUCAS"]

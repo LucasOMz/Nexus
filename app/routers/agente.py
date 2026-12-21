@@ -251,6 +251,7 @@ def listar_tokens(
     linhas = (
         db.query(TokenAgente, Ativo)
         .join(Ativo, Ativo.id == TokenAgente.ativo_id)
+        .filter(TokenAgente.deleted_at.is_(None))
         .order_by(TokenAgente.ultimo_uso_em.desc().nullslast())
         .limit(200)
         .all()

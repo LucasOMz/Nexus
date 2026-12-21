@@ -43,7 +43,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.models.agente import (
@@ -66,6 +66,10 @@ VERIFICAR_AD_APROVADO = timedelta(hours=1)
 VERIFICAR_AD_PENDENTE = timedelta(minutes=3)
 
 ESTADOS_ATIVOS = ("aprovado", "suspenso")
+# Reconexão forçada pela TI: o agente recebe "dispositivo_desconhecido", cria
+# uma chave nova e se inscreve de novo. A identidade antiga fica neste estado
+# até a nova ser aprovada, para que a mesma placa volte como reinstalação.
+RECONECTANDO = "reconectando"
 ALFABETO_CONFERENCIA = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
 MOTIVOS = {
@@ -403,7 +407,7 @@ def avaliar(db: Session, disp: DispositivoAgente, pol: Politica, *, planta_sigla
         conflito = reinstalacao = False
         outros = db.scalars(select(DispositivoAgente).where(
             DispositivoAgente.ativo_id == ativo.id, DispositivoAgente.id != disp.id,
-            DispositivoAgente.estado.in_(ESTADOS_ATIVOS))).all()
+            DispositivoAgente.estado.in_((*ESTADOS_ATIVOS, RECONECTANDO)))).all()
         for outro in outros:
             if _mesma_maquina(outro, disp):
                 reinstalacao = reinstalacao_forte = True
@@ -524,7 +528,7 @@ def aprovar(db: Session, disp: DispositivoAgente, *, ativo: Ativo | None = None,
 
     for outro in db.scalars(select(DispositivoAgente).where(
             DispositivoAgente.ativo_id == ativo.id, DispositivoAgente.id != disp.id,
-            DispositivoAgente.estado.in_(ESTADOS_ATIVOS))).all():
+            DispositivoAgente.estado.in_((*ESTADOS_ATIVOS, RECONECTANDO)))).all():
         outro.estado = "substituido"
         outro.substituido_por_id = disp.id
         outro.decidido_em = momento
@@ -574,6 +578,22 @@ def revogar(db: Session, disp: DispositivoAgente, motivo: str | None, usuario) -
         if token is not None and token.revogado_em is None:
             token.revogado_em = agora()
     _encerrar_sessoes(db, disp.id)
+
+
+def forcar_reconexao(db: Session, disp: DispositivoAgente, usuario=None) -> None:
+    """O agente descarta a chave e se inscreve de novo na próxima consulta."""
+    disp.estado = RECONECTANDO
+    disp.motivo_estado = "Reconexão forçada pela TI."
+    disp.decidido_em, disp.decidido_por_id = agora(), getattr(usuario, "id", None)
+    _encerrar_sessoes(db, disp.id)
+
+
+def excluir(db: Session, disp: DispositivoAgente) -> None:
+    """Apaga a identidade do histórico. Se o agente ainda existir, ele se inscreve de novo."""
+    _encerrar_sessoes(db, disp.id)
+    db.execute(update(DispositivoAgente).where(DispositivoAgente.substituido_por_id == disp.id)
+               .values(substituido_por_id=None))
+    db.delete(disp)
 
 
 def suspender(db: Session, disp: DispositivoAgente, motivo: str, usuario=None) -> None:
@@ -716,7 +736,7 @@ def inscrever(db: Session, dados: dict, *, ip: str | None, token_legado: str | N
 
 def _dispositivo(db: Session, dispositivo_id: int) -> DispositivoAgente:
     disp = db.get(DispositivoAgente, dispositivo_id) if dispositivo_id and dispositivo_id > 0 else None
-    if disp is None or disp.estado == "substituido":
+    if disp is None or disp.estado in ("substituido", RECONECTANDO):
         raise ErroDispositivo(404, "dispositivo_desconhecido")
     return disp
 

@@ -14,7 +14,6 @@ Rotas da TI (administrador):
                                          | suspender | reativar | reconsiderar
     PUT  /admin/agente/dispositivos/{id}/ad      suspender com o AD (sim/não)
     GET  /admin/agente/politica   PUT /admin/agente/politica
-    GET  /ativos/{id}/agente-vinculo     bloco da ficha completa do ativo
 """
 from __future__ import annotations
 
@@ -26,7 +25,7 @@ from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.deps import get_current_user, require_admin
+from app.core.deps import require_admin
 from app.core.rate_limit import SlidingWindowLimiter, redis_contadores
 from app.database import get_db
 from app.models.agente import DispositivoAgente, EquipamentoPendente, TokenAgente
@@ -132,9 +131,7 @@ def resumo(db: Session = Depends(get_db), user: Usuario = Depends(require_admin)
     dia = svc.agora() - timedelta(hours=24)
     reportando = db.scalar(select(func.count()).select_from(DispositivoAgente).where(
         DispositivoAgente.estado == "aprovado", DispositivoAgente.visto_em >= dia)) or 0
-    legados = db.scalar(select(func.count()).select_from(TokenAgente).where(
-        TokenAgente.revogado_em.is_(None), TokenAgente.deleted_at.is_(None),
-        TokenAgente.aceita_token_fixo.is_(True))) or 0
+    legados = len(_grupos_antigos(db))  # máquinas, não vínculos repetidos
     pendentes_antigos = db.scalar(select(func.count()).select_from(EquipamentoPendente).where(
         EquipamentoPendente.resolvido_em.is_(None))) or 0
     tpm = db.scalar(select(func.count()).select_from(DispositivoAgente).where(
@@ -155,7 +152,7 @@ def listar(
     db: Session = Depends(get_db),
     user: Usuario = Depends(require_admin),
 ) -> dict:
-    estados = {"fila": ("pendente",), "ativos": ("aprovado", "suspenso"),
+    estados = {"fila": ("pendente",), "ativos": ("aprovado", "suspenso", svc.RECONECTANDO),
                "recusados": ("recusado", "revogado"), "todos": None}[situacao]
     q = select(DispositivoAgente)
     if estados:
@@ -269,6 +266,109 @@ def reconsiderar(dispositivo_id: int, request: Request, db: Session = Depends(ge
     return _transicao(dispositivo_id, "reconsiderar", None, request, db, user)
 
 
+@router.post("/admin/agente/dispositivos/{dispositivo_id}/reconectar")
+def forcar_reconexao(dispositivo_id: int, request: Request, db: Session = Depends(get_db),
+                     user: Usuario = Depends(require_admin)) -> dict:
+    """O agente descarta a chave e se inscreve de novo; a mesma placa volta como reinstalação."""
+    disp = _disp(db, dispositivo_id)
+    if disp.estado not in svc.ESTADOS_ATIVOS:
+        raise HTTPException(409, "Só máquinas aprovadas ou suspensas podem ser reconectadas.")
+    svc.forcar_reconexao(db, disp, user)
+    audit(db, user, "forcar_reconexao", "dispositivo_agente", disp.id, _ip(request), {"hostname": disp.hostname})
+    db.commit()
+    return svc.serializar(db, disp)
+
+
+@router.delete("/admin/agente/dispositivos/{dispositivo_id}")
+def excluir_do_historico(dispositivo_id: int, request: Request, db: Session = Depends(get_db),
+                         user: Usuario = Depends(require_admin)) -> dict:
+    """Apaga a identidade. Máquina em uso não: suspenda, revogue ou force a reconexão antes."""
+    disp = _disp(db, dispositivo_id)
+    if disp.estado in svc.ESTADOS_ATIVOS:
+        raise HTTPException(409, "Máquina em uso. Revogue ou force a reconexão antes de excluir.")
+    audit(db, user, "excluir", "dispositivo_agente", disp.id, _ip(request),
+          {"hostname": disp.hostname, "serial": disp.serial, "estado": disp.estado})
+    svc.excluir(db, disp)
+    db.commit()
+    return {"ok": True}
+
+
+# ---------------------------------------------------------------------------
+# Vínculos do agente 1.1 (token fixo), uma linha por máquina
+# ---------------------------------------------------------------------------
+def _tokens_antigos(db: Session) -> list[tuple[TokenAgente, Ativo | None]]:
+    return db.execute(
+        select(TokenAgente, Ativo).outerjoin(Ativo, Ativo.id == TokenAgente.ativo_id)
+        .where(TokenAgente.revogado_em.is_(None), TokenAgente.deleted_at.is_(None),
+               TokenAgente.aceita_token_fixo.is_(True))
+    ).all()
+
+
+def _maquina(token: TokenAgente) -> tuple[str, str]:
+    return ((token.serial or "").strip().lower(), (token.hostname or "").strip().lower())
+
+
+def _grupos_antigos(db: Session) -> list[list[tuple[TokenAgente, Ativo | None]]]:
+    """Agrupa por serial + hostname; o primeiro de cada grupo é o vínculo em uso."""
+    grupos: dict[tuple[str, str], list] = {}
+    for token, ativo in _tokens_antigos(db):
+        chave = _maquina(token)
+        if chave == ("", ""):
+            chave = ("#", str(token.id))
+        grupos.setdefault(chave, []).append((token, ativo))
+    def recencia(par):
+        uso = svc._utc(par[0].ultimo_uso_em)
+        return (uso is not None, uso.timestamp() if uso else 0, par[0].id)
+    lista = [sorted(itens, key=recencia, reverse=True) for itens in grupos.values()]
+    return sorted(lista, key=lambda g: recencia(g[0]), reverse=True)
+
+
+def _aposentar(tokens: list[TokenAgente]) -> None:
+    momento = svc.agora()
+    for token in tokens:
+        token.revogado_em = token.revogado_em or momento
+        token.deleted_at = momento
+
+
+@router.get("/admin/agente/vinculos-antigos")
+def vinculos_antigos(db: Session = Depends(get_db), user: Usuario = Depends(require_admin)) -> dict:
+    itens = []
+    for grupo in _grupos_antigos(db):
+        token, ativo = grupo[0]
+        itens.append({
+            "token_id": token.id, "ativo_id": token.ativo_id, "hostname": token.hostname, "serial": token.serial,
+            "patrimonio": ativo.patrimonio if ativo is not None else None, "ultimo_ip": token.ultimo_ip,
+            "ultimo_uso_em": token.ultimo_uso_em, "repetidos": len(grupo) - 1,
+        })
+    return {"itens": itens, "repetidos": sum(i["repetidos"] for i in itens)}
+
+
+@router.post("/admin/agente/vinculos-antigos/limpar-repetidos")
+def limpar_repetidos(request: Request, db: Session = Depends(get_db), user: Usuario = Depends(require_admin)) -> dict:
+    """Mantém só o vínculo usado por último de cada máquina; os outros saem do histórico."""
+    sobras = [token for grupo in _grupos_antigos(db) for token, _ in grupo[1:]]
+    _aposentar(sobras)
+    audit(db, user, "limpar_repetidos", "token_agente", None, _ip(request), {"removidos": len(sobras)})
+    db.commit()
+    return {"removidos": len(sobras)}
+
+
+@router.post("/admin/agente/vinculos-antigos/{token_id}/reconectar")
+def reconectar_antigo(token_id: int, request: Request, db: Session = Depends(get_db),
+                      user: Usuario = Depends(require_admin)) -> dict:
+    """Tira do histórico todos os vínculos 1.1 desta máquina. Ela volta ao se conectar de novo."""
+    alvo = db.get(TokenAgente, token_id)
+    if alvo is None or alvo.deleted_at is not None:
+        raise HTTPException(404, "Vínculo não encontrado.")
+    chave = _maquina(alvo)
+    tokens = [t for t, _ in _tokens_antigos(db) if t.id == alvo.id or (chave != ("", "") and _maquina(t) == chave)]
+    _aposentar(tokens)
+    audit(db, user, "forcar_reconexao", "token_agente", alvo.id, _ip(request),
+          {"hostname": alvo.hostname, "serial": alvo.serial, "removidos": len(tokens)})
+    db.commit()
+    return {"removidos": len(tokens)}
+
+
 class RegraAdIn(BaseModel):
     suspender_por_ad: bool
 
@@ -354,33 +454,3 @@ def salvar_politica(body: PoliticaIn, request: Request, db: Session = Depends(ge
     audit(db, user, "politica_agente", "configuracao_sistema", 1, _ip(request), body.model_dump())
     db.commit()
     return _politica_saida(db)
-
-
-# ---------------------------------------------------------------------------
-# Ficha do ativo
-# ---------------------------------------------------------------------------
-@router.get("/ativos/{ativo_id}/agente-vinculo")
-def vinculo_do_ativo(ativo_id: int, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)) -> dict:
-    from app.core.permissoes import eh_admin
-    from app.routers.agente import _exigir_ativo_visivel
-
-    ativo = db.get(Ativo, ativo_id)
-    if ativo is None or ativo.deleted_at is not None:
-        raise HTTPException(404, "Ativo não encontrado.")
-    _exigir_ativo_visivel(db, user, ativo_id, ativo.planta_id)
-    disp = db.scalar(select(DispositivoAgente).where(
-        DispositivoAgente.ativo_id == ativo_id, DispositivoAgente.estado.in_(("aprovado", "suspenso", "revogado")))
-        .order_by(DispositivoAgente.estado.in_(svc.ESTADOS_ATIVOS).desc(), DispositivoAgente.id.desc()).limit(1))
-    legado = None
-    if disp is None:
-        token = db.scalar(select(TokenAgente).where(
-            TokenAgente.ativo_id == ativo_id, TokenAgente.revogado_em.is_(None), TokenAgente.deleted_at.is_(None))
-            .order_by(TokenAgente.id.desc()).limit(1))
-        if token is not None:
-            legado = {"prefixo": token.prefixo, "hostname": token.hostname, "ultimo_uso_em": token.ultimo_uso_em}
-    pol = svc.politica(db)
-    return {
-        "dispositivo": svc.serializar(db, disp, completo=False) if disp is not None else None,
-        "legado": legado, "pode_gerenciar": eh_admin(user),
-        "regra_global_ad": pol.suspender_ad_desativado, "ad_configurado": svc.ad_configurado(db),
-    }
