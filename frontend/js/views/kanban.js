@@ -53,6 +53,21 @@ function guardarRecolhidas(conjunto) {
   } catch (e) { /* modo privado pode bloquear */ }
 }
 
+/** Colunas com a seção "Concluídas" aberta — também só no navegador. */
+function concluidasAbertas() {
+  try {
+    return new Set(JSON.parse(localStorage.getItem("nexus.kanban.concluidas-abertas") || "[]"));
+  } catch (e) {
+    return new Set();
+  }
+}
+
+function guardarConcluidasAbertas(conjunto) {
+  try {
+    localStorage.setItem("nexus.kanban.concluidas-abertas", JSON.stringify([...conjunto]));
+  } catch (e) { /* modo privado pode bloquear */ }
+}
+
 // ---------------------------------------------------------------------------
 // Datas
 // ---------------------------------------------------------------------------
@@ -285,9 +300,7 @@ function chipFiltro(rotulo, valor, opcoes, aoMudar) {
 }
 
 function desenhar(root) {
-  const concluidasAbertas = new Set(Array.from(
-    root.querySelectorAll(".kb-concluidas[open]"), secao => secao.dataset.bucket,
-  ));
+  const abertas = concluidasAbertas();
   root.querySelector(".kb")?.remove();
   root.querySelector(".kb-carregando")?.remove();
 
@@ -395,7 +408,7 @@ function desenhar(root) {
   const filtrados = dadosFiltrados();
   if (vista === "quadro") {
     filtrados.forEach((bucket, i) => {
-      trilho.append(coluna(root, bucket, dados, concluidasAbertas.has(String(bucket.id)), i));
+      trilho.append(coluna(root, bucket, dados, abertas.has(String(bucket.id)), i));
     });
     wrap.append(trilho);
   } else {
@@ -670,11 +683,8 @@ function coluna(root, bucket, todos, expandirConcluidas, indice = 0) {
 
   cabecalho.append(
     el("span", { class: "kb-titulo", title: bucket.nome, ondblclick: alternarRecolhida }, bucket.nome),
-    el("span", {
-      class: "kb-contagem",
-      title: bucket.conclui ? "Coluna de concluídas" : "Atividades abertas",
-    }, String(bucket.conclui ? bucket.atividades.length : bucket.atividades.filter((a) => !a.concluida).length)),
-    ...(bucket.conclui ? [el("span", { class: "kb-selo-conclui", title: "Concluir leva o cartão para esta coluna; arrastar para ela conclui.", html: icon("check", 13) })] : []),
+    el("span", { class: "kb-contagem", title: "Atividades abertas" },
+      String(bucket.atividades.filter((a) => !a.concluida).length)),
     el("button", {
       class: "kb-fechar", title: "Opções da coluna", "aria-label": `Opções da coluna ${bucket.nome}`,
       onclick: (ev) => {
@@ -698,29 +708,27 @@ function coluna(root, bucket, todos, expandirConcluidas, indice = 0) {
     lista.append(el("p", { class: "kb-vazio" }, filtrando ? "Nada encontrado." : "Nenhuma atividade."));
   }
 
-  // Na coluna de concluídas os cartões ficam à vista, os mais recentes
-  // primeiro; só o excesso vai para trás do botão. Nas outras colunas,
-  // concluída é exceção (sobra de antes da coluna existir, ou planta sem
-  // coluna de concluídas) e fica recolhida, como antes.
-  const concluidas = bucket.atividades.filter((a) => a.concluida)
-    .sort((x, y) => new Date(y.concluida_em || 0) - new Date(x.concluida_em || 0));
+  // Como no Planner: as abertas em cima; as concluídas ficam na própria
+  // coluna, recolhidas sob a seta "Concluídas", as mais recentes primeiro.
   for (const a of bucket.atividades) {
     if (!a.concluida) lista.append(cartao(root, a));
   }
+  const concluidas = bucket.atividades.filter((a) => a.concluida)
+    .sort((x, y) => new Date(y.concluida_em || 0) - new Date(x.concluida_em || 0));
   if (concluidas.length) {
-    const visiveis = bucket.conclui ? concluidas.slice(0, 8) : [];
-    const resto = concluidas.slice(visiveis.length);
-    for (const a of visiveis) lista.append(cartao(root, a));
-    if (resto.length) {
-      const semana = resto.every((a) => a.concluida_em && Date.now() - new Date(a.concluida_em) < 7 * DIA);
-      lista.append(el("details", {
-        class: "kb-concluidas", "data-bucket": bucket.id, open: expandirConcluidas,
-      },
+    const secao = el("details", { class: "kb-concluidas", "data-bucket": bucket.id, open: expandirConcluidas },
       el("summary", { class: "kb-concluidas-controle" },
-        bucket.conclui ? `+${resto.length} mais antiga${resto.length === 1 ? "" : "s"}`
-          : `+${resto.length} concluída${resto.length === 1 ? "" : "s"}${semana ? " esta semana" : ""}`),
-      ...resto.map((a) => cartao(root, a))));
-    }
+        el("span", { class: "kb-concluidas-seta", html: icon("chevron", 16) }),
+        el("span", {}, "Concluídas"),
+        el("span", { class: "kb-concluidas-total" }, String(concluidas.length))),
+      ...concluidas.map((a) => cartao(root, a)));
+    secao.addEventListener("toggle", () => {
+      const atual = concluidasAbertas();
+      if (secao.open) atual.add(String(bucket.id));
+      else atual.delete(String(bucket.id));
+      guardarConcluidasAbertas(atual);
+    });
+    lista.append(secao);
   }
 
   lista.append(el("button", {
@@ -791,7 +799,22 @@ function cartao(root, a) {
     el("span", { class: `kb-chip prio-${prio}` }, ROTULO_PRIO[prio] || prio),
     ...(a.etiquetas || []).map((e) => el("span", { class: `kb-chip tag-${tomEtiqueta(e)}` }, e))));
 
-  card.append(el("div", { class: "kb-titulo-cartao" }, a.titulo));
+  // Círculo de concluir, como no Planner. Fica no próprio cartão (antes era
+  // um botão que só aparecia ao passar o mouse).
+  const check = el("input", {
+    type: "checkbox", class: "kb-check",
+    title: a.concluida ? "Reabrir" : "Concluir",
+    "aria-label": a.concluida ? `Reabrir ${a.titulo}` : `Concluir ${a.titulo}`,
+    onclick: (ev) => ev.stopPropagation(),
+    onchange: async (ev) => {
+      try {
+        await concluir(a, ev.target.checked);
+        await recarregar(root);
+      } catch (e) { ev.target.checked = a.concluida; mostrarErro(e); }
+    },
+  });
+  check.checked = !!a.concluida;
+  card.append(el("div", { class: "kb-linha-titulo" }, check, el("div", { class: "kb-titulo-cartao" }, a.titulo)));
 
   if (a.aguardando && !a.concluida) {
     card.append(el("div", { class: "kb-aguardando" },
@@ -832,18 +855,6 @@ function cartao(root, a) {
 
   // Ações que aparecem ao passar o mouse (ou com o foco no cartão).
   card.append(el("div", { class: "kb-acoes-cartao" },
-    el("button", {
-      class: "kb-acao-cartao", title: a.concluida ? "Reabrir" : "Concluir",
-      "aria-label": a.concluida ? `Reabrir ${a.titulo}` : `Concluir ${a.titulo}`,
-      onclick: async (ev) => {
-        ev.stopPropagation();
-        try {
-          await concluir(a, !a.concluida);
-          await recarregar(root);
-        } catch (e) { mostrarErro(e); }
-      },
-      html: icon(a.concluida ? "refresh" : "check", 15),
-    }),
     el("button", {
       class: "kb-acao-cartao perigo", title: "Excluir", "aria-label": `Excluir ${a.titulo}`,
       onclick: async (ev) => {
@@ -960,20 +971,6 @@ function abrirMenuBucket(root, bucket, ancora, { recolhida = false, alternarReco
     }, el("span", { html: icon("paleta", 16) }), el("span", {}, "Alterar cor")),
 
     el("button", {
-      class: "kb-menu-item",
-      onclick: async () => {
-        fecharMenu();
-        try {
-          await api.patch(`/kanban/buckets/${bucket.id}`, { conclui: !bucket.conclui });
-          toast(bucket.conclui ? "A coluna deixou de ser a de concluídas."
-            : `"${bucket.nome}" agora é a coluna de concluídas.`);
-          await recarregar(root);
-        } catch (e) { mostrarErro(e); }
-      },
-    }, el("span", { html: icon("check", 16) }),
-    el("span", {}, bucket.conclui ? "Deixar de ser a coluna de concluídas" : "Usar como coluna de concluídas")),
-
-    el("button", {
       class: "kb-menu-item perigo",
       onclick: () => { fecharMenu(); excluirBucket(root, bucket); },
     }, el("span", { html: icon("trash", 16) }), el("span", {}, "Arquivar coluna")));
@@ -982,7 +979,7 @@ function abrirMenuBucket(root, bucket, ancora, { recolhida = false, alternarReco
 
   // Posiciona abaixo do botão, preso à direita da tela se faltar espaço.
   const r = ancora.getBoundingClientRect();
-  const largura = 260;
+  const largura = 180;
   menu.style.top = `${r.bottom + 6}px`;
   menu.style.left = `${Math.min(r.left, window.innerWidth - largura - 12)}px`;
 

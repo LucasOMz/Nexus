@@ -82,7 +82,6 @@ class BucketOut(BaseModel):
     nome: str
     ordem: int
     cor: str | None = None
-    conclui: bool = False
     atividades: list[AtividadeOut] = []
 
 
@@ -132,74 +131,26 @@ def _item(db: Session, planta_id: int | None, item_id: int) -> AtividadeItem | N
     return item
 
 
-def _nome_de_conclusao(nome: str) -> bool:
-    """O mesmo critério da migração: "Concluído", "Concluídas", "Finalizado", "Feito"."""
-    n = nome.strip().lower()
-    return n.startswith(("conclu", "finaliz")) or n == "feito"
-
-
-def _coluna_de_conclusao(db: Session, bucket: Bucket) -> Bucket | None:
-    """A coluna de concluídas da mesma planta do bucket, se houver."""
-    return (
-        db.query(Bucket)
-        .filter(Bucket.planta_id == bucket.planta_id, Bucket.conclui.is_(True),
-                Bucket.arquivado_em.is_(None), Bucket.deleted_at.is_(None))
-        .order_by(Bucket.ordem, Bucket.id).first()
-    )
-
-
 def _primeira_coluna_aberta(db: Session, bucket: Bucket) -> Bucket | None:
-    """Para onde volta o cartão reaberto: a primeira coluna que não é a de concluídas."""
+    """A primeira coluna ativa da mesma planta."""
     return (
         db.query(Bucket)
-        .filter(Bucket.planta_id == bucket.planta_id, Bucket.conclui.is_(False),
+        .filter(Bucket.planta_id == bucket.planta_id,
                 Bucket.arquivado_em.is_(None), Bucket.deleted_at.is_(None))
         .order_by(Bucket.ordem, Bucket.id).first()
     )
 
 
-def _colocar(db: Session, atividade: Atividade, destino: Bucket, *, no_topo: bool) -> None:
-    """Põe o cartão no topo ou no fim de outra coluna, fechando o buraco na de origem."""
+def _colocar_no_fim(db: Session, atividade: Atividade, destino: Bucket) -> None:
+    """Põe o cartão no fim de outra coluna, fechando o buraco na de origem."""
     origem = atividade.bucket_id
-    irmaos = (db.query(Atividade)
-              .filter(Atividade.bucket_id == destino.id, Atividade.id != atividade.id)
-              .order_by(Atividade.ordem, Atividade.id).all())
+    ultimo = (db.query(Atividade.ordem).filter(Atividade.bucket_id == destino.id)
+              .order_by(Atividade.ordem.desc()).first())
     atividade.bucket_id = destino.id
-    irmaos.insert(0 if no_topo else len(irmaos), atividade)
-    for posicao, item in enumerate(irmaos):
-        item.ordem = posicao
+    atividade.ordem = (ultimo[0] + 1) if ultimo else 0
     db.flush()
     if origem != destino.id:
         _renumerar(db, origem)
-
-
-def _definir_conclusao(db: Session, atividade: Atividade, concluida: bool) -> None:
-    """Conclui ou reabre, e leva o cartão para a coluna que combina.
-
-    Concluir manda para o topo da coluna de concluídas (a mais recente
-    primeiro). Reabrir quem está nela devolve para a primeira coluna. Sem
-    coluna de concluídas na planta, só muda a marca, como antes.
-    """
-    if concluida == (atividade.concluida_em is not None):
-        return
-    atividade.concluida_em = datetime.now(timezone.utc) if concluida else None
-    bucket = db.get(Bucket, atividade.bucket_id)
-    if concluida:
-        destino = _coluna_de_conclusao(db, bucket)
-        if destino is not None and destino.id != bucket.id:
-            _colocar(db, atividade, destino, no_topo=True)
-    elif bucket.conclui:
-        destino = _primeira_coluna_aberta(db, bucket)
-        if destino is not None:
-            _colocar(db, atividade, destino, no_topo=False)
-
-
-def _seguir_coluna(atividade: Atividade, origem: Bucket | None, destino: Bucket) -> None:
-    """Depois de mover: entrar na coluna de concluídas conclui; sair dela reabre."""
-    if destino.conclui and atividade.concluida_em is None:
-        atividade.concluida_em = datetime.now(timezone.utc)
-    elif not destino.conclui and origem is not None and origem.conclui and atividade.concluida_em is not None:
-        atividade.concluida_em = None
 
 
 def _serializar(atividade: Atividade, nomes: dict[int, tuple[str, str]]) -> AtividadeOut:
@@ -272,7 +223,6 @@ def quadro(
             nome=b.nome,
             ordem=b.ordem,
             cor=b.cor,
-            conclui=b.conclui,
             atividades=[
                 _serializar(a, nomes)
                 for a in sorted(b.atividades, key=lambda x: (x.ordem, x.id))
@@ -305,24 +255,17 @@ def criar_bucket(
         db.query(Bucket.ordem).filter(Bucket.planta_id == destino)
         .order_by(Bucket.ordem.desc()).first()
     )
-    nome = entrada.nome.strip()
-    # Quem cria "Concluído" quer a coluna de concluídas: nasce marcada,
-    # se a planta ainda não tem uma.
-    ja_tem = db.query(Bucket.id).filter(
-        Bucket.planta_id == destino, Bucket.conclui.is_(True), Bucket.arquivado_em.is_(None),
-    ).first()
     bucket = Bucket(
         planta_id=destino,
-        nome=nome,
+        nome=entrada.nome.strip(),
         cor=entrada.cor,
         ordem=(ultimo[0] + 1) if ultimo else 0,
-        conclui=not ja_tem and _nome_de_conclusao(nome),
     )
     db.add(bucket)
     db.commit()
     db.refresh(bucket)
     return BucketOut(id=bucket.id, nome=bucket.nome, ordem=bucket.ordem,
-                     cor=bucket.cor, conclui=bucket.conclui, atividades=[])
+                     cor=bucket.cor, atividades=[])
 
 
 class BucketPatch(BaseModel):
@@ -334,9 +277,6 @@ class BucketPatch(BaseModel):
 
     nome: str | None = Field(default=None, min_length=1, max_length=80)
     cor: str | None = Field(default=None, max_length=20)
-    # Marca (ou desmarca) como a coluna de concluídas. Só uma por planta:
-    # marcar esta tira a marca da anterior.
-    conclui: bool | None = None
 
 
 @router.patch("/buckets/{bucket_id}", response_model=BucketOut)
@@ -354,20 +294,10 @@ def editar_bucket(
         bucket.nome = entrada.nome.strip()
     if entrada.cor is not None:
         bucket.cor = entrada.cor.strip() or None
-    if entrada.conclui is not None and entrada.conclui != bucket.conclui:
-        if entrada.conclui:
-            db.query(Bucket).filter(Bucket.planta_id == bucket.planta_id, Bucket.id != bucket.id,
-                                    Bucket.conclui.is_(True)).update({"conclui": False})
-            # O que já está na coluna passa a contar como concluído.
-            agora = datetime.now(timezone.utc)
-            for a in bucket.atividades:
-                if a.concluida_em is None and a.arquivada_em is None:
-                    a.concluida_em = agora
-        bucket.conclui = entrada.conclui
     db.commit()
     db.refresh(bucket)
     return BucketOut(id=bucket.id, nome=bucket.nome, ordem=bucket.ordem,
-                     cor=bucket.cor, conclui=bucket.conclui, atividades=[])
+                     cor=bucket.cor, atividades=[])
 
 
 @router.delete("/buckets/{bucket_id}")
@@ -484,7 +414,6 @@ def criar_atividade(
         aguardando=(entrada.aguardando or "").strip() or None,
         ordem=(ultimo[0] + 1) if ultimo else 0,
         criado_por_id=user.id,
-        concluida_em=datetime.now(timezone.utc) if bucket.conclui else None,
     )
     db.add(atividade)
     db.commit()
@@ -522,7 +451,6 @@ def editar_atividade(
         atividade.ordem = (ultimo[0] + 1) if ultimo else 0
         db.flush()
         _renumerar(db, origem)
-        _seguir_coluna(atividade, db.get(Bucket, origem), destino)
     if entrada.etiquetas is not None:
         atividade.etiquetas = _juntar_etiquetas(entrada.etiquetas)
     if entrada.aguardando is not None:
@@ -611,7 +539,6 @@ def mover_atividade(
     # A coluna de origem também precisa fechar o buraco deixado.
     if origem_id != destino.id:
         _renumerar(db, origem_id)
-        _seguir_coluna(atividade, db.get(Bucket, origem_id), destino)
 
     db.commit()
     db.refresh(atividade)
@@ -632,13 +559,15 @@ def concluir_atividade(
     planta_id: int | None = Depends(planta_ativa),
     user: Usuario = Depends(get_current_user),
 ) -> AtividadeOut:
-    """Conclui ou reabre, levando o cartão para a coluna que combina."""
+    """Conclui ou reabre. O cartão fica na mesma coluna, como no Planner:
+    a tela o mostra na seção "Concluídas" da coluna."""
     atividade = _atividade(db, planta_id, atividade_id)
     if atividade is None:
         raise HTTPException(404, "Atividade não encontrada.")
 
     quer = entrada.concluida if entrada and entrada.concluida is not None else atividade.concluida_em is None
-    _definir_conclusao(db, atividade, quer)
+    if quer != (atividade.concluida_em is not None):
+        atividade.concluida_em = datetime.now(timezone.utc) if quer else None
     db.commit()
     db.refresh(atividade)
     return _serializar(atividade, {})
@@ -746,12 +675,6 @@ def restaurar_bucket(
         raise HTTPException(404, "Bucket não encontrado.")
 
     bucket.arquivado_em = None
-    # Enquanto ela esteve arquivada, outra pode ter virado a de concluídas.
-    if bucket.conclui and db.query(Bucket.id).filter(
-        Bucket.planta_id == bucket.planta_id, Bucket.id != bucket.id, Bucket.conclui.is_(True),
-        Bucket.arquivado_em.is_(None), Bucket.deleted_at.is_(None),
-    ).first():
-        bucket.conclui = False
     db.query(Atividade).filter(Atividade.bucket_id == bucket.id).update(
         {Atividade.arquivada_em: None}, synchronize_session=False
     )
@@ -771,14 +694,13 @@ def restaurar_atividade(
         raise HTTPException(404, "Atividade não encontrada.")
     atividade.arquivada_em = None
     # Coluna arquivada: a atividade "voltava" mas não aparecia em lugar
-    # nenhum. Vai para a coluna que combina com ela.
+    # nenhum. Vai para o fim da primeira coluna ativa.
     bucket = db.get(Bucket, atividade.bucket_id)
     if bucket.arquivado_em is not None:
-        destino = (_coluna_de_conclusao(db, bucket) if atividade.concluida_em is not None else None) \
-            or _primeira_coluna_aberta(db, bucket) or _coluna_de_conclusao(db, bucket)
+        destino = _primeira_coluna_aberta(db, bucket)
         if destino is None:
             raise HTTPException(409, "A coluna desta atividade está arquivada. Restaure a coluna primeiro.")
-        _colocar(db, atividade, destino, no_topo=atividade.concluida_em is not None)
+        _colocar_no_fim(db, atividade, destino)
     db.commit()
     return {"ok": True}
 
