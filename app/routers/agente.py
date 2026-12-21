@@ -237,6 +237,8 @@ class TokenSaida(BaseModel):
     ultimo_uso_em: datetime | None = None
     ultimo_ip: str | None = None
     revogado: bool = False
+    # Token fixo do agente 1.1 (os vínculos do 1.2 aparecem como dispositivos).
+    legado: bool = True
 
 
 @router.get("/admin/agentes/tokens", response_model=list[TokenSaida])
@@ -263,6 +265,7 @@ def listar_tokens(
             ultimo_uso_em=t.ultimo_uso_em,
             ultimo_ip=t.ultimo_ip,
             revogado=t.revogado_em is not None,
+            legado=bool(t.aceita_token_fixo),
         )
         for t, a in linhas
     ]

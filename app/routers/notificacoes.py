@@ -120,6 +120,35 @@ def listar(
 
     avisos.sincronizar(db, user)
     db.commit()
+
+    # ## O painel precisa mostrar o que o número conta
+    #
+    # O número vem dos avisos gravados (impressoras sem resposta, suprimento
+    # baixo, conferências, máquinas do agente na fila...), mas a lista só
+    # trazia empréstimos, transferências e contratos. Resultado: o sino
+    # mostrava "3" e, ao abrir, "Tudo em dia". Agora os avisos dos outros
+    # tipos entram na lista, com o id para marcar como lido e a rota certa.
+    ja_listados = {"emprestimo", "transferencia", "contrato"}
+    momento = avisos.agora()
+    from sqlalchemy import select as _select
+
+    from app.models.aviso import AvisoUsuario
+
+    gravados = db.scalars(_select(AvisoUsuario).where(
+        AvisoUsuario.usuario_id == user.id, AvisoUsuario.resolvido_em.is_(None),
+        AvisoUsuario.tipo.notin_(ja_listados)).order_by(AvisoUsuario.criado_em.desc())).all()
+    extras = []
+    for a in gravados:
+        if avisos.silenciado(a, momento):
+            continue
+        dados = avisos.serializar(a)
+        extras.append({**dados, "aviso_id": a.id, "nivel": {"aviso": "urgente"}.get(a.nivel, a.nivel)})
+    # Não lidos primeiro; entre eles, os mais graves.
+    peso = {"erro": 0, "urgente": 1, "info": 2}
+    extras.sort(key=lambda i: (i["lido"], peso.get(i["nivel"], 3)))
+    # O que o número do sino conta vem primeiro; os já lidos vão para o fim.
+    itens[:0] = [i for i in extras if not i["lido"]]
+    itens.extend(i for i in extras if i["lido"])
     return {
         "total": len(itens),
         "urgentes": sum(1 for i in itens if i["nivel"] in ("erro", "urgente")),

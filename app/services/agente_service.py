@@ -103,14 +103,34 @@ def buscar_codigo(db: Session, valor: str) -> CodigoInstalacao | None:
 
 
 def buscar_token(db: Session, valor: str) -> TokenAgente | None:
-    return (
+    """O vínculo (TokenAgente) dono da credencial apresentada pelo agente.
+
+    Duas credenciais valem:
+
+    - a **sessão curta** do agente 1.2 (1 hora, aberta com a chave da
+      máquina) — devolve o vínculo do dispositivo aprovado;
+    - o **token fixo** do agente 1.1, enquanto a política aceitar agentes
+      antigos e o token não tiver sido migrado para a chave.
+    """
+    if not valor:
+        return None
+    from app.services import dispositivos_agente
+
+    vinculo = dispositivos_agente.vinculo_por_sessao(db, valor)
+    if vinculo is not None:
+        return vinculo
+    token = (
         db.query(TokenAgente)
         .filter(
             TokenAgente.token_hash == hash_segredo(valor),
             TokenAgente.revogado_em.is_(None),
+            TokenAgente.aceita_token_fixo.is_(True),
         )
         .first()
     )
+    if token is None or not dispositivos_agente.politica(db).aceitar_token_legado:
+        return None
+    return token
 
 
 def _achar_ativo_por_serial(db: Session, serial: str) -> Ativo | None:
@@ -283,6 +303,11 @@ def registrar(
     Devolve um dicionário com `ok` e, em caso de falha, o `motivo` que o
     agente mostra ao usuário — não um 500 genérico.
     """
+    from app.services import dispositivos_agente
+
+    if not dispositivos_agente.politica(db).aceitar_token_legado:
+        # A TI desligou os agentes 1.1: só a inscrição por chave (1.2) vale.
+        return {"ok": False, "status": 410, "motivo": "agente_desatualizado"}
     registro = buscar_codigo(db, codigo)
     if registro is None:
         return {"ok": False, "status": 401, "motivo": "codigo_invalido"}
@@ -329,14 +354,37 @@ def registrar(
         func.lower(func.trim(EquipamentoPendente.serial_bruto)) == serial.strip().lower(),
     ).update({"resolvido_em": agora, "ativo_criado_id": ativo.id}, synchronize_session=False)
 
-    # Reaproveita o token se a máquina já estava registrada: reinstalar o
-    # agente não deve deixar tokens órfãos acumulando.
-    anterior = (
+    # Reinstalação na MESMA máquina substitui o token antigo — inclusive depois
+    # de renomeada, quando o vínculo antigo já parou de reportar.
+    #
+    # Outra máquina com o mesmo serial não: antes, o registro dela revogava em
+    # silêncio o token de quem ainda reportava — e a primeira passava a receber
+    # "token inválido" sem ninguém ter mexido nela. Hostname diferente com o
+    # vínculo antigo ativo (reportou nos últimos 3 dias) vai para a fila.
+    anteriores = (
         db.query(TokenAgente)
         .filter(TokenAgente.ativo_id == ativo.id, TokenAgente.revogado_em.is_(None))
-        .first()
+        .all()
     )
-    if anterior is not None:
+    nome = (hostname or "").strip().lower()
+    recente = agora - timedelta(days=3)
+
+    def _ativo_recente(t: TokenAgente) -> bool:
+        uso = t.ultimo_uso_em
+        if uso is not None and uso.tzinfo is None:
+            uso = uso.replace(tzinfo=timezone.utc)
+        return uso is not None and uso >= recente
+
+    outra_maquina = [t for t in anteriores
+                     if not t.aceita_token_fixo
+                     or ((t.hostname or "").strip().lower() != nome and _ativo_recente(t))]
+    if outra_maquina and not criado:
+        _registrar_pendente(
+            db, serial=serial, hostname=hostname, mac=_mac_do_payload(payload), ip=_ip_do_payload(payload),
+            payload=payload, motivo="serial_conflitante",
+        )
+        return {"ok": False, "status": 409, "motivo": "serial_conflitante"}
+    for anterior in anteriores:
         anterior.revogado_em = datetime.now(timezone.utc)
 
     valor = secrets.token_urlsafe(32)

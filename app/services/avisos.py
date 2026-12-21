@@ -37,6 +37,7 @@ TIPOS: dict[str, tuple[str, str]] = {
     "impressora": ("Impressoras", "print"),
     "suprimento": ("Suprimentos", "estoque"),
     "contagem": ("Conferências", "contagens"),
+    "agente": ("Agente", "ativos"),
 }
 # Tipo da tela → chaves do catálogo de e-mail que cobrem o mesmo fato.
 EMAIL_DO_TIPO = {
@@ -249,12 +250,59 @@ def _contagens(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
     return saida
 
 
+def _agente(db: Session, user: Usuario) -> list[dict]:
+    """Máquinas esperando a TI: fila de aprovação e suspensas pelo AD.
+
+    Um aviso por situação, não por máquina: um laboratório de 40 PCs
+    recém-formatados não pode virar 40 linhas no sino. A chave carrega o
+    maior id da fila, então uma máquina nova reabre o aviso como não lido.
+    """
+    from app.core.permissoes import eh_admin
+
+    if not eh_admin(user):
+        return []
+    from app.models.agente import DispositivoAgente, EquipamentoPendente
+
+    saida = []
+    fila = db.execute(select(DispositivoAgente.id, DispositivoAgente.hostname, DispositivoAgente.motivos)
+                      .where(DispositivoAgente.estado == "pendente").order_by(DispositivoAgente.id)).all()
+    antigos = db.execute(select(EquipamentoPendente.id, EquipamentoPendente.hostname)
+                         .where(EquipamentoPendente.resolvido_em.is_(None), EquipamentoPendente.deleted_at.is_(None))
+                         .order_by(EquipamentoPendente.id)).all()
+    total = len(fila) + len(antigos)
+    if total:
+        nomes = [h for _, h, *_ in [*fila, *antigos] if h][:3]
+        conflitos = sum(1 for *_, m in fila if "serial_duplicado" in (m or "").split(","))
+        resto = total - len(nomes)
+        detalhe = ", ".join(nomes) + (f" e mais {resto}" if resto > 0 else "")
+        if conflitos:
+            detalhe += f" · {conflitos} com serial duplicado"
+        maior = max([i for i, *_ in fila] + [0])
+        maior_antigo = max([i for i, _ in antigos] + [0])
+        saida.append({"chave": f"agente:fila:{maior}:{maior_antigo}", "tipo": "agente",
+                      "nivel": "erro" if conflitos else "aviso",
+                      "titulo": f"{total} máquina{'s' if total > 1 else ''} aguardando aprovação",
+                      "detalhe": detalhe or "Abra a fila do agente para decidir.",
+                      "rota": "#/admin?aba=agente", "acao": "Abrir fila", "pede_acao": True})
+    suspensos = db.execute(select(DispositivoAgente.id, DispositivoAgente.hostname).where(
+        DispositivoAgente.estado == "suspenso", DispositivoAgente.motivo_estado == "ad_desativado")
+        .order_by(DispositivoAgente.id)).all()
+    if suspensos:
+        n = len(suspensos)
+        nomes = ", ".join(h for _, h in suspensos[:3] if h) + (f" e mais {n - 3}" if n > 3 else "")
+        saida.append({"chave": f"agente:suspensos:{max(i for i, _ in suspensos)}", "tipo": "agente", "nivel": "info",
+                      "titulo": f"{n} máquina{'s' if n > 1 else ''} suspensa{'s' if n > 1 else ''} — desativada{'s' if n > 1 else ''} no AD",
+                      "detalhe": nomes, "rota": "#/admin?aba=agente&ver=dispositivos", "acao": "Ver máquinas",
+                      "pede_acao": False})
+    return saida
+
+
 def atuais(db: Session, user: Usuario) -> list[dict]:
     escopo = _escopo(user)
     if escopo is None and not acessa_todas_as_plantas(user):
         return []
     return [*_emprestimos(db, user, escopo), *_transferencias(db, user), *_contratos(db, user, escopo),
-            *_impressoras(db, user, escopo), *_contagens(db, user, escopo)]
+            *_impressoras(db, user, escopo), *_contagens(db, user, escopo), *_agente(db, user)]
 
 
 # ---------------------------------------------------------------------------

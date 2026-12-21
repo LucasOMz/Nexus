@@ -442,3 +442,44 @@ def buscar_varios(cfg: ConfiguracaoSistema, logins: list[str]) -> tuple[bool, st
                 conn.unbind()
             except Exception:  # noqa: BLE001
                 pass
+
+
+def buscar_computador(cfg: ConfiguracaoSistema, nome: str) -> str | None:
+    """Situação da conta de computador no AD: `ativa`, `desativada` ou `inexistente`.
+
+    Usado pelo vínculo dos agentes: aprovação automática de máquina do
+    domínio e suspensão quando a TI desativa o computador no AD. Lê só o
+    `userAccountControl` com a conta de serviço; não autentica ninguém.
+
+    Devolve `None` quando não dá para saber (AD desligado, sem Base DN, fora
+    do ar) — quem chama trata como "não verificado", nunca como inexistente.
+    """
+    if not cfg.ldap_ativo or not cfg.ldap_servidor or not cfg.ldap_base_dn:
+        return None
+    conta = (nome or "").strip().partition(".")[0]
+    if not conta or len(conta) > 64:
+        return None
+    conn = None
+    try:
+        conn = _conectar(cfg)
+        if conn is None or not conn.bind():
+            return None
+        filtro = f"(&(objectCategory=computer)(sAMAccountName={escape_filter_chars(conta.upper())}$))"
+        if not conn.search(cfg.ldap_base_dn, filtro, search_scope=SUBTREE, size_limit=2,
+                           attributes=["userAccountControl"]):
+            return "inexistente" if conn.result.get("result") in (0, 32) else None
+        if len(conn.entries) != 1:
+            return "inexistente" if not conn.entries else None
+        try:
+            controle = int(_atributo(conn.entries[0], "userAccountControl") or 0)
+        except (TypeError, ValueError):
+            controle = 0
+        return "desativada" if controle & 2 else "ativa"
+    except (LDAPException, OSError):
+        return None
+    finally:
+        if conn is not None:
+            try:
+                conn.unbind()
+            except Exception:  # noqa: BLE001
+                pass

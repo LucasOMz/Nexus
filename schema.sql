@@ -478,6 +478,15 @@ CREATE TABLE configuracoes (
     ldap_admin_por_cargo     BOOLEAN NOT NULL DEFAULT FALSE,
     ldap_ultimo_teste_ok     VARCHAR(40),
     ldap_ultimo_teste_msg    TEXT,
+    -- Política do vínculo dos agentes (1.2): fila de aprovação e AD.
+    agente_aprovacao_automatica   BOOLEAN NOT NULL DEFAULT TRUE,
+    agente_dominios_permitidos    TEXT,
+    agente_verificar_conta_ad     BOOLEAN NOT NULL DEFAULT TRUE,
+    agente_aprovar_com_codigo     BOOLEAN NOT NULL DEFAULT FALSE,
+    agente_exigir_codigo          BOOLEAN NOT NULL DEFAULT FALSE,
+    agente_aprovar_reinstalacao   BOOLEAN NOT NULL DEFAULT TRUE,
+    agente_suspender_ad_desativado BOOLEAN NOT NULL DEFAULT TRUE,
+    agente_aceitar_token_legado   BOOLEAN NOT NULL DEFAULT TRUE,
     deleted_at               TIMESTAMPTZ,
     created_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
     updated_at               TIMESTAMPTZ NOT NULL DEFAULT now(),
@@ -830,12 +839,87 @@ CREATE TABLE IF NOT EXISTS tokens_agente (
 	ultimo_contato_acoes_em TIMESTAMP WITH TIME ZONE,
 	ultimo_ip VARCHAR(64), 
 	revogado_em TIMESTAMP WITH TIME ZONE, 
+	-- Falso nos vínculos do agente 1.2: a credencial é a sessão curta.
+	aceita_token_fixo BOOLEAN NOT NULL DEFAULT TRUE,
 	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL, 
 	deleted_at TIMESTAMP WITH TIME ZONE, 
 	PRIMARY KEY (id), 
 	FOREIGN KEY(ativo_id) REFERENCES ativos (id)
 );
+
+/* Agente 1.2: cada máquina se identifica pela própria chave (ECDSA P-256,
+   no TPM quando existe). A fila de aprovação é a lista dos pendentes. */
+CREATE TABLE IF NOT EXISTS dispositivos_agente (
+	id SERIAL PRIMARY KEY,
+	chave_publica VARCHAR(200) NOT NULL,
+	chave_hash VARCHAR(64) NOT NULL UNIQUE,
+	protecao VARCHAR(20),
+	sistema VARCHAR(20),
+	versao_agente VARCHAR(40),
+	estado VARCHAR(20) NOT NULL DEFAULT 'pendente',
+	motivos VARCHAR(400),
+	motivo_estado VARCHAR(400),
+	codigo_conferencia VARCHAR(12) NOT NULL,
+	hostname VARCHAR(120),
+	dominio VARCHAR(160),
+	no_dominio BOOLEAN NOT NULL DEFAULT FALSE,
+	serial VARCHAR(120),
+	uuid_placa VARCHAR(64),
+	sid_maquina VARCHAR(64),
+	mac VARCHAR(64),
+	ip VARCHAR(64),
+	so VARCHAR(160),
+	fabricante VARCHAR(120),
+	modelo VARCHAR(160),
+	usuario VARCHAR(160),
+	inventario_json TEXT,
+	codigo_id INTEGER REFERENCES codigos_instalacao (id),
+	planta_id INTEGER REFERENCES plantas (id),
+	ativo_id INTEGER REFERENCES ativos (id),
+	token_agente_id INTEGER REFERENCES tokens_agente (id),
+	substituido_por_id INTEGER REFERENCES dispositivos_agente (id),
+	visto_em TIMESTAMP WITH TIME ZONE,
+	avaliado_em TIMESTAMP WITH TIME ZONE,
+	aprovacao VARCHAR(30),
+	aprovado_em TIMESTAMP WITH TIME ZONE,
+	aprovado_por_id INTEGER REFERENCES usuarios (id),
+	decidido_em TIMESTAMP WITH TIME ZONE,
+	decidido_por_id INTEGER REFERENCES usuarios (id),
+	ad_estado VARCHAR(20),
+	ad_verificado_em TIMESTAMP WITH TIME ZONE,
+	ignorar_ad BOOLEAN NOT NULL DEFAULT FALSE,
+	created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+	deleted_at TIMESTAMP WITH TIME ZONE
+);
+
+CREATE INDEX IF NOT EXISTS ix_dispositivos_agente_estado ON dispositivos_agente (estado, id);
+CREATE INDEX IF NOT EXISTS ix_dispositivos_agente_ativo ON dispositivos_agente (ativo_id, estado);
+CREATE INDEX IF NOT EXISTS ix_dispositivos_agente_hostname ON dispositivos_agente (hostname);
+CREATE INDEX IF NOT EXISTS ix_dispositivos_agente_serial ON dispositivos_agente (serial);
+CREATE INDEX IF NOT EXISTS ix_dispositivos_agente_uuid_placa ON dispositivos_agente (uuid_placa);
+
+CREATE TABLE IF NOT EXISTS desafios_agente (
+	id SERIAL PRIMARY KEY,
+	dispositivo_id INTEGER NOT NULL REFERENCES dispositivos_agente (id) ON DELETE CASCADE,
+	valor_hash VARCHAR(64) NOT NULL UNIQUE,
+	expira_em TIMESTAMP WITH TIME ZONE NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS ix_desafios_agente_dispositivo_id ON desafios_agente (dispositivo_id);
+
+/* Credencial de 1 hora de um dispositivo aprovado (só o hash). */
+CREATE TABLE IF NOT EXISTS sessoes_agente (
+	id SERIAL PRIMARY KEY,
+	dispositivo_id INTEGER NOT NULL REFERENCES dispositivos_agente (id) ON DELETE CASCADE,
+	token_agente_id INTEGER NOT NULL REFERENCES tokens_agente (id),
+	token_hash VARCHAR(64) NOT NULL UNIQUE,
+	criada_em TIMESTAMP WITH TIME ZONE NOT NULL,
+	expira_em TIMESTAMP WITH TIME ZONE NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS ix_sessoes_agente_dispositivo_id ON sessoes_agente (dispositivo_id);
 
 CREATE TABLE IF NOT EXISTS coletas_agente_lote (
 	id SERIAL PRIMARY KEY,

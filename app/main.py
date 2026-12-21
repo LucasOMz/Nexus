@@ -36,6 +36,7 @@ from app.routers import (
     ativo_ficha,
     agente,
     acoes_agente,
+    dispositivos_agente,
     ativos,
     avisos,
     auditoria,
@@ -359,6 +360,7 @@ app.include_router(notificacoes.router, prefix=API)
 app.include_router(notificacoes_admin.router, prefix=API)
 app.include_router(manutencao_admin.router, prefix=API)
 app.include_router(agente.router, prefix=API)
+app.include_router(dispositivos_agente.router, prefix=API)
 app.include_router(acoes_agente.router, prefix=API)
 app.include_router(kanban.router, prefix=API)
 app.include_router(mapa.router, prefix=API)

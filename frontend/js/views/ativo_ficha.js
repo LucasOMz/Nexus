@@ -234,6 +234,66 @@ export async function renderFichaAtivo(root, id) {
   }
 
   // Hardware --------------------------------------------------------------
+  /**
+   * Vínculo do agente: situação da máquina, proteção da chave e a regra
+   * "suspender quando o computador for desativado no AD" desta máquina.
+   */
+  function blocoVinculoAgente(ativoId) {
+    const caixa = el("div", { class: "fa-vinculo" });
+    api.get(`/ativos/${ativoId}/agente-vinculo`).then((v) => {
+      const d = v.dispositivo;
+      if (!d && !v.legado) { caixa.remove(); return; }
+      if (!d) {
+        caixa.append(el("div", { class: "fa-vinculo-topo" },
+          el("strong", {}, "Vínculo do agente"),
+          el("span", { class: "ag-selo info" }, "Agente 1.1 · token fixo")),
+        el("p", { class: "muted", style: "margin:0;font-size:12.5px" },
+          "Ao atualizar o agente para o 1.2, a máquina migra sozinha para a chave do dispositivo."));
+        return;
+      }
+      const cor = { aprovado: "ok", suspenso: "aviso", revogado: "erro" }[d.estado] || "";
+      const rotulo = d.suspenso_por_ad ? "Suspenso · desativado no AD"
+        : { aprovado: "Ativo", suspenso: "Suspenso", revogado: "Revogado" }[d.estado] || d.estado;
+      const protecao = { tpm: "Chave no TPM", windows: "Chave protegida pelo Windows", arquivo: "Chave em arquivo do sistema" }[d.protecao];
+      const ad = { ativa: "conta ativa", desativada: "conta desativada", inexistente: "sem conta" }[d.ad_estado];
+      caixa.append(el("div", { class: "fa-vinculo-topo" },
+        el("strong", {}, "Vínculo do agente"),
+        el("span", { class: `ag-selo ${cor}` }, rotulo),
+        protecao ? el("span", { class: "ag-selo neutro" }, protecao) : null),
+      el("div", { class: "ag-dados" },
+        el("div", { class: "ag-dado" }, el("span", {}, "Aprovação"), el("b", {}, d.aprovacao_rotulo || "—")),
+        el("div", { class: "ag-dado" }, el("span", {}, "Domínio"), el("b", {}, d.dominio || "fora do domínio")),
+        el("div", { class: "ag-dado" }, el("span", {}, "AD"), el("b", {}, ad ? `${ad}${d.ad_verificado_em ? " · conferido " + tempoAtras(d.ad_verificado_em) : ""}` : "não verificado")),
+        el("div", { class: "ag-dado" }, el("span", {}, "Conferência"), el("b", { class: "mono" }, d.codigo_conferencia))));
+      if (d.motivo_estado && !d.suspenso_por_ad) {
+        caixa.append(el("p", { class: "muted", style: "margin:0;font-size:12.5px" }, `Motivo: ${d.motivo_estado}`));
+      }
+      if (d.estado !== "revogado") {
+        const marcado = el("input", { type: "checkbox" });
+        marcado.checked = d.suspender_por_ad;
+        marcado.disabled = !v.pode_gerenciar;
+        const ajuda = !v.ad_configurado ? "O AD não está configurado: a regra fica sem efeito."
+          : !v.regra_global_ad ? "A regra está desligada para todas as máquinas em Administração → Agente."
+            : "Se a conta deste computador for desativada no AD, a máquina para de reportar até ser reativada.";
+        marcado.addEventListener("change", async () => {
+          marcado.disabled = true;
+          try {
+            await api.put(`/admin/agente/dispositivos/${d.id}/ad`, { suspender_por_ad: marcado.checked });
+            toast(marcado.checked ? "Esta máquina será suspensa se for desativada no AD." : "Exceção criada: esta máquina não é suspensa pelo AD.");
+            caixa.replaceWith(blocoVinculoAgente(ativoId));
+          } catch (e) {
+            marcado.checked = !marcado.checked;
+            mostrarErro(e);
+          } finally { marcado.disabled = false; }
+        });
+        caixa.append(el("label", { class: "switch ag-chave" }, marcado,
+          el("span", {}, el("b", {}, "Suspender quando o computador for desativado no AD"),
+            el("small", { class: "muted" }, ajuda))));
+      }
+    }).catch(() => caixa.remove());
+    return caixa;
+  }
+
   async function abaHardware() {
     const hw = ficha.hardware;
     const blocos = [];
@@ -280,6 +340,8 @@ export async function renderFichaAtivo(root, id) {
           tile("Contador", imp.contador_paginas != null ? Number(imp.contador_paginas).toLocaleString("pt-BR") : null),
           tile("Driver", imp.driver))));
     }
+
+    if (ehTI && !ficha.restrito && blocos[0]) blocos[0].append(blocoVinculoAgente(ativo.id));
 
     const alertas = ficha.alertas;
     const cartaoAlertas = el("section", { class: "card fa-alertas" }, el("h2", {}, "Alertas deste ativo"),

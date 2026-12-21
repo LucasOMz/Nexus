@@ -22,6 +22,17 @@ const CORES = {
 function irPara(item, fechar) {
   fechar();
 
+  // Aviso gravado (impressora, conferência, agente...): marca como lido e
+  // segue a rota que o servidor montou.
+  if (item.aviso_id) {
+    if (!item.lido) {
+      api.post(`/avisos/${item.aviso_id}/lido`, {})
+        .then(() => window.dispatchEvent(new CustomEvent("nexus:avisos-lidos")))
+        .catch(() => {});
+    }
+    location.hash = item.rota || "#/avisos";
+    return;
+  }
 
   // Transferência pendente: leva direto para a tela de decisão.
   if (item.transferencia_id) {
@@ -51,10 +62,13 @@ function irPara(item, fechar) {
 
 function abrirPainel(dados, fechar) {
   const itens = dados.itens || [];
+  const naoLidos = dados.nao_lidos || 0;
   const painel = el("div", { class: "notif-painel" },
     el("div", { class: "notif-cabecalho" },
       el("strong", {}, "Notificações"),
-      itens.length ? el("span", { class: "muted" }, `${itens.length} no total`) : null,
+      itens.length
+        ? el("span", { class: "muted" }, naoLidos ? `${naoLidos} não lida${naoLidos > 1 ? "s" : ""} · ${itens.length} no total` : `${itens.length} no total`)
+        : null,
     ),
   );
 
@@ -62,11 +76,13 @@ function abrirPainel(dados, fechar) {
     painel.append(el("div", { class: "notif-vazio" }, "Nada pendente por aqui. Tudo em dia. 🎉"));
   } else {
     itens.forEach((n) => {
-      const linha = el("button", { type: "button", class: `notif-item ${CORES[n.nivel] || "info"}` },
+      const lido = n.aviso_id && n.lido;
+      const linha = el("button", { type: "button", class: `notif-item ${CORES[n.nivel] || "info"}${lido ? " lido" : ""}` },
         el("span", { class: "notif-ponto" }),
         el("span", { class: "notif-texto" },
           el("strong", {}, n.titulo),
-          el("span", { class: "notif-detalhe" }, n.detalhe),
+          el("span", { class: "notif-detalhe" }, n.detalhe || ""),
+          n.aviso_id && n.acao ? el("span", { class: "notif-acao" }, n.acao) : null,
         ),
       );
       linha.addEventListener("click", () => irPara(n, fechar));
@@ -83,6 +99,14 @@ function abrirPainel(dados, fechar) {
   // A tela completa usa a mesma API e mostra os mesmos itens com espaço:
   // dá para ler, filtrar por urgência e agir.
   painel.append(el("div", { class: "notif-rodape" },
+    naoLidos ? el("button", {
+      type: "button", class: "btn text small",
+      onclick: async () => {
+        try { await api.post("/avisos/lidos", {}); } catch { return; }
+        fechar();
+        window.dispatchEvent(new CustomEvent("nexus:avisos-lidos"));
+      },
+    }, "Marcar como lidas") : null,
     el("button", {
       type: "button", class: "btn text small",
       onclick: () => { fechar(); location.hash = "#/avisos"; },

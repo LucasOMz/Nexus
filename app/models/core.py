@@ -988,6 +988,23 @@ class ConfiguracaoSistema(BaseModel, Base):
 
     senha_fechamento_hash: Mapped[str | None] = mapped_column(String(200))
 
+    # --- vínculo dos dispositivos do agente (1.2) ----------------------------
+    #
+    # Política da fila de aprovação. Os padrões valem para quem atualiza o
+    # Nexus sem abrir esta tela: aprovação automática só para máquina do
+    # domínio com conta de computador ativa, reinstalação da mesma máquina
+    # aprovada sozinha e os agentes 1.1 continuam funcionando.
+    agente_aprovacao_automatica: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Domínios aceitos na aprovação automática, um por linha. Vazio = qualquer
+    # domínio (a máquina ainda precisa estar num domínio).
+    agente_dominios_permitidos: Mapped[str | None] = mapped_column(Text)
+    agente_verificar_conta_ad: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    agente_aprovar_com_codigo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    agente_exigir_codigo: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    agente_aprovar_reinstalacao: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    agente_suspender_ad_desativado: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    agente_aceitar_token_legado: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+
 
 class QRZerado(CreatedAtModel, Base):
     """Etiqueta QR gerada EM BRANCO, para colar no equipamento e cadastrar depois.
