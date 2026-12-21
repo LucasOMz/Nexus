@@ -738,7 +738,21 @@ def _dispositivo(db: Session, dispositivo_id: int) -> DispositivoAgente:
     disp = db.get(DispositivoAgente, dispositivo_id) if dispositivo_id and dispositivo_id > 0 else None
     if disp is None or disp.estado in ("substituido", RECONECTANDO):
         raise ErroDispositivo(404, "dispositivo_desconhecido")
+    if _ativo_excluido(db, disp):
+        # O ativo saiu do inventário: a identidade não serve mais. O agente
+        # recebe "dispositivo_desconhecido", cria outra chave e se inscreve
+        # como máquina nova (ou volta para um ativo com o mesmo serial).
+        excluir(db, disp)
+        db.commit()
+        raise ErroDispositivo(404, "dispositivo_desconhecido")
     return disp
+
+
+def _ativo_excluido(db: Session, disp: DispositivoAgente) -> bool:
+    if not disp.ativo_id or disp.estado not in ESTADOS_ATIVOS:
+        return False
+    ativo = db.get(Ativo, disp.ativo_id)
+    return ativo is None or ativo.deleted_at is not None
 
 
 def desafio(db: Session, dispositivo_id: int, ip: str | None) -> dict:
@@ -799,7 +813,9 @@ def vinculo_por_sessao(db: Session, valor: str) -> TokenAgente | None:
     if sessao is None or _utc(sessao.expira_em) <= agora():
         return None
     disp = db.get(DispositivoAgente, sessao.dispositivo_id)
-    if disp is None or disp.estado != "aprovado":
+    if disp is None or disp.estado != "aprovado" or _ativo_excluido(db, disp):
+        # Sessão negada: o agente pede outro desafio, e é lá que descobre
+        # que precisa se inscrever de novo.
         return None
     vinculo = db.get(TokenAgente, sessao.token_agente_id)
     if vinculo is None or vinculo.revogado_em is not None or vinculo.deleted_at is not None:

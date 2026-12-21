@@ -520,3 +520,28 @@ def test_vinculos_1_1_uma_linha_por_maquina_e_limpeza_dos_repetidos(client, auth
                        headers=auth_headers).json()["removidos"] == 1
     r = client.get(f"{API}/admin/agente/vinculos-antigos", headers=auth_headers).json()
     assert [i["hostname"] for i in r["itens"]] == ["NLUCAS"]
+
+
+def test_ativo_excluido_faz_a_maquina_se_inscrever_de_novo(client, auth_headers):
+    m = Maquina(client, no_dominio=False, dominio="WORKGROUP")
+    m.inscrever()
+    client.post(f"{API}/admin/agente/dispositivos/{m.id}/aprovar",
+                json={"acao": "criar", "planta_id": 1}, headers=auth_headers)
+    h = m.bearer()
+    antigo = _disp(m.id).ativo_id
+    assert client.delete(f"{API}/ativos/{antigo}", headers=auth_headers).status_code in (200, 204)
+
+    # A sessão aberta deixa de valer e o desafio manda se inscrever de novo.
+    assert client.post(f"{API}/agente/inventario", json={"basico": {}}, headers=h).status_code == 401
+    assert m.desafio().json()["detail"] == "dispositivo_desconhecido"
+    assert _disp(m.id) is None
+
+    # Reinstalado com a mesma chave ou com outra, volta como máquina nova.
+    nova = Maquina(client, no_dominio=False, dominio="WORKGROUP")
+    assert nova.inscrever().json()["estado"] == "pendente"
+    assert "novo" in _disp(nova.id).motivos
+    r = client.post(f"{API}/admin/agente/dispositivos/{nova.id}/aprovar",
+                    json={"acao": "criar", "planta_id": 1}, headers=auth_headers)
+    assert r.status_code == 200, r.text
+    assert _disp(nova.id).ativo_id != antigo
+    assert client.post(f"{API}/agente/inventario", json={"basico": {}}, headers=nova.bearer()).status_code == 200
