@@ -5956,3 +5956,12 @@ input.field:disabled, textarea.field:disabled { opacity: .55; }
   background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent); }
 .bk-dif { margin-top: 10px; display: grid; gap: 4px; font-size: 13px; }
 .bk-dif summary { cursor: pointer; }
+
+/* Kanban: marca da coluna de concluídas, ao lado da contagem. */
+.kb-selo-conclui {
+  display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: color-mix(in srgb, var(--k-cor, var(--md-sys-color-primary)) 22%, transparent);
+  color: var(--k-cor, var(--md-sys-color-primary));
+}
+.kb.kb-menu { max-width: 260px; }

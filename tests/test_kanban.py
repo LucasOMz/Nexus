@@ -4,8 +4,8 @@
 
 1. **Ordem** — criar acrescenta no fim, reordenar reescreve a sequência.
 2. **Mover** — o cartão troca de bucket e leva o checklist junto.
-3. **Concluir é alternado** — clicar duas vezes reabre. Uma conclusão
-   acidental não pode exigir editar o cartão.
+3. **Concluir sem estado alterna** — clicar duas vezes reabre. A tela manda
+   o estado desejado (ver `test_kanban_conclusao.py`).
 4. **Responsável é só do administrador** — é o que separa "eu organizo
    minhas tarefas" de "eu distribuo tarefas para os outros".
 5. **O módulo controla o acesso** — sem `kanban` liberado, 403.

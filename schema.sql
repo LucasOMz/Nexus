@@ -1080,6 +1080,23 @@ ALTER TABLE kanban_buckets
 ALTER TABLE kanban_atividades
     ADD COLUMN IF NOT EXISTS arquivada_em TIMESTAMPTZ;
 
+-- Kanban: a coluna de concluídas. Concluir leva o cartão para ela e arrastar
+-- para ela conclui. A coluna "Concluído" que já existia ganha a marca.
+ALTER TABLE kanban_buckets
+    ADD COLUMN IF NOT EXISTS conclui BOOLEAN NOT NULL DEFAULT FALSE;
+UPDATE kanban_buckets SET conclui = TRUE
+ WHERE arquivado_em IS NULL
+   AND (lower(nome) LIKE 'conclu%' OR lower(nome) LIKE 'finaliz%' OR lower(nome) = 'feito');
+-- As concluídas escondidas nas outras colunas vão para a de concluídas.
+UPDATE kanban_atividades SET bucket_id = (
+    SELECT d.id FROM kanban_buckets d JOIN kanban_buckets b ON b.id = kanban_atividades.bucket_id
+     WHERE d.conclui AND d.arquivado_em IS NULL AND COALESCE(d.planta_id, 0) = COALESCE(b.planta_id, 0)
+     ORDER BY d.ordem, d.id LIMIT 1)
+ WHERE concluida_em IS NOT NULL AND arquivada_em IS NULL
+   AND bucket_id IN (SELECT b.id FROM kanban_buckets b WHERE NOT b.conclui AND b.arquivado_em IS NULL AND EXISTS (
+       SELECT 1 FROM kanban_buckets d WHERE d.conclui AND d.arquivado_em IS NULL
+          AND COALESCE(d.planta_id, 0) = COALESCE(b.planta_id, 0)));
+
 CREATE INDEX IF NOT EXISTS ix_kanban_atividades_arquivada_em
     ON kanban_atividades(arquivada_em);
 -- Cadastros de apoio por planta. Nullable: as linhas criadas antes deste

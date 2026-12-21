@@ -62,6 +62,13 @@ class Bucket(BaseModel, Base):
     # sem volta — arquivar é a operação segura.
     arquivado_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
+    # A coluna de concluídas da planta (no máximo uma). Concluir um cartão o
+    # leva para ela; arrastar para ela conclui; tirar dela reabre. Sem esta
+    # marca, "concluída" e a coluna "Concluído" eram coisas separadas: o
+    # cartão concluído sumia na coluna de origem, e o arrastado para
+    # "Concluído" continuava aberto.
+    conclui: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+
     atividades: Mapped[list["Atividade"]] = relationship(
         back_populates="bucket", cascade="all, delete-orphan"
     )

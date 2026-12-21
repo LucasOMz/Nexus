@@ -102,6 +102,18 @@ def _default_sql(coluna, dialeto: str) -> str:  # noqa: ANN001 - Column do SQLAl
     return "''"
 
 
+# Leva as atividades concluídas para a coluna de concluídas da mesma planta.
+# Roda uma vez, quando a coluna `kanban_buckets.conclui` é criada.
+KANBAN_CONCLUIDAS_PARA_A_COLUNA = """UPDATE kanban_atividades SET bucket_id = (
+    SELECT d.id FROM kanban_buckets d JOIN kanban_buckets b ON b.id = kanban_atividades.bucket_id
+     WHERE d.conclui AND d.arquivado_em IS NULL AND COALESCE(d.planta_id, 0) = COALESCE(b.planta_id, 0)
+     ORDER BY d.ordem, d.id LIMIT 1)
+ WHERE concluida_em IS NOT NULL AND arquivada_em IS NULL
+   AND bucket_id IN (SELECT b.id FROM kanban_buckets b WHERE NOT b.conclui AND b.arquivado_em IS NULL AND EXISTS (
+       SELECT 1 FROM kanban_buckets d WHERE d.conclui AND d.arquivado_em IS NULL
+          AND COALESCE(d.planta_id, 0) = COALESCE(b.planta_id, 0)))"""
+
+
 def _adicionar_colunas_faltantes(bind) -> list[str]:  # noqa: ANN001
     """Adiciona colunas presentes nos modelos mas ausentes no banco.
 
@@ -140,6 +152,17 @@ def _adicionar_colunas_faltantes(bind) -> list[str]:  # noqa: ANN001
                     #
                     # O DEFAULT no DDL só entra quando a coluna é NOT NULL —
                     # coluna opcional nasce NULL. Daí o UPDATE explícito.
+                    # A coluna "Concluído" que já existia passa a ser a de
+                    # concluídas, sem o usuário precisar marcar.
+                    if nome_tabela == "kanban_buckets" and coluna.name == "conclui":
+                        conn.execute(text(
+                            "UPDATE kanban_buckets SET conclui = TRUE WHERE "
+                            "arquivado_em IS NULL AND (lower(nome) LIKE 'conclu%' "
+                            "OR lower(nome) LIKE 'finaliz%' OR lower(nome) = 'feito')"
+                        ))
+                        # E as concluídas que ficaram escondidas nas outras
+                        # colunas ("+N concluídas") vão para ela.
+                        conn.execute(text(KANBAN_CONCLUIDAS_PARA_A_COLUNA))
                     if coluna.name == "forma_aquisicao":
                         conn.execute(text(
                             f'UPDATE "{nome_tabela}" SET forma_aquisicao = '

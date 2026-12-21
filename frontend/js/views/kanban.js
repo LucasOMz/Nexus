@@ -403,7 +403,7 @@ function desenhar(root) {
       aoAbrir: (a) => abrirAtividade(root, a),
       aoConcluir: async (a) => {
         try {
-          await api.post(`/kanban/atividades/${a.id}/concluir`);
+          await concluir(a, !a.concluida);
           await recarregar(root);
         } catch (e) { mostrarErro(e); }
       },
@@ -670,7 +670,11 @@ function coluna(root, bucket, todos, expandirConcluidas, indice = 0) {
 
   cabecalho.append(
     el("span", { class: "kb-titulo", title: bucket.nome, ondblclick: alternarRecolhida }, bucket.nome),
-    el("span", { class: "kb-contagem" }, String(bucket.atividades.length)),
+    el("span", {
+      class: "kb-contagem",
+      title: bucket.conclui ? "Coluna de concluídas" : "Atividades abertas",
+    }, String(bucket.conclui ? bucket.atividades.length : bucket.atividades.filter((a) => !a.concluida).length)),
+    ...(bucket.conclui ? [el("span", { class: "kb-selo-conclui", title: "Concluir leva o cartão para esta coluna; arrastar para ela conclui.", html: icon("check", 13) })] : []),
     el("button", {
       class: "kb-fechar", title: "Opções da coluna", "aria-label": `Opções da coluna ${bucket.nome}`,
       onclick: (ev) => {
@@ -694,17 +698,17 @@ function coluna(root, bucket, todos, expandirConcluidas, indice = 0) {
     lista.append(el("p", { class: "kb-vazio" }, filtrando ? "Nada encontrado." : "Nenhuma atividade."));
   }
 
+  // Na coluna de concluídas os cartões ficam à vista, os mais recentes
+  // primeiro; só o excesso vai para trás do botão. Nas outras colunas,
+  // concluída é exceção (sobra de antes da coluna existir, ou planta sem
+  // coluna de concluídas) e fica recolhida, como antes.
+  const concluidas = bucket.atividades.filter((a) => a.concluida)
+    .sort((x, y) => new Date(y.concluida_em || 0) - new Date(x.concluida_em || 0));
   for (const a of bucket.atividades) {
     if (!a.concluida) lista.append(cartao(root, a));
   }
-
-  // Concluídas: as duas mais recentes à vista; o resto atrás de um botão, para
-  // a coluna "Concluído" não virar a mais comprida do quadro.
-  const concluidas = bucket.atividades.filter((a) => a.concluida)
-    .sort((x, y) => new Date(y.concluida_em || 0) - new Date(x.concluida_em || 0));
   if (concluidas.length) {
-    const tudoFeito = concluidas.length === bucket.atividades.length;
-    const visiveis = tudoFeito ? concluidas.slice(0, 2) : [];
+    const visiveis = bucket.conclui ? concluidas.slice(0, 8) : [];
     const resto = concluidas.slice(visiveis.length);
     for (const a of visiveis) lista.append(cartao(root, a));
     if (resto.length) {
@@ -713,7 +717,8 @@ function coluna(root, bucket, todos, expandirConcluidas, indice = 0) {
         class: "kb-concluidas", "data-bucket": bucket.id, open: expandirConcluidas,
       },
       el("summary", { class: "kb-concluidas-controle" },
-        `+${resto.length} concluída${resto.length === 1 ? "" : "s"}${semana ? " esta semana" : ""}`),
+        bucket.conclui ? `+${resto.length} mais antiga${resto.length === 1 ? "" : "s"}`
+          : `+${resto.length} concluída${resto.length === 1 ? "" : "s"}${semana ? " esta semana" : ""}`),
       ...resto.map((a) => cartao(root, a))));
     }
   }
@@ -833,7 +838,7 @@ function cartao(root, a) {
       onclick: async (ev) => {
         ev.stopPropagation();
         try {
-          await api.post(`/kanban/atividades/${a.id}/concluir`);
+          await concluir(a, !a.concluida);
           await recarregar(root);
         } catch (e) { mostrarErro(e); }
       },
@@ -859,6 +864,24 @@ function cartao(root, a) {
 // ---------------------------------------------------------------------------
 // Dados
 // ---------------------------------------------------------------------------
+
+/**
+ * Conclui ou reabre com o estado pedido, nunca "o contrário do que está".
+ *
+ * A rota alternava: um clique duplo concluía e reabria na hora, e o cartão
+ * "não concluía". Com o estado explícito, repetir o clique não desfaz nada.
+ * O servidor leva o cartão para a coluna de concluídas (ou de volta).
+ */
+const concluindo = new Set();
+async function concluir(a, concluida) {
+  if (concluindo.has(a.id)) return;
+  concluindo.add(a.id);
+  try {
+    await api.post(`/kanban/atividades/${a.id}/concluir`, { concluida });
+  } finally {
+    concluindo.delete(a.id);
+  }
+}
 
 async function recarregar(root) {
   try {
@@ -906,6 +929,7 @@ let menuAberto = null;
 function fecharMenu() {
   if (!menuAberto) return;
   document.removeEventListener("mousedown", menuAberto.aoClicar);
+  document.removeEventListener("keydown", menuAberto.aoTeclar);
   menuAberto.elemento.remove();
   menuAberto = null;
 }
@@ -936,6 +960,20 @@ function abrirMenuBucket(root, bucket, ancora, { recolhida = false, alternarReco
     }, el("span", { html: icon("paleta", 16) }), el("span", {}, "Alterar cor")),
 
     el("button", {
+      class: "kb-menu-item",
+      onclick: async () => {
+        fecharMenu();
+        try {
+          await api.patch(`/kanban/buckets/${bucket.id}`, { conclui: !bucket.conclui });
+          toast(bucket.conclui ? "A coluna deixou de ser a de concluídas."
+            : `"${bucket.nome}" agora é a coluna de concluídas.`);
+          await recarregar(root);
+        } catch (e) { mostrarErro(e); }
+      },
+    }, el("span", { html: icon("check", 16) }),
+    el("span", {}, bucket.conclui ? "Deixar de ser a coluna de concluídas" : "Usar como coluna de concluídas")),
+
+    el("button", {
       class: "kb-menu-item perigo",
       onclick: () => { fecharMenu(); excluirBucket(root, bucket); },
     }, el("span", { html: icon("trash", 16) }), el("span", {}, "Arquivar coluna")));
@@ -944,7 +982,7 @@ function abrirMenuBucket(root, bucket, ancora, { recolhida = false, alternarReco
 
   // Posiciona abaixo do botão, preso à direita da tela se faltar espaço.
   const r = ancora.getBoundingClientRect();
-  const largura = 180;
+  const largura = 260;
   menu.style.top = `${r.bottom + 6}px`;
   menu.style.left = `${Math.min(r.left, window.innerWidth - largura - 12)}px`;
 
@@ -955,8 +993,10 @@ function abrirMenuBucket(root, bucket, ancora, { recolhida = false, alternarReco
   // `mousedown` e não `click`: fecha antes de o próximo botão receber o
   // evento, evitando que o menu do anterior fique aberto.
   setTimeout(() => document.addEventListener("mousedown", aoClicar), 0);
+  const aoTeclar = (ev) => { if (ev.key === "Escape") fecharMenu(); };
+  document.addEventListener("keydown", aoTeclar);
 
-  menuAberto = { elemento: menu, aoClicar };
+  menuAberto = { elemento: menu, aoClicar, aoTeclar };
 }
 
 function alterarCor(root, bucket) {
@@ -1529,7 +1569,7 @@ function abrirAtividade(root, a) {
     title: a.concluida ? "Reabrir" : "Concluir",
     onclick: async () => {
       try {
-        await api.post(`/kanban/atividades/${a.id}/concluir`);
+        await concluir(a, !a.concluida);
         await recarregar(root);
         fecharModal();
       } catch (e) { mostrarErro(e); }
@@ -1613,7 +1653,7 @@ function abrirAtividade(root, a) {
             // é alternada — comparar evita fechar uma tarefa já fechada.
             const querConcluida = seletorStatus.valor() === "concluida";
             if (querConcluida !== a.concluida) {
-              await api.post(`/kanban/atividades/${a.id}/concluir`);
+              await concluir(a, querConcluida);
             }
 
             fecharModal();
