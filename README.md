@@ -98,6 +98,18 @@ Troque `--servidor` pelo endereço base do Nexus e `--codigo` pelo código gerad
 3. Cadastre **plantas e departamentos**, crie os usuários e defina o escopo de acesso.
 4. Cadastre ou importe um equipamento. Imprima a etiqueta QR e faça uma leitura para conferir se ela abre a ficha correta.
 
+### Perdeu o acesso do administrador?
+
+Se o único administrador perdeu o celular do MFA ou esqueceu a senha, destrave pelo servidor, na pasta do `docker-compose.yml`:
+
+```bash
+docker compose exec api python -m app.cli redefinir-mfa    admin@empresa.com   # só o MFA
+docker compose exec api python -m app.cli redefinir-senha  admin@empresa.com   # senha temporária
+docker compose exec api python -m app.cli redefinir-acesso admin@empresa.com   # senha e MFA
+```
+
+O comando pede para redigitar o e-mail, encerra as sessões abertas e registra a ação na auditoria. A senha temporária aparece **uma vez**, na saída do comando. No próximo login o sistema pede uma senha nova e, quando o MFA foi redefinido, o cadastro dele de novo. `--reativar` libera uma conta desativada. Contas do AD só têm o MFA redefinido: a senha delas é a da rede.
+
 ## Documentação
 
 - [Operação e implantação](docs/operacao.md) — volumes, impressão térmica, etiquetas, backup e restauração.
