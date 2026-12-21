@@ -208,6 +208,14 @@ export async function renderFichaAtivo(root, id) {
           : el("button", { type: "button", class: "fa-link", onclick: () => abrirTermoEntrega(ativo.id) }, "abrir termo")));
   }
 
+  // --- Resumo acima das abas ---------------------------------------------
+  const garantiaTxt = g ? `${diaMesAno(g.fim)}${g.dias_restantes < 0 ? " · vencida" : ""}` : null;
+  const resumo = el("div", { class: "fa-resumo" },
+    ...[["Categoria", ficha.categoria, "Não informada"], ["Departamento", ficha.departamento, "Não informado"],
+      ["Garantia até", garantiaTxt, "Não informada"]]
+      .map(([rotulo, valor, vazio]) => el("div", { class: "fa-resumo-item" },
+        el("span", {}, rotulo), el("b", { class: valor ? null : "muted" }, valor || vazio))));
+
   // --- Abas ---------------------------------------------------------------
   const ABAS = [
     ["hardware", ehTI ? "Hardware" : "Impressora", ehTI ? "server" : "printerMonitor", null],
@@ -260,7 +268,7 @@ export async function renderFichaAtivo(root, id) {
           el("div", { class: "fa-tiles" },
             tile("Processador", hw.processador), tile("Memória", hw.memoria_gb ? `${hw.memoria_gb} GB` : null),
             tile("Disco", disco), tile("Sistema", hw.sistema), tile("Hostname", hw.hostname),
-            tile("IP / MAC", hw.ip || hw.mac), tile("BIOS", hw.bios), tile("Usuário logado", hw.usuario_logado)),
+            tile("IP / MAC", hw.ip || hw.mac), tile("Usuário logado", hw.usuario_logado)),
           (hw.disco_uso_pct != null || hw.bateria_saude_pct != null) ? el("div", { class: "fa-usos" },
             barraUso("Disco", hw.disco_uso_pct, `${Math.round(hw.disco_uso_pct)}%`, hw.disco_uso_pct >= 90 ? "erro" : hw.disco_uso_pct >= 75 ? "aviso" : "ok"),
             barraUso("Bateria", hw.bateria_saude_pct, `${Math.round(hw.bateria_saude_pct)}% saúde`, hw.bateria_saude_pct < 60 ? "aviso" : "ok")) : null,
@@ -411,6 +419,6 @@ export async function renderFichaAtivo(root, id) {
     cabecalho,
     el("div", { class: "fa-layout" },
       el("div", { class: "fa-esq" }, cartaoIdentidade, cartaoGarantia, cartaoTermo),
-      el("div", { class: "fa-dir" }, barra, painel)));
+      el("div", { class: "fa-dir" }, resumo, barra, painel)));
   selecionarAba(abaAtual);
 }

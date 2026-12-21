@@ -5923,3 +5923,11 @@ input.field:focus, select.field:focus, textarea.field:focus {
 }
 textarea.field { resize: vertical; }
 input.field:disabled, textarea.field:disabled { opacity: .55; }
+
+/* Ficha do ativo: categoria, departamento e garantia acima das abas. */
+.fa-resumo { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 6px 0 18px; }
+.fa-resumo-item { display: grid; gap: 2px; padding: 10px 14px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 12px; background: var(--md-sys-color-surface-container-low, transparent); min-width: 0; }
+.fa-resumo-item span { font-size: 12px; color: var(--md-sys-color-on-surface-variant); }
+.fa-resumo-item b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fa-resumo-item b.muted { font-weight: 500; }
+@media (max-width: 640px) { .fa-resumo { grid-template-columns: 1fr; } }

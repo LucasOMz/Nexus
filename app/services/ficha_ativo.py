@@ -292,6 +292,7 @@ def montar(db: Session, ativo: Ativo, user: Usuario, restrito: bool, agora: date
         "local": " · ".join(x for x in (getattr(ativo.planta, "sigla", None) or getattr(ativo.planta, "nome", None),
                                        getattr(ativo.localizacao, "nome", None)) if x) or None,
         "categoria": getattr(ativo.categoria, "nome", None),
+        "departamento": getattr(ativo.departamento, "nome", None),
         "fornecedor": getattr(ativo.fornecedor, "nome", None),
         "campos_extras": [] if restrito else extras(db, ativo),
         "valor_contabil": valor_contabil,
