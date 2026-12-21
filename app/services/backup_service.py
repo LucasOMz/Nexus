@@ -173,8 +173,18 @@ def _resumo_postgres() -> dict[str, int]:
 # ---------------------------------------------------------------------------
 # Criar
 # ---------------------------------------------------------------------------
-def criar_backup(motivo: str = "manual") -> dict[str, Any]:
-    """Cria um backup e devolve os metadados gravados."""
+def _baixa_prioridade(comando: list[str]) -> list[str]:
+    """Roda o comando com prioridade baixa no Linux: o sistema sempre tem a preferência."""
+    return ["nice", "-n", "10", *comando] if shutil.which("nice") else comando
+
+
+def criar_backup(motivo: str = "manual", *, arquivos: str | None = None,
+                 aplicar_retencao: bool = True) -> dict[str, Any]:
+    """Cria um backup e devolve os metadados gravados.
+
+    `arquivos` é o backup de fotos/termos/anexos feito junto (agendado ou
+    manual), para a restauração poder trazer os dois do mesmo momento.
+    """
     pasta = _pasta_gravavel()
     base = _nome_base(motivo)
 
@@ -214,7 +224,7 @@ def criar_backup(motivo: str = "manual") -> dict[str, Any]:
     else:
         destino = pasta / f"{base}.dump"
         proc = subprocess.run(
-            ["pg_dump", "-Fc", "-f", str(destino)],
+            _baixa_prioridade(["pg_dump", "-Fc", "-f", str(destino)]),
             capture_output=True, text=True, timeout=600, env=_pg_env(),
         )
         if proc.returncode != 0:
@@ -231,24 +241,19 @@ def criar_backup(motivo: str = "manual") -> dict[str, Any]:
         "tamanho_bytes": destino.stat().st_size,
         "resumo": resumo,
         "banco": "SQLite" if tipo == "sqlite" else "PostgreSQL",
+        "arquivos": arquivos,
     }
     (pasta / f"{base}.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding="utf-8")
-    _aplicar_retencao()
+    if aplicar_retencao:
+        _aplicar_retencao()
     return meta
 
 
 def _aplicar_retencao() -> None:
-    """Mantém apenas os N backups mais recentes (BACKUP_RETER)."""
-    limite = max(1, int(settings.backup_reter or 30))
-    backups = listar_backups()
-    # Nunca apaga os de pré-restauração mais recentes silenciosamente.
-    for antigo in backups[limite:]:
-        for caminho in (antigo.get("caminho"), antigo.get("caminho_meta")):
-            if caminho and os.path.exists(caminho):
-                try:
-                    os.unlink(caminho)
-                except OSError:
-                    pass
+    """Retenção escalonada dos automáticos e os N mais recentes dos outros."""
+    from app.services import backup_agendamento
+
+    backup_agendamento.aplicar_retencao()
 
 
 # ---------------------------------------------------------------------------
@@ -285,10 +290,22 @@ def painel_backups() -> dict[str, Any]:
         status.update(gravavel=False, mensagem="Pasta de backups inacessível. Confira NEXUS_BACKUP_DIR no host.")
     except RuntimeError as exc:
         status.update(gravavel=False, mensagem=str(exc))
+    from app.services import backup_agendamento, backup_arquivos
+
+    arquivos: list[dict[str, Any]] = []
+    try:
+        status["agendamento"] = backup_agendamento.situacao()
+        arquivos = [backup_arquivos.resumo(m) for m in reversed(backup_arquivos.listar(pasta_backups()))]
+    except (OSError, RuntimeError):
+        status["agendamento"] = None
+    status["espaco"] = {
+        "banco": sum(b.get("tamanho_bytes") or 0 for b in backups if b.get("existe")),
+        "arquivos": sum(m.get("tamanho_bytes") or 0 for m in arquivos if m.get("existe")),
+    }
     status.update(total=len(backups), ultimo=None, ok=False)
     if not backups:
         status.setdefault("mensagem", "Nenhum backup encontrado.")
-        return {"status": status, "itens": backups}
+        return {"status": status, "itens": backups, "arquivos": arquivos}
     ultimo = backups[0]
     try:
         quando = datetime.fromisoformat(ultimo["criado_em"])
@@ -297,8 +314,12 @@ def painel_backups() -> dict[str, Any]:
         alerta = horas > 72
     except (KeyError, ValueError):
         alerta = False
+    # Com o agendamento ligado, "atrasado" segue os horários dele, não 72 h fixas.
+    agenda = status.get("agendamento") or {}
+    if agenda.get("config", {}).get("ativo"):
+        alerta = bool(agenda.get("atrasado") or agenda.get("ultima_falha"))
     status.update(ultimo=ultimo, ok=bool(ultimo.get("existe") and status["gravavel"]), alerta_atrasado=alerta)
-    return {"status": status, "itens": backups}
+    return {"status": status, "itens": backups, "arquivos": arquivos}
 
 
 def _resolver(nome: str) -> tuple[Path, dict[str, Any]]:
@@ -363,6 +384,7 @@ def validar_backup(nome: str) -> dict[str, Any]:
                 con = sqlite3.connect(str(copia))
                 tabelas = {r[0] for r in con.execute("select name from sqlite_master where type='table'")}
                 faltando = [t for t in _TABELAS_OBRIGATORIAS if t not in tabelas]
+                estrutura = {t: {r[1] for r in con.execute(f'pragma table_info("{t}")')} for t in tabelas}
                 resumo = {}
                 for tabela in _TABELAS_RESUMO:
                     if tabela in tabelas:
@@ -403,6 +425,16 @@ def validar_backup(nome: str) -> dict[str, Any]:
             )
             tabelas = set(saida_tab.stdout.split())
             faltando = [t for t in _TABELAS_OBRIGATORIAS if t not in tabelas]
+            saida_col = subprocess.run(
+                ["psql", "-tAF", "|", "-c",
+                 "select table_name, column_name from information_schema.columns where table_schema='public'"],
+                capture_output=True, text=True, timeout=60, env=env_tmp,
+            )
+            estrutura: dict[str, set[str]] = {t: set() for t in tabelas}
+            for linha in saida_col.stdout.splitlines():
+                if "|" in linha:
+                    tabela, coluna = linha.split("|", 1)
+                    estrutura.setdefault(tabela, set()).add(coluna)
             subprocess.run(["dropdb", "--if-exists", banco_tmp], capture_output=True, text=True, timeout=120, env=env)
         except (OSError, subprocess.SubprocessError) as exc:
             return {"ok": False, "mensagem": f"Falha ao validar no PostgreSQL: {exc}", "avisos": avisos}
@@ -414,11 +446,7 @@ def validar_backup(nome: str) -> dict[str, Any]:
             "resumo": resumo, "avisos": avisos, "meta": meta,
         }
 
-    if meta.get("app_version") and meta["app_version"] != __version__:
-        avisos.append(
-            f"O backup foi feito na versão {meta['app_version']} e o sistema está na {__version__}. "
-            "Pode haver diferença de estrutura."
-        )
+    diferencas = diferencas_de_estrutura(estrutura)
     if not resumo.get("usuarios"):
         avisos.append("O backup não contém usuários — verifique antes de restaurar.")
 
@@ -428,7 +456,50 @@ def validar_backup(nome: str) -> dict[str, Any]:
         "resumo": resumo,
         "avisos": avisos,
         "meta": meta,
+        "diferencas": diferencas,
+        "arquivos": _arquivos_do_backup(meta),
     }
+
+
+# Tabelas que uma atualização removeu de propósito: voltam do backup e a
+# limpeza da subida as tira de novo (ver `database._remover_residuos_do_ocs`).
+_REMOVIDAS_PELO_SISTEMA = ("ocs_",)
+_TABELAS_INTERNAS = ("alembic_version", "sqlite_sequence", "sqlite_stat1", "sqlite_stat4")
+
+
+def diferencas_de_estrutura(estrutura: dict[str, set[str]]) -> dict[str, list[str]]:
+    """O que muda entre a estrutura do backup e a do sistema atual.
+
+    * `criadas_vazias` — tabelas que o sistema tem e o backup não: são criadas
+      vazias depois de restaurar (o que foi cadastrado nelas depois da data do
+      backup não está nele).
+    * `colunas_novas` — colunas novas em tabelas que já existiam: recebem o
+      valor padrão.
+    * `sem_uso` — tabelas que vêm do backup mas o sistema atual não usa: os
+      dados ficam guardados no banco, sem aparecer nas telas.
+    * `removidas` — tabelas que uma atualização removeu de propósito: a
+      limpeza da subida as tira de novo.
+    """
+    from app.models import Base
+
+    modelo = Base.metadata.tables
+    criadas = sorted(t for t in modelo if t not in estrutura)
+    colunas = sorted(f"{t}.{c.name}" for t, tabela in modelo.items() if t in estrutura
+                     for c in tabela.columns if c.name not in estrutura[t])
+    extras = [t for t in estrutura if t not in modelo and t not in _TABELAS_INTERNAS]
+    removidas = sorted(t for t in extras if t.startswith(_REMOVIDAS_PELO_SISTEMA))
+    sem_uso = sorted(t for t in extras if not t.startswith(_REMOVIDAS_PELO_SISTEMA))
+    return {"criadas_vazias": criadas, "colunas_novas": colunas, "sem_uso": sem_uso, "removidas": removidas}
+
+
+def _arquivos_do_backup(meta: dict[str, Any]) -> dict[str, Any] | None:
+    """O backup de fotos/termos/anexos feito junto com este, se ainda restaurável."""
+    from app.services import backup_arquivos
+
+    nome = meta.get("arquivos")
+    if not nome:
+        return None
+    return {"arquivo": nome, "disponivel": backup_arquivos.cadeia_ok(pasta_backups(), nome)}
 
 
 # ---------------------------------------------------------------------------
@@ -487,10 +558,12 @@ def _erros_graves_do_restore(stderr: str) -> list[str]:
     return graves
 
 
-def restaurar_backup(nome: str) -> dict[str, Any]:
+def restaurar_backup(nome: str, *, restaurar_arquivos: bool = False) -> dict[str, Any]:
     """Restaura um backup, com backup automático do estado atual antes.
 
-    Ordem: backup de segurança → validação no banco temporário → troca.
+    Ordem: backup de segurança → validação no banco temporário → troca →
+    estrutura atualizada na hora → (opcional) fotos, termos e anexos do mesmo
+    momento.
     """
     # 1) Backup automático do estado atual (permite voltar atrás).
     seguranca = criar_backup(motivo="pre-restore")
@@ -699,11 +772,33 @@ def restaurar_backup(nome: str) -> dict[str, Any]:
         # Uma checagem informativa não pode derrubar o restore, que já deu certo.
         pass
 
+    # --- estrutura do sistema atual, sem esperar reiniciar ----------------
+    # Um backup antigo não tem as tabelas e colunas que surgiram depois dele.
+    # Sem isto, as telas que usam essas tabelas dão erro até alguém reiniciar
+    # o servidor.
+    try:
+        from app.database import sincronizar_estrutura
+
+        sincronizar_estrutura()
+    except Exception as exc:  # noqa: BLE001
+        avisos.append(f"Não foi possível atualizar a estrutura agora ({exc}). Reinicie o servidor.")
+
+    arquivos = None
+    if restaurar_arquivos and _meta.get("arquivos"):
+        from app.services import backup_arquivos
+
+        try:
+            # Cópia de segurança dos arquivos de agora, como a do banco.
+            backup_arquivos.criar(pasta_backups())
+            arquivos = backup_arquivos.restaurar(pasta_backups(), _meta["arquivos"])
+        except (OSError, FileNotFoundError, RuntimeError, ValueError) as exc:
+            avisos.append(f"O banco foi restaurado, mas as fotos, termos e anexos não: {exc}")
+
     return {
         "ok": True,
         "mensagem": "Backup restaurado. Todos os usuários precisam entrar novamente.",
         "resumo": validacao.get("resumo"),
-        "avisos": validacao.get("avisos", []),
+        "avisos": [*validacao.get("avisos", []), *avisos],
         "backup_seguranca": seguranca.get("arquivo"),
-        "aviso_media": "As fotos, termos e anexos ficam na pasta media/ e devem ser restaurados separadamente.",
+        "arquivos": arquivos,
     }

@@ -302,14 +302,36 @@ def _remover_residuos_do_ocs(bind) -> list[str]:
     return feito
 
 
-def init_db() -> None:
-    """Cria/atualiza o schema e garante o usuário administrador inicial.
+def mudancas_de_estrutura(bind=None) -> dict[str, list[str]]:
+    """O que a próxima subida vai criar: tabelas e colunas que o código tem e o banco não.
 
-    `create_all` cria tabelas novas; `_adicionar_colunas_faltantes` cobre as
-    colunas novas em tabelas que já existiam — assim uma atualização do sistema
-    não exige apagar o banco. Em produção recomenda-se o Alembic.
+    Banco vazio (instalação nova) devolve nada: não há dado a proteger.
     """
-    # Importa os modelos para registrá-los no metadata.
+    from sqlalchemy import inspect as _inspect
+
+    from app.models import Base
+
+    inspetor = _inspect(bind or engine)
+    existentes = set(inspetor.get_table_names())
+    if not existentes:
+        return {"tabelas": [], "colunas": []}
+    tabelas, colunas = [], []
+    for nome, tabela in Base.metadata.tables.items():
+        if nome not in existentes:
+            tabelas.append(nome)
+            continue
+        no_banco = {c["name"] for c in inspetor.get_columns(nome)}
+        colunas += [f"{nome}.{c.name}" for c in tabela.columns if c.name not in no_banco]
+    return {"tabelas": sorted(tabelas), "colunas": sorted(colunas)}
+
+
+def sincronizar_estrutura() -> None:
+    """Deixa a estrutura do banco igual à do código, sem apagar dado.
+
+    Roda na subida (via `init_db`) e logo depois de restaurar um backup: um
+    banco antigo restaurado recebe na hora as tabelas e colunas que surgiram
+    depois dele, sem esperar o servidor reiniciar.
+    """
     import logging
 
     from app.models import Base
@@ -355,6 +377,19 @@ def init_db() -> None:
             logging.getLogger("app").info("Estatísticas do banco atualizadas (ANALYZE).")
         except Exception as exc:  # noqa: BLE001 - não deve impedir o boot
             logging.getLogger("app").warning("ANALYZE falhou: %s", exc)
+
+
+
+def init_db() -> None:
+    """Cria/atualiza o schema e garante o usuário administrador inicial.
+
+    `create_all` cria tabelas novas; `_adicionar_colunas_faltantes` cobre as
+    colunas novas em tabelas que já existiam — assim uma atualização do sistema
+    não exige apagar o banco. Em produção recomenda-se o Alembic.
+    """
+    import logging
+
+    sincronizar_estrutura()
 
     # Seed do usuário administrador inicial.
     from app.core import cripto

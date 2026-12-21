@@ -13,7 +13,7 @@ from app.core.permissoes import eh_conta_root
 from app.core.security import verify_password
 from app.database import get_db
 from app.models.core import Usuario
-from app.services import backup_service, csv_service
+from app.services import backup_agendamento, backup_arquivos, backup_service, csv_service
 from app.services.audit_service import audit
 
 router = APIRouter(prefix="/admin", tags=["backups"])
@@ -25,6 +25,7 @@ class RestaurarRequest(BaseModel):
     arquivo: str = Field(min_length=1)
     senha: str = Field(min_length=1)
     confirmacao: str = Field(min_length=1)
+    restaurar_arquivos: bool = False
 
 
 class ValidarRequest(BaseModel):
@@ -37,6 +38,32 @@ class BackupRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     motivo: str = "manual"
+
+
+class AgendamentoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    ativo: bool
+    intervalo_horas: int
+    inicio: str
+    dias_semana: list[int]
+    fuso: str = "America/Sao_Paulo"
+    arquivos_ativo: bool
+    arquivos_completo_dias: int
+    manter_todos_dias: int
+    manter_diarios_dias: int
+    manter_semanais_dias: int
+    manter_outros: int | None = None
+
+
+class ExecutarIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    arquivos_completo: bool = False
+
+
+def _ip(request: Request) -> str | None:
+    return request.client.host if request.client else None
 
 
 # ---------------------------------------------------------------------------
@@ -52,15 +79,54 @@ def listar_backups(user: Usuario = Depends(require_admin)) -> dict:
 def criar_backup(
     body: BackupRequest, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(require_admin)
 ) -> dict:
-    """Cria um backup agora (útil antes de uma manutenção)."""
+    """Cria um backup agora (útil antes de uma manutenção).
+
+    Com o backup de arquivos ligado, leva junto o incremental de fotos, termos
+    e anexos, para a restauração poder trazer os dois do mesmo momento.
+    """
     try:
-        meta = backup_service.criar_backup(motivo=body.motivo or "manual")
+        arquivos = None
+        if backup_agendamento.config()["arquivos_ativo"]:
+            cfg = backup_agendamento.config()
+            arquivos = backup_arquivos.criar(backup_service.pasta_backups(),
+                                             completo_a_cada_dias=cfg["arquivos_completo_dias"])["arquivo"]
+        meta = backup_service.criar_backup(motivo=body.motivo or "manual", arquivos=arquivos)
     except (OSError, RuntimeError) as exc:
         raise HTTPException(500, f"Falha ao gerar o backup: {exc}")
     audit(db, user, "backup", "sistema", None, ip=request.client.host if request.client else None,
           diff={"arquivo": meta.get("arquivo")})
     db.commit()
     return meta
+
+
+@router.get("/backups/agendamento")
+def ver_agendamento(_: Usuario = Depends(require_admin)) -> dict:
+    return backup_agendamento.situacao()
+
+
+@router.put("/backups/agendamento")
+def salvar_agendamento(body: AgendamentoIn, request: Request, db: Session = Depends(get_db),
+                       user: Usuario = Depends(require_admin)) -> dict:
+    try:
+        cfg = backup_agendamento.salvar_config(body.model_dump())
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    except (OSError, RuntimeError) as exc:
+        raise HTTPException(500, f"Não foi possível gravar na pasta de backups: {exc}") from exc
+    audit(db, user, "agendamento_backup", "sistema", None, ip=_ip(request), diff=cfg)
+    db.commit()
+    return backup_agendamento.situacao()
+
+
+@router.post("/backups/agendamento/executar", status_code=202)
+def executar_agora(body: ExecutarIn, request: Request, db: Session = Depends(get_db),
+                   user: Usuario = Depends(require_admin)) -> dict:
+    """Roda o backup automático agora, em segundo plano. A tela acompanha pela situação."""
+    if not backup_agendamento.executar_em_segundo_plano(origem="manual", arquivos_completo=body.arquivos_completo):
+        raise HTTPException(409, "Já existe um backup em andamento.")
+    audit(db, user, "backup_agora", "sistema", None, ip=_ip(request), diff={"arquivos_completo": body.arquivos_completo})
+    db.commit()
+    return {"ok": True}
 
 
 @router.get("/backups/{nome}/download")
@@ -113,7 +179,7 @@ def restaurar_backup(
 
     db.close()
     try:
-        resultado = backup_service.restaurar_backup(body.arquivo)
+        resultado = backup_service.restaurar_backup(body.arquivo, restaurar_arquivos=body.restaurar_arquivos)
     except FileNotFoundError as exc:
         raise HTTPException(404, str(exc))
     except (OSError, RuntimeError) as exc:
@@ -123,7 +189,7 @@ def restaurar_backup(
     try:
         audit(db, user, "restaurar_backup", "sistema", None,
               ip=request.client.host if request.client else None,
-              diff={"arquivo": body.arquivo, "ok": resultado.get("ok")})
+              diff={"arquivo": body.arquivo, "ok": resultado.get("ok"), "arquivos": body.restaurar_arquivos})
         db.commit()
     except Exception:  # noqa: BLE001 - a restauração já ocorreu; auditoria é best-effort
         db.rollback()

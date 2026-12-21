@@ -297,12 +297,43 @@ def _agente(db: Session, user: Usuario) -> list[dict]:
     return saida
 
 
+def _backup(user: Usuario) -> list[dict]:
+    """Backup automático que falhou ou ficou para trás. Só para administradores.
+
+    A chave carrega a data da falha (ou do último sucesso): uma falha nova
+    reabre o aviso como não lido; resolvida, ele some sozinho.
+    """
+    from app.core.permissoes import eh_admin
+
+    if not eh_admin(user):
+        return []
+    from app.services import backup_agendamento
+
+    try:
+        sit = backup_agendamento.situacao()
+    except Exception:  # noqa: BLE001 — pasta inacessível não derruba o sino
+        return []
+    if not sit["config"]["ativo"]:
+        return []
+    if sit.get("ultima_falha"):
+        return [{"chave": f"backup:falha:{sit['ultima_falha']}", "tipo": "backup", "nivel": "erro",
+                 "titulo": "O backup automático falhou",
+                 "detalhe": (sit.get("falha_mensagem") or "Abra a tela de backups para ver o motivo.")[:200],
+                 "rota": "#/admin?aba=backups", "acao": "Ver backups", "pede_acao": True}]
+    if sit.get("atrasado"):
+        return [{"chave": f"backup:atrasado:{sit.get('ultimo_sucesso')}", "tipo": "backup", "nivel": "aviso",
+                 "titulo": "Backup automático atrasado",
+                 "detalhe": "Nenhum backup terminou no último horário agendado.",
+                 "rota": "#/admin?aba=backups", "acao": "Ver backups", "pede_acao": True}]
+    return []
+
+
 def atuais(db: Session, user: Usuario) -> list[dict]:
     escopo = _escopo(user)
     if escopo is None and not acessa_todas_as_plantas(user):
         return []
     return [*_emprestimos(db, user, escopo), *_transferencias(db, user), *_contratos(db, user, escopo),
-            *_impressoras(db, user, escopo), *_contagens(db, user, escopo), *_agente(db, user)]
+            *_impressoras(db, user, escopo), *_contagens(db, user, escopo), *_agente(db, user), *_backup(user)]
 
 
 # ---------------------------------------------------------------------------

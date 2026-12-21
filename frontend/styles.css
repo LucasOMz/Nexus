@@ -5931,3 +5931,28 @@ input.field:disabled, textarea.field:disabled { opacity: .55; }
 .fa-resumo-item b { font-size: 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fa-resumo-item b.muted { font-weight: 500; }
 @media (max-width: 640px) { .fa-resumo { grid-template-columns: 1fr; } }
+
+/* Administração › Backups */
+.bk-situacao { border-left: 4px solid var(--md-sys-color-outline-variant); }
+.bk-situacao.ok { border-left-color: var(--md-sys-color-primary); }
+.bk-situacao.aviso { border-left-color: var(--md-sys-color-tertiary); }
+.bk-situacao.erro { border-left-color: var(--md-sys-color-error); }
+.bk-situacao.info { border-left-color: var(--md-sys-color-secondary); }
+.bk-ponto { width: 10px; height: 10px; border-radius: 50%; background: var(--md-sys-color-outline); flex: none; }
+.bk-ponto.ok { background: var(--md-sys-color-primary); }
+.bk-ponto.aviso { background: var(--md-sys-color-tertiary); }
+.bk-ponto.erro { background: var(--md-sys-color-error); }
+.bk-ponto.info { background: var(--md-sys-color-secondary); animation: bk-pulso 1.2s ease-in-out infinite; }
+@keyframes bk-pulso { 50% { opacity: .35; } }
+.bk-falha { margin: 12px 0 0; padding: 10px 12px; border-radius: 10px; font-size: 13px;
+  background: color-mix(in srgb, var(--md-sys-color-error) 12%, transparent); color: var(--md-sys-color-error); }
+.bk-grupo { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--md-sys-color-outline-variant); display: grid; gap: 10px; }
+.bk-grupo h4 { margin: 0; font-size: 13px; font-weight: 600; color: var(--md-sys-color-on-surface-variant); text-transform: uppercase; letter-spacing: .04em; }
+.bk-linha { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.bk-linha select, .bk-linha input { padding: 7px 10px; border-radius: 8px; border: 1px solid var(--md-sys-color-outline-variant);
+  background: var(--md-sys-color-surface-container-low, transparent); color: inherit; font: inherit; }
+.bk-num { width: 76px; }
+.bk-previa { margin: 16px 0 12px; padding: 12px 14px; border-radius: 12px; font-size: 13.5px; line-height: 1.5;
+  background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent); }
+.bk-dif { margin-top: 10px; display: grid; gap: 4px; font-size: 13px; }
+.bk-dif summary { cursor: pointer; }

@@ -21,7 +21,8 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError, TimeoutError as SQLAlchemyTimeout
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeout
 from starlette.concurrency import run_in_threadpool
 
 from app import __version__
@@ -31,17 +32,16 @@ from app.core.rate_limit import api_limiter, chave_do_cliente, redis_contadores
 from app.core.uploads import LimiteDeUpload
 from app.database import SessionLocal, init_db
 from app.routers import (
+    acoes_agente,
     admin,
     admin_painel,
-    ativo_ficha,
     agente,
-    acoes_agente,
-    dispositivos_agente,
+    ativo_ficha,
     ativos,
-    avisos,
     auditoria,
     auth,
     auth_senha,
+    avisos,
     backups,
     banco,
     busca,
@@ -55,6 +55,7 @@ from app.routers import (
     dashboard,
     descarte,
     descarte_lotes,
+    dispositivos_agente,
     emprestimos,
     etiquetas,
     financeiro,
@@ -92,7 +93,7 @@ from app.routers import (
 from app.routers import (
     print as print_router,
 )
-from app.services import notificacoes_agendador
+from app.services import backup_agendamento, notificacoes_agendador
 from app.services.audit_service import AuditoriaIndisponivel
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -109,12 +110,40 @@ logging.basicConfig(
 
 log = logging.getLogger("app")
 
+def _backup_antes_da_atualizacao() -> None:
+    """Backup do banco antes de uma versão nova mudar a estrutura dele.
+
+    Só quando há o que mudar (tabela ou coluna nova num banco que já tem dados).
+    Se o backup falhar, a subida segue: travar o sistema inteiro por causa da
+    pasta de backups seria pior, e a falha fica no log.
+    """
+    try:
+        from app.database import mudancas_de_estrutura
+
+        mudancas = mudancas_de_estrutura()
+        if not (mudancas["tabelas"] or mudancas["colunas"]):
+            return
+        from app.services import backup_service
+
+        meta = backup_service.criar_backup(motivo="pre-atualizacao")
+        log.info("Backup antes da atualização: %s (%s tabela(s), %s coluna(s) novas)",
+                 meta["arquivo"], len(mudancas["tabelas"]), len(mudancas["colunas"]))
+    except Exception as exc:  # noqa: BLE001
+        log.warning("Backup antes da atualização não foi feito: %s", exc)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # Em modo setup NÃO se toca no banco: o assistente trabalha com uma
     # conexão própria e temporária, e a troca vale no próximo início.
     if settings.auto_create_tables:
+        _backup_antes_da_atualizacao()
         init_db()
+
+        try:
+            backup_agendamento.iniciar()
+        except Exception as exc:  # noqa: BLE001 — recurso acessório não derruba o sistema
+            log.exception("Backup: o agendador não pôde ser iniciado (%s).", type(exc).__name__)
 
         # Proteção de recurso acessório: algo que
         # não sobe não pode virar indisponibilidade total. Sem SMTP
@@ -132,6 +161,7 @@ async def lifespan(_app: FastAPI):
 
     yield
     notificacoes_agendador.parar()
+    backup_agendamento.parar()
     if redis_contadores is not None:
         redis_contadores.fechar()
 
