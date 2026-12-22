@@ -82,10 +82,11 @@
 :root[data-estilo="vidro"][data-theme][data-theme] body, :root[data-estilo="vidro"][data-theme][data-theme] .login-wrap { background: none; }
 /* Camada fixa em vez de background-attachment: rola sem repintar. */
 :root[data-estilo="vidro"][data-theme][data-theme] body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--v-fundo); }
-/* O trilho claro das barras de rolagem do sistema cortaria o vidro. */
-:root[data-estilo="vidro"][data-theme][data-theme] { scrollbar-color: var(--md-sys-color-outline) var(--v-base); }
-/* Sem peso (:where): quem já esconde a própria barra continua escondendo. */
-:where(:root[data-estilo="vidro"]) body * { scrollbar-width: thin; scrollbar-color: var(--v-trilho) transparent; }
+/* A barra da página fica fora do fundo: o trilho repete as cores da borda direita. */
+:root[data-estilo="vidro"][data-theme][data-theme] {
+  --rolagem: var(--v-trilho);
+  --rolagem-fundo: linear-gradient(color-mix(in srgb, var(--v-b) 58%, var(--v-base)), var(--v-b) 16%, var(--v-base) 54%, var(--v-base) 66%, var(--v-c) 104%);
+}
 :root[data-estilo="vidro"][data-theme][data-theme] .tela-cheia { background: var(--v-fundo); }
 
 /* --- Vidro com desfoque: o que flutua sobre o conteúdo ---------------- */
@@ -119,7 +120,7 @@
 :root[data-estilo="vidro"][data-theme][data-theme] .barra-fixar { color: var(--cor-aviso); }
 :root[data-estilo="vidro"][data-theme][data-theme] .barra-aberto:has(.nav-item.active) .barra-fixar { color: var(--md-sys-color-on-primary); }
 :root[data-estilo="vidro"][data-theme][data-theme] :is(.nexus-lateral, .nexus-drawer) .nexus-marca-icone { background: var(--md-sys-color-primary); }
-:root[data-estilo="vidro"][data-theme][data-theme] .nexus-lateral > #rail, :root[data-estilo="vidro"][data-theme][data-theme] .nexus-drawer-lista { scrollbar-color: var(--v-trilho) transparent; }
+:root[data-estilo="vidro"][data-theme][data-theme] .nexus-lateral > #rail, :root[data-estilo="vidro"][data-theme][data-theme] .nexus-drawer-lista { --rolagem: var(--v-trilho); }
 :root[data-estilo="vidro"][data-theme][data-theme] .nexus-lateral :focus-visible { outline-color: var(--md-sys-color-primary); }
 @media (min-width: 769px) {
   :root[data-estilo="vidro"][data-theme][data-theme] .nexus-lateral { top: 12px; height: calc(100dvh - 24px); margin: 12px 0 12px 12px; border-radius: 26px; }
