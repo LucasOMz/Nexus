@@ -41,7 +41,7 @@ from app.services.inventario_ia import (
     CAMPOS_RESERVADOS,
     ConsultaInventario,
     aplicar_referencias_de_escopo,
-    contagem_explicita_departamento,
+    contagem_simples,
     detalhar_consulta,
     executar_consulta,
     planta_citada,
@@ -166,6 +166,8 @@ def _perguntar(
     payload = {
         "model": modelo, "messages": mensagens,
         "stream": False, "think": False,
+        # Carregar o modelo é a parte mais lenta. Mantém pronto entre as perguntas.
+        "keep_alive": "30m",
         "options": {"temperature": 0, "num_predict": 900 if ferramentas else 220, "num_ctx": _CONTEXTO_OLLAMA},
     }
     if ferramentas:
@@ -461,7 +463,7 @@ def _com_planta_citada(consulta: ConsultaRegistros, planta: str | None) -> Consu
 
 def _responder(db: Session, destino: DestinoOllama | DestinoExterno, modelo: str, pergunta: str, historico: list[str],
                planta_id: int | None, dominios: tuple[str, ...], user: Usuario, modulos: frozenset[str]) -> dict:
-    consulta_direta = contagem_explicita_departamento(db, pergunta, planta_id) if "ativos" in modulos else None
+    consulta_direta = contagem_simples(db, pergunta, planta_id) if "ativos" in modulos else None
     if consulta_direta:
         dados = _executar_ferramenta(db, consulta_direta, planta_id, dominios, user, modulos)
         if "aviso" in dados:
