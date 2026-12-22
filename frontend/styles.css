@@ -5858,3 +5858,9 @@ input.field:disabled, textarea.field:disabled { opacity: .55; }
   background: color-mix(in srgb, var(--md-sys-color-primary) 8%, transparent); }
 .bk-dif { margin-top: 10px; display: grid; gap: 4px; font-size: 13px; }
 .bk-dif summary { cursor: pointer; }
+
+/* Administração → Assistente de IA */
+.ia-topo { align-items: center; margin-bottom: 12px; }
+.ia-topo > .section-title { margin: 0; }
+.ia-acoes > [hidden] { display: none; }
+.ia-painel, .ia-painel + .card { margin-top: 16px; }

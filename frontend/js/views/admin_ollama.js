@@ -10,32 +10,65 @@ const origens = {
   sem_configuracao: "Sem configuração",
 };
 
-function formularioPolitica(politica) {
-  const ativo = el("input", { name: "chat_ativo", type: "checkbox", checked: politica.chat_ativo });
+/** Liga e desliga o chat na hora. O prazo do histórico tem o seu próprio botão de salvar. */
+function cartaoAcesso(politica) {
+  const ativo = el("input", { type: "checkbox", role: "switch", checked: politica.chat_ativo });
+  const situacao = el("span", { class: "badge" });
+  const aviso = el("p", { class: "muted", role: "status" });
+  const mostrar = () => {
+    ativo.checked = politica.chat_ativo;
+    situacao.textContent = politica.chat_ativo ? "Ligado" : "Desligado";
+    aviso.textContent = politica.chat_ativo
+      ? "O chat aparece para as contas autorizadas em Usuários & Permissões."
+      : "O chat está oculto para todas as contas. A configuração e o histórico continuam guardados.";
+  };
+  ativo.onchange = async () => {
+    const ligar = ativo.checked;
+    ativo.disabled = true;
+    aviso.textContent = ligar ? "Ligando…" : "Desligando…";
+    try {
+      Object.assign(politica, await api.request("PUT", caminhoPolitica,
+        { body: { ...politica, chat_ativo: ligar }, enfileirar: false }));
+      mostrar();
+      ctx.atualizarChat();
+      if (ativo.isConnected) toast(ligar ? "Chat ligado" : "Chat desligado");
+    } catch (erro) {
+      mostrar();
+      aviso.textContent = erro.message;
+    } finally {
+      ativo.disabled = false;
+    }
+  };
+  mostrar();
+  return el("section", { class: "card" },
+    el("div", { class: "row between ia-topo" }, el("h2", { class: "section-title" }, "Chat no sistema"), situacao),
+    el("label", { class: "switch ag-chave" }, ativo, el("span", {}, "Habilitar o chat do assistente")),
+    aviso);
+}
+
+function formularioRetencao(politica) {
   const dias = el("input", { name: "historico_dias", id: "ollama-retencao", type: "number", min: 1, max: 3650, step: 1,
     value: politica.historico_dias ?? "", placeholder: "Sem expiração", "aria-describedby": "ollama-retencao-dica" });
   const aviso = el("p", { class: "muted", role: "status" });
-  const salvar = el("button", { type: "submit", class: "btn filled" }, "Salvar acesso e retenção");
+  const salvar = el("button", { type: "submit", class: "btn filled" }, "Salvar prazo");
   return el("form", { class: "card", onsubmit: async ev => {
     ev.preventDefault();
     if (salvar.disabled) return;
-    const body = { chat_ativo: ativo.checked, historico_dias: dias.value === "" ? null : dias.valueAsNumber };
-    ativo.disabled = dias.disabled = salvar.disabled = true;
+    const historico_dias = dias.value === "" ? null : dias.valueAsNumber;
+    dias.disabled = salvar.disabled = true;
     aviso.textContent = "Salvando…";
     try {
-      await api.request("PUT", caminhoPolitica, { body, enfileirar: false });
-      aviso.textContent = body.chat_ativo ? "Assistente habilitado para as contas autorizadas." : "Assistente desabilitado para todas as contas.";
-      ctx.atualizarChat();
-      if (salvar.isConnected) toast("Acesso e retenção salvos");
+      Object.assign(politica, await api.request("PUT", caminhoPolitica,
+        { body: { ...politica, historico_dias }, enfileirar: false }));
+      aviso.textContent = historico_dias ? `Mensagens com mais de ${historico_dias} dias são excluídas.` : "Mensagens mantidas sem expiração.";
+      if (salvar.isConnected) toast("Prazo do histórico salvo");
     } catch (erro) {
       aviso.textContent = erro.message;
     } finally {
-      ativo.disabled = dias.disabled = salvar.disabled = false;
+      dias.disabled = salvar.disabled = false;
     }
   } },
-    el("h2", { class: "section-title" }, "Acesso e retenção do histórico"),
-    el("label", { class: "perm-item" }, ativo, el("span", {}, "Habilitar o assistente do Nexus")),
-    el("p", { class: "muted" }, "Com o assistente ligado, libere ou bloqueie cada conta em Administração → Usuários & Permissões."),
+    el("h2", { class: "section-title" }, "Histórico das conversas"),
     el("div", { class: "field" },
       el("label", { for: "ollama-retencao" }, "Manter mensagens do histórico por quantos dias?"), dias,
       el("span", { class: "hint", id: "ollama-retencao-dica" },
@@ -67,7 +100,7 @@ function formularioOllama(cfg, ativar) {
   }
 
   const form = el("form", { class: "card" },
-    el("div", { class: "row between" }, el("h2", { class: "section-title" }, "Ollama"), origem),
+    el("div", { class: "row between ia-topo" }, el("h2", { class: "section-title" }, "Ollama"), origem),
     el("p", { class: "muted" }, "Configure o servidor e o modelo usados pelo chat do inventário."),
     el("div", { class: "form-grid" },
       el("div", { class: "field" },
@@ -200,7 +233,7 @@ export async function renderAgenteIA(root) {
   provedor.value = config.provedor;
   const ativo = el("span", { class: "badge", role: "status" });
   const recado = el("p", { class: "muted", role: "status" });
-  const painel = el("div");
+  const painel = el("div", { class: "ia-painel" });
   const usarOllama = el("button", { type: "button", class: "btn tonal" }, "Usar configuração atual do Ollama");
   const remover = el("button", { type: "button", class: "btn outline" }, "Remover chave externa");
   const local = formularioOllama(ollama, async () => {
@@ -242,9 +275,10 @@ export async function renderAgenteIA(root) {
   provedor.onchange = () => { recado.textContent = ""; mostrar(); };
   mostrar();
   root.replaceChildren(
+    cartaoAcesso(politica),
     el("section", { class: "card" },
-      el("div", { class: "row between" }, el("h2", { class: "section-title" }, "Provedor do chat"), ativo),
+      el("div", { class: "row between ia-topo" }, el("h2", { class: "section-title" }, "Provedor do chat"), ativo),
       el("div", { class: "field" }, el("label", { for: provedor.id }, "Provedor"), provedor),
-      el("div", { class: "row", style: "flex-wrap:wrap" }, usarOllama, remover), recado),
-    painel, formularioPolitica(politica));
+      el("div", { class: "row ia-acoes", style: "flex-wrap:wrap" }, usarOllama, remover), recado),
+    painel, formularioRetencao(politica));
 }
