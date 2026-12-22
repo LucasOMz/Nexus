@@ -286,11 +286,15 @@ verificar("a gaveta lista TODOS os modulos permitidos",
   /function modulosPermitidos\(\) \{\s*return Object\.keys\(MODULOS\)\.filter\(chave => state\.podeModulo\(chave\)\)/.test(fonteApp));
 verificar("a barra usa a MESMA fonte da gaveta",
   /barraLateral\.atalhos\(permitidos, NAVEGACAO_PRINCIPAL\)/.test(fonteApp)
-  && (fonteApp.match(/const permitidos = modulosPermitidos\(\);/g) || []).length === 2);
+  && (fonteApp.match(/const permitidos = modulosPermitidos\(\);/g) || []).length === 3);
 verificar("o desktop mostra os atalhos com o acesso a personalizacao",
-  /\["home", \.\.\.atalhos\.filter/.test(fonteApp)
-  && /class: "nav-item nexus-personalizar"[^\n]+openDrawer\(true\)/.test(fonteApp)
+  /navButton\("home", active\),[\s\S]{0,600}\.\.\.atalhos\.map\(/.test(fonteApp)
+  && /class: "barra-editar"[\s\S]{0,160}openDrawer\(true\)/.test(fonteApp)
   && !/nexus-menu-desktop/.test(fonteApp));
+verificar("o desktop tem acesso a todos os modulos",
+  /"barra-todos", "modulos", "Todos os módulos", abrirTodosOsModulos/.test(fonteApp));
+verificar("a tela fora dos atalhos aparece marcada na barra",
+  /foraDosAtalhos \? abertoAgora\(active\)/.test(fonteApp));
 verificar("o menu mobile abre a gaveta de modulos",
   /class: "iconbtn nexus-menu-mobile"[\s\S]{0,220}onclick: \(\) => openDrawer\(\)/.test(fonteApp));
 
@@ -450,13 +454,13 @@ verificar("favoritar salva preferencias sem navegar",
 verificar("a gaveta continua aberta e repinta ao favoritar",
   /if \(painel\.open\) \{\s*pintarLista\(\)/.test(fonteApp));
 verificar("o Menu inicial nao e favoritavel",
-  /\["home", \.\.\.atalhos\.filter/.test(fonteApp) && !/^  home: \{ rotulo:/m.test(fonteApp));
+  /navButton\("home", active\),[\s\S]{0,600}\.\.\.atalhos\.map\(/.test(fonteApp) && !/^  home: \{ rotulo:/m.test(fonteApp));
 verificar("o atalho para personalizar fica disponivel mesmo sem favoritos",
-  /class: "nav-item nexus-personalizar"[^\n]+openDrawer\(true\)/.test(fonteApp));
+  /class: "barra-editar"[\s\S]{0,160}openDrawer\(true\)/.test(fonteApp));
 verificar("a estrela marcada fica amarela",
   /\.favorito\.marcado \{[\s\S]{0,120}#f5b301/.test(fonteCss));
 verificar("o easter egg continua na barra",
-  /rail\?\.replaceChildren\([\s\S]{0,200}botaoEasterEgg\(\)/.test(fonteApp));
+  /rail\?\.replaceChildren\([\s\S]{0,800}botaoEasterEgg\(\)/.test(fonteApp));
 
 // 29) PADRONIZAÇÃO das abas.
 //     Toda aba nova precisa: (a) estar em MODULOS, (b) ter card no menu

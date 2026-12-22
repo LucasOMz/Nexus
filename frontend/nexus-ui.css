@@ -289,6 +289,26 @@ body:has(.ativos-novo) > .fab { display: none; }
 .nexus-drawer :focus-visible { outline: 2px solid #89efb6; outline-offset: 1px; }
 .nexus-drawer-rodape { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-top: 8px; border-top: 1px solid #ffffff30; }
 .nexus-drawer-rodape small { padding-inline: 5px; color: var(--nexus-side-muted); }
+.barra-painel { margin: 0 0 0 var(--nexus-rail-width); height: 100dvh; max-height: 100dvh; box-sizing: border-box; max-width: none;
+  width: min(660px, calc(100vw - var(--nexus-rail-width))); border: 0; padding: 26px 30px; overflow: auto;
+  background: var(--md-sys-color-surface); color: var(--md-sys-color-on-surface); box-shadow: 12px 0 32px #07181130; }
+.barra-painel::backdrop { background: linear-gradient(90deg, transparent var(--nexus-rail-width), #07181259 0); }
+.barra-painel-topo { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 20px; }
+.barra-painel-topo h2 { margin: 0; font-size: 1.45rem; letter-spacing: -.02em; }
+.barra-painel-topo p { margin: 4px 0 0; color: var(--md-sys-color-on-surface-variant); font-size: .92rem; }
+.barra-grupos { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 24px 28px; }
+.barra-grupos h3 { margin: 0 0 6px 10px; font-size: .84rem; font-weight: 650; color: var(--md-sys-color-on-surface-variant); }
+.barra-modulo { display: flex; align-items: center; border-radius: 9px; }
+.barra-modulo:hover { background: var(--md-sys-color-surface-container-high); }
+.barra-modulo.atual { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); font-weight: 650; }
+.barra-modulo-abrir { flex: 1; min-width: 0; display: flex; align-items: center; gap: 11px; min-height: 42px; padding: 0 10px;
+  border: 0; border-radius: 9px; background: none; color: inherit; font: inherit; font-size: .95rem; text-align: left; cursor: pointer; }
+.barra-estrela, .barra-fixar, .barra-editar { display: grid; place-items: center; flex: none; width: 34px; height: 34px; padding: 0;
+  border: 0; border-radius: 8px; background: none; cursor: pointer; }
+.barra-estrela { color: var(--md-sys-color-outline); }
+.barra-estrela.marcado { color: #b97800; }
+.barra-estrela.marcado svg { fill: #f2b01e; }
+.barra-modulo svg, .barra-fixar svg, .barra-editar svg { display: block; }
 .ativos-topo-acoes { gap: 8px; }
 .nexus-pagina-titulo { display: flex; align-items: center; gap: 12px; }
 .nexus-pagina-icone { display: grid; flex: 0 0 auto; place-items: center; width: 49px; height: 49px; border-radius: 12px; background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
@@ -351,20 +371,35 @@ dialog.coleta-agente-lote { width: min(590px, calc(100% - 24px)); max-height: 86
     border-radius: 8px; min-height: 44px; font-size: .92rem; }
   .topbar .seletor-planta { max-width: 220px; }
   .nexus-lateral { grid-column: 1; grid-row: 1 / 3; position: sticky; top: 0; height: 100dvh;
-    min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 9px; padding: 15px 10px 14px;
+    min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 6px; padding: 15px 10px 14px;
     background: var(--nexus-side); color: var(--nexus-side-text); }
   .nexus-marca { display: flex; align-items: center; gap: 9px; background: transparent; border: 0; color: inherit;
-    font: inherit; font-size: 1.83rem; font-weight: 760; padding: 7px 10px; cursor: pointer; margin-bottom: 12px; }
+    font: inherit; font-size: 1.83rem; font-weight: 760; padding: 7px 10px; cursor: pointer; margin-bottom: 6px; }
   .nexus-marca-icone { width: 32px; height: 27px; }
-  .nexus-nav { display: flex; flex-direction: column; gap: 4px; }
+  .nexus-nav { display: flex; flex-direction: column; gap: 2px; }
   .nexus-lateral > #rail { overflow: auto; min-height: 0; flex: 1 1 auto; scrollbar-width: thin; }
   .nexus-lateral .nav-item, .nexus-marca { flex: 0 0 auto; }
-  .nexus-lateral .nav-item { min-height: 47px; }
-  .nexus-lateral .nexus-personalizar { color: var(--nexus-side-muted); font-size: .83rem; }
+  .nexus-lateral .nav-item { min-height: 41px; padding-block: 6px; }
+  .nexus-lateral .nav-item > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .nexus-lateral .nav-item:hover { background: #ffffff1b; }
   .nexus-lateral .nav-item.active { background: var(--nexus-side-active); color: #fff; font-weight: 690; }
   .nexus-nav-admin { margin-top: auto; border-top: 1px solid #ffffff32; padding-top: 8px; }
-  .nexus-nav-admin:empty { display: none; }
+  .barra-titulo { display: flex; align-items: center; justify-content: space-between; flex: none; min-height: 30px; margin-top: 10px;
+    padding: 0 2px 0 12px; font-size: .82rem; font-weight: 600; color: var(--nexus-side-muted); }
+  .barra-editar { width: 30px; height: 30px; color: inherit; }
+  .barra-editar:hover, .barra-fixar:hover { background: #ffffff1b; }
+  .barra-aberto { position: relative; flex: none; }
+  .barra-aberto .nav-item { padding-right: 42px; }
+  .barra-fixar { position: absolute; right: 4px; top: 4px; color: #ffcd67; }
+  .nexus-lateral .barra-todos { font-size: clamp(.86rem, 1.2vw, .96rem); }
+  .nexus-lateral .barra-recolher { color: var(--nexus-side-muted); font-size: .88rem; }
+  .nexus-lateral :focus-visible { outline: 2px solid #89efb6; outline-offset: -2px; }
+  .barra-recolhida { --nexus-rail-width: 68px; }
+  .barra-recolhida .nexus-lateral .nav-item { justify-content: center; padding-inline: 0; }
+  .barra-recolhida .nexus-lateral .nav-item > span:last-child, .barra-recolhida .barra-titulo > span, .barra-recolhida .barra-fixar { display: none; }
+  .barra-recolhida .barra-titulo { justify-content: center; min-height: 1px; margin-top: 6px; padding: 4px 0 0; border-top: 1px solid #ffffff32; }
+  .barra-recolhida .nexus-marca { font-size: 0; justify-content: center; padding-inline: 0; }
+  .barra-recolhida .barra-recolher svg { transform: scaleX(-1); }
 }
 @media (min-width: 1081px) {
   .page-title, .mapa-workspace .mapa-cabecalho h1 { font-size: clamp(2rem, 3.15vw, 2.72rem); }
