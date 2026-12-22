@@ -36,7 +36,7 @@ TIPOS: dict[str, tuple[str, str]] = {
     "contrato": ("Contratos", "contract"),
     "impressora": ("Impressoras", "print"),
     "suprimento": ("Suprimentos", "estoque"),
-    "contagem": ("Conferências", "contagens"),
+    "contagem": ("Contagens", "contagens"),
     "agente": ("Agente", "ativos"),
 }
 # Tipo da tela → chaves do catálogo de e-mail que cobrem o mesmo fato.
@@ -228,7 +228,7 @@ def _contagens(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
     saida = []
     for c in aplicar_filtro(q, Contagem, escopo).all():
         # "Conferência Conferência · Sala 2" não: muita contagem já se chama assim.
-        nome = c.nome if c.nome.lower().startswith(("conferência", "conferencia", "contagem")) else f"Conferência {c.nome}"
+        nome = c.nome if c.nome.lower().startswith(("conferência", "conferencia", "contagem")) else f"Contagem {c.nome}"
         lidos = dict(db.query(ContagemItem.resultado, func.count(ContagemItem.id))
                      .filter(ContagemItem.contagem_id == c.id).group_by(ContagemItem.resultado).all())
         conformes = lidos.get(ResultadoItem.CONFORME, 0)

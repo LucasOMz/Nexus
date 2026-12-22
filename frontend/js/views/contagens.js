@@ -1,7 +1,7 @@
 /**
- * Conferências (inventário cíclico) — conferência física, sala por sala.
+ * Contagens (inventário cíclico) — contagem física, sala por sala.
  *
- * * **quadro** — indicadores, as conferências por situação, as divergências à
+ * * **quadro** — indicadores, as contagens por situação, as divergências à
  *   espera de decisão (mover, extraviado, cadastrar) e as salas atrasadas
  * * **divergências** — em tela cheia: conforme, não encontrado e não cadastrado
  *
@@ -36,18 +36,18 @@ const ABAS = [["abertas", "Abertas"], ["aprovadas", "Aprovadas"], ["canceladas",
 const aberta = (c) => c.status === "aberta" || c.status === "em_contagem";
 
 export async function renderContagens(root) {
-  ctx.setTitle("Conferências");
+  ctx.setTitle("Contagens");
   ctx.setFab(null);
   root.innerHTML = "";
   root.append(
     el("div", { class: "cf-cab" },
       el("div", {},
-        el("h1", { class: "page-title" }, "Conferências"),
+        el("h1", { class: "page-title" }, "Contagens"),
         el("p", { class: "page-sub" }, "Inventário cíclico: conte sala por sala, aprove e corrija o cadastro")),
       el("div", { class: "cf-acoes" },
-        el("button", { type: "button", class: "btn outline", html: icon("calendario", 18) + " Agenda de conferências",
+        el("button", { type: "button", class: "btn outline", html: icon("calendario", 18) + " Agenda de contagens",
           onclick: () => abrirAgenda(root) }),
-        state.canWrite ? el("button", { type: "button", class: "btn filled", html: icon("plus", 18) + " Nova conferência",
+        state.canWrite ? el("button", { type: "button", class: "btn filled", html: icon("plus", 18) + " Nova contagem",
           onclick: () => abrirNova(root) }) : null)),
     el("div", { class: "cf-corpo" }, skeleton(5)),
   );
@@ -60,7 +60,7 @@ async function carregar(root) {
   try {
     quadro = await api.get("/contagens/quadro", { aba });
   } catch (e) {
-    corpo.replaceChildren(el("div", { class: "card" }, emptyState("contagens", "Não foi possível abrir as conferências", e.message)));
+    corpo.replaceChildren(el("div", { class: "card" }, emptyState("contagens", "Não foi possível abrir as contagens", e.message)));
     return;
   }
   if (!root.isConnected) return;
@@ -72,7 +72,7 @@ const recarregar = (root) => carregar(root);
 function desenhar(root) {
   const corpo = root.querySelector(".cf-corpo");
   const lista = el("div", { class: "card cf-lista" });
-  const campoBusca = el("input", { type: "search", placeholder: "Conferência ou sala", "aria-label": "Buscar conferência ou sala",
+  const campoBusca = el("input", { type: "search", placeholder: "Contagem ou sala", "aria-label": "Buscar contagem ou sala",
     value: busca, oninput: () => { busca = campoBusca.value; desenharLista(root, lista); } });
 
   const plantas = [...new Map(quadro.linhas.filter((l) => l.planta_id).map((l) => [String(l.planta_id), l.planta])).entries()];
@@ -137,7 +137,7 @@ function indicadores(root) {
   if (atrasadas.total) tornarClicavel(kpiAtrasadas, () => abrirAgenda(root));
   return el("div", { class: "mon-kpis cf-kpis" },
     indicador("Acuracidade do inventário", ac.pct == null ? "—" : pct(ac.pct),
-      ac.pct == null ? "aprove uma conferência para medir" : delta || `${plural(ac.conferencias, "conferência", "conferências")} em 90 dias`),
+      ac.pct == null ? "aprove uma contagem para medir" : delta || `${plural(ac.conferencias, "contagem", "contagens")} em 90 dias`),
     indicador("Em andamento", String(k.andamento.total), andamento),
     kpiAprovacao,
     kpiAtrasadas);
@@ -162,15 +162,15 @@ function desenharLista(root, lista) {
     && (!termo || `${l.titulo} ${l.nome} ${l.sub}`.toLowerCase().includes(termo)));
   if (!linhas.length) {
     lista.replaceChildren(emptyState("contagens",
-      termo || filtroPlanta ? "Nada encontrado" : aba === "abertas" ? "Nenhuma conferência aberta" : `Nenhuma conferência ${aba === "aprovadas" ? "aprovada" : "cancelada"}`,
+      termo || filtroPlanta ? "Nada encontrado" : aba === "abertas" ? "Nenhuma contagem aberta" : `Nenhuma contagem ${aba === "aprovadas" ? "aprovada" : "cancelada"}`,
       termo || filtroPlanta ? "Ajuste a busca ou o filtro de planta."
-        : aba === "abertas" ? "Abra uma conferência para contar uma sala — ou agende as próximas." : ""));
+        : aba === "abertas" ? "Abra uma contagem para contar uma sala — ou agende as próximas." : ""));
     return;
   }
   lista.replaceChildren(
     ...linhas.map((l) => linha(root, l)),
     el("div", { class: "cf-rodape" },
-      el("span", {}, "Uma conferência finalizada só altera o cadastro depois de aprovada"),
+      el("span", {}, "Uma contagem finalizada só altera o cadastro depois de aprovada"),
       aba === "abertas" ? el("button", { type: "button", class: "btn text small", onclick: () => { aba = "aprovadas"; carregar(root); } }, "Ver aprovadas") : null));
 }
 
@@ -225,7 +225,7 @@ function linha(root, l) {
 }
 
 // ---------------------------------------------------------------------------
-// Detalhe de uma conferência: tudo o que dá para fazer com ela.
+// Detalhe de uma contagem: tudo o que dá para fazer com ela.
 // ---------------------------------------------------------------------------
 async function abrirConferencia(root, l) {
   let c;
@@ -245,7 +245,7 @@ async function abrirConferencia(root, l) {
   botoes.push(el("button", { type: "button", class: "btn outline", html: icon("relatorios", 17) + " Divergências",
     onclick: () => { fecharTudo(); verDivergencias(c.id); } }));
   if ((aberta(c) || c.status === "finalizada") && state.canWrite) {
-    botoes.push(el("button", { type: "button", class: "btn text", onclick: () => { fecharTudo(); cancelar(c, root); } }, "Cancelar conferência"));
+    botoes.push(el("button", { type: "button", class: "btn text", onclick: () => { fecharTudo(); cancelar(c, root); } }, "Cancelar contagem"));
   }
   const total = c.esperados || 0;
   const d = dialog({
@@ -297,7 +297,7 @@ function painelDivergencias(root) {
     el("div", { class: "cf-painel-topo" }, el("h2", { class: "ct-painel-titulo" }, "Divergências para aprovar"),
       itens.length > 3 ? el("button", { type: "button", class: "btn text small", onclick: () => todasDivergencias(root) }, "Ver todas") : null),
     itens.length ? el("div", { class: "cf-itens" }, ...itens.slice(0, 3).map((dv) => itemDivergencia(root, dv)))
-      : el("p", { class: "muted cf-vazio" }, "Nenhuma conferência finalizada à espera de decisão."));
+      : el("p", { class: "muted cf-vazio" }, "Nenhuma contagem finalizada à espera de decisão."));
 }
 
 function todasDivergencias(root) {
@@ -366,7 +366,7 @@ function painelAtrasadas(root) {
     el("div", { class: "cf-painel-topo" }, el("h2", { class: "ct-painel-titulo" }, "Salas atrasadas"),
       state.canWrite ? el("button", { type: "button", class: "btn text small", onclick: () => abrirAgenda(root) }, "Agendar") : null),
     salas.length ? el("div", { class: "cf-itens" }, ...salas.slice(0, 5).map((s) => el("button", {
-      type: "button", class: "cf-item cf-sala", title: state.canWrite ? "Abrir conferência desta sala" : null,
+      type: "button", class: "cf-item cf-sala", title: state.canWrite ? "Abrir contagem desta sala" : null,
       disabled: !state.canWrite, onclick: () => abrirNova(root, { sala: s.id }) },
     el("span", { class: `cf-ico ${s.dias == null || s.dias > 120 || s.alto_valor ? "erro" : "aviso"}`, html: icon("porta", 18) }),
     el("div", { class: "cf-item-texto" }, el("b", {}, [s.nome, s.andar].filter(Boolean).join(" · ")),
@@ -383,7 +383,7 @@ async function abrirAgenda(root) {
   } catch { /* mostra só o formulário */ }
   const atrasadas = quadro.salas_atrasadas;
   dialog({
-    title: "Agenda de conferências",
+    title: "Agenda de contagens",
     wide: true,
     body: el("div", { class: "cf-agenda" },
       el("h3", { class: "map-secao" }, "Próximas"),
@@ -399,7 +399,7 @@ async function abrirAgenda(root) {
           onclick: () => { fecharDialogos(); abrirNova(root, { sala: s.id, agendar: true }); } }, "Agendar") : null))) : null),
     actions: [
       { label: "Fechar", variant: "text" },
-      ...(state.canWrite ? [{ label: "Agendar conferência", variant: "filled", onClick: (close) => { close(); abrirNova(root, { agendar: true }); } }] : []),
+      ...(state.canWrite ? [{ label: "Agendar contagem", variant: "filled", onClick: (close) => { close(); abrirNova(root, { agendar: true }); } }] : []),
     ],
   });
 }
@@ -411,7 +411,7 @@ async function abrirNova(root, { sala = null, agendar = false } = {}) {
   const localizacao = el("select", {}, el("option", { value: "" }, "Toda a planta"),
     ...optionsOf(lookupsCache.localizacoes));
   if (sala) localizacao.value = String(sala);
-  const nome = el("input", { placeholder: "Ex.: conferência mensal (opcional)" });
+  const nome = el("input", { placeholder: "Ex.: contagem mensal (opcional)" });
   const dominio = el("select", {},
     el("option", { value: "" }, "Todos os inventários"),
     el("option", { value: "ti" }, "Ativos de TI"),
@@ -427,7 +427,7 @@ async function abrirNova(root, { sala = null, agendar = false } = {}) {
   }
 
   dialog({
-    title: agendar ? "Agendar conferência" : "Nova conferência",
+    title: agendar ? "Agendar contagem" : "Nova contagem",
     body: el("div", {},
       el("div", { class: "field" }, el("label", {}, "Sala"), localizacao),
       el("div", { class: "grade" },
@@ -437,13 +437,13 @@ async function abrirNova(root, { sala = null, agendar = false } = {}) {
         el("div", { class: "field" }, el("label", {}, "Descrição"), nome),
         el("div", { class: "field" }, el("label", {}, "Agendar para (opcional)"), data)),
       el("div", { class: "recado info" },
-        "Sem sala, a conferência cobre o inventário inteiro da planta. Uma conferência agendada fica aberta, à espera do dia."),
+        "Sem sala, a contagem cobre o inventário inteiro da planta. Uma contagem agendada fica aberta, à espera do dia."),
     ),
     actions: [
       { label: "Cancelar", variant: "text" },
-      { label: agendar ? "Agendar" : "Abrir conferência", variant: "filled", onClick: async (close) => {
+      { label: agendar ? "Agendar" : "Abrir contagem", variant: "filled", onClick: async (close) => {
         const salaEscolhida = lookupsCache.localizacoes.find((x) => String(x.id) === localizacao.value);
-        const titulo = nome.value.trim() || (salaEscolhida ? `Conferência · ${salaEscolhida.nome}` : "Conferência da planta");
+        const titulo = nome.value.trim() || (salaEscolhida ? `Contagem · ${salaEscolhida.nome}` : "Contagem da planta");
         try {
           const c = await api.post("/contagens", {
             nome: titulo,
@@ -453,8 +453,8 @@ async function abrirNova(root, { sala = null, agendar = false } = {}) {
             agendada_para: data.value || null,
           });
           close();
-          toast(data.value ? `Conferência agendada — ${c.esperados ?? 0} item(ns) no escopo`
-            : `Conferência aberta — ${c.esperados ?? 0} item(ns) no escopo`);
+          toast(data.value ? `Contagem agendada — ${c.esperados ?? 0} item(ns) no escopo`
+            : `Contagem aberta — ${c.esperados ?? 0} item(ns) no escopo`);
           aba = "abertas";
           await recarregar(root);
         } catch (e) { mostrarErro(e); }
@@ -483,21 +483,21 @@ async function iniciarLeitura(c, root) {
 }
 
 async function finalizar(c, root) {
-  if (!(await confirmSheet("Finalizar conferência",
+  if (!(await confirmSheet("Finalizar contagem",
       `Encerrar a leitura de "${c.nome}"? Depois disso não é mais possível escanear.`))) return;
   try {
     await api.post(`/contagens/${c.id}/finalizar`, {});
-    toast("Conferência finalizada");
+    toast("Contagem finalizada");
     renderContagens(root);
   } catch (e) { mostrarErro(e); }
 }
 
 async function cancelar(c, root) {
-  if (!(await confirmSheet("Cancelar conferência",
+  if (!(await confirmSheet("Cancelar contagem",
       `Descartar "${c.nome}"? As leituras ficam guardadas para consulta.`))) return;
   try {
     await api.post(`/contagens/${c.id}/cancelar`, {});
-    toast("Conferência cancelada");
+    toast("Contagem cancelada");
     renderContagens(root);
   } catch (e) { mostrarErro(e); }
 }
@@ -522,13 +522,13 @@ async function aprovar(c, root) {
   baixar.checked = false;
 
   dialog({
-    title: "Aprovar conferência",
+    title: "Aprovar contagem",
     wide: true,
     body: el("div", {},
       el("p", { class: "muted", style: "margin:0 0 14px" },
-        `Aprovar o resultado de "${c.titulo || c.nome}"? A conferência será encerrada.`),
+        `Aprovar o resultado de "${c.titulo || c.nome}"? A contagem será encerrada.`),
       el("div", { class: "recado info", style: "margin:0" },
-        el("b", {}, "Encontrado na conferência"),
+        el("b", {}, "Encontrado na contagem"),
         el("ul", { style: "margin-top:6px" },
           el("li", {}, `${divergencias.conformes ?? 0} de ${divergencias.esperados ?? 0} ativos conferidos`),
           el("li", {}, `${qtdNaoEncontrados} não encontrado(s)`),
@@ -560,7 +560,7 @@ async function aprovar(c, root) {
             baixar_nao_encontrados: baixar.checked,
           });
           close();
-          toast(r.baixados ? `Aprovada — ${r.baixados} baixado(s)` : "Conferência aprovada");
+          toast(r.baixados ? `Aprovada — ${r.baixados} baixado(s)` : "Contagem aprovada");
           renderContagens(root);
         } catch (e) { mostrarErro(e); }
       } },
@@ -616,7 +616,7 @@ async function verDivergencias(id) {
     ),
 
     secao("Não encontrados",
-      "Estão no cadastro deste escopo e não foram lidos na conferência.",
+      "Estão no cadastro deste escopo e não foram lidos na contagem.",
       d.nao_encontrados, (x) => [
         el("b", {}, x.patrimonio || "(sem patrimônio)"),
         el("span", { class: "muted" }, [x.marca, x.modelo].filter(Boolean).join(" ")),

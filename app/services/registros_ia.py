@@ -497,7 +497,7 @@ ASSUNTOS: dict[str, Assunto] = {
             "criado_em": _d("Criado em", LoteDescarte.created_at), "planta": _t("Planta", Planta.nome),
         }, ("numero", "status", "motivo", "destinador", "equipamentos", "emitido_em"), "criado_em", unidade="lotes", tela="descarte"),
     "tarefas": Assunto(
-        "Tarefas do Kanban", "atividades do quadro, responsáveis, prazos e atrasos", "kanban", _montar_tarefas, {
+        "Atividades da equipe", "tarefas do Kanban, responsáveis, prazos e atrasos", "kanban", _montar_tarefas, {
             "titulo": _t("Tarefa", Atividade.titulo), "coluna": _t("Coluna", Bucket.nome),
             "prioridade": _o("Prioridade", Atividade.prioridade, ("baixa", "normal", "alta", "urgente")),
             "responsaveis": _t("Responsáveis", _RESPONSAVEIS), "prazo": _d("Prazo", Atividade.prazo),

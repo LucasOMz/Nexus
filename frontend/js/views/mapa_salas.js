@@ -4,7 +4,7 @@
  * então só vê o próprio parque; a TI escolhe entre todos.
  *
  * Cada departamento da planta é uma sala — não precisa de desenho. Mostra onde está cada
- * equipamento, como estão as impressoras e o que a última conferência achou
+ * equipamento, como estão as impressoras e o que a última contagem achou
  * fora do lugar. Na consulta a sala aparece sozinha, do tamanho que o conteúdo
  * pede; em "Editar planta" a TI vê o andar inteiro, arrasta e redimensiona as
  * salas e define o andar.
@@ -1006,20 +1006,20 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
       return el("div", { class: "map-linha" },
         el("span", { class: "map-linha-icone ok", html: icon("check", 19) }),
         el("span", { class: "map-linha-texto" }, el("b", {}, "Tudo no lugar"),
-          el("span", { class: "muted" }, `Última conferência ${haDias(c.em)}`)));
+          el("span", { class: "muted" }, `Última contagem ${haDias(c.em)}`)));
     }
     return el("div", { class: "map-linha" },
       el("span", { class: "map-linha-icone toner", html: icon("mapPin", 19) }),
       el("span", { class: "map-linha-texto" },
         el("b", {}, n === 1 ? "1 lido aqui, cadastrado em outra sala" : `${n} lidos aqui, cadastrados em outra sala`),
-        el("span", { class: "muted" }, `${c.fora_do_lugar.map((a) => a.patrimonio).slice(0, 3).join(", ")}${n > 3 ? "…" : ""} · última conferência ${haDias(c.em)}`)),
+        el("span", { class: "muted" }, `${c.fora_do_lugar.map((a) => a.patrimonio).slice(0, 3).join(", ")}${n > 3 ? "…" : ""} · última contagem ${haDias(c.em)}`)),
       dados.editar ? el("button", { type: "button", class: "btn filled small", onclick: () => corrigir(s) }, "Corrigir") : null);
   }
 
   async function corrigir(s) {
     const n = s.conferencia.fora_do_lugar.length;
     const ok = await confirmSheet("Corrigir o local",
-      `${n === 1 ? "O equipamento lido" : `Os ${n} equipamentos lidos`} em ${s.nome} na última conferência passa${n === 1 ? "" : "m"} a constar nesta sala.`,
+      `${n === 1 ? "O equipamento lido" : `Os ${n} equipamentos lidos`} em ${s.nome} na última contagem passa${n === 1 ? "" : "m"} a constar nesta sala.`,
       { confirmLabel: "Corrigir", danger: false });
     if (!ok) return;
     try {

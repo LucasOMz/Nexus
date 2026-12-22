@@ -146,7 +146,7 @@ def quadro(
     user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa),
 ) -> dict:
-    """A tela de Conferências: indicadores, a lista da aba, divergências e salas atrasadas."""
+    """A tela de Contagens: indicadores, a lista da aba, divergências e salas atrasadas."""
     return conferencias.quadro(db, planta_id, aba, eh_admin(user))
 
 
@@ -499,7 +499,7 @@ def corrigir_local(
         ContagemItem.contagem_id == contagem.id, ContagemItem.ativo_id == ativo_id,
         ContagemItem.deleted_at.is_(None)).first()
     if lido is None:
-        raise HTTPException(404, "Este equipamento não foi lido nesta conferência.")
+        raise HTTPException(404, "Este equipamento não foi lido nesta contagem.")
     ativo = db.get(Ativo, ativo_id)
     if ativo is None or ativo.deleted_at is not None:
         raise HTTPException(404, "Ativo não encontrado")
@@ -539,10 +539,10 @@ def marcar_extraviado(
     """
     contagem = _buscar(db, contagem_id, planta_id)
     if contagem.status != StatusContagem.FINALIZADA:
-        raise HTTPException(400, "Finalize a conferência antes de marcar extraviados.")
+        raise HTTPException(400, "Finalize a contagem antes de marcar extraviados.")
     nao_encontrados = {a.id for a in conferencias.situacao(db, contagem, planta_id)["nao_encontrados"]}
     if ativo_id not in nao_encontrados:
-        raise HTTPException(404, "Este ativo não está entre os não encontrados desta conferência.")
+        raise HTTPException(404, "Este ativo não está entre os não encontrados desta contagem.")
     marcados = conferencias.extraviados(contagem)
     if extraviado:
         marcados.add(ativo_id)

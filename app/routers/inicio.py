@@ -232,7 +232,7 @@ def _atencao(db: Session, user: Usuario, base, dominio: Dominio, planta_id: int 
                                                      Contagem.status == StatusContagem.FINALIZADA), Contagem, planta_id)
         para_aprovar = q.count()
         if para_aprovar:
-            itens.append({"tipo": "conferencia", "titulo": "Conferências aguardando aprovação",
+            itens.append({"tipo": "conferencia", "titulo": "Contagens aguardando aprovação",
                           "detalhe": "a correção do cadastro só vale depois de aprovada",
                           "quantidade": para_aprovar, "acao": "Aprovar" if eh_admin(user) else "Abrir",
                           "destino": "contagens", "tom": "info"})
