@@ -768,7 +768,7 @@ const GRUPOS_ADMIN = [
   ] },
   { nome: "Integrações", opcoes: [
     ["agente", "Agente Nexus", "ativos", "Gerencie a integração com os agentes instalados nos equipamentos.", renderAgente, "instalação serial token pendente coleta"],
-    ["agente-ia", "Assistente de IA", "chat", "Configure o provedor do chat, o acesso e a retenção do histórico.", renderAgenteIA, "ollama openai openrouter token modelo inteligência artificial"],
+    ["agente-ia", "Assistente de IA", "chat", "Ligue ou desligue o chat e configure o provedor e o histórico.", renderAgenteIA, "ollama openai openrouter token modelo inteligência artificial"],
     ["api-integracao", "API de integração", "integracoes", "Gerencie tokens para sistemas de chamados em todas as plantas.", renderApiIntegracao, "api token chamados credencial integração"],
     ["notificacoes", "Notificações", "bell", "Gerencie os envios e alertas do sistema.", renderNotificacoes, "email smtp aviso alerta toner devolução"],
     ["banco", "Conexão com banco", "server", "Consulte a configuração atual da conexão com o banco.", renderBanco, "postgresql servidor sqlite mysql dba"],
