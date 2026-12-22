@@ -91,7 +91,7 @@ def test_retencao_apaga_mensagens_vencidas_e_preserva_as_recentes(client, auth_h
 def test_desativar_durante_pergunta_impede_resposta_e_gravacao(client, auth_headers, outro_usuario, monkeypatch):
     def desativar(*args, **kwargs):
         with TestingSession() as db:
-            db.add(ConfiguracaoSistema(id=1, ollama_chat_ativo=False))
+            db.merge(ConfiguracaoSistema(id=1, ollama_chat_ativo=False))
             db.commit()
         return {"content": ""}
 

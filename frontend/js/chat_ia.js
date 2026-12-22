@@ -17,6 +17,7 @@ function botaoIcone(icone, rotulo, classe, tipo = "button") {
 }
 
 function metricas(dados) {
+  if ("valor" in dados) return dados.valor == null ? "Sem valor" : `${numero.format(dados.valor)}${dados.unidade || ""}`;
   if (dados.operacao === "percentual" || "percentual" in dados) {
     return dados.percentual === null ? "Sem equipamentos no grupo"
       : `${numero.format(dados.percentual)}% · ${numero.format(dados.correspondentes)} de ${numero.format(dados.total)}`;
@@ -34,13 +35,17 @@ function listaEquipamentos(dados) {
       ativo.numero_serie, ativo.departamento, ativo.planta];
     const linha = el("li", {}, el("strong", {}, nome), el("small", {}, detalhes.filter(Boolean).join(" · ")));
     for (const campo of dados.atributos || []) {
-      const [rotulo, unidade] = atributosTecnicos[campo];
+      const [rotulo, unidade] = dados.rotulos?.[campo] || atributosTecnicos[campo] || [campo, ""];
       const valor = ativo[campo];
       const texto = valor == null || valor === "" ? "Sem informação cadastrada" : `${valor}${unidade}`;
       linha.append(el("small", {}, `${rotulo} · ${texto}`));
     }
     for (const software of ativo.softwares || []) {
       linha.append(el("small", {}, `${software.nome} · ${software.versao || "Sem versão registrada"}`));
+    }
+    for (const item of ativo.suprimentos || []) {
+      const lido = item.lido_em ? ` · lido em ${dataConversa.format(new Date(item.lido_em))}` : "";
+      linha.append(el("small", {}, `${item.nome} · ${numero.format(item.percentual)}%${lido}`));
     }
     lista.append(linha);
   }
@@ -142,16 +147,19 @@ export function criarChatIa() {
     }
     const cadastros = dados.cadastros_consultados;
     const escopoConsulta = [...(cadastros?.planta || []), ...(cadastros?.departamento || [])];
+    // Respostas antigas não trazem os critérios por extenso.
+    if (dados.criterios) escopoConsulta.splice(0, escopoConsulta.length, ...dados.criterios);
     const filtrosSoftware = [...(dados.consulta?.softwares || []), ...(dados.consulta?.softwares_numerador || [])];
-    escopoConsulta.push(...filtrosSoftware.map(rotuloSoftware));
+    if (!dados.criterios) escopoConsulta.push(...filtrosSoftware.map(rotuloSoftware));
     if (escopoConsulta.length) bloco.append(el("small", {}, escopoConsulta.join(" · ")));
     if (filtrosSoftware.some(filtro => filtro.situacao === "ausente")) bloco.append(el("small", {}, avisoSoftwareAusente));
-    if (dados.operacao !== "listar") bloco.append(el("strong", {}, metricas(dados)), el("small", {}, "Total da consulta"));
+    for (const nota of dados.observacoes || []) bloco.append(el("small", {}, nota));
+    if (dados.operacao !== "listar") bloco.append(el("strong", {}, metricas(dados)), el("small", {}, dados.medida || "Total da consulta"));
     if (dados.grupos?.length) {
       const grupos = el("ul", { class: "chat-ia-lista chat-ia-grupos" });
       for (const grupo of dados.grupos) {
         grupos.append(el("li", {}, el("span", {}, grupo.valores.map(v => v || "Sem cadastro").join(" · ")),
-          el("strong", {}, metricas(grupo))));
+          el("strong", {}, metricas({ ...grupo, unidade: dados.unidade }))));
       }
       bloco.append(grupos);
       if (dados.truncado) bloco.append(el("small", {}, "Todos os grupos estão disponíveis no CSV."));
