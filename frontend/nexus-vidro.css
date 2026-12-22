@@ -17,7 +17,7 @@
   --v-luz: rgb(255 255 255 / .85); --v-fio: rgb(255 255 255 / .7); --v-sombra: rgb(12 40 32 / .2);
   --v-barra: linear-gradient(165deg, rgb(255 255 255 / .62), rgb(255 255 255 / .42) 55%, rgb(255 255 255 / .52));
   --v-solido: color-mix(in srgb, var(--v-base) 26%, #fff); --v-trilho: rgb(24 60 48 / .32);
-  --v-veu: rgb(30 48 42 / .26);
+  --v-veu: rgb(30 48 42 / .16);
   --md-sys-color-background: transparent;
   --md-sys-color-surface: rgb(255 255 255 / .6);
   --md-sys-color-surface-container-lowest: rgb(255 255 255 / .66);
@@ -148,12 +148,12 @@
 :root[data-estilo="vidro"][data-theme][data-theme] .card .table-wrap { background: none; }
 :root[data-estilo="vidro"][data-theme][data-theme] .btn, :root[data-estilo="vidro"][data-theme][data-theme] .chip { border-radius: 99px; }
 :root[data-estilo="vidro"][data-theme][data-theme] .btn.filled { box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), 0 8px 18px -10px var(--v-sombra); }
-:root[data-estilo="vidro"][data-theme][data-theme] .btn.outline { background: var(--md-sys-color-surface); }
+:root[data-estilo="vidro"][data-theme][data-theme] .btn.outline { background: var(--md-sys-color-surface); border-color: var(--md-sys-color-outline-variant); }
 :root[data-estilo="vidro"][data-theme][data-theme] .btn.outline:hover { background: var(--md-sys-color-surface-container-high); }
 :root[data-estilo="vidro"][data-theme][data-theme] :is(.btn.outline, .btn.tonal) { box-shadow: var(--v-brilho); }
 :root[data-estilo="vidro"][data-theme][data-theme] .kb-btn { border-radius: 99px; }
 :root[data-estilo="vidro"][data-theme][data-theme] .kb-modal { border-radius: 26px; overflow: hidden; }
-:root[data-estilo="vidro"][data-theme][data-theme] :is(.field input, .field select, .field textarea, .search-input) { border-radius: 12px; }
+:root[data-estilo="vidro"][data-theme][data-theme] .search-input { border-radius: 14px; }
 :root[data-estilo="vidro"][data-theme][data-theme] :is(.ini-segmento, .segmento, .ca-segmento, .ini-segmento button, .segmento button, .ca-segmento button) { border-radius: 99px; }
 /* Botões por cima da planta: o desenho atrás tiraria a leitura. */
 :root[data-estilo="vidro"][data-theme][data-theme] :is(.map-camada, .map-zoom, .map-legenda, .map3d-rotulo) { background: var(--v-flutua); }
@@ -164,6 +164,51 @@
 :root[data-estilo="vidro"][data-theme][data-theme][data-theme="dark"] .dsc-folha.vazia .muted { color: var(--md-sys-color-on-surface-variant); }
 /* A lista que o navegador abre num select não aceita transparência. */
 :root[data-estilo="vidro"][data-theme][data-theme] select option, :root[data-estilo="vidro"][data-theme][data-theme] select optgroup { background: var(--v-solido); color: var(--md-sys-color-on-surface); }
+
+/* --- Formulários -------------------------------------------------------- */
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme="light"] { --v-campo: rgb(255 255 255 / .72); --v-campo-foco: #fff; --v-campo-borda: rgb(24 60 48 / .2); --v-campo-dentro: inset 0 1px 2px rgb(12 40 32 / .09); --v-desligado: rgb(24 60 48 / .24);
+  --v-seta: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%2333433b' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E"); --v-marca: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23fff' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.8 8.4 2.8 2.8 5.6-6'/%3E%3C/svg%3E"); --v-traco: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke='%23fff' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M4 8h8'/%3E%3C/svg%3E"); }
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme="dark"] { --v-campo: rgb(255 255 255 / .075); --v-campo-foco: rgb(255 255 255 / .12); --v-campo-borda: rgb(255 255 255 / .2); --v-campo-dentro: inset 0 1px 2px rgb(0 0 0 / .35); --v-desligado: rgb(255 255 255 / .24);
+  --v-seta: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23c6d0ca' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4.5 6.5 3.5 3.5 3.5-3.5'/%3E%3C/svg%3E"); --v-marca: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%2307110d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m3.8 8.4 2.8 2.8 5.6-6'/%3E%3C/svg%3E"); --v-traco: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' stroke='%2307110d' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M4 8h8'/%3E%3C/svg%3E"); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.field input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), .field select, .field textarea, input.field, select.field, textarea.field, .kb-campo input:not([type="checkbox"]), .kb-campo select, .kb-campo textarea, .dialog input[type="search"], .admin-usuarios-filtros :is(input, select), .rl-agrupar select, .rl-pop-datas input, .map-busca input, .map-andar-linha select) {
+  background-color: var(--v-campo); border: 1px solid var(--v-campo-borda); border-radius: 14px; box-shadow: var(--v-campo-dentro); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.field input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), .field select, .field textarea, input.field, select.field, textarea.field, .kb-campo input:not([type="checkbox"]), .kb-campo select, .kb-campo textarea, .dialog input[type="search"], .admin-usuarios-filtros :is(input, select), .rl-agrupar select, .rl-pop-datas input, .map-busca input, .map-andar-linha select):hover:not(:disabled, :focus) { border-color: color-mix(in srgb, var(--md-sys-color-primary) 45%, var(--v-campo-borda)); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.field input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), .field select, .field textarea, input.field, select.field, textarea.field, .kb-campo input:not([type="checkbox"]), .kb-campo select, .kb-campo textarea, .dialog input[type="search"], .admin-usuarios-filtros :is(input, select), .rl-agrupar select, .rl-pop-datas input, .map-busca input, .map-andar-linha select):focus {
+  outline: none; background-color: var(--v-campo-foco); border-color: var(--md-sys-color-primary); box-shadow: 0 0 0 4px color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.field input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]), .field select, .field textarea, input.field, select.field, textarea.field, .kb-campo input:not([type="checkbox"]), .kb-campo select, .kb-campo textarea, .dialog input[type="search"], .admin-usuarios-filtros :is(input, select), .rl-agrupar select, .rl-pop-datas input, .map-busca input, .map-andar-linha select):disabled { opacity: .6; box-shadow: none; }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.field select, select.field, .kb-campo select, .admin-usuarios-filtros select, .rl-agrupar select, .map-andar-linha select):not([multiple], [size]) {
+  appearance: none; background-image: var(--v-seta); background-repeat: no-repeat; background-position: right 12px center; padding-right: 36px; }
+:root[data-estilo="vidro"][data-theme][data-theme] .field label:not(.switch, .perm-item) { color: var(--md-sys-color-on-surface); }
+:root[data-estilo="vidro"][data-theme][data-theme] .field :is(input:not([type="checkbox"], [type="radio"], [type="file"]), select) { min-height: 46px; }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(input, textarea)::placeholder { color: var(--md-sys-color-on-surface-variant); opacity: .78; }
+:root[data-estilo="vidro"][data-theme][data-theme] input[type="file"]::file-selector-button {
+  margin: -4px 12px -4px -6px; padding: 7px 16px; border: 0; border-radius: 99px; font: inherit; font-size: 13px; font-weight: 500; cursor: pointer;
+  background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+:root[data-estilo="vidro"][data-theme][data-theme] input::-webkit-calendar-picker-indicator { opacity: .6; cursor: pointer; }
+
+/* Caixas de marcar e, nas opções de ligar e desligar, uma chave. */
+:root[data-estilo="vidro"][data-theme][data-theme] input:is([type="checkbox"], [type="radio"]) {
+  appearance: none; flex: none; min-width: 18px; min-height: 18px; width: 18px; height: 18px; padding: 0; vertical-align: -4px; cursor: pointer;
+  border: 1.5px solid var(--md-sys-color-outline); border-radius: 6px; background: var(--v-campo) center / 100% no-repeat; }
+:root[data-estilo="vidro"][data-theme][data-theme] input[type="radio"] { border-radius: 50%; }
+:root[data-estilo="vidro"][data-theme][data-theme] input:is([type="checkbox"], [type="radio"]):checked { border-color: var(--md-sys-color-primary); background-color: var(--md-sys-color-primary); background-image: var(--v-marca); }
+:root[data-estilo="vidro"][data-theme][data-theme] input[type="checkbox"]:indeterminate { border-color: var(--md-sys-color-primary); background-color: var(--md-sys-color-primary); background-image: var(--v-traco); }
+:root[data-estilo="vidro"][data-theme][data-theme] input[type="radio"]:checked { background-image: radial-gradient(circle, var(--md-sys-color-on-primary) 0 3.5px, transparent 4px); }
+:root[data-estilo="vidro"][data-theme][data-theme] input:is([type="checkbox"], [type="radio"]):focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
+:root[data-estilo="vidro"][data-theme][data-theme] input:is([type="checkbox"], [type="radio"]):disabled { opacity: .5; cursor: default; }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.switch, .perm-item) { border-radius: 14px; border-color: var(--v-campo-borda); background: var(--v-campo); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.switch, .perm-item):has(> input:checked) { border-color: color-mix(in srgb, var(--md-sys-color-primary) 40%, transparent); background: var(--md-sys-color-primary-container); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.switch, .perm-item) > input[type="checkbox"] {
+  width: 38px; min-width: 38px; height: 23px; min-height: 23px; border: 0; border-radius: 99px; transition: background-color var(--dur), background-position var(--dur);
+  background: radial-gradient(circle, #fff 0 8.5px, transparent 9.2px) 0 0 / 23px 23px no-repeat var(--v-desligado); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.switch, .perm-item) > input[type="checkbox"]:checked { background-position: 100% 0; background-color: var(--md-sys-color-primary); background-image: radial-gradient(circle, var(--md-sys-color-on-primary) 0 8.5px, transparent 9.2px); }
+
+/* Janelas de formulário: blocos agrupados e botões sempre à vista. */
+:root[data-estilo="vidro"][data-theme][data-theme] .dialog .form-section { margin: 18px 0; padding: 18px; border: 0; border-radius: 20px; background: var(--md-sys-color-surface-container-low); box-shadow: var(--v-brilho); }
+:root[data-estilo="vidro"][data-theme][data-theme] .dialog .form-section:first-child { margin-top: 0; }
+:root[data-estilo="vidro"][data-theme][data-theme] .dialog .dialog-actions {
+  position: sticky; bottom: -26px; z-index: 2; margin: 22px -26px -26px; padding: 14px 26px 18px;
+  background: color-mix(in srgb, var(--v-solido) 95%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); border-top: 1px solid var(--md-sys-color-outline-variant); }
 
 /* --- Entrada no sistema ------------------------------------------------- */
 :root[data-estilo="vidro"][data-theme][data-theme] .lg-marca, :root[data-estilo="vidro"][data-theme][data-theme] .lg-lado { background: none; }
@@ -192,16 +237,16 @@
 /* Escolha feita neste computador, pedido do sistema operacional ou navegador
    sem desfoque: mantém as formas e as cores, com superfícies sólidas. */
 :root[data-estilo="vidro"][data-theme][data-theme][data-vidro-opaco][data-theme] { --v-desfoque: none; --v-flutua: var(--v-solido); --v-barra: var(--v-solido); --md-sys-color-surface: var(--v-solido); --md-sys-color-surface-container-lowest: var(--v-solido); --md-sys-color-surface-container-low: color-mix(in srgb, var(--v-solido) 96%, var(--md-sys-color-on-surface)); }
-:root[data-estilo="vidro"][data-theme][data-theme][data-vidro-opaco][data-theme] :is(.overlay, .drawer-overlay, .busca-overlay, .kb-fundo, .kb.kb-fundo, .notif-cabecalho, .notif-rodape, .imp-cabecalho, .kb-tabela thead th, .secao-topo, .ativos-menu-busca) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-estilo="vidro"][data-theme][data-theme][data-vidro-opaco][data-theme] :is(.overlay, .drawer-overlay, .busca-overlay, .kb-fundo, .kb.kb-fundo, .notif-cabecalho, .notif-rodape, .imp-cabecalho, .kb-tabela thead th, .secao-topo, .ativos-menu-busca, .dialog .dialog-actions) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root[data-estilo="vidro"][data-theme][data-theme][data-vidro-opaco][data-theme] #app > .topbar::before { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--v-base); }
 @media (prefers-reduced-transparency: reduce) {
 :root[data-estilo="vidro"][data-theme][data-theme][data-theme][data-theme] { --v-desfoque: none; --v-flutua: var(--v-solido); --v-barra: var(--v-solido); --md-sys-color-surface: var(--v-solido); --md-sys-color-surface-container-lowest: var(--v-solido); --md-sys-color-surface-container-low: color-mix(in srgb, var(--v-solido) 96%, var(--md-sys-color-on-surface)); }
-:root[data-estilo="vidro"][data-theme][data-theme][data-theme][data-theme] :is(.overlay, .drawer-overlay, .busca-overlay, .kb-fundo, .kb.kb-fundo, .notif-cabecalho, .notif-rodape, .imp-cabecalho, .kb-tabela thead th, .secao-topo, .ativos-menu-busca) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme][data-theme] :is(.overlay, .drawer-overlay, .busca-overlay, .kb-fundo, .kb.kb-fundo, .notif-cabecalho, .notif-rodape, .imp-cabecalho, .kb-tabela thead th, .secao-topo, .ativos-menu-busca, .dialog .dialog-actions) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root[data-estilo="vidro"][data-theme][data-theme][data-theme][data-theme] #app > .topbar::before { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--v-base); }
 }
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
 :root[data-estilo="vidro"][data-theme][data-theme][data-theme][data-theme] { --v-desfoque: none; --v-flutua: var(--v-solido); --v-barra: var(--v-solido); --md-sys-color-surface: var(--v-solido); --md-sys-color-surface-container-lowest: var(--v-solido); --md-sys-color-surface-container-low: color-mix(in srgb, var(--v-solido) 96%, var(--md-sys-color-on-surface)); }
-:root[data-estilo="vidro"][data-theme][data-theme][data-theme][data-theme] :is(.overlay, .drawer-overlay, .busca-overlay, .kb-fundo, .kb.kb-fundo, .notif-cabecalho, .notif-rodape, .imp-cabecalho, .kb-tabela thead th, .secao-topo, .ativos-menu-busca) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme][data-theme] :is(.overlay, .drawer-overlay, .busca-overlay, .kb-fundo, .kb.kb-fundo, .notif-cabecalho, .notif-rodape, .imp-cabecalho, .kb-tabela thead th, .secao-topo, .ativos-menu-busca, .dialog .dialog-actions) { -webkit-backdrop-filter: none; backdrop-filter: none; }
 :root[data-estilo="vidro"][data-theme][data-theme][data-theme][data-theme] #app > .topbar::before { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--v-base); }
 }
 @media print {
