@@ -153,6 +153,24 @@
 /* ------------------------------------------------------------------ */
 *, *::before, *::after { box-sizing: border-box; }
 html, body { margin: 0; padding: 0; height: 100%; }
+
+/* Barra de rolagem única do sistema: fina, arredondada e sem setas.
+   Para mudar a cor em uma área, defina --rolagem nela. No Chrome, usar
+   scrollbar-width/scrollbar-color anula este desenho: por isso só entram
+   no navegador que não conhece ::-webkit-scrollbar. */
+:root { --rolagem: color-mix(in srgb, var(--md-sys-color-on-surface) 26%, transparent); }
+::-webkit-scrollbar { width: 12px; height: 12px; background: transparent; }
+::-webkit-scrollbar-track, ::-webkit-scrollbar-corner { background: transparent; }
+::-webkit-scrollbar-button { display: none; width: 0; height: 0; }
+::-webkit-scrollbar-thumb {
+  min-height: 40px; min-width: 40px; border: 3px solid transparent; border-radius: 999px;
+  background: var(--rolagem) content-box;
+}
+::-webkit-scrollbar-thumb:hover, ::-webkit-scrollbar-thumb:active { border-width: 2px; }
+:root::-webkit-scrollbar-track, body::-webkit-scrollbar-track { background: var(--rolagem-fundo, var(--md-sys-color-background)); }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: thin; scrollbar-color: var(--rolagem) transparent; }
+}
 body {
   font-family: var(--font);
   background: var(--md-sys-color-background);
@@ -1538,13 +1556,8 @@ text.chart-value { font-size: 11px; font-weight: 600; fill: var(--md-sys-color-o
 .barra-trilho {
   display: flex; gap: 8px;
   overflow-x: auto; overflow-y: hidden;
-  scrollbar-width: thin;
   padding-bottom: 4px;
   -webkit-overflow-scrolling: touch;
-}
-.barra-trilho::-webkit-scrollbar { height: 6px; }
-.barra-trilho::-webkit-scrollbar-thumb {
-  background: var(--md-sys-color-outline-variant); border-radius: 999px;
 }
 .opcao-admin {
   flex: 0 0 auto;              /* nao encolhe: e o que faz rolar de lado */
@@ -1626,13 +1639,8 @@ body:has(.barra-opcoes-admin) #view { padding-bottom: 120px; }
 .barra-trilho {
   display: flex; gap: 8px;
   overflow-x: auto; overflow-y: hidden;
-  scrollbar-width: thin;
   padding-bottom: 4px;
   -webkit-overflow-scrolling: touch;
-}
-.barra-trilho::-webkit-scrollbar { height: 6px; }
-.barra-trilho::-webkit-scrollbar-thumb {
-  background: var(--md-sys-color-outline-variant); border-radius: 999px;
 }
 .opcao-admin {
   flex: 0 0 auto;              /* nao encolhe: e o que faz rolar de lado */
@@ -1710,17 +1718,7 @@ body:has(.barra-opcoes-admin) #view { padding-bottom: 120px; }
   overflow-x: hidden;
   /* Impede que a rolagem "vaze" para a pagina ao chegar no fim. */
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--md-sys-color-outline-variant) transparent;
 }
-.rail::-webkit-scrollbar { width: 8px; }
-.rail::-webkit-scrollbar-track { background: transparent; }
-.rail::-webkit-scrollbar-thumb {
-  background: var(--md-sys-color-outline-variant);
-  border-radius: 999px;
-  border: 2px solid var(--md-sys-color-surface);
-}
-.rail::-webkit-scrollbar-thumb:hover { background: var(--md-sys-color-outline); }
 
 /* O item ativo nao pode ficar escondido sob a borda ao rolar. */
 .rail .nav-item { scroll-margin: 10px; }
@@ -1729,14 +1727,6 @@ body:has(.barra-opcoes-admin) #view { padding-bottom: 120px; }
    arrastar a pagina junto. */
 .drawer {
   overscroll-behavior: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--md-sys-color-outline-variant) transparent;
-}
-.drawer::-webkit-scrollbar { width: 8px; }
-.drawer::-webkit-scrollbar-track { background: transparent; }
-.drawer::-webkit-scrollbar-thumb {
-  background: var(--md-sys-color-outline-variant);
-  border-radius: 999px;
 }
 
 /* ------------------------------------------------------------------ */
@@ -2827,7 +2817,6 @@ body:has(.barra-opcoes-admin) #view { padding-bottom: 120px; }
   overflow-x: auto;
   overflow-y: hidden;
   padding: 0 0 14px;
-  scrollbar-width: thin;
 }
 
 /* =====================================================================
@@ -2893,7 +2882,6 @@ body:has(.barra-opcoes-admin) #view { padding-bottom: 120px; }
   overflow-y: auto;
   padding: 6px 2px 2px;
   min-height: 20px;
-  scrollbar-width: thin;
 }
 
 /* --- "Adicionar tarefa" logo abaixo do título ------------------------- */
@@ -3441,7 +3429,6 @@ body:has(.barra-opcoes-admin) #view { padding-bottom: 120px; }
   flex: 1;
   overflow-y: auto;
   padding: 16px;
-  scrollbar-width: thin;
 }
 
 .kb-modal-pe {
@@ -4695,7 +4682,6 @@ body:has(.barra-opcoes-admin) #view { padding-bottom: 120px; }
   flex: 1;
   overflow: auto;
   padding-bottom: 16px;
-  scrollbar-width: thin;
 }
 
 /* =====================================================================
