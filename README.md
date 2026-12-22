@@ -2,117 +2,141 @@
 
 # Nexus
 
-**Inventário e gestão de patrimônio de TI.** O Nexus reúne computadores, impressoras, softwares e contratos por planta e departamento. Na ficha de um notebook, a equipe pode consultar a configuração coletada pelo agente, identificar o responsável e abrir o termo de entrega assinado.
+**Inventário e gestão de patrimônio de TI.** Saiba quais equipamentos a empresa tem, onde estão, com quem estão e quanto custam.
 
-[Recursos](#recursos) · [Instalação](#instalação) · [Primeiro acesso](#primeiro-acesso) · [Documentação](#documentação)
+[Telas](#telas) · [O que ele faz](#o-que-ele-faz) · [Instalar](#instalar) · [Primeiro acesso](#primeiro-acesso) · [Atualizar](#atualizar) · [Agente](#agente) · [Documentação](#documentação)
 
-## Conheça o sistema
+## Telas
 
-![Visão geral da planta fictícia Aurora, com seis ativos, distribuição por departamento e pendências](docs/imagens/inicio.webp)
+**Início:** o resumo do parque e o que precisa de atenção.
 
-<details>
-<summary>Ver o notebook NB-0248 na planta baixa</summary>
+![Tela Início com total de ativos, taxa de uso, garantias a vencer e ativos por departamento](docs/imagens/inicio.webp)
 
-![Mapa da unidade Aurora com o notebook da Engenharia selecionado e sua ficha ao lado](docs/imagens/planta-baixa.webp)
+**Ficha do ativo:** responsável, local, garantia, QR e a configuração lida pelo agente.
 
-</details>
+![Ficha de um notebook com responsável, QR code, garantia e dados de hardware](docs/imagens/ficha-ativo.webp)
 
-<details>
-<summary>Ver uma impressora com alerta de toner</summary>
+**Mapa 3D:** os equipamentos de cada sala.
 
-![Monitor com duas impressoras online e a IMP-0015 selecionada, com 12% de toner preto](docs/imagens/monitor-impressoras.webp)
+![Sala da TI em 3D, com a lista de equipamentos ao lado](docs/imagens/mapa.webp)
 
-</details>
+**Impressoras:** toner, contador e alertas em um só lugar.
 
-**Experimente o percurso de um notebook.** A apresentação acompanha a leitura da etiqueta QR, a consulta da ficha e a entrega ao colaborador. Com o repositório no computador, abra `Apresentação/index.html` no navegador. Dentro do Nexus, o mesmo percurso está em **Início → Tour e Novidades**. [Arquivo da apresentação](Apresentação/index.html)
+![Monitor com seis impressoras, níveis de toner e dois alertas](docs/imagens/monitor-impressoras.webp)
 
-| Para quem | Um exemplo de uso |
+<sub>Os dados das imagens são fictícios.</sub>
+
+## O que ele faz
+
+| Área | Recursos |
 | --- | --- |
-| Técnicos e almoxarifado | Ler a etiqueta de um notebook, conferir o número de série e registrar um empréstimo com data de devolução. |
-| Gestores | Localizar os computadores do departamento na planta baixa ou no Mapa 3D e consultar os custos por forma de aquisição. |
-| Administração de TI | Definir o acesso de cada usuário, configurar AD e SMTP, personalizar termos de entrega e gerenciar backups. |
-| Auditoria | Conferir quem registrou uma movimentação, quando ocorreu e quais ativos foram envolvidos. |
+| **Ativos** | Cadastro, etiqueta QR, contagem física, transferência, empréstimo e descarte |
+| **Entrega** | Termo de entrega em PDF, assinado por link enviado por e-mail |
+| **Impressoras** | Toner, peças e contador de páginas pela rede (SNMP) |
+| **Software** | Programas instalados e comparação com as licenças compradas |
+| **Manutenção e consumíveis** | Ordens de serviço, estoque e aviso de reposição |
+| **Financeiro** | Compra, depreciação, garantias, locação e contratos |
+| **Organização** | Kanban, calendário, avisos e relatórios |
+| **Assistente de IA** | Perguntas sobre o inventário, com Ollama ou um serviço externo (opcional) |
+| **Administração** | Usuários, permissões, login pelo AD, MFA, auditoria e backup automático |
 
-O acesso a telas e dados depende das permissões e do escopo de cada conta.
+## Instalar
 
-## Recursos
+**Você precisa de:** um servidor Linux com Docker. Os passos abaixo usam o Portainer.
 
-| Área | O que você encontra |
-| --- | --- |
-| **Ativos e inventário físico** | Ficha por patrimônio, hostname ou série. Etiquetas QR em folha ou impressora térmica, contagem física, divergências, transferências e certificado de descarte. |
-| **Agente Windows** | Coleta de hardware e software. Na ficha do ativo, usuários autorizados podem solicitar nova coleta, testar a comunicação e consultar o serviço. A coleta em lote mostra progresso e falhas. |
-| **Impressoras e consumíveis** | Monitoramento por SNMP, comunicação com a impressora, níveis de toner por cor, peças e contadores. Também é possível abrir o monitor pela planta baixa. |
-| **Entrega e manutenção** | Atribuição de responsável, termo de entrega baseado em PDF, checklist por link enviado por e-mail, empréstimos e histórico de manutenção. |
-| **Software e licenças** | Instalações por equipamento, versões e comparação com as licenças adquiridas. Chaves de licença ficam cifradas e sua revelação exige permissão. |
-| **Financeiro e contratos** | Valor de compra, depreciação, garantias, custos de locação e assinaturas. Os relatórios permitem acompanhar essas despesas por unidade e contrato. |
-| **Organização do trabalho** | Quadro Kanban, calendário e avisos para acompanhar atividades e prazos. |
-| **Administração e segurança** | Usuários, permissões, MFA, tempo de inatividade, auditoria, backups e integrações. |
-
-### Consultas com o assistente
-
-Uma pergunta como *“Quais computadores do TI em TAT têm o Chrome na versão 120.0.1?”* combina departamento, planta, software e versão. O assistente consulta os dados disponíveis para a conta, permite exportar o resultado em CSV e mantém o histórico conforme o prazo definido pela administração.
-
-Em **Administração → Sistema → Agente de IA**, escolha o provedor, teste a conexão e selecione o modelo. Para usar Ollama, o endereço informado deve ser acessível a partir do contêiner da API. Nessa tela também é possível desativar o chat e definir a retenção. O acesso individual é ajustado no cadastro do usuário.
-
-## Instalação
-
-A implantação usa **Docker com contêineres Linux**. A stack inclui a aplicação web, PostgreSQL e Redis. Para usar o sistema, basta um navegador.
-
-### Pelo Portainer
-
-1. No host Docker, prepare a pasta de backups. Para uma instalação nova usando o caminho do modelo, execute:
+1. No servidor, crie a pasta de backups:
 
    ```bash
    sudo install -d -o 10001 -g 10001 -m 0750 /srv/nexus/backups
    ```
 
-2. Em **Stacks → Add stack → Repository**, informe o repositório e a referência que deseja implantar. Use `docker-compose.yml` como **Compose path**.
-3. Configure as variáveis da stack com base no [modelo para Portainer](.env.stack). Defina uma senha exclusiva para `POSTGRES_PASSWORD`, o e-mail inicial em `SEED_ADMIN_EMAIL` e `NEXUS_BACKUP_DIR=/srv/nexus/backups`. A porta padrão é `4545`; para escolher outra, ajuste `API_PORT`.
-4. Faça o deploy e abra `http://IP-DO-SERVIDOR:4545`. Para verificar a API, acesse `/health` no mesmo endereço.
+2. No Portainer, abra **Stacks → Add stack → Repository**. Informe o endereço deste repositório e use `docker-compose.yml` em **Compose path**.
 
-### Pelo Docker Compose
+3. Em **Environment variables**, preencha:
 
-Na raiz de uma cópia local do repositório, use o [modelo da stack](.env.stack) como base para o seu `.env`, configure as variáveis descritas acima e prepare a pasta de backups no host. Depois execute:
+   | Variável | O que colocar |
+   | --- | --- |
+   | `POSTGRES_PASSWORD` | Senha do banco. **Obrigatória.** Use só letras e números |
+   | `SEED_ADMIN_EMAIL` | E-mail do primeiro administrador |
+   | `NEXUS_BACKUP_DIR` | `/srv/nexus/backups` |
+
+   As outras são opcionais e estão explicadas em [`.env.stack`](.env.stack).
+
+4. Clique em **Deploy the stack** e abra `http://IP-DO-SERVIDOR:4545`.
+
+<details>
+<summary>Instalar sem o Portainer</summary>
+
+Baixe o projeto, copie `.env.stack` para `.env`, preencha as mesmas variáveis e execute:
 
 ```bash
 docker compose up -d --build
-docker compose ps
 ```
 
-Em uma instalação existente, preserve os volumes, os segredos e as credenciais já em uso. Consulte o [guia de volumes da API](docs/operacao.md#preparar-os-volumes-da-api) antes de alterar caminhos ou permissões.
+</details>
 
-## Instalação do agente
-
-Baixe `NexusAgente-Setup-1.2.0.exe` nos [assets da versão 1.2.0](https://github.com/LucasOMz/Nexus/releases/tag/agente-v1.2.0). Com dois cliques, abre a tela de instalação; para instalar em silêncio, rode em terminal administrativo:
-
-```powershell
-.\NexusAgente-Setup-1.2.0.exe --quiet --servidor http://192.168.7.19:4545 --codigo SEU-CODIGO-DE-INSTALACAO
-```
-
-Troque `--servidor` pelo endereço base do Nexus e `--codigo` pelo código gerado em **Administração → Sistema → Agente Nexus**. Para atualizar uma máquina já vinculada, rode só `--quiet`; para remover, `--uninstall --quiet`. Para Linux, instale o `nexus-agente_1.2.0_all.deb` dos mesmos assets.
+**Para usar em produção**, configure o [HTTPS com o Nginx Proxy Manager](docs/operacao.md#https-com-o-nginx-proxy-manager). A câmera do leitor de QR e a instalação no celular só funcionam em HTTPS.
 
 ## Primeiro acesso
 
-1. Entre com o e-mail de `SEED_ADMIN_EMAIL`. Se deixou `SEED_ADMIN_PASSWORD` vazia na primeira instalação, a senha temporária fica em `/app/segredos/seed_admin_password.txt` no contêiner da API.
-2. Troque a senha temporária e conclua o cadastro da verificação em duas etapas quando solicitado.
-3. Cadastre **plantas e departamentos**, crie os usuários e defina o escopo de acesso.
-4. Cadastre ou importe um equipamento. Imprima a etiqueta QR e faça uma leitura para conferir se ela abre a ficha correta.
+1. Descubra o nome do contêiner da API, que contém `api`:
 
-### Perdeu o acesso do administrador?
+   ```bash
+   docker ps --format '{{.Names}}'
+   ```
 
-Se o único administrador perdeu o celular do MFA ou esqueceu a senha, destrave pelo servidor, na pasta do `docker-compose.yml`:
+2. Veja a senha temporária do administrador:
 
-```bash
-docker compose exec api python -m app.cli redefinir-mfa    admin@empresa.com   # só o MFA
-docker compose exec api python -m app.cli redefinir-senha  admin@empresa.com   # senha temporária
-docker compose exec api python -m app.cli redefinir-acesso admin@empresa.com   # senha e MFA
+   ```bash
+   docker exec NOME-DO-CONTEINER cat /app/segredos/seed_admin_password.txt
+   ```
+
+3. Entre com o e-mail de `SEED_ADMIN_EMAIL`, troque a senha e cadastre a verificação em duas etapas.
+
+4. **Guarde uma cópia das chaves do sistema:**
+
+   ```bash
+   docker cp NOME-DO-CONTEINER:/app/segredos ./nexus-segredos
+   ```
+
+   > ⚠️ Leve essa pasta para um lugar seguro, fora do servidor e longe dos backups. **O backup não inclui as chaves.** Sem elas, o MFA, as licenças e os QR já impressos deixam de funcionar.
+
+5. Cadastre as plantas, os departamentos e os usuários.
+
+## Atualizar
+
+1. Faça um backup em **Administração → Backups**.
+2. No Portainer, abra a stack e use **Pull and redeploy**.
+
+Seus dados continuam no lugar. **Nunca use `docker compose down -v`:** esse comando apaga tudo. Vindo de uma versão anterior à 1.0, veja [o que conferir antes](docs/operacao.md#atualizando-de-uma-versão-anterior).
+
+## Agente
+
+O agente lê o hardware e os programas de cada computador e envia ao Nexus. É opcional.
+
+1. Baixe o instalador na [versão 1.2.0](https://github.com/LucasOMz/Nexus/releases/tag/agente-v1.2.0): `.exe` para Windows ou `.deb` para Linux.
+2. No Nexus, gere um código em **Administração → Sistema → Agente Nexus**.
+3. No Windows, abra o instalador e informe o endereço do Nexus e o código.
+
+Para instalar em vários computadores sem abrir janela:
+
+```powershell
+.\NexusAgente-Setup-1.2.0.exe --quiet --servidor https://nexus.suaempresa.com --codigo SEU-CODIGO
 ```
 
-O comando pede para redigitar o e-mail, encerra as sessões abertas e registra a ação na auditoria. A senha temporária aparece **uma vez**, na saída do comando. No próximo login o sistema pede uma senha nova e, quando o MFA foi redefinido, o cadastro dele de novo. `--reativar` libera uma conta desativada. Contas do AD só têm o MFA redefinido: a senha delas é a da rede.
+## Perdeu o acesso do administrador?
+
+No servidor, com o mesmo nome de contêiner do primeiro acesso:
+
+```bash
+docker exec -it NOME-DO-CONTEINER python -m app.cli redefinir-acesso admin@empresa.com
+```
+
+O comando redefine a senha e o MFA e mostra uma senha temporária **uma única vez**. Para redefinir só um deles, use `redefinir-senha` ou `redefinir-mfa`.
 
 ## Documentação
 
-- [Operação e implantação](docs/operacao.md) — volumes, impressão térmica, etiquetas, backup e restauração.
-- [Software e licenças](docs/software.md) — cadastro, instalações e comparação com o licenciamento.
-- [Contratos de locação](docs/locacao.md) — cálculo mensal, devolução e opção de compra.
-- [Stack de produção](docker-compose.yml) · [Stack de testes](docker-compose.test.yml) — serviços e configurações de cada ambiente.
+- [Operação](docs/operacao.md): HTTPS, impressão, etiquetas, backup e problemas comuns
+- [Banco de dados](docs/banco-setup.md): configuração, banco externo e troca de senha
+- [Software e licenças](docs/software.md)
+- [Contratos de locação](docs/locacao.md)
