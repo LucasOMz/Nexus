@@ -250,7 +250,7 @@ function campo(rotulo, entrada) {
 // ---------------------------------------------------------------------------
 
 export async function renderKanban(root) {
-  ctx.setTitle("Atividades");
+  ctx.setTitle("Atividades da equipe");
   ctx.setFab(null);
 
   root.innerHTML = "";
@@ -1614,7 +1614,7 @@ function abrirAtividade(root, a) {
 
   const caixa = el("div", { class: "kb-modal kb-modal-tarefa" },
     el("div", { class: "kb-tarefa-topo" },
-      el("span", { class: "kb-tarefa-plano" }, "Kanban"),
+      el("span", { class: "kb-tarefa-plano" }, "Atividades da equipe"),
       el("span", { style: "flex:1" }),
       el("button", {
         class: "kb-fechar", title: "Fechar",

@@ -26,12 +26,12 @@ MODULOS: dict[str, str] = {
     "scanner": "Leitura (Scanner)",
     "financeiro": "Painel financeiro",
     "contratos": "Contratos de locação",
-    "descarte": "Certificado de descarte",
+    "descarte": "Descarte de equipamentos",
     "software": "Licencas de software",
     "emprestimos": "Empréstimos e devoluções",
     "monitor": "Monitor de impressoras",
     "seguranca": "Segurança da conta",
-    "contagens": "Inventário cíclico (contagem)",
+    "contagens": "Contagens",
     "relatorios": "Relatórios",
     "painel_gestor": "Painel do gestor",
     "cadastros": "Cadastros",
@@ -43,7 +43,7 @@ MODULOS: dict[str, str] = {
     "calendario": "Calendário de empréstimos",
     # Quadro de tarefas em colunas. Liberado por usuário, como as demais
     # telas — quem não tem o módulo não vê o ícone nem acessa a rota.
-    "kanban": "Kanban de atividades",
+    "kanban": "Atividades da equipe",
 }
 
 INVENTARIOS: dict[str, str] = {"ti": "Inventário de TI", "impressora": "Inventário de Impressoras"}

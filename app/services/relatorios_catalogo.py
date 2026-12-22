@@ -335,15 +335,15 @@ def conferencias(db, user, planta_id, params, rel) -> dict:
     nunca = [s for s in salas if s.id not in conferidas]
     destaques = []
     if nunca:
-        destaques.append({"icone": "alerta", "tom": "aviso", "titulo": f"{len(nunca)} salas sem conferência no período",
+        destaques.append({"icone": "alerta", "tom": "aviso", "titulo": f"{len(nunca)} salas sem contagem no período",
                           "texto": ", ".join(s.nome for s in nunca[:3]) + ("…" if len(nunca) > 3 else "")})
     divergentes = sum(1 for linha in linhas if linha["fora"])
     if divergentes:
-        destaques.append({"icone": "local", "tom": "erro", "titulo": f"{divergentes} conferências acharam ativo fora do lugar",
+        destaques.append({"icone": "local", "tom": "erro", "titulo": f"{divergentes} contagens acharam ativo fora do lugar",
                           "texto": "corrija pelo Mapa 3D ou pela Leitura"})
     colunas = [_col("sala", "Sala", forte=True), _col("data", "Data", "data"), _col("situacao", "Situação"),
                _col("lidos", "Lidos", "numero"), _col("fora", "Fora do lugar", "numero")]
-    return _base(rel.titulo, len(contagens), "conferências", "contagens de sala",
+    return _base(rel.titulo, len(contagens), "contagens", "contagens de sala",
                  composicao=_composicao("Por situação", Counter(linha["situacao"] for linha in linhas)),
                  ranking=_ranking("Leituras por sala", {s: sum(linha["lidos"] for linha in linhas if linha["sala"] == s) for s in {linha["sala"] for linha in linhas}}),
                  destaques=destaques, tabela={"colunas": colunas, "linhas": linhas, "rodape": f"{len(salas)} salas · {len(conferidas)} conferidas"})
@@ -587,7 +587,7 @@ CATALOGO: dict[str, Relatorio] = {r.chave: r for r in [
               ("categoria", "departamento"), (), ativos_por_departamento),
     Relatorio("garantias", "Garantias a vencer", "Inventário", "garantia", "ativos",
               ("categoria", "departamento", "dias"), (), garantias),
-    Relatorio("conferencias", "Conferência de salas", "Inventário", "conferencia", "contagens", ("periodo",), (), conferencias),
+    Relatorio("conferencias", "Contagem de salas", "Inventário", "conferencia", "contagens", ("periodo",), (), conferencias),
     Relatorio("transferencias", "Transferências", "Movimentação", "transferencia", "movimentacoes", ("periodo",), (), transferencias),
     Relatorio("emprestimos", "Empréstimos", "Movimentação", "emprestimo", "emprestimos", ("periodo",), (), emprestimos),
     Relatorio("consumo", "Consumo de consumíveis", "Movimentação", "consumivel", "produtos", ("periodo",), (), consumo),

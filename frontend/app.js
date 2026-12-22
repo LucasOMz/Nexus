@@ -55,14 +55,14 @@ const MODULOS = {
   contagens: { rotulo: "Contagens", icone: "contagens" },
   financeiro: { rotulo: "Financeiro", icone: "wallet" },
   contratos: { rotulo: "Contratos", icone: "contract" },
-  descarte: { rotulo: "Certificado de descarte", icone: "certificado" },
+  descarte: { rotulo: "Descarte de equipamentos", icone: "certificado" },
   software: { rotulo: "Software e licenças", icone: "software" },
   emprestimos: { rotulo: "Empréstimos", icone: "loan" },
-  monitor: { rotulo: "Monitor de impressoras", curto: "Impressoras", icone: "printerMonitor" },
+  monitor: { rotulo: "Monitor de impressoras", icone: "printerMonitor" },
   seguranca: { rotulo: "Segurança da conta", icone: "shield" },
   relatorios: { rotulo: "Relatórios", icone: "relatorios" },
   calendario: { rotulo: "Calendário", icone: "calendario" },
-  kanban: { rotulo: "Kanban", icone: "kanban" },
+  kanban: { rotulo: "Atividades da equipe", icone: "kanban" },
   mapa: { rotulo: "Mapa 3D", icone: "cube3d" },
   impressao: { rotulo: "Impressão", icone: "print" },
   cadastros: { rotulo: "Cadastros", icone: "cadastros" },
@@ -500,7 +500,7 @@ function modulosPermitidos() {
   return Object.keys(MODULOS).filter(chave => state.podeModulo(chave));
 }
 
-function navButton(key, active, curto = false) {
+function navButton(key, active) {
   const meta = key === "home" ? { rotulo: "Início", icone: "home" } : MODULOS[key];
   return el("button", {
     class: "nav-item" + (key === active ? " active" : ""),
@@ -508,7 +508,7 @@ function navButton(key, active, curto = false) {
     title: meta.rotulo,
     "aria-current": key === active ? "page" : null,
     onclick: () => router.go(key),
-  }, el("span", { class: "nexus-nav-icone", html: icon(meta.icone, 21) }), el("span", {}, (curto && meta.curto) || meta.rotulo));
+  }, el("span", { class: "nexus-nav-icone", html: icon(meta.icone, 21) }), el("span", {}, meta.rotulo));
 }
 
 const CHAVE_RECOLHIDA = "nexus.barra.recolhida";
@@ -543,7 +543,7 @@ function abertoAgora(chave) {
   const rotulo = `Fixar ${MODULOS[chave].rotulo} na barra lateral`;
   return [
     el("div", { class: "barra-titulo" }, el("span", {}, "Aberto agora")),
-    el("div", { class: "barra-aberto" }, navButton(chave, chave, true),
+    el("div", { class: "barra-aberto" }, navButton(chave, chave),
       el("button", { class: "barra-fixar", type: "button", title: "Fixar na barra lateral", "aria-label": rotulo,
         onclick: () => fixarModulo(chave), html: icon("star", 17) })),
   ];
@@ -564,7 +564,7 @@ function updateNav(active) {
     el("div", { class: "barra-titulo" }, el("span", {}, "Seus atalhos"),
       el("button", { class: "barra-editar", type: "button", title: "Personalizar barra lateral",
         "aria-label": "Personalizar barra lateral", onclick: () => openDrawer(true), html: icon("edit", 15) })),
-    ...atalhos.map(chave => navButton(chave, active, true)),
+    ...atalhos.map(chave => navButton(chave, active)),
     ...(foraDosAtalhos ? abertoAgora(active) : []),
     botaoEasterEgg(),
   );

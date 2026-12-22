@@ -174,7 +174,7 @@ class VisaoGestor:
                 if self.p.financeiro and valor:
                     partes.append(_reais(valor))
                 itens.append({"tipo": "conferencia", "icone": "contagens", "tom": "aviso",
-                              "titulo": f"Conferência {contagem.nome}", "detalhe": " · ".join(partes),
+                              "titulo": contagem.nome if contagem.nome.lower().startswith(("conferência", "contagem")) else f"Contagem {contagem.nome}", "detalhe": " · ".join(partes),
                               "acao": "Aprovar" if eh_admin(user) else "Abrir", "destino": "contagens"})
 
         if self._pode("manutencoes"):

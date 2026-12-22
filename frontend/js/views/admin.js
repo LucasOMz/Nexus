@@ -339,7 +339,7 @@ async function abaUsuarios(root, contexto = {}) {
   // Nomes curtos, na ordem em que as pessoas reconhecem o acesso.
   const CURTO = { ativos: "Ativos", monitor: "Monitor", contratos: "Contratos", financeiro: "Financeiro",
     scanner: "Leitura", emprestimos: "Empréstimos", relatorios: "Relatórios", movimentacoes: "Transferências",
-    manutencoes: "Manutenções", produtos: "Consumíveis", contagens: "Conferências", mapa: "Mapa 3D",
+    manutencoes: "Manutenções", produtos: "Consumíveis", contagens: "Contagens", mapa: "Mapa 3D",
     software: "Software", descarte: "Descarte", seguranca: "Segurança", calendario: "Calendário",
     impressao: "Impressão", reporte: "Avisos" };
   const ORDEM = Object.keys(CURTO);

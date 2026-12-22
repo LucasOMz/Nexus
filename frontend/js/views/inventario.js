@@ -19,7 +19,7 @@ const TILES = [
   { path: "monitor", modulo: "monitor", rotulo: "Monitor de impressoras", icone: "printerMonitor", desc: "Contadores e níveis dos suprimentos" },
   { path: "emprestimos", modulo: "emprestimos", rotulo: "Empréstimos", icone: "loan", desc: "Reserva, retirada com termo, devolução e vistoria" },
   { path: "software", modulo: "software", rotulo: "Software e licenças", icone: "software", desc: "Licenças, conformidade e o que está instalado" },
-  { path: "descarte", modulo: "descarte", rotulo: "Certificado de descarte", icone: "certificado", desc: "Baixa de ativo com destino, fundamento e selo de conferência" },
+  { path: "descarte", modulo: "descarte", rotulo: "Descarte de equipamentos", icone: "certificado", desc: "Baixa de ativo com destino, fundamento e selo de conferência" },
   { path: "contratos", modulo: "contratos", rotulo: "Contratos", icone: "contract", desc: "Locação, comodato e compra — custo mensal e vencimento" },
   { path: "financeiro", modulo: "financeiro", rotulo: "Financeiro", icone: "wallet", desc: "Valor do parque, garantias, custo por departamento e por página" },
   { path: "contagens", modulo: "contagens", rotulo: "Contagens", icone: "contagens", desc: "Inventário cíclico: conferência física e divergências" },
@@ -28,7 +28,7 @@ const TILES = [
   { path: "avisos", modulo: "avisos", rotulo: "Avisos", icone: "bell", desc: "Devoluções, contratos vencendo e pendências" },
   { path: "calendario", modulo: "calendario", rotulo: "Calendário", icone: "calendario", desc: "Agenda de empréstimos, devoluções e contratos" },
   // Quadro de tarefas. Liberado por usuário, como as demais telas.
-  { path: "kanban", modulo: "kanban", rotulo: "Kanban", icone: "kanban", desc: "Tarefas em colunas, com checklist e prazos" },
+  { path: "kanban", modulo: "kanban", rotulo: "Atividades da equipe", icone: "kanban", desc: "Tarefas em colunas, com checklist e prazos" },
   { path: "mapa", modulo: "mapa", rotulo: "Mapa 3D", icone: "cube3d", desc: "Encontre equipamentos na planta da unidade" },
   { path: "cadastros", modulo: "cadastros", rotulo: "Cadastros", icone: "cadastros", desc: "Departamentos, locais e fornecedores" },
   // Canal de retorno da implantação — some do menu quando desativado.

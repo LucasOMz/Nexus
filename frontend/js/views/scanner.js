@@ -357,7 +357,7 @@ async function processar(codigo) {
 
 async function lerNaConferencia(texto) {
   if (!conferencia) { toast("Escolha a sala que vai conferir"); escolherSala(); return; }
-  if (!podeEscrever()) { toast("Seu perfil só consulta: a conferência precisa de permissão de escrita"); return; }
+  if (!podeEscrever()) { toast("Seu perfil só consulta: a contagem precisa de permissão de escrita"); return; }
   try {
     const r = await api.post(`/contagens/${conferencia.id}/ler`, { codigo: texto });
     let ativo = null;
@@ -413,7 +413,7 @@ function abrirFicha(ativo) {
 }
 
 // ===========================================================================
-// Conferência de sala
+// Contagem de sala
 // ===========================================================================
 async function carregarConferencia() {
   const id = localStorage.getItem(chaveConferencia());
@@ -426,7 +426,7 @@ async function carregarConferencia() {
 }
 
 async function escolherSala() {
-  if (!podeEscrever()) { toast("Seu perfil só consulta: abrir uma conferência precisa de permissão de escrita"); return; }
+  if (!podeEscrever()) { toast("Seu perfil só consulta: abrir uma contagem precisa de permissão de escrita"); return; }
   let lookups, abertas;
   try {
     [lookups, abertas] = await Promise.all([loadLookups(), api.get("/contagens", { size: 100 })]);
@@ -442,10 +442,10 @@ async function escolherSala() {
     .filter((c) => c.localizacao_id && ["aberta", "em_contagem"].includes(c.status))
     .map((c) => [c.localizacao_id, c]));
   const sel = el("select", {}, ...salas.map((s) => el("option", { value: s.id },
-    s.nome + (emAndamento.has(s.id) ? ` — conferência em andamento (${emAndamento.get(s.id).lidos} lidos)` : ""))));
+    s.nome + (emAndamento.has(s.id) ? ` — contagem em andamento (${emAndamento.get(s.id).lidos} lidos)` : ""))));
   if (conferencia?.localizacao_id) sel.value = conferencia.localizacao_id;
   dialog({
-    title: "Sala em conferência",
+    title: "Sala em contagem",
     body: el("div", {},
       el("p", { class: "muted", style: "margin-top:0" }, "Escolha a sala e leia tudo o que está nela. O sistema compara com o cadastro e mostra o que está em outro lugar e o que falta."),
       el("div", { class: "field" }, el("label", {}, "Sala"), sel)),
@@ -464,7 +464,7 @@ async function escolherSala() {
           ultimo = null;
           close();
           desenhar();
-        } catch (e) { mostrarErro(e, "abrir a conferência"); }
+        } catch (e) { mostrarErro(e, "abrir a contagem"); }
       } },
     ],
   });
@@ -491,7 +491,7 @@ function cadastrarLido(linha) {
 async function concluirConferencia() {
   const c = conferencia;
   const faltam = c.faltam.length;
-  const ok = await confirmSheet("Concluir conferência",
+  const ok = await confirmSheet("Concluir contagem",
     `${c.encontrados} de ${c.esperados} encontrados${faltam ? `, ${faltam} faltando` : ""}`
     + `${c.outro_local ? `, ${c.outro_local} de outro local` : ""}${c.nao_cadastrados ? `, ${c.nao_cadastrados} fora do inventário` : ""}. `
     + "Depois de concluída, a sala não recebe mais leituras; o relatório e a aprovação ficam em Contagens.",
@@ -502,9 +502,9 @@ async function concluirConferencia() {
     localStorage.removeItem(chaveConferencia());
     conferencia = null;
     ultimo = null;
-    toast(`Conferência de ${c.sala} concluída`);
+    toast(`Contagem de ${c.sala} concluída`);
     desenhar();
-  } catch (e) { mostrarErro(e, "concluir a conferência"); }
+  } catch (e) { mostrarErro(e, "concluir a contagem"); }
 }
 
 function verFaltam() {
@@ -678,7 +678,7 @@ function cartaoSala() {
   const c = conferencia;
   if (!c) {
     return el("section", { class: "card ct-painel lt-sala" },
-      el("h2", { class: "ct-painel-titulo" }, "Sala em conferência"),
+      el("h2", { class: "ct-painel-titulo" }, "Sala em contagem"),
       el("p", { class: "muted", style: "margin:0 0 12px" }, "Nenhuma sala sendo conferida agora."),
       el("button", { type: "button", class: "btn filled", html: icon("porta", 18) + " Escolher sala", onclick: escolherSala }));
   }
@@ -687,7 +687,7 @@ function cartaoSala() {
   const faltam = c.faltam.length;
   return el("section", { class: "card ct-painel lt-sala" },
     el("div", { class: "lt-lista-topo" },
-      el("h2", { class: "ct-painel-titulo" }, "Sala em conferência"),
+      el("h2", { class: "ct-painel-titulo" }, "Sala em contagem"),
       el("button", { type: "button", class: "btn text small", onclick: escolherSala }, "Trocar sala")),
     el("div", { class: "lt-sala-nome" },
       el("span", { class: "lt-sala-icone", html: icon("porta", 22) }),
@@ -727,11 +727,11 @@ function listaConferencia() {
   });
   return el("section", { class: "card ct-painel lt-lista" },
     el("div", { class: "lt-lista-topo" },
-      el("h2", { class: "ct-painel-titulo" }, `Lidos nesta conferência · ${c.lidos.length}`),
+      el("h2", { class: "ct-painel-titulo" }, `Lidos nesta contagem · ${c.lidos.length}`),
       c.lidos.length || c.faltam.length ? el("button", { type: "button", class: "btn text small", onclick: exportar }, "Exportar") : null),
     ...(itens.length ? itens : [el("p", { class: "muted lt-vazio" }, "Leia o primeiro equipamento da sala.")]),
     el("div", { class: "lt-rodape" },
-      podeEscrever() ? el("button", { type: "button", class: "btn filled", onclick: concluirConferencia }, "Concluir conferência") : null,
+      podeEscrever() ? el("button", { type: "button", class: "btn filled", onclick: concluirConferencia }, "Concluir contagem") : null,
       el("button", { type: "button", class: "btn outline", disabled: !c.faltam.length, onclick: verFaltam },
         c.faltam.length ? `Ver ${c.faltam.length === 1 ? "o que falta" : `os ${c.faltam.length} que faltam`}` : "Nada faltando")));
 }
