@@ -373,7 +373,7 @@ dialog.coleta-agente-lote { width: min(590px, calc(100% - 24px)); max-height: 86
   .nexus-lateral { grid-column: 1; grid-row: 1 / 3; position: sticky; top: 0; height: 100dvh;
     min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 6px; padding: 15px 10px 14px;
     background: var(--nexus-side); color: var(--nexus-side-text); }
-  .nexus-marca { display: flex; align-items: center; gap: 9px; background: transparent; border: 0; color: inherit;
+  .nexus-marca { display: flex; align-items: center; justify-content: center; gap: 9px; background: transparent; border: 0; color: inherit;
     font: inherit; font-size: 1.83rem; font-weight: 760; padding: 7px 10px; cursor: pointer; margin-bottom: 6px; }
   .nexus-marca-icone { width: 32px; height: 27px; }
   .nexus-nav { display: flex; flex-direction: column; gap: 2px; }
