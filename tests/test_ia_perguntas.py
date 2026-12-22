@@ -320,3 +320,19 @@ def test_leitura_tolerante_de_valores():
     assert versao_atende("9.10", "acima_de", "9.9") and not versao_atende("120.0.1", "acima_de", "120")
     with pytest.raises(ValueError):
         escolher_opcao("voando", ("em_uso",))
+
+
+@pytest.mark.parametrize("pergunta, total", [
+    ("quantos computadores tenho hoje no meu parque?", 3), ("Quantas impressoras temos?", 5),
+    ("quantos equipamentos existem no total", 8), ("quantas impressoras tenho em tatui?", 4),
+    ("quantos computadores tem na planta de Tatuí hoje?", 1), ("quantos notebooks tenho em tatui com windows?", None),
+    ("quantos computadores tenho com chrome?", None), ("quantos computadores tenho em manutenção?", None),
+])
+def test_contagem_simples_responde_sem_esperar_o_modelo(client, auth_headers, parque, monkeypatch, pergunta, total):
+    chamadas = []
+    monkeypatch.setattr(ia, "_perguntar", lambda *a, **k: chamadas.append(1) or {"content": "Qual?"})
+    dados = client.post("/api/v1/ia/chat", headers=auth_headers, json={"pergunta": pergunta}).json()
+    if total is None:
+        assert chamadas
+    else:
+        assert not chamadas and dados["resultados"][0]["total"] == total

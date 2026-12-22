@@ -136,6 +136,12 @@ _CONTAGEM_DEPARTAMENTO = re.compile(
     r"(?: (?:eu |nos )?(?:tenho|temos|tem|ha|existem))?(?: hoje)?"
     r" (?:no|na) (?:departamento|setor) (?:d(?:e|a|o|as|os) )?(?P<nome>.+)"
 )
+_CONTAGEM_SIMPLES = re.compile(
+    r"(?:quantos|quantas) (?P<tipo>computadores|pcs|ativos|equipamentos|notebooks|desktops|impressoras)"
+    r"(?P<verbo> (?:eu |nos )?(?:tenho|temos|tem|ha|existem))?(?: (?:cadastrados|cadastradas))?(?: (?:hoje|atualmente|agora|ao todo|no total))?"
+    r"(?P<geral> (?:no|na|em) (?:meu |minha |nosso |nossa )?(?:parque|ambiente|empresa|inventario|sistema|nexus))?"
+    r"(?: (?:em|no|na) (?P<planta>.+?))?(?: (?:hoje|atualmente|agora|ao todo|no total))?"
+)
 _TIPOS_CONTAGEM = {
     "computadores": "computador", "pcs": "computador", "notebooks": "notebook",
     "desktops": "desktop", "impressoras": "impressora",
@@ -364,6 +370,29 @@ def contagem_explicita_departamento(db: Session, pergunta: str, planta_id: int |
         return None
     tipo = _TIPOS_CONTAGEM.get(pedido["tipo"])
     filtros = [departamento]
+    if tipo:
+        filtros.append(Filtro(campo="tipo_equipamento", operador="igual", valor=tipo))
+    return ConsultaInventario(operacao="contar", filtros=filtros)
+
+
+def contagem_simples(db: Session, pergunta: str, planta_id: int | None) -> ConsultaInventario | None:
+    """Perguntas como "quantos computadores tenho hoje?" não precisam esperar o modelo."""
+    direta = contagem_explicita_departamento(db, pergunta, planta_id)
+    if direta:
+        return direta
+    pedido = _CONTAGEM_SIMPLES.fullmatch(_normalizar_texto(pergunta).rstrip("?!. "))
+    if not pedido or not (pedido["verbo"] or pedido["geral"]):
+        return None
+    filtros = []
+    if pedido["planta"]:
+        if len(pedido["planta"]) > 120:
+            return None
+        planta = Filtro(campo="planta", operador="igual", valor=pedido["planta"])
+        # Só o nome exato de uma planta. O resto da frase pode trazer outros filtros.
+        if len(resolver_cadastro(plantas_catalogadas(db, planta_id), planta, exato=True)) != 1:
+            return None
+        filtros.append(planta)
+    tipo = _TIPOS_CONTAGEM.get(pedido["tipo"])
     if tipo:
         filtros.append(Filtro(campo="tipo_equipamento", operador="igual", valor=tipo))
     return ConsultaInventario(operacao="contar", filtros=filtros)

@@ -285,7 +285,7 @@ def test_chat_encontra_computador_em_tatui(client, auth_headers, inventario_ia, 
         "operacao": "contar",
         "filtros": [_filtro("planta", "igual", planta_pedida), _filtro("tipo_equipamento", "igual", "computador")],
     }])
-    resposta = client.post("/api/v1/ia/chat", headers=auth_headers, json={"pergunta": "Quantos computadores tenho na planta de Tatui?"})
+    resposta = client.post("/api/v1/ia/chat", headers=auth_headers, json={"pergunta": "Preciso saber quantos computadores tenho na planta de Tatui"})
     assert resposta.status_code == 200, resposta.text
     dados = resposta.json()
     assert dados["resposta"] == "Encontrei 1 equipamento."

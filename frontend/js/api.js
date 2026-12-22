@@ -102,6 +102,16 @@ export async function encerrarSessao() {
   });
 }
 
+/** Mensagem do Nexus, ou um texto claro quando quem respondeu foi o proxy, com uma página HTML. */
+export function detalheDoErro(status, data) {
+  if (data && typeof data === "object") return "detail" in data ? data.detail : data;
+  if (typeof data === "string" && !/^\s*<(?:!doctype|html|head|body)/i.test(data)) return data;
+  if (status === 504) return "A resposta demorou mais do que o servidor espera. Tente novamente em instantes. Se continuar, peça à TI para aumentar o tempo limite do proxy.";
+  if (status === 413) return "O arquivo é maior do que o servidor aceita.";
+  if (status === 502 || status === 503) return "O Nexus está indisponível no momento. Tente novamente em instantes.";
+  return `O servidor não conseguiu atender ao pedido (erro ${status}).`;
+}
+
 export const api = {
   base: BASE,
 
@@ -180,7 +190,7 @@ export const api = {
     }
     if (!res.ok) {
       // `detail` pode ser string (HTTPException) ou lista de erros (validação 422).
-      const detalhe = data && typeof data === "object" && "detail" in data ? data.detail : data;
+      const detalhe = detalheDoErro(res.status, data);
       const erro = new ApiError(res.status, mensagemErro(detalhe, res.status));
       erro.detail = detalhe;
       erro.campos = camposComErro(detalhe);
@@ -231,7 +241,7 @@ export const api = {
     const ct = res.headers.get("content-type") || "";
     if (res.status !== 204) data = ct.includes("json") ? await res.json() : await res.text();
     if (!res.ok) {
-      const detalhe = data && typeof data === "object" && "detail" in data ? data.detail : data;
+      const detalhe = detalheDoErro(res.status, data);
       const erro = new ApiError(res.status, mensagemErro(detalhe, res.status));
       erro.detail = detalhe;
       erro.campos = camposComErro(detalhe);
