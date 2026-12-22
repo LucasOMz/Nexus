@@ -1,44 +1,54 @@
 """Consultas de leitura específicas dos módulos que o chat pode usar."""
-from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal
-from enum import Enum
+from datetime import datetime, timedelta, timezone
 from json import JSONDecodeError, loads
 from typing import Literal
 from urllib.parse import quote
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import Field
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.planta import aplicar_filtro
-from app.models import Ativo, AtivoImpressora, AtivoTI, Contagem, Contrato, Emprestimo, LeituraContador, Manutencao, Movimentacao
-from app.models import Produto, SoftwareInstalado, SuprimentoImpressora, Usuario
+from app.models import (
+    Ativo,
+    AtivoImpressora,
+    AtivoTI,
+    Contagem,
+    Contrato,
+    Emprestimo,
+    LeituraContador,
+    Manutencao,
+    Movimentacao,
+    Produto,
+    SoftwareInstalado,
+    SuprimentoImpressora,
+    Usuario,
+)
 from app.models.emprestimo import SituacaoEmprestimo
 from app.models.enums import Dominio, StatusManut, TipoMov
 from app.services.conhecimento_ia import link_nexus
-from app.services.inventario_ia import FUSO_INVENTARIO, Filtro, plantas_catalogadas, resolver_cadastro
+from app.services.filtros_ia import FUSO_INVENTARIO, EntradaModelo
+from app.services.filtros_ia import valor_legivel as _valor
+from app.services.inventario_ia import Filtro, plantas_catalogadas, resolver_cadastro
 
 
-class ConsultaFicha(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+class ConsultaFicha(EntradaModelo):
     identificador: str = Field(min_length=1, max_length=160, description="Patrimônio, número de série ou hostname exato.")
     planta: str | None = Field(default=None, max_length=120)
     assunto: Literal["completa", "cadastro", "hardware", "rede", "impressao", "contador", "suprimentos",
                      "comunicacao", "software", "manutencao", "aquisicao", "uso"] = "completa"
 
 
-class ConsultaConsumiveis(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+class ConsultaConsumiveis(EntradaModelo):
     termo: str | None = Field(default=None, max_length=160, description="SKU, nome ou trecho do nome.")
     operacao: Literal["listar", "contar", "estoque", "abaixo_minimo", "movimentacoes"] = "listar"
     dominio: Literal["ti", "impressora"] | None = None
     planta: str | None = Field(default=None, max_length=120)
 
 
-class ConsultaIndicadores(BaseModel):
-    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+class ConsultaIndicadores(EntradaModelo):
     indicador: Literal["manutencoes_abertas", "emprestimos_atrasados", "contratos_a_vencer",
                        "contagens", "garantias_a_vencer", "parque_financeiro"]
     planta: str | None = Field(default=None, max_length=120)
@@ -57,21 +67,6 @@ def informacoes(resumo: str, *, blocos=(), links=(), modulos=()) -> dict:
 
 def _linhas(consulta, limite: int, completo: bool):
     return consulta.all() if completo else consulta.limit(limite).all()
-
-
-def _valor(valor):
-    if isinstance(valor, datetime):
-        instante = valor if valor.tzinfo else valor.replace(tzinfo=timezone.utc)
-        return instante.astimezone(ZoneInfo(FUSO_INVENTARIO)).strftime("%d/%m/%Y %H:%M")
-    if isinstance(valor, date):
-        return valor.strftime("%d/%m/%Y")
-    if isinstance(valor, Enum):
-        return valor.value.replace("_", " ")
-    if isinstance(valor, bool):
-        return "Sim" if valor else "Não"
-    if isinstance(valor, Decimal):
-        return str(valor).replace(".", ",")
-    return valor
 
 
 def _bloco(titulo: str, *dados: tuple) -> dict:

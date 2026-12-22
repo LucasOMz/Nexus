@@ -1,6 +1,9 @@
 const rotulos = {
   planta: "Planta", departamento: "Departamento", localizacao: "Localização", categoria: "Categoria",
   tipo_equipamento: "Tipo de equipamento", dominio: "Inventário", status: "Status", marca: "Marca", modelo: "Modelo",
+  so: "Sistema operacional", cpu: "Processador", ram_gb: "RAM (GB)", fornecedor: "Fornecedor", contrato: "Contrato",
+  forma_aquisicao: "Forma de aquisição", ano_aquisicao: "Ano de aquisição", dominio_ad: "Domínio de rede",
+  tipo_impressao: "Tipo de impressão", conectividade: "Conectividade", colorida: "Colorida", comunicacao: "Comunicação",
 };
 
 function celula(valor) {
@@ -13,9 +16,12 @@ function celula(valor) {
 
 export function rotuloSoftware(filtro) {
   const acao = filtro.situacao === "ausente" ? "Sem " : "";
-  const versao = filtro.versao ? " · versão " + filtro.versao + (filtro.comparacao_versao === "prefixo" ? ".x" : "") : "";
+  const versao = filtro.versao ? " · versão " + filtro.versao : "";
   return acao + filtro.nome + versao;
 }
+
+// Campos com coluna própria no CSV. Os demais entram como linhas de informação.
+const comColuna = new Set(["ram_gb", "armazenamento_gb", "cpu", "so"]);
 
 export const avisoSoftwareAusente = "A ausência considera ativos com software inventariado. Versões desconhecidas não confirmam ausência de uma versão.";
 
@@ -51,7 +57,7 @@ export function montarCsv({ pergunta, resposta, resultados, exportacao_atual }, 
     const escopo = [...(cadastros?.planta || []), ...(cadastros?.departamento || [])];
     const softwares = [...(item.consulta?.softwares || []), ...(item.consulta?.softwares_numerador || [])];
     escopo.push(...softwares.map(rotuloSoftware));
-    const avisos = [item.aviso, escopo.length ? escopo.join(" · ") : ""];
+    const avisos = [item.aviso, (item.criterios || escopo).join(" · "), ...(item.observacoes || [])];
     if (softwares.some(filtro => filtro.situacao === "ausente")) avisos.push(avisoSoftwareAusente);
     if (item.truncado) avisos.push("Agrupamento limitado aos grupos exibidos.");
     if (item.operacao === "listar" || item.equipamentos_exibidos) {
@@ -60,11 +66,18 @@ export function montarCsv({ pergunta, resposta, resultados, exportacao_atual }, 
     }
     linhas.push([n, "Total", "", "", item.total, item.correspondentes, item.percentual,
       "", "", "", "", "", "", "", "", "", "", "", avisos.filter(Boolean).join(" ")]);
+    if (item.medida) {
+      const linha = [n, "Cálculo"];
+      linha[24] = item.medida;
+      linha[25] = item.valor;
+      linhas.push(linha);
+    }
     for (const grupo of item.grupos || []) {
       const [primeiro, segundo] = item.agrupar_por;
       linhas.push([n, "Grupo", "", "", grupo.total, grupo.correspondentes, grupo.percentual,
         rotulos[primeiro], grupo.valores[0] || "Sem cadastro",
-        rotulos[segundo], segundo ? grupo.valores[1] || "Sem cadastro" : ""]);
+        rotulos[segundo], segundo ? grupo.valores[1] || "Sem cadastro" : "",
+        ...("valor" in grupo ? [...Array(13).fill(""), item.medida, grupo.valor] : [])]);
     }
     for (const ativo of equipamentos) {
       const linha = [n, "Equipamento", "", "", "", "", "", "", "", "", "",
@@ -72,6 +85,22 @@ export function montarCsv({ pergunta, resposta, resultados, exportacao_atual }, 
         ativo.ram_gb, ativo.armazenamento_gb, ativo.cpu, ativo.so, "", "", "",
         ativo.numero_serie, ativo.marca, ativo.categoria, ativo.localizacao, ativo.tipo_equipamento, ativo.dominio];
       linhas.push(linha);
+      const extras = (item.equipamentos_exibidos ? item.rotulos_exibidos : item.rotulos) || {};
+      for (const [campo, [rotulo]] of Object.entries(extras)) {
+        if (comColuna.has(campo) || ativo[campo] == null || ativo[campo] === "") continue;
+        const informacao = [...linha];
+        informacao[1] = "Informação do equipamento";
+        informacao[24] = rotulo;
+        informacao[25] = ativo[campo];
+        linhas.push(informacao);
+      }
+      for (const suprimento of ativo.suprimentos || []) {
+        const nivel = [...linha];
+        nivel[1] = "Nível de suprimento (%)";
+        nivel[24] = suprimento.nome;
+        nivel[25] = suprimento.percentual;
+        linhas.push(nivel);
+      }
       for (const software of ativo.softwares || []) {
         const instalacao = [...linha, software.nome, software.versao];
         instalacao[1] = "Software instalado";

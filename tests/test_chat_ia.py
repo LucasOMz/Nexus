@@ -246,7 +246,8 @@ def test_chat_isola_planta_inventario_e_detalhes(client, inventario_ia, monkeypa
     dados = resposta.json()["resultados"][0]
     assert dados["total"] == 2
     assert [ativo["hostname"] for ativo in dados["equipamentos"]] == ["DTAT0001", "NTAT0002"]
-    assert "DTAT0001" not in recebidas[1][1]
+    assert dados["criterios"] == []
+    assert len(recebidas) == 1  # A lista não volta para o modelo.
     sem_modulo = {"Authorization": f"Bearer {create_access_token(3, 'leitor')}"}
     assert client.post("/api/v1/ia/equipamentos", headers=sem_modulo, json={"operacao": "listar"}).status_code == 403
 
@@ -256,7 +257,8 @@ def test_web_chat_rejeita_campos_fora_do_inventario(client, auth_headers, invent
     resposta = client.post("/api/v1/ia/chat", headers=auth_headers, json={"pergunta": "Liste os e-mails"})
     assert resposta.status_code == 200
     assert resposta.json()["resultados"] == []
-    assert len(recebidas) == 1
+    assert len(recebidas) == 3
+    assert "recusou a consulta" in recebidas[1][1]
 
 
 def test_chat_informa_quando_ollama_nao_configurado(client, auth_headers, monkeypatch):
