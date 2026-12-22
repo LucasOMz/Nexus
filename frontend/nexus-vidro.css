@@ -183,7 +183,7 @@
 :root[data-estilo="vidro"][data-theme][data-theme] :is(.kb-menu-item.escolhido, .kb-btn.tonal, .kb-vista.ativa, .kb-cal-tarefa, .kb-cal-sem-data) { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
 :root[data-estilo="vidro"][data-theme][data-theme] .kb-btn.cheio, :root[data-estilo="vidro"][data-theme][data-theme] .kb-btn.cheio:hover { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
 :root[data-estilo="vidro"][data-theme][data-theme] .kb-cal-grade, :root[data-estilo="vidro"][data-theme][data-theme] .kb-barra-trilho { background: var(--md-sys-color-outline-variant); }
-:root[data-estilo="vidro"][data-theme][data-theme] :is(.kb-chip-filtro.destaque, .kb-chip-filtro.ativo) { background: var(--md-sys-color-primary-container); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.kb-chip-filtro.destaque, .kb-chip-filtro.ativo) { background-color: var(--md-sys-color-primary-container); }
 :root[data-estilo="vidro"][data-theme][data-theme] .kb-cal-dia { background: var(--v-flutua); }
 :root[data-estilo="vidro"][data-theme][data-theme] .kb-rosca-miolo { background: var(--v-solido); }
 
