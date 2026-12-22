@@ -1,0 +1,209 @@
+/* =====================================================================
+   Estilo "vidro" (Aparência → Estilo)
+
+   As telas já usam os tokens de cor do tema. Aqui eles ficam translúcidos, e
+   por isso o vidro vale em todas elas sem uma regra por tela.
+
+   O desfoque (caro para a placa de vídeo) fica só no que flutua sobre o
+   conteúdo: barra lateral, topo, menus e janelas. Cartões e tabelas ficam
+   sobre um fundo que já é difuso, então basta a transparência.
+
+   Este arquivo é o último a carregar. O seletor repete [data-theme] de propósito:
+   precisa ser mais específico que as regras de tema e paleta.
+   ===================================================================== */
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme="light"] {
+  --v-base: #e4ece8; --v-b: #9ad2dc; --v-c: #f2cf95;
+  --v-a: color-mix(in srgb, var(--md-sys-color-primary) 52%, var(--v-base));
+  --v-luz: rgb(255 255 255 / .85); --v-fio: rgb(255 255 255 / .7); --v-sombra: rgb(12 40 32 / .2);
+  --v-barra: linear-gradient(165deg, rgb(255 255 255 / .62), rgb(255 255 255 / .42) 55%, rgb(255 255 255 / .52));
+  --v-solido: color-mix(in srgb, var(--v-base) 26%, #fff); --v-trilho: rgb(24 60 48 / .32);
+  --v-veu: rgb(30 48 42 / .26);
+  --md-sys-color-background: transparent;
+  --md-sys-color-surface: rgb(255 255 255 / .6);
+  --md-sys-color-surface-container-lowest: rgb(255 255 255 / .66);
+  --md-sys-color-surface-container-low: rgb(255 255 255 / .44);
+  --md-sys-color-surface-container: rgb(24 60 48 / .055);
+  --md-sys-color-surface-container-high: rgb(24 60 48 / .09);
+  --md-sys-color-outline-variant: rgb(24 60 48 / .15);
+  --md-sys-color-outline: #66736c;
+  --md-sys-color-on-surface: #0f1a15;
+  --md-sys-color-on-surface-variant: #33433b;
+  --md-sys-color-primary-container: color-mix(in srgb, var(--md-sys-color-primary) 16%, transparent);
+  --md-sys-color-on-primary-container: color-mix(in srgb, var(--md-sys-color-primary) 72%, #000);
+  --md-sys-color-secondary-container: color-mix(in srgb, var(--md-sys-color-primary) 14%, transparent);
+  --inv-accent-container: rgb(255 255 255 / .6);
+  --v-lado-texto: #14241d; --v-lado-fraco: #3c5046; --v-lado-passar: rgb(255 255 255 / .5);
+}
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme="dark"] {
+  --v-base: #07110d; --v-b: #0f4b5c; --v-c: #4c3813;
+  --v-a: color-mix(in srgb, var(--md-sys-color-primary) 34%, var(--v-base));
+  --v-luz: rgb(255 255 255 / .22); --v-fio: rgb(255 255 255 / .1); --v-sombra: rgb(0 0 0 / .5);
+  --v-barra: linear-gradient(165deg, rgb(255 255 255 / .12), rgb(255 255 255 / .05) 55%, rgb(255 255 255 / .08));
+  --v-solido: color-mix(in srgb, var(--v-base) 91%, #fff); --v-trilho: rgb(255 255 255 / .28);
+  --v-veu: rgb(0 0 0 / .46);
+  --md-sys-color-background: transparent;
+  --md-sys-color-surface: rgb(255 255 255 / .07);
+  --md-sys-color-surface-container-lowest: rgb(255 255 255 / .08);
+  --md-sys-color-surface-container-low: rgb(255 255 255 / .055);
+  --md-sys-color-surface-container: rgb(255 255 255 / .06);
+  --md-sys-color-surface-container-high: rgb(255 255 255 / .11);
+  --md-sys-color-outline-variant: rgb(255 255 255 / .15);
+  --md-sys-color-outline: #97a39c;
+  --md-sys-color-on-surface: #f0f5f2;
+  --md-sys-color-on-surface-variant: #c6d0ca;
+  --md-sys-color-primary-container: color-mix(in srgb, var(--md-sys-color-primary) 24%, transparent);
+  --md-sys-color-on-primary-container: color-mix(in srgb, var(--md-sys-color-primary) 60%, #fff);
+  --md-sys-color-secondary-container: color-mix(in srgb, var(--md-sys-color-primary) 20%, transparent);
+  --inv-accent-container: rgb(255 255 255 / .1);
+  --inv-accent-on-container: #f0f5f2;
+  --v-lado-texto: #edf4f0; --v-lado-fraco: #b7c6be; --v-lado-passar: rgb(255 255 255 / .1);
+}
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme="light"][data-fundo="neutro"] { --v-base: #eaebed; --v-b: #b4c0cd; --v-c: #dcd5ca; }
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme="light"][data-fundo="azul"] { --v-base: #e4eaf4; --v-b: #83b1ea; --v-c: #c3b2ee; }
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme="light"][data-fundo="areia"] { --v-base: #f2ebe0; --v-b: #f0c48d; --v-c: #eab19c; }
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme="dark"][data-fundo="neutro"] { --v-base: #0e0f11; --v-b: #30363d; --v-c: #2f2c28; }
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme="dark"][data-fundo="azul"] { --v-base: #070d19; --v-b: #173d6e; --v-c: #37285f; }
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme="dark"][data-fundo="areia"] { --v-base: #14100b; --v-b: #54381a; --v-c: #54291d; }
+:root[data-estilo="vidro"][data-theme][data-theme] {
+  --v-flutua: color-mix(in srgb, var(--v-solido) 80%, transparent);
+  --v-desfoque: blur(24px) saturate(170%);
+  --v-brilho: inset 0 1px 0 var(--v-luz), inset 0 0 0 .5px var(--v-fio);
+  --v-fundo:
+    radial-gradient(42% 52% at 4% 8%, var(--v-a), transparent 74%),
+    radial-gradient(40% 54% at 0% 96%, var(--v-b), transparent 76%),
+    radial-gradient(44% 50% at 102% 16%, var(--v-b), transparent 76%),
+    radial-gradient(48% 50% at 94% 104%, var(--v-c), transparent 76%),
+    var(--v-base);
+  --nexus-radius: 20px;
+}
+
+/* --- Fundo ----------------------------------------------------------- */
+:root[data-estilo="vidro"][data-theme][data-theme] { background: var(--v-base); }
+:root[data-estilo="vidro"][data-theme][data-theme] body, :root[data-estilo="vidro"][data-theme][data-theme] .login-wrap { background: none; }
+/* Camada fixa em vez de background-attachment: rola sem repintar. */
+:root[data-estilo="vidro"][data-theme][data-theme] body::before { content: ""; position: fixed; inset: 0; z-index: -1; pointer-events: none; background: var(--v-fundo); }
+/* O trilho claro das barras de rolagem do sistema cortaria o vidro. */
+:root[data-estilo="vidro"][data-theme][data-theme] { scrollbar-color: var(--md-sys-color-outline) var(--v-base); }
+/* Sem peso (:where): quem já esconde a própria barra continua escondendo. */
+:where(:root[data-estilo="vidro"]) body * { scrollbar-width: thin; scrollbar-color: var(--v-trilho) transparent; }
+:root[data-estilo="vidro"][data-theme][data-theme] .tela-cheia { background: var(--v-fundo); }
+
+/* --- Vidro com desfoque: o que flutua sobre o conteúdo ---------------- */
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.nexus-lateral, .inv-seletor, .notif-painel, .seletor-resultados, .barra-opcoes-admin, .nexus-conta-menu, .ativos-menu,
+  .cad-menu, .av-menu, .map-busca-lista, .rl-pop, .rl-menu, .kb-menu, .kb-lista, .chat-ia-painel, .busca-caixa, .bottomnav,
+  .drawer, .nexus-drawer, .mapa-camadas-menu, .ativo-acoes-agente, .coleta-agente-lote, .barra-painel, .tour-convite, .tour-janela, .modulos-painel) {
+  background: var(--v-flutua); -webkit-backdrop-filter: var(--v-desfoque); backdrop-filter: var(--v-desfoque);
+  border-color: var(--v-fio); box-shadow: var(--v-brilho), 0 18px 50px -12px var(--v-sombra), 0 0 0 .5px var(--md-sys-color-outline-variant);
+}
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.inv-seletor, .notif-painel, .seletor-resultados, .nexus-conta-menu, .ativos-menu, .cad-menu, .av-menu, .map-busca-lista, .rl-pop,
+  .rl-menu, .kb-menu, .kb-lista, .mapa-camadas-menu) { border-radius: 18px; }
+/* Cabeçalhos presos no topo de uma área que rola: precisam esconder o que passa atrás. */
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.notif-cabecalho, .notif-rodape, .imp-cabecalho, .kb-tabela thead th, .secao-topo, .ativos-menu-busca) {
+  background: var(--v-flutua); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+
+/* Janelas. O desfoque fica no véu, e não na janela: um backdrop-filter nela
+   mudaria a referência dos menus de posição fixa abertos lá dentro. */
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.overlay, .drawer-overlay, .busca-overlay, .kb-fundo, .kb.kb-fundo) { background: var(--v-veu); -webkit-backdrop-filter: blur(16px) saturate(140%); backdrop-filter: blur(16px) saturate(140%); }
+:root[data-estilo="vidro"][data-theme][data-theme] dialog::backdrop { background: var(--v-veu); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.dialog, .kb-modal) { background: var(--v-flutua); border: 0; box-shadow: var(--v-brilho), 0 30px 80px -20px var(--v-sombra); }
+:root[data-estilo="vidro"][data-theme][data-theme] .aviso-servidor, :root[data-estilo="vidro"][data-theme][data-theme] .snackbar { border-radius: 18px; }
+
+/* --- Barra lateral solta das bordas ----------------------------------- */
+:root[data-estilo="vidro"][data-theme][data-theme] .nexus-lateral { background: var(--v-barra); color: var(--v-lado-texto); --nexus-side-muted: var(--v-lado-fraco); }
+:root[data-estilo="vidro"][data-theme][data-theme] .nexus-drawer { color: var(--v-lado-texto); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.nexus-lateral .nav-item, .nexus-drawer .drawer-item) { border-radius: 14px; }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.nexus-lateral .nav-item, .nexus-drawer .drawer-item, .nexus-drawer .btn.outline, .barra-editar, .barra-fixar):hover { background: var(--v-lado-passar); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.nexus-lateral .nav-item.active, .nexus-drawer .drawer-item.active) {
+  background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), 0 6px 16px -8px var(--v-sombra); }
+:root[data-estilo="vidro"][data-theme][data-theme] .nexus-nav-admin { border-top-color: var(--md-sys-color-outline-variant); }
+:root[data-estilo="vidro"][data-theme][data-theme] .barra-fixar { color: var(--cor-aviso); }
+:root[data-estilo="vidro"][data-theme][data-theme] .barra-aberto:has(.nav-item.active) .barra-fixar { color: var(--md-sys-color-on-primary); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.nexus-lateral, .nexus-drawer) .nexus-marca-icone { background: var(--md-sys-color-primary); }
+:root[data-estilo="vidro"][data-theme][data-theme] .nexus-lateral > #rail, :root[data-estilo="vidro"][data-theme][data-theme] .nexus-drawer-lista { scrollbar-color: var(--v-trilho) transparent; }
+:root[data-estilo="vidro"][data-theme][data-theme] .nexus-lateral :focus-visible { outline-color: var(--md-sys-color-primary); }
+@media (min-width: 769px) {
+  :root[data-estilo="vidro"][data-theme][data-theme] .nexus-lateral { top: 12px; height: calc(100dvh - 24px); margin: 12px 0 12px 12px; border-radius: 26px; }
+  :root[data-estilo="vidro"][data-theme][data-theme] { --nexus-rail-width: clamp(218px, 18vw, 264px); }
+  :root[data-estilo="vidro"][data-theme][data-theme] .barra-painel { margin-block: 12px; height: calc(100dvh - 24px); border-radius: 26px; }
+  :root[data-estilo="vidro"][data-theme][data-theme] .barra-recolhida { --nexus-rail-width: 80px; }
+  :root[data-estilo="vidro"][data-theme][data-theme] .barra-recolhida .barra-titulo { background: var(--md-sys-color-outline-variant); }
+}
+
+/* --- Topo: sem faixa, o conteúdo se dissolve atrás dele ----------------- */
+:root[data-estilo="vidro"][data-theme][data-theme] #app > .topbar { background: none; border: 0; box-shadow: none; isolation: isolate; }
+/* Num pseudo-elemento: no próprio topo, os menus abertos nele perderiam o desfoque. */
+:root[data-estilo="vidro"][data-theme][data-theme] #app > .topbar::before { content: ""; position: absolute; inset: 0 0 -18px; z-index: -1; pointer-events: none;
+  -webkit-backdrop-filter: blur(16px) saturate(150%); backdrop-filter: blur(16px) saturate(150%);
+  -webkit-mask: linear-gradient(#000 62%, transparent); mask: linear-gradient(#000 62%, transparent); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.nexus-busca, .topbar .seletor-planta, .topbar .inv-badge) { background-color: var(--md-sys-color-surface); border-color: transparent; border-radius: 99px; box-shadow: var(--v-brilho), 0 4px 14px -8px var(--v-sombra); }
+:root[data-estilo="vidro"][data-theme][data-theme] .nexus-busca { padding-inline: 16px; }
+:root[data-estilo="vidro"][data-theme][data-theme] .nexus-avatar { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
+:root[data-estilo="vidro"][data-theme][data-theme] .chat-ia-toggle { background: var(--v-flutua); color: var(--md-sys-color-primary); border: 0; -webkit-backdrop-filter: var(--v-desfoque); backdrop-filter: var(--v-desfoque); box-shadow: var(--v-brilho), 0 10px 26px -8px var(--v-sombra); }
+
+/* --- Superfícies do conteúdo ------------------------------------------- */
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.card, .table-wrap, .kpi, .chart-card, .inv-card, .home-tile, .cartao-contagem, .cartao-contrato, .mon-cartao, .adm-tabela, .tr-coluna, .map-palco, .kb-cartao, .mapa-lateral, .mapa-palco) {
+  box-shadow: var(--v-brilho), 0 10px 30px -18px var(--v-sombra); }
+:root[data-estilo="vidro"][data-theme][data-theme] .card .card, :root[data-estilo="vidro"][data-theme][data-theme] .card .table-wrap { box-shadow: none; }
+:root[data-estilo="vidro"][data-theme][data-theme] .card .table-wrap { background: none; }
+:root[data-estilo="vidro"][data-theme][data-theme] .btn, :root[data-estilo="vidro"][data-theme][data-theme] .chip { border-radius: 99px; }
+:root[data-estilo="vidro"][data-theme][data-theme] .btn.filled { box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), 0 8px 18px -10px var(--v-sombra); }
+:root[data-estilo="vidro"][data-theme][data-theme] .btn.outline { background: var(--md-sys-color-surface); }
+:root[data-estilo="vidro"][data-theme][data-theme] .btn.outline:hover { background: var(--md-sys-color-surface-container-high); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.btn.outline, .btn.tonal) { box-shadow: var(--v-brilho); }
+:root[data-estilo="vidro"][data-theme][data-theme] .kb-btn { border-radius: 99px; }
+:root[data-estilo="vidro"][data-theme][data-theme] .kb-modal { border-radius: 26px; overflow: hidden; }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.field input, .field select, .field textarea, .search-input) { border-radius: 12px; }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.ini-segmento, .segmento, .ca-segmento, .ini-segmento button, .segmento button, .ca-segmento button) { border-radius: 99px; }
+/* Botões por cima da planta: o desenho atrás tiraria a leitura. */
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.map-camada, .map-zoom, .map-legenda, .map3d-rotulo) { background: var(--v-flutua); }
+/* Destaques que ficam direto sobre o fundo colorido precisam de mais contraste. */
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme="light"] :is(.btn.text, .ativos-salvar-visao) { color: color-mix(in srgb, var(--md-sys-color-primary) 78%, #000); }
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme="light"] .ativos-aviso { color: #8a4c00; }
+:root[data-estilo="vidro"][data-theme][data-theme] .ca-dia.fora .ca-num { color: var(--md-sys-color-on-surface-variant); }
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme="dark"] .dsc-folha.vazia .muted { color: var(--md-sys-color-on-surface-variant); }
+/* A lista que o navegador abre num select não aceita transparência. */
+:root[data-estilo="vidro"][data-theme][data-theme] select option, :root[data-estilo="vidro"][data-theme][data-theme] select optgroup { background: var(--v-solido); color: var(--md-sys-color-on-surface); }
+
+/* --- Entrada no sistema ------------------------------------------------- */
+:root[data-estilo="vidro"][data-theme][data-theme] .lg-marca, :root[data-estilo="vidro"][data-theme][data-theme] .lg-lado { background: none; }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.lg-marca, .lg-chamada h1, .lg-recursos li) { color: var(--md-sys-color-on-surface); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.lg-chamada > p, .lg-frase, .lg-rodape) { color: var(--md-sys-color-on-surface-variant); }
+:root[data-estilo="vidro"][data-theme][data-theme] .lg-recursos .lg-ic { background: var(--md-sys-color-surface); color: var(--md-sys-color-primary); border-color: transparent; box-shadow: var(--v-brilho); }
+:root[data-estilo="vidro"][data-theme][data-theme] .lg-marca .lg-logo .nexus-marca-icone { background: var(--md-sys-color-primary); }
+:root[data-estilo="vidro"][data-theme][data-theme] .lg-miolo { padding: 36px 34px; border-radius: 28px; background: var(--v-barra); box-shadow: var(--v-brilho), 0 30px 80px -30px var(--v-sombra); box-sizing: border-box; }
+
+/* --- Atividades (kanban): cores próprias, fora dos tokens do tema -------- */
+:root[data-estilo="vidro"][data-theme][data-theme] .kb { --k-fundo: transparent; --k-coluna: var(--md-sys-color-surface-container-low); --k-cartao: var(--md-sys-color-surface); --k-cartao-hover: var(--md-sys-color-surface-container-high);
+  --k-cartao-borda: var(--md-sys-color-outline-variant); --k-linha: var(--md-sys-color-outline-variant); --k-texto: var(--md-sys-color-on-surface); --k-texto-fraco: var(--md-sys-color-on-surface-variant);
+  --k-titulo-coluna: var(--md-sys-color-on-surface); --k-acento: var(--md-sys-color-primary); --k-acento-suave: var(--md-sys-color-primary-container); }
+:root[data-estilo="vidro"][data-theme][data-theme] .kb.kb-pagina { --k-fundo: transparent; --k-coluna: var(--md-sys-color-surface-container-low); --k-cartao: var(--md-sys-color-surface); --k-cartao-borda: var(--md-sys-color-outline-variant); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.kb-busca, .kb-filtro, .kb-cartao, .kb-tabela-wrap, .kb-cal-cabecalho, .kb-cal-lateral, .kb-painel, .kb-tl-wrap, .kb-arq-linha) { background: var(--md-sys-color-surface); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.kb-campo input, .kb-campo textarea, .kb-campo select, .kb-titulo-grande:focus, .kb-campo-caixa, .kb-add-item:focus, .kb-modal-tarefa textarea, .kb-seletor-botao) { background: var(--md-sys-color-surface-container-lowest); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.kb-btn, .kb-add, .kb-seta, .kb-cartao, .kb-menu-item, .kb-fechar, .kb-item, .kb-pessoa, .kb-titulo-grande, .kb-add-item, .kb-vista, .kb-tabela tbody tr, .kb-tl-linha, .kb-arq-linha):hover { background: var(--md-sys-color-surface-container-high); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.kb-menu-item.escolhido, .kb-btn.tonal, .kb-vista.ativa, .kb-cal-tarefa, .kb-cal-sem-data) { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+:root[data-estilo="vidro"][data-theme][data-theme] .kb-btn.cheio, :root[data-estilo="vidro"][data-theme][data-theme] .kb-btn.cheio:hover { background: var(--md-sys-color-primary); color: var(--md-sys-color-on-primary); }
+:root[data-estilo="vidro"][data-theme][data-theme] .kb-cal-grade, :root[data-estilo="vidro"][data-theme][data-theme] .kb-barra-trilho { background: var(--md-sys-color-outline-variant); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.kb-chip-filtro.destaque, .kb-chip-filtro.ativo) { background: var(--md-sys-color-primary-container); }
+:root[data-estilo="vidro"][data-theme][data-theme] .kb-cal-dia { background: var(--v-flutua); }
+:root[data-estilo="vidro"][data-theme][data-theme] .kb-rosca-miolo { background: var(--v-solido); }
+
+/* --- Sem transparência -------------------------------------------------- */
+/* Escolha feita neste computador, pedido do sistema operacional ou navegador
+   sem desfoque: mantém as formas e as cores, com superfícies sólidas. */
+:root[data-estilo="vidro"][data-theme][data-theme][data-vidro-opaco][data-theme] { --v-desfoque: none; --v-flutua: var(--v-solido); --v-barra: var(--v-solido); --md-sys-color-surface: var(--v-solido); --md-sys-color-surface-container-lowest: var(--v-solido); --md-sys-color-surface-container-low: color-mix(in srgb, var(--v-solido) 96%, var(--md-sys-color-on-surface)); }
+:root[data-estilo="vidro"][data-theme][data-theme][data-vidro-opaco][data-theme] :is(.overlay, .drawer-overlay, .busca-overlay, .kb-fundo, .kb.kb-fundo, .notif-cabecalho, .notif-rodape, .imp-cabecalho, .kb-tabela thead th, .secao-topo, .ativos-menu-busca) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-estilo="vidro"][data-theme][data-theme][data-vidro-opaco][data-theme] #app > .topbar::before { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--v-base); }
+@media (prefers-reduced-transparency: reduce) {
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme][data-theme] { --v-desfoque: none; --v-flutua: var(--v-solido); --v-barra: var(--v-solido); --md-sys-color-surface: var(--v-solido); --md-sys-color-surface-container-lowest: var(--v-solido); --md-sys-color-surface-container-low: color-mix(in srgb, var(--v-solido) 96%, var(--md-sys-color-on-surface)); }
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme][data-theme] :is(.overlay, .drawer-overlay, .busca-overlay, .kb-fundo, .kb.kb-fundo, .notif-cabecalho, .notif-rodape, .imp-cabecalho, .kb-tabela thead th, .secao-topo, .ativos-menu-busca) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme][data-theme] #app > .topbar::before { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--v-base); }
+}
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme][data-theme] { --v-desfoque: none; --v-flutua: var(--v-solido); --v-barra: var(--v-solido); --md-sys-color-surface: var(--v-solido); --md-sys-color-surface-container-lowest: var(--v-solido); --md-sys-color-surface-container-low: color-mix(in srgb, var(--v-solido) 96%, var(--md-sys-color-on-surface)); }
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme][data-theme] :is(.overlay, .drawer-overlay, .busca-overlay, .kb-fundo, .kb.kb-fundo, .notif-cabecalho, .notif-rodape, .imp-cabecalho, .kb-tabela thead th, .secao-topo, .ativos-menu-busca) { -webkit-backdrop-filter: none; backdrop-filter: none; }
+:root[data-estilo="vidro"][data-theme][data-theme][data-theme][data-theme] #app > .topbar::before { -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--v-base); }
+}
+@media print {
+  :root[data-estilo="vidro"][data-theme][data-theme], :root[data-estilo="vidro"][data-theme][data-theme] body { background: #fff; }
+  :root[data-estilo="vidro"][data-theme][data-theme] body::before { display: none; }
+}

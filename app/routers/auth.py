@@ -344,6 +344,8 @@ TEMAS_VALIDOS = {"light", "dark"}
 PALETAS_VALIDAS = {"nexus", "azul", "roxo", "ambar", "classico"}
 # Cor de FUNDO — o terceiro eixo, independente do destaque.
 FUNDOS_VALIDOS = {"verde", "neutro", "azul", "areia"}
+# Estilo das superfícies, independente das cores.
+ESTILOS_VALIDOS = {"padrao", "vidro"}
 
 
 class PreferenciasUpdate(BaseModel):
@@ -364,6 +366,8 @@ class PreferenciasUpdate(BaseModel):
     paleta: str | None = None
     # Cor de fundo, independente do destaque e do modo.
     fundo: str | None = None
+    # Superfícies sólidas ou translúcidas.
+    estilo: str | None = None
 
 
 def _limpar_lista(itens: list[str] | None) -> list[str]:
@@ -495,6 +499,14 @@ def salvar_preferencias(
             )
         user.fundo = escolhido_fundo
 
+    if body.estilo is not None:
+        estilo = str(body.estilo).strip().lower()
+        if estilo not in ESTILOS_VALIDOS:
+            raise HTTPException(
+                400, f"Estilo desconhecido. Use um destes: {', '.join(sorted(ESTILOS_VALIDOS))}."
+            )
+        user.estilo = estilo
+
     db.commit()
     return {
         "barra_favoritos": json.loads(user.barra_favoritos) if user.barra_favoritos else [],
@@ -503,6 +515,7 @@ def salvar_preferencias(
         "tema": user.tema,
         "paleta": user.paleta,
         "fundo": user.fundo,
+        "estilo": user.estilo,
         "mensagem": "Preferências salvas",
     }
 

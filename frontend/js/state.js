@@ -13,6 +13,8 @@ const LS = {
   theme: "gp_theme",
   paleta: "gp_paleta",
   fundo: "gp_fundo",
+  estilo: "gp_estilo",
+  opaco: "gp_vidro_opaco",
 };
 
 function readJSON(key) {
@@ -42,6 +44,9 @@ export const state = {
   dominio: localStorage.getItem(LS.dominio) || "ti",
   paleta: localStorage.getItem(LS.paleta) || "nexus",
   fundo: localStorage.getItem(LS.fundo) || "verde",
+  estilo: localStorage.getItem(LS.estilo) || "padrao",
+  /** Vidro sem transparência. Vale só neste computador, por causa do desempenho. */
+  vidroOpaco: localStorage.getItem(LS.opaco) === "1",
   theme: localStorage.getItem(LS.theme) || (matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light"),
 
   /** Persiste tokens e usuário após login/refresh. */
@@ -77,6 +82,9 @@ export const state = {
     if (user?.tema) this.setTheme(user.tema, false);
     if (user?.paleta) this.setPaleta(user.paleta, false);
     if (user?.fundo) this.setFundo(user.fundo, false);
+    // Sem escolha na conta vale o padrão: num computador dividido, quem entra
+    // não herda o vidro de quem saiu.
+    if (user) this.setEstilo(user.estilo || "padrao", false);
   },
 
   /** Atualiza apenas os dados do usuário (permissões recarregadas). */
@@ -161,6 +169,30 @@ export const state = {
         .then(({ api }) => api.put("/auth/preferencias", { fundo: f }))
         .catch(() => { /* preferência é conforto: falhar aqui não trava nada */ });
     }
+  },
+
+  /** Estilo das superfícies: "padrao" (sólidas) ou "vidro" (translúcidas). */
+  setEstilo(e, salvar = true) {
+    this.estilo = e;
+    localStorage.setItem(LS.estilo, e);
+    this.applyEstilo();
+    if (salvar && this.access) {
+      import("./api.js")
+        .then(({ api }) => api.put("/auth/preferencias", { estilo: e }))
+        .catch(() => { /* preferência é conforto: falhar aqui não trava nada */ });
+    }
+  },
+
+  setVidroOpaco(ligado) {
+    this.vidroOpaco = ligado;
+    localStorage.setItem(LS.opaco, ligado ? "1" : "0");
+    this.applyEstilo();
+  },
+
+  applyEstilo() {
+    const raiz = document.documentElement;
+    raiz.setAttribute("data-estilo", this.estilo || "padrao");
+    raiz.toggleAttribute("data-vidro-opaco", this.vidroOpaco);
   },
 
   applyFundo() {
