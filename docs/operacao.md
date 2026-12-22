@@ -71,9 +71,9 @@ estoque-qr/
 │   ├── index.html, styles.css, manifest.json, sw.js, app.js
 │   ├── js/                # api, state, router, ui, offline, lookups, charts, views/*
 │   └── icons/             # ícones PWA
-├── alembic/               # migrações (env.py ligado aos modelos)
+├── alembic/               # estrutura do Alembic, ainda sem migrações
 ├── tests/                 # pytest
-├── schema.sql             # DDL PostgreSQL 16 (ENUM nativo, MACADDR, triggers)
+├── schema.sql             # DDL PostgreSQL 15 (ENUM nativo, MACADDR, triggers)
 ├── scripts/
 │   └── raspberry_print_agent.py
 ├── docker-compose.yml
@@ -112,10 +112,11 @@ uvicorn app.main:app --host 0.0.0.0 --port 4545
 Sem promessa de paridade com o container: é ferramenta de diagnóstico, não
 caminho de instalação.
 
-Depois abra **http://127.0.0.1:8000** e entre com:
+Depois abra **http://127.0.0.1:4545** e entre com:
 
-- **E-mail:** `admin@empresa.com`
-- **Senha:** `admin123`
+- **E-mail:** o de `SEED_ADMIN_EMAIL` (padrão `admin@empresa.com`)
+- **Senha:** a de `SEED_ADMIN_PASSWORD`. Se ficou vazia, o Nexus gera uma
+  temporária em `seed_admin_password.txt`, na pasta de segredos
 
 ### Acessar de outra máquina (pelo IP)
 
@@ -123,8 +124,8 @@ O servidor sobe escutando em `0.0.0.0` — ou seja, aceita acesso da rede. O
 próprio script mostra os endereços:
 
 ```
-Neste computador :  http://127.0.0.1:8000
-Na rede local    :  http://192.168.7.12:8000
+Neste computador :  http://127.0.0.1:4545
+Na rede local    :  http://192.168.7.12:4545
 ```
 
 No celular ou em outra máquina, use o endereço **"Na rede local"**.
@@ -138,7 +139,7 @@ Para restringir a este computador apenas (mais seguro): `--host 127.0.0.1`.
 
    ```powershell
    New-NetFirewallRule -DisplayName "Nexus" -Direction Inbound `
-       -Protocol TCP -LocalPort 8000 -Action Allow
+       -Protocol TCP -LocalPort 4545 -Action Allow
    ```
 
 2. **Estão na mesma rede?** Compare o IP do computador (acima) com o do celular
@@ -151,7 +152,7 @@ Para restringir a este computador apenas (mais seguro): `--host 127.0.0.1`.
    PC. Teste com outro computador na rede com fio.
 
 5. **Teste rápido de conectividade** (no celular, pelo navegador):
-   `http://SEU-IP:8000/health` deve responder algo como
+   `http://SEU-IP:4545/health` deve responder algo como
    `{"status":"ok","database":true}`. Se não responder nada, é rede/firewall —
    não é o sistema.
 
@@ -213,6 +214,31 @@ publicar a 4545, caso ele esteja usando a porta.
 docker compose up -d --build --remove-orphans
 ```
 
+### HTTPS com o Nginx Proxy Manager
+
+O certificado fica no Nginx Proxy Manager, que encaminha para o Nexus por HTTP
+na porta 4545. O endereço `https://IP:4545` não funciona.
+
+1. No Proxy Host, informe o nome do Nexus, **Scheme** `http`, o IP do servidor e
+   a porta `4545`. Escolha o certificado e ligue **Force SSL**.
+2. Abra o Nexus pelo endereço novo e veja qual IP aparece no log da API:
+
+   ```bash
+   docker compose logs --tail 20 api
+   ```
+
+3. Se for o IP do proxy, e não o do seu computador, coloque-o em
+   `FORWARDED_ALLOW_IPS` nas variáveis da stack e atualize. Para uma rede do
+   Docker, use a faixa dela, como `172.20.0.0/16`.
+4. Repita o passo 2: agora deve aparecer o IP do seu computador.
+
+Sem essa variável, todas as pessoas aparecem com o IP do proxy na auditoria e
+dividem o limite de acessos do endereço. **Nunca use `*`**: qualquer um poderia
+falsificar o próprio IP.
+
+O HSTS não é enviado pelo Nexus. Se quiser usá-lo, ligue **HSTS Enabled** no
+Proxy Host depois que todos os acessos já estiverem em HTTPS.
+
 ### Preparar os volumes da API
 
 A API roda com UID e GID `10001`. O código e as dependências ficam em um
@@ -244,12 +270,9 @@ operações que exigem um backup prévio permanecem bloqueadas.
 Se precisar executar o ajuste dos volumes separadamente, use
 `docker compose run --rm --no-deps --build ajustar-volumes` no mesmo projeto.
 
-> Migrações: o `AUTO_CREATE_TABLES=true` cria o schema no boot (prático para o
-> 1º deploy). Para fluxo versionado, gere a migração inicial e aplique:
-> ```bash
-> alembic revision --autogenerate -m "initial"
-> alembic upgrade head
-> ```
+> Estrutura do banco: com `AUTO_CREATE_TABLES=true`, o Nexus cria as tabelas e
+> acrescenta colunas novas sozinho a cada subida, sem apagar dados. O projeto
+> ainda não tem migrações do Alembic: não rode `alembic upgrade`.
 > O `schema.sql` documenta o DDL otimizado de produção (ENUMs nativos, MACADDR,
 > JSONB e triggers de manutenção).
 
@@ -415,14 +438,15 @@ fornecidos para download, com acesso vinculado à unidade do registro.
 - **bcrypt** para senhas; **HMAC-SHA256** para o QR.
 - **Permissões por usuário** (`inventarios`, `modulos`, `pode_escrever`, `pode_excluir`) aplicadas no backend por `require_module` / `require_escrita` / `require_exclusao` — não é só ocultação visual.
 - **Papéis** (`admin | ti | leitor | auditor`) definem o padrão; o admin pode ajustar caso a caso.
-- **Rate limit** em `/auth/login` e `/scanner/buscar` (janela deslizante em memória).
+- **Rate limit** (Redis, com reserva em memória): no login, 10 tentativas por
+  minuto por conta e 60 por endereço; na API, 600 requisições por minuto por usuário.
 - **Auditoria com cadeia de hashes** (`logs_auditoria`) para as operações
   auditadas. No PostgreSQL, a gravação final usa uma trava transacional e o
   isolamento padrão `READ COMMITTED`. Se o evento falhar, a transação da
   operação é interrompida e o servidor registra `Falha na auditoria`.
   **Administração → Logs → Conferir integridade** indica o primeiro registro
   em que a verificação falhou e informa a quantidade de entradas sem assinatura.
-- **Headers** HSTS/CSP/X-Frame-Options/X-Content-Type-Options.
+- **Headers** CSP/X-Frame-Options/X-Content-Type-Options. O HSTS fica por conta do proxy HTTPS.
 - **LGPD**: soft delete em tudo + exportação de dados via relatórios.
 
 ---
@@ -461,33 +485,36 @@ fornecidos para download, com acesso vinculado à unidade do registro.
 > de execução no host. Eles apagavam `estoque.db` e `media/` — arquivos que
 > só existem na instalação sem container.
 
-**Em Docker, começar do zero é apagar os volumes:**
+> ⚠️ **Nunca faça isto em produção nem para atualizar o sistema.** O comando
+> abaixo apaga o banco, as fotos, os anexos e as chaves, e **não tem volta**.
+> Sem as chaves, nem um backup recupera o MFA, as licenças e os QR já impressos.
+
+**Em Docker, começar do zero é apagar os volumes.** Só em ambiente de teste:
 
 ```bash
 docker compose down -v      # para os containers e remove os volumes
-docker compose up -d        # sobe com banco vazio e admin padrão
+docker compose up -d        # sobe com banco vazio e um administrador novo
 ```
 
 O `-v` é o que importa: sem ele o `down` apenas para os containers, e o
 volume do PostgreSQL continua com os dados.
 
 **O que isso apaga:** o banco (ativos, usuários, movimentações, manutenções,
-notificações) e o volume de `media/` (fotos, termos em PDF, anexos).
+notificações), o volume `media` (fotos, termos em PDF, anexos) e o volume
+`segredos` (as chaves do sistema).
 
-**O que não apaga:** a imagem, o código e as variáveis de ambiente da stack.
+**O que não apaga:** a imagem, o código, as variáveis de ambiente da stack e a
+pasta de backups do host.
 
 > **Para apagar só os dados, mantendo a configuração**, pare a stack e remova
-> apenas o volume do banco no Portainer — os segredos ficam nas variáveis de
-> ambiente, não no volume.
-
-O script avisa se o servidor ainda estiver rodando (o banco fica em uso) e
-tenta novamente algumas vezes, porque o Windows demora alguns segundos para
-liberar o arquivo depois de fechar o servidor.
+> apenas o volume do banco (`pgdata`) no Portainer. Mantenha o volume
+> `segredos`: é nele que ficam as chaves geradas no primeiro boot.
 
 Depois do reset, o próximo start recria tudo sozinho, incluindo:
 
-- **E-mail:** `admin@empresa.com`
-- **Senha:** `admin123`
+- **E-mail:** o de `SEED_ADMIN_EMAIL` (padrão `admin@empresa.com`)
+- **Senha:** a de `SEED_ADMIN_PASSWORD`. Se ficou vazia, o Nexus gera uma
+  temporária em `seed_admin_password.txt`, na pasta de segredos
 
 ### Resetar também o cache do NAVEGADOR
 
@@ -496,7 +523,7 @@ uma destas opções para garantir que ele carregue a versão mais recente:
 
 1. **Mais fácil:** abra o sistema numa **janela anônima / InPrivate** — ela não
    tem service worker nem cache antigos.
-2. **Automático:** acesse `http://127.0.0.1:8000/?reset=1` — essa URL limpa o
+2. **Automático:** acesse `http://127.0.0.1:4545/?reset=1` — essa URL limpa o
    service worker, os caches e a sessão local, e recarrega sozinha.
 3. **Manual:** `F12` → **Application** → **Service Workers** → *Unregister*;
    e em **Storage** → *Clear site data* → recarregue.
@@ -504,15 +531,27 @@ uma destas opções para garantir que ele carregue a versão mais recente:
 > No menu lateral (botão de 3 barras) existe o item **“Atualizar aplicativo”**,
 > que faz a mesma limpeza sem precisar do DevTools.
 
-### Atualizando de uma versão anterior (schema do banco)
+### Atualizando de uma versão anterior
 
-O schema ganhou tabelas e colunas novas (`imagens`, `dispositivos_impressao`,
-`ativos.foto_id`, `usuarios.permissoes`). Em desenvolvimento, o caminho mais
-simples é `docker compose down -v`, que apaga o banco e o volume de mídia e deixa o
-sistema recriar.
+**Atualizar não apaga dados e não precisa de reset.** Nunca use `down -v` aqui.
 
-Em produção com PostgreSQL, use `alembic revision --autogenerate` /
-`alembic upgrade head`, ou rode o `schema.sql` atualizado.
+1. Faça um backup em **Administração → Backups**.
+2. Confira se você tem uma cópia do volume `segredos` fora do servidor.
+3. Atualize a stack pelo Portainer (**Pull and redeploy**) ou, na pasta do projeto:
+
+   ```bash
+   docker compose up -d --build --remove-orphans
+   ```
+
+Na subida, o Nexus cria as tabelas e as colunas que faltarem.
+
+**Vindo de uma versão anterior à 1.0**, confira estas variáveis antes:
+
+- `POSTGRES_PASSWORD` agora é obrigatória. Se você nunca a definiu, o banco foi
+  criado com a senha `estoque`: informe esse valor para subir e depois troque
+  pela [seção 5 do guia do banco](banco.md).
+- Os DNS internos saíram do `docker-compose.yml`. Se o login pelo AD ou as
+  impressoras pararem de resolver nomes, siga a parte de DNS da seção 12.
 
 ---
 
@@ -686,11 +725,12 @@ Portainer. Veja a **seção 12**.
 
 ## 12. Implantar no Portainer (Docker)
 
-No Portainer: **Stacks → Add stack → Web editor**, cole o `docker-compose.yml`.
+No Portainer: **Stacks → Add stack → Repository**, informe o repositório
+e use `docker-compose.yml` como **Compose path**. A stack monta a imagem a partir
+do código, por isso colar só o arquivo no **Web editor** não basta.
 
-Para uma stack implantada pelo Git, mantenha `docker-compose.yml` como
-**Compose path**. Se a API precisar consultar os DNS corporativos para
-resolver o Active Directory, adicione `docker-compose.dns.yml` em
+A stack usa o DNS do servidor Docker. Se ele não resolver os nomes internos do
+Active Directory ou das impressoras, adicione `docker-compose.dns.yml` em
 **Additional paths** e defina `NEXUS_DNS_1` e `NEXUS_DNS_2` nas variáveis
 da stack. Use os IPs dos dois DNS corporativos acessíveis pelo contêiner.
 
@@ -699,20 +739,20 @@ da stack. Use os IPs dos dois DNS corporativos acessíveis pelo contêiner.
 - Um host Docker **Linux** (ou uma VM Linux). A imagem é `python:3.12-slim`;
   Docker Desktop não roda em Windows Server — nesse caso use uma VM Linux ou o
   recurso de containers Linux do próprio Windows Server.
-- **Variáveis obrigatórias** no stack: `JWT_SECRET` e `QR_HMAC_SECRET`
-  (o compose falha de propósito se não forem informadas).
-- **Volumes persistentes** — `media` e `backups` já estão declarados. Sem eles,
+- **Variável obrigatória** na stack: `POSTGRES_PASSWORD` (o compose para com um
+  aviso se ela faltar). `JWT_SECRET` e `QR_HMAC_SECRET` podem ficar vazias: são
+  geradas no primeiro boot e guardadas no volume `segredos`.
+- **Volumes persistentes** — `pgdata`, `media` e `segredos` já estão declarados,
+  e os backups ficam na pasta `NEXUS_BACKUP_DIR` do host. Sem eles,
   fotos, termos, anexos e backups vivem dentro do container e **são perdidos**
   ao recriar a stack.
-- Para backup em pasta de rede: monte o compartilhamento **no host** e troque o
-  volume `backups` por um bind mount (`- /mnt/backups/estoque:/app/backups`).
+- Para backup em pasta de rede: monte o compartilhamento **no host** e aponte
+  `NEXUS_BACKUP_DIR` para ele.
   Não monte SMB dentro do container (exigiria `SYS_ADMIN`).
 - Porta `4545` livre no host, ou outra porta definida em `API_PORT`.
 
-> O banco é o serviço `db` (PostgreSQL 16). Para **restaurar** um backup no
-> container, o `pg_restore` precisa estar disponível — a imagem `python:3.12-slim`
-> não traz os utilitários do PostgreSQL. Se você for usar a restauração pela
-> tela, instale `postgresql-client` na imagem (ou rode o `pg_restore` pelo host).
+> O banco é o serviço `db` (PostgreSQL 15). A imagem já traz o `pg_dump` e o
+> `pg_restore`, então o backup e a restauração funcionam pela tela.
 
 ---
 
@@ -738,7 +778,7 @@ cache — e uma versão antiga pode ficar presa no navegador.
 
 **Como resolver (1x):**
 1. Feche todas as abas do sistema.
-2. Abra `http://127.0.0.1:8000` e pressione **Ctrl + Shift + R** (recarga
+2. Abra `http://127.0.0.1:4545` e pressione **Ctrl + Shift + R** (recarga
    forçada, sem cache).
 3. Se ainda aparecer a versão antiga: `F12` → aba **Application** →
    **Service Workers** → **Unregister** → **Storage** → **Clear site data** →
@@ -761,14 +801,16 @@ antigos** e a página se recarrega sozinha.
 
 ### Erro de banco ("no such column" / "relation does not exist")
 
-O schema mudou e o banco é antigo. Apague o `estoque.db` (seção 8).
+O schema mudou e o banco é antigo. **Não apague o banco.** Confira se
+`AUTO_CREATE_TABLES` está `true`, reinicie a API e veja no log se alguma coluna
+não pôde ser criada.
 
-### "Address already in use" (porta 8000 ocupada)
+### "Address already in use" (porta 4545 ocupada)
 
 Já existe uma instância rodando. Feche o outro terminal (`CTRL + C`) ou verifique:
 
 ```powershell
-Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq 8000
+Get-NetTCPConnection -State Listen | Where-Object LocalPort -eq 4545
 ```
 
 ### Verificar se o frontend está íntegro

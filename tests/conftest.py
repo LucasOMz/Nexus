@@ -125,7 +125,9 @@ def _zerar_limitadores():
     # sua referência. Trocar só o atributo do módulo de origem não muda o que
     # eles usam — é preciso trocar nos dois lugares.
     auth_router.login_limiter = novo(rate_limit.login_limiter)
+    auth_router.login_ip_limiter = novo(rate_limit.login_ip_limiter)
     app_main.api_limiter = novo(rate_limit.api_limiter)
     yield
     auth_router.login_limiter = novo(rate_limit.login_limiter)
+    auth_router.login_ip_limiter = novo(rate_limit.login_ip_limiter)
     app_main.api_limiter = novo(rate_limit.api_limiter)

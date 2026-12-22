@@ -52,7 +52,10 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-estoque}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-estoque}
+      # Sem senha padrão: ela estaria publicada no repositório. Se a stack já
+      # rodava sem esta variável, o banco foi criado com a senha `estoque`:
+      # informe esse valor para subir e troque depois (docs/banco.md, seção 5).
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Defina POSTGRES_PASSWORD nas variaveis da stack}
       POSTGRES_DB: ${POSTGRES_DB:-estoque}
     volumes:
       # Volume nomeado do Docker. O banco vive aqui, não no host.
@@ -66,10 +69,8 @@ services:
   api:
     build: .
     restart: unless-stopped
-    # DNS corporativos para resolver os nomes internos do Active Directory.
-    dns: &dns_nexus
-      - 172.22.4.204
-      - 172.22.4.205
+    # Usa o DNS do servidor Docker. Se ele não resolver os nomes internos do
+    # Active Directory, acrescente o docker-compose.dns.yml à stack.
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -95,7 +96,7 @@ services:
       #
       # Agora: se DATABASE_URL vier definido, ele manda. Senão, monta a partir
       # dos POSTGRES_* (o banco do compose).
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-estoque}:${POSTGRES_PASSWORD:-estoque}@db:5432/${POSTGRES_DB:-estoque}}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-estoque}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-estoque}}
 
       # --- Segredos ------------------------------------------------------
       #
@@ -133,6 +134,9 @@ services:
       # quem fosse procurar por que algo era bloqueado perderia tempo ali.
       CORS_ORIGINS: ${CORS_ORIGINS:-}
       ENV: production
+      # IP ou faixa do proxy (Nginx Proxy Manager), para o Nexus enxergar o
+      # endereço real de cada pessoa. Nunca use `*`: permitiria falsificar o IP.
+      FORWARDED_ALLOW_IPS: ${FORWARDED_ALLOW_IPS:-127.0.0.1}
       RATE_LIMIT_REDIS_URL: ${RATE_LIMIT_REDIS_URL:-redis://redis:6379/0}
       LDAP_CA_FILE: ${LDAP_CA_FILE:-}
       AUTO_CREATE_TABLES: "true"
@@ -204,7 +208,6 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    dns: *dns_nexus
     tmpfs:
       - /tmp:rw,nosuid,nodev,noexec,mode=1777
     depends_on:
@@ -213,7 +216,7 @@ services:
       api:
         condition: service_healthy
     environment:
-      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-estoque}:${POSTGRES_PASSWORD:-estoque}@db:5432/${POSTGRES_DB:-estoque}}
+      DATABASE_URL: ${DATABASE_URL:-postgresql+psycopg://${POSTGRES_USER:-estoque}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-estoque}}
     entrypoint: ["python", "-m", "app.services.monitor_impressoras_worker"]
     command: []
 

@@ -133,21 +133,19 @@ def _resumo_sqlite(caminho: str) -> dict[str, int]:
 
 def _pg_env() -> dict[str, str]:
     """Variáveis do psql/pg_dump a partir da DATABASE_URL."""
+    from sqlalchemy.engine import make_url
+
     env = dict(os.environ)
-    url = settings.database_url
-    # postgresql+psycopg://user:senha@host:porta/banco
-    try:
-        sem_driver = url.split("://", 1)[1]
-        credenciais, resto = sem_driver.split("@", 1)
-        usuario, senha = credenciais.split(":", 1)
-        host_porta, banco = resto.split("/", 1)
-        host, _, porta = host_porta.partition(":")
-        env.update({
-            "PGUSER": usuario, "PGPASSWORD": senha, "PGHOST": host,
-            "PGPORT": porta or "5432", "PGDATABASE": banco.split("?")[0],
-        })
-    except (IndexError, ValueError):
-        pass
+    # A mesma leitura que a conexão do sistema faz: decodifica `%40` e afins.
+    url = make_url(settings.database_url)
+    valores = {
+        "PGUSER": url.username, "PGPASSWORD": url.password, "PGHOST": url.host,
+        "PGPORT": str(url.port or 5432), "PGDATABASE": url.database,
+    }
+    # Banco gerenciado costuma exigir SSL, e o pg_dump precisa saber disso também.
+    for opcao in ("sslmode", "sslrootcert", "sslcert", "sslkey"):
+        valores[f"PG{opcao.upper()}"] = url.query.get(opcao)
+    env.update({chave: str(valor) for chave, valor in valores.items() if valor})
     return env
 
 
@@ -223,12 +221,18 @@ def criar_backup(motivo: str = "manual", *, arquivos: str | None = None,
         tipo = "sqlite"
     else:
         destino = pasta / f"{base}.dump"
-        proc = subprocess.run(
-            _baixa_prioridade(["pg_dump", "-Fc", "-f", str(destino)]),
-            capture_output=True, text=True, timeout=600, env=_pg_env(),
-        )
-        if proc.returncode != 0:
-            raise RuntimeError(f"pg_dump falhou: {proc.stderr.strip()}")
+        try:
+            proc = subprocess.run(
+                _baixa_prioridade(["pg_dump", "-Fc", "-f", str(destino)]),
+                capture_output=True, text=True, timeout=600, env=_pg_env(),
+            )
+            if proc.returncode != 0:
+                raise RuntimeError(f"pg_dump falhou: {proc.stderr.strip()}")
+        except BaseException:
+            # O pg_dump cria o arquivo antes de conectar. Sem isto, sobra um
+            # `.dump` vazio ou pela metade com cara de backup.
+            destino.unlink(missing_ok=True)
+            raise
         resumo = _resumo_postgres()
         tipo = "postgres"
 

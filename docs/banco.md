@@ -130,8 +130,8 @@ ativos.**
 5. Cadastre departamentos, localizações e categorias
 6. Importe ou cadastre os ativos
 
-> **Troque a senha antes de qualquer outra coisa.** Enquanto ela for
-> `admin123`, qualquer um que alcance a porta 4545 entra como administrador.
+> Se `SEED_ADMIN_PASSWORD` ficou vazia, a senha temporária está em
+> `/app/segredos/seed_admin_password.txt`, no contêiner da API.
 
 ---
 
