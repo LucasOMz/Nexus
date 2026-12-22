@@ -267,7 +267,7 @@ body:has(.ativos-novo) > .fab { display: none; }
 .nexus-drawer-topo h2 { margin: 0; font-size: 1.18rem; }
 .nexus-drawer-dica { margin: 0; color: var(--nexus-side-muted); font-size: .9rem; }
 .nexus-drawer-retorno { margin: 0; padding: 8px; border-radius: 6px; color: #ffe4b4; background: #553921; font-size: .86rem; }
-.nexus-drawer-lista { overflow: auto; scrollbar-width: thin; flex: 1; padding: 4px; }
+.nexus-drawer-lista { overflow: auto; scrollbar-width: thin; scrollbar-color: #ffffff40 transparent; flex: 1; padding: 4px; }
 .nexus-lateral .nav-item, .nexus-drawer .drawer-item { display: flex; align-items: center; justify-content: flex-start; gap: 10px;
   min-height: 44px; padding: 8px 12px; border: 0; border-radius: 9px; width: 100%; color: inherit;
   background: transparent; text-align: left; font: inherit; font-size: .96rem; cursor: pointer; }
@@ -377,7 +377,7 @@ dialog.coleta-agente-lote { width: min(590px, calc(100% - 24px)); max-height: 86
     font: inherit; font-size: 1.83rem; font-weight: 760; padding: 7px 10px; cursor: pointer; margin-bottom: 6px; }
   .nexus-marca-icone { width: 32px; height: 27px; }
   .nexus-nav { display: flex; flex-direction: column; gap: 2px; }
-  .nexus-lateral > #rail { overflow: auto; min-height: 0; flex: 1 1 auto; scrollbar-width: thin; }
+  .nexus-lateral > #rail { overflow: auto; min-height: 0; flex: 1 1 auto; scrollbar-width: thin; scrollbar-color: #ffffff40 transparent; }
   .nexus-lateral .nav-item, .nexus-marca { flex: 0 0 auto; }
   .nexus-lateral .nav-item { min-height: 41px; padding-block: 6px; }
   .nexus-lateral .nav-item > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -396,9 +396,11 @@ dialog.coleta-agente-lote { width: min(590px, calc(100% - 24px)); max-height: 86
   .nexus-lateral :focus-visible { outline: 2px solid #89efb6; outline-offset: -2px; }
   .barra-recolhida { --nexus-rail-width: 68px; }
   .barra-recolhida .nexus-lateral .nav-item { justify-content: center; padding-inline: 0; }
-  .barra-recolhida .nexus-lateral .nav-item > span:last-child, .barra-recolhida .barra-titulo > span, .barra-recolhida .barra-fixar { display: none; }
-  .barra-recolhida .barra-titulo { justify-content: center; min-height: 1px; margin-top: 6px; padding: 4px 0 0; border-top: 1px solid #ffffff32; }
-  .barra-recolhida .nexus-marca { font-size: 0; justify-content: center; padding-inline: 0; }
+  .barra-recolhida .nexus-lateral .nav-item > span:last-child, .barra-recolhida .barra-titulo > *, .barra-recolhida .barra-fixar { display: none; }
+  .barra-recolhida .barra-titulo { min-height: 1px; margin: 7px 10px; padding: 0; background: #ffffff32; }
+  /* Recolhida, a barra de rolagem tiraria os ícones do centro. A roda do mouse e o Tab continuam rolando a lista. */
+  .barra-recolhida .nexus-lateral > #rail { scrollbar-width: none; }
+  .barra-recolhida .nexus-marca { gap: 0; font-size: 0; justify-content: center; padding-inline: 0; }
   .barra-recolhida .barra-recolher svg { transform: scaleX(-1); }
 }
 @media (min-width: 1081px) {
