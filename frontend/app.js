@@ -41,6 +41,7 @@ import { renderAdmin } from "./js/views/admin.js";
 import { renderAvisos } from "./js/views/avisos.js";
 import { botaoEasterEgg } from "./js/easteregg.js";
 import * as barraLateral from "./js/barra_lateral.js";
+import { abrirPainelModulos } from "./js/painel_modulos.js";
 import * as ordenar from "./js/ordenar.js";
 import { conferirVersaoDoServidor } from "./js/versao_servidor.js";
 import { sinoNotificacoes } from "./js/notificacoes.js";
@@ -57,7 +58,7 @@ const MODULOS = {
   descarte: { rotulo: "Certificado de descarte", icone: "certificado" },
   software: { rotulo: "Software e licenças", icone: "software" },
   emprestimos: { rotulo: "Empréstimos", icone: "loan" },
-  monitor: { rotulo: "Monitor de impressoras", icone: "printerMonitor" },
+  monitor: { rotulo: "Monitor de impressoras", curto: "Impressoras", icone: "printerMonitor" },
   seguranca: { rotulo: "Segurança da conta", icone: "shield" },
   relatorios: { rotulo: "Relatórios", icone: "relatorios" },
   calendario: { rotulo: "Calendário", icone: "calendario" },
@@ -563,7 +564,7 @@ function modulosPermitidos() {
   return Object.keys(MODULOS).filter(chave => state.podeModulo(chave));
 }
 
-function navButton(key, active) {
+function navButton(key, active, curto = false) {
   const meta = key === "home" ? { rotulo: "Início", icone: "home" } : MODULOS[key];
   return el("button", {
     class: "nav-item" + (key === active ? " active" : ""),
@@ -571,22 +572,70 @@ function navButton(key, active) {
     title: meta.rotulo,
     "aria-current": key === active ? "page" : null,
     onclick: () => router.go(key),
-  }, el("span", { class: "nexus-nav-icone", html: icon(meta.icone, 21) }), el("span", {}, meta.rotulo));
+  }, el("span", { class: "nexus-nav-icone", html: icon(meta.icone, 21) }), el("span", {}, (curto && meta.curto) || meta.rotulo));
+}
+
+const CHAVE_RECOLHIDA = "nexus.barra.recolhida";
+const barraRecolhida = () => localStorage.getItem(CHAVE_RECOLHIDA) === "1";
+
+function alternarBarra() {
+  localStorage.setItem(CHAVE_RECOLHIDA, barraRecolhida() ? "0" : "1");
+  updateNav(currentPath);
+  document.querySelector(".barra-recolher")?.focus();
+}
+
+async function fixarModulo(chave) {
+  try {
+    await barraLateral.alternar(chave, barraLateral.atalhos(modulosPermitidos(), NAVEGACAO_PRINCIPAL));
+  } catch (e) {
+    mostrarErro(e, "salvar a barra lateral");
+  }
+  updateNav(currentPath);
+}
+
+function abrirTodosOsModulos() {
+  const permitidos = modulosPermitidos();
+  abrirPainelModulos({
+    modulos: MODULOS, permitidos, atual: currentPath,
+    atalhos: () => barraLateral.atalhos(permitidos, NAVEGACAO_PRINCIPAL),
+    aoAbrir: chave => router.go(chave), aoFixar: fixarModulo,
+  });
+}
+
+/** A tela aberta que não é atalho: sem ela, nada ficaria marcado na barra. */
+function abertoAgora(chave) {
+  const rotulo = `Fixar ${MODULOS[chave].rotulo} na barra lateral`;
+  return [
+    el("div", { class: "barra-titulo" }, el("span", {}, "Aberto agora")),
+    el("div", { class: "barra-aberto" }, navButton(chave, chave, true),
+      el("button", { class: "barra-fixar", type: "button", title: "Fixar na barra lateral", "aria-label": rotulo,
+        onclick: () => fixarModulo(chave), html: icon("star", 17) })),
+  ];
 }
 
 function updateNav(active) {
   const permitidos = modulosPermitidos();
-  const atalhos = barraLateral.atalhos(permitidos, NAVEGACAO_PRINCIPAL);
-  const adminNoRodape = atalhos.includes("admin") && !barraLateral.favoritos().length && !barraLateral.ordem().length;
+  // A Administração tem lugar fixo no rodapé, fora da lista de atalhos.
+  const atalhos = barraLateral.atalhos(permitidos, NAVEGACAO_PRINCIPAL).filter(chave => chave !== "admin");
+  const recolhida = barraRecolhida();
+  document.body.classList.toggle("barra-recolhida", recolhida);
+  const foraDosAtalhos = active !== "admin" && permitidos.includes(active) && !atalhos.includes(active);
+  const acaoDaBarra = (classe, icone, texto, acao) => el("button", { class: "nav-item " + classe, type: "button", title: texto, onclick: acao },
+    el("span", { class: "nexus-nav-icone", html: icon(icone, 21) }), el("span", {}, texto));
   const rail = document.getElementById("rail");
   rail?.replaceChildren(
-    ...["home", ...atalhos.filter(chave => !adminNoRodape || chave !== "admin")].map(chave => navButton(chave, active)),
+    navButton("home", active),
+    el("div", { class: "barra-titulo" }, el("span", {}, "Seus atalhos"),
+      el("button", { class: "barra-editar", type: "button", title: "Personalizar barra lateral",
+        "aria-label": "Personalizar barra lateral", onclick: () => openDrawer(true), html: icon("edit", 15) })),
+    ...atalhos.map(chave => navButton(chave, active, true)),
+    ...(foraDosAtalhos ? abertoAgora(active) : []),
     botaoEasterEgg(),
   );
   document.getElementById("nexus-nav-admin")?.replaceChildren(
-    ...(adminNoRodape ? [navButton("admin", active)] : []),
-    el("button", { class: "nav-item nexus-personalizar", type: "button", onclick: () => openDrawer(true) },
-      el("span", { class: "nexus-nav-icone", html: icon("sliders", 21) }), "Personalizar barra lateral"),
+    acaoDaBarra("barra-todos", "modulos", "Todos os módulos", abrirTodosOsModulos),
+    ...(permitidos.includes("admin") ? [navButton("admin", active)] : []),
+    acaoDaBarra("barra-recolher", "recolher", recolhida ? "Expandir barra" : "Recolher barra", alternarBarra),
   );
   document.getElementById("bottomnav")?.replaceChildren(
     ...BOTTOM_NAV.filter(chave => state.podeModulo(chave)).map(chave => navButton(chave, active)),
@@ -619,7 +668,7 @@ function openDrawer(personalizar = false) {
     const origemVisivel = !telaAmpla?.matches && focoAnterior !== document.body
       && focoAnterior?.isConnected && focoAnterior.getClientRects().length;
     const controle = matchMedia("(min-width: 769px)").matches
-      ? ".nexus-personalizar"
+      ? ".barra-editar"
       : ".nexus-menu-mobile";
     const foco = origemVisivel ? focoAnterior : document.querySelector(controle);
     foco?.focus();
@@ -654,7 +703,9 @@ function openDrawer(personalizar = false) {
 
   function pintarLista() {
     const ativos = barraLateral.atalhos(permitidos, NAVEGACAO_PRINCIPAL);
-    const padrao = [...new Set([...NAVEGACAO_PRINCIPAL, ...permitidos])].filter(chave => permitidos.includes(chave));
+    const padrao = [...new Set([...NAVEGACAO_PRINCIPAL, ...permitidos])]
+      // Ao personalizar, a Administração fica fora: ela não sai do rodapé da barra.
+      .filter(chave => permitidos.includes(chave) && !(personalizar && chave === "admin"));
     const ordem = barraLateral.ordenarModulos(padrao);
     if (!personalizar) {
       lista.replaceChildren(...["home", ...ordem].map(chave => {
