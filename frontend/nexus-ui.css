@@ -380,7 +380,8 @@ dialog.coleta-agente-lote { width: min(590px, calc(100% - 24px)); max-height: 86
   .nexus-lateral > #rail { overflow: auto; min-height: 0; flex: 1 1 auto; --rolagem: #ffffff40; }
   .nexus-lateral .nav-item, .nexus-marca { flex: 0 0 auto; }
   .nexus-lateral .nav-item { min-height: 41px; padding-block: 6px; }
-  .nexus-lateral .nav-item > span:last-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  /* Nome longo quebra em duas linhas, em vez de ser cortado. */
+  .nexus-lateral .nav-item > span:last-child { min-width: 0; line-height: 1.25; text-align: left; text-wrap: balance; }
   .nexus-lateral .nav-item:hover { background: #ffffff1b; }
   .nexus-lateral .nav-item.active { background: var(--nexus-side-active); color: #fff; font-weight: 690; }
   .nexus-nav-admin { margin-top: auto; border-top: 1px solid #ffffff32; padding-top: 8px; }
