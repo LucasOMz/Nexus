@@ -30,7 +30,7 @@ from app.core.primeiro_acesso import (
     credencial_revogada,
     etapa_pendente,
 )
-from app.core.rate_limit import login_limiter
+from app.core.rate_limit import login_ip_limiter, login_limiter
 from app.core.security import (
     LOGIN_MFA_TTL,
     SETUP_TTL,
@@ -120,8 +120,9 @@ def emitir_credencial_de_etapa(db: Session, user: Usuario, etapa: Etapa, mensage
     )
 
 
-def _validar_limite_login(client_ip: str) -> None:
-    if not login_limiter.is_allowed(client_ip):
+def _validar_limite_login(client_ip: str, conta: str) -> None:
+    """Limita o endereço inteiro e, dentro dele, cada conta."""
+    if not login_ip_limiter.is_allowed(client_ip) or not login_limiter.is_allowed(conta):
         raise HTTPException(status_code=429, detail="Muitas tentativas. Aguarde um instante.",
                             headers={"Retry-After": str(login_limiter.window_seconds)})
 
@@ -163,11 +164,11 @@ def login(
     (`sAMAccountName`), conforme o filtro configurado.
     """
     client_ip = request.client.host if request.client else "unknown"
-    _validar_limite_login(client_ip)
+    identificador = (form.username or "").strip()
+    _validar_limite_login(client_ip, f"{client_ip}|{identificador.lower()}")
     codigo = codigo_form or codigo
     ate = None if manter_conectado else (datetime.now(timezone.utc) + SESSAO_SEM_MANTER).timestamp()
 
-    identificador = (form.username or "").strip()
     # Procura por e-mail OU pelo usuário de logon do AD: quem entra digita o
     # login de rede (`joao.silva`), que quase nunca é igual ao e-mail.
     user = (
@@ -292,13 +293,15 @@ def login(
 @router.post("/login/mfa", response_model=Token)
 def confirmar_login_mfa(body: ConfirmacaoLoginMFA, request: Request, db: Session = Depends(get_db)) -> Token:
     client_ip = request.client.host if request.client else "unknown"
-    _validar_limite_login(client_ip)
     payload = decode_token(body.desafio)
     if not payload or payload.get("type") != "login_mfa":
+        _validar_limite_login(client_ip, f"{client_ip}|desafio-invalido")
         raise HTTPException(status_code=401, detail=_DESAFIO_INVALIDO)
 
     sid = payload["sid"]
-    _validar_limite_login(f"mfa:{sid}")
+    # Por pessoa, e não por desafio: cada senha correta gera um desafio novo, e
+    # contar por desafio daria mais 10 tentativas de código a cada um.
+    _validar_limite_login(client_ip, f"mfa:{payload['sub']}")
     user = db.get(Usuario, int(payload["sub"]), with_for_update={"of": Usuario})
     if (
         user is None or user.deleted_at is not None or not user.ativo or user.email != payload["email"]

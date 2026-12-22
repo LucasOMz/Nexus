@@ -14,6 +14,7 @@ from redis.exceptions import RedisError
 from redis.retry import Retry
 
 from app.config import settings
+from app.core.security import decode_token
 
 log = logging.getLogger(__name__)
 
@@ -106,8 +107,13 @@ class SlidingWindowLimiter:
 _redis_url = settings.rate_limit_redis_url.get_secret_value().strip()
 redis_contadores = RedisContadores(_redis_url) if _redis_url else None
 
-# 10 tentativas de login por minuto por IP e 120 scans por minuto por usuário.
+# Login: 10 tentativas por minuto para a mesma conta no mesmo endereço, e 60 por
+# minuto no endereço inteiro. O teto do endereço é maior porque um escritório
+# atrás de um NAT aparece com um IP só, e no começo do expediente todos entram
+# juntos. Ele ainda barra quem testa uma senha em muitas contas.
 login_limiter = SlidingWindowLimiter(10, 60, redis=redis_contadores, grupo="login")
+login_ip_limiter = SlidingWindowLimiter(60, 60, redis=redis_contadores, grupo="login_ip")
+# 120 scans por minuto por usuário.
 scan_limiter = SlidingWindowLimiter(120, 60, redis=redis_contadores, grupo="scan")
 
 # Teto GERAL da API, por usuário (ou IP, para quem não está autenticado).
@@ -130,9 +136,13 @@ def chave_do_cliente(request) -> str:
     Sem token, usa o endereço que o servidor ASGI apurou. O Uvicorn
     resolve o IP encaminhado somente para proxies de confiança.
     """
-    usuario = getattr(getattr(request, "state", None), "usuario_id", None)
-    if usuario:
-        return f"u:{usuario}"
+    # Só a assinatura e a validade são conferidas aqui: basta para saber de quem
+    # é a cota. Se a sessão foi encerrada, quem recusa é a rota.
+    esquema, _, token = (request.headers.get("authorization") or "").partition(" ")
+    if esquema.lower() == "bearer" and token:
+        dados = decode_token(token.strip())
+        if dados and dados.get("type") in {"access", "setup"} and dados.get("sub"):
+            return f"u:{dados['sub']}"
 
     cliente = getattr(request, "client", None)
     return f"ip:{cliente.host}" if cliente else "ip:desconhecido"

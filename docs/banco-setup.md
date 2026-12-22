@@ -11,7 +11,8 @@ Guia curto, na ordem em que se faz. **Só o necessário para o sistema subir.**
 
 ### A. PostgreSQL do compose — **o padrão, nada a fazer**
 
-O `docker-compose.yml` já cria o banco, o usuário e a senha.
+O `docker-compose.yml` já cria o banco e o usuário. Você só escolhe a senha,
+na seção 3.
 
 **Vá para a seção 2.** Não precisa de nada nesta etapa.
 
@@ -81,6 +82,7 @@ em si **entra no backup como dump**, não como arquivos soltos.
 ### Cenário A — banco do compose
 
 ```ini
+# A senha é obrigatória. Use só letras e números.
 POSTGRES_USER=estoque
 POSTGRES_PASSWORD=SENHA-FORTE-AQUI
 POSTGRES_DB=estoque
@@ -99,13 +101,14 @@ dumps caem, e o caminho que o Kopia vai encontrar. Use o mesmo da seção 2
 
 ```ini
 DATABASE_URL=postgresql+psycopg://nexus:senha@10.0.0.50:5432/nexus
+POSTGRES_PASSWORD=QUALQUER-SENHA
 
 SEED_ADMIN_EMAIL=admin@empresa.com
 SEED_ADMIN_PASSWORD=
 ```
 
-**Os `POSTGRES_*` não são usados** nesse caso — o serviço `db` do compose
-sobe vazio. Pode ignorá-lo.
+O serviço `db` do compose sobe vazio e não é usado. Mesmo assim ele exige
+`POSTGRES_PASSWORD`: informe qualquer senha.
 
 > **Mantenha o `+psycopg`.** Sem ele o SQLAlchemy procura `psycopg2`, que não
 > está instalado, e o erro não menciona banco nenhum.

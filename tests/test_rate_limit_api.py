@@ -15,11 +15,13 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from uuid import uuid4
 
+import jwt
 import pytest
 from redis.exceptions import ConnectionError as RedisConnectionError
 
 from app.core import rate_limit
 from app.core.rate_limit import SlidingWindowLimiter
+from app.core.security import create_access_token
 
 
 @pytest.fixture
@@ -111,17 +113,40 @@ class TestMiddleware:
         assert r.status_code != 429
 
 
+class TestLogin:
+    def _entrar(self, client, conta):
+        return client.post("/api/v1/auth/login", data={"username": conta, "password": "errada"}).status_code
+
+    def test_escritorio_atras_do_mesmo_endereco_entra(self, client):
+        """Com um proxy na frente, a 11ª pessoa do minuto era barrada."""
+        assert [self._entrar(client, f"p{n}@teste.com") for n in range(30)] == [401] * 30
+
+    def test_mesma_conta_continua_limitada_a_10(self, client):
+        codigos = [self._entrar(client, conta) for conta in ["a@teste.com", " A@Teste.com "] * 6]
+        assert codigos == [401] * 10 + [429] * 2
+
+    def test_uma_senha_em_muitas_contas_e_barrada(self, client):
+        codigos = [self._entrar(client, f"p{n}@teste.com") for n in range(62)]
+        assert codigos[59:] == [401, 429, 429]
+
+
 class TestChaveDoCliente:
     class _Req:
-        def __init__(self, usuario_id=None, ip="10.0.0.1", encaminhado=None):
-            self.state = type("S", (), {"usuario_id": usuario_id})()
+        def __init__(self, token=None, ip="10.0.0.1", encaminhado=None):
             self.client = type("C", (), {"host": ip})()
             self.headers = {"x-forwarded-for": encaminhado} if encaminhado else {}
+            if token:
+                self.headers["authorization"] = f"Bearer {token}"
 
     def test_usa_o_usuario_quando_autenticado(self):
         """Sem isto, quatro pessoas atrás do mesmo NAT dividiriam o teto."""
-        k = rate_limit.chave_do_cliente(self._Req(usuario_id=7))
-        assert k == "u:7"
+        token = create_access_token(7, "ti", "a@teste.com")
+        assert rate_limit.chave_do_cliente(self._Req(token=token)) == "u:7"
+
+    def test_token_forjado_nao_ganha_cota_propria(self):
+        """Senão bastaria inventar um token por requisição para nunca parar."""
+        for token in ("qualquer-coisa", jwt.encode({"sub": "7", "type": "access"}, "x" * 32, algorithm="HS256")):
+            assert rate_limit.chave_do_cliente(self._Req(token=token)) == "ip:10.0.0.1"
 
     def test_cai_para_o_ip_sem_usuario(self):
         assert rate_limit.chave_do_cliente(self._Req()) == "ip:10.0.0.1"
@@ -132,7 +157,6 @@ class TestChaveDoCliente:
 
     def test_sem_cliente_nao_estoura(self):
         class SemCliente:
-            state = type("S", (), {"usuario_id": None})()
             client = None
             headers = {}
 
