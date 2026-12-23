@@ -7,11 +7,11 @@ fazem parte do catálogo.
 """
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timezone
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field
@@ -34,12 +34,14 @@ from app.services.filtros_ia import (
 from app.services.inventario_ia import FiltroSoftware, _existe_software, _versoes_comparadas
 from app.services.registros_ia import Contexto
 from app.services.relatorios_assuntos import ASSUNTOS, Assunto, Campo, _c, rotulo_opcao
+from app.services.relatorios_calculados import MAX_CALCULADOS, Calculado, campos_calculados
 
 # Como o relatório montado aparece entre os salvos, ao lado dos relatórios prontos.
 CHAVE = "montador"
 TAMANHO_PAGINA, MAX_PAGINA = 100, 500
 LIMITE_EXPORTACAO = {"pdf": 10_000, "xlsx": 100_000, "csv": 200_000}
 VAZIO = "—"
+_UM = {"dias": "dia", "meses": "mês", "anos": "ano"}
 MESES = ("Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro")
 
 
@@ -73,6 +75,27 @@ class Ordem(BaseModel):
     desc: bool = False
 
 
+class Eixo(BaseModel):
+    """O que vira linha ou coluna do resumo. ``por`` só vale para datas."""
+
+    model_config = ConfigDict(extra="forbid")
+    campo: str = Field(max_length=60)
+    por: Literal["mes", "ano"] = "mes"
+
+
+class Resumo(BaseModel):
+    """O resumo cruzado e o gráfico saem do mesmo pedido."""
+
+    model_config = ConfigDict(extra="forbid")
+    linhas: Eixo
+    colunas: Eixo | None = None
+    calcular: Literal["contar", "soma", "media", "menor", "maior"] = "contar"
+    campo: str | None = Field(default=None, max_length=60)
+    ordem: Literal["nome", "maior", "menor"] = "nome"
+    destacar: bool = True
+    grafico: Literal["barras", "colunas", "linha", "rosca"] = "barras"
+
+
 class Definicao(BaseModel):
     """O relatório montado, como é pedido e como fica salvo."""
 
@@ -82,6 +105,9 @@ class Definicao(BaseModel):
     filtro: rf.Grupo = Field(default_factory=rf.Grupo)
     ordem: list[Ordem] = Field(default_factory=list, max_length=3)
     agrupar: str | None = Field(default=None, max_length=60)
+    calculados: list[Calculado] = Field(default_factory=list, max_length=MAX_CALCULADOS)
+    visao: Literal["lista", "resumo", "grafico"] = "lista"
+    resumo: Resumo | None = None
 
 
 # --- O que cada conta enxerga -------------------------------------------------
@@ -105,7 +131,8 @@ class Acesso:
                 and (self.propria_planta or not a.reservado))
 
     def ve_campo(self, campo: Campo) -> bool:
-        return (campo.modulo is None or campo.modulo in self.modulos) and (self.propria_planta or not campo.reservado)
+        return ((campo.modulo is None or campo.modulo in self.modulos) and (self.propria_planta or not campo.reservado)
+                and all(self.ve_campo(origem) for _, origem in campo.origem))
 
     def extras(self) -> list[CampoExtra]:
         """Campos que a empresa criou na ficha do ativo."""
@@ -163,13 +190,15 @@ def catalogo(acesso: Acesso) -> list[dict]:
 class Consulta:
     """Um pedido conferido: campos existentes, permitidos e filtros válidos."""
 
-    def __init__(self, acesso: Acesso, assunto: str, filtro: rf.Grupo, *, extras: tuple[str, ...] = ()) -> None:
+    def __init__(self, acesso: Acesso, assunto: str, filtro: rf.Grupo, *, extras: tuple[str, ...] = (),
+                 calculados: Sequence[Calculado] = ()) -> None:
         self.acesso, self.assunto = acesso, ASSUNTOS.get(assunto)
         if self.assunto is None:
             raise HTTPException(404, "Esse assunto não existe.")
         if not acesso.ve_assunto(self.assunto):
             raise HTTPException(403, f"Seu usuário não tem acesso a {self.assunto.rotulo}.")
-        self.campos = acesso.campos(self.assunto)
+        proprios = acesso.campos(self.assunto)
+        self.campos = {**proprios, **campos_calculados(list(calculados), proprios)} if calculados else proprios
         self.filtro = rf.limpar(filtro)
         self.c = acesso.contexto()
         self._expressoes: dict[str, Any] = {}
@@ -181,7 +210,9 @@ class Consulta:
             raise HTTPException(422, f"Use no máximo {rf.MAX_ITENS} filtros.")
         for item in citadas:
             self._exigir(item.campo)
-        self.base = self.assunto.montar(self.c, {i.campo for i in citadas} | set(extras))
+        usados = {i.campo for i in citadas} | set(extras)
+        usados |= {origem for n in usados if n in self.campos for origem, _ in self.campos[n].origem}
+        self.base = self.assunto.montar(self.c, usados)
         # A coluna que o assunto seleciona é a chave da linha.
         self.chave = self.base.column_descriptions[0]["expr"]
         self.selecao = self.base.filter(self._grupo(self.filtro)) if citadas else self.base
@@ -189,6 +220,8 @@ class Consulta:
     def _exigir(self, nome: str) -> Campo:
         campo = self.campos.get(nome)
         if campo is None:
+            if nome.startswith("calc_"):
+                raise HTTPException(422, "Um dos filtros usa um campo calculado, que só existe no relatório em que foi criado. Para guardar os dois juntos, salve o relatório.")
             raise HTTPException(422, "Um dos filtros usa um campo que não existe mais. Tire esse filtro e tente de novo.")
         # Ignorar o filtro mostraria linhas demais sem ninguém perceber.
         if not self.acesso.ve_campo(campo):
@@ -206,6 +239,8 @@ class Consulta:
     def _condicao(self, item: rf.Condicao):
         campo = self.campos[item.campo]
         try:
+            if campo.so_coluna:
+                raise ValueError("Este campo não serve para filtrar.")
             if item.op not in {o for o, _ in rf.OPERADORES[campo.tipo]}:
                 raise ValueError("Esta comparação não serve para este campo.")
             if campo.tipo == "programa":
@@ -269,8 +304,8 @@ class Consulta:
         return (consulta if consulta is not None else self.selecao).with_entities(func.count()).scalar() or 0
 
 
-def contar(acesso: Acesso, assunto: str, filtro: rf.Grupo) -> dict:
-    q = Consulta(acesso, assunto, filtro)
+def contar(acesso: Acesso, assunto: str, filtro: rf.Grupo, calculados: Sequence[Calculado] = ()) -> dict:
+    q = Consulta(acesso, assunto, filtro, calculados=calculados)
     return {"total": q.contar(), "de": q.contar(q.base), "filtros": q.descrever()}
 
 
@@ -305,9 +340,10 @@ def exibir(campo: Campo, valor: Any) -> str:
         if campo.unidade == "R$":
             reais = f"{abs(float(valor)):,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")
             return f"{'-' if float(valor) < 0 else ''}R$ {reais}"
-        if campo.unidade == "dias":
-            dias = int(float(valor))
-            return f"{numero_legivel(dias, 0)} {'dia' if dias == 1 else 'dias'}"
+        if campo.unidade in _UM:
+            # Uma média pode dar 2,5 anos. O tempo de cada registro é sempre inteiro.
+            texto = numero_legivel(valor, 1)
+            return f"{texto} {_UM[campo.unidade] if texto in {'1', '-1'} else campo.unidade}"
         return numero_legivel(valor) + {"%": "%", "GB": " GB"}.get(campo.unidade, "")
     if campo.tipo == "data":
         valor = _como_data(valor)
@@ -333,36 +369,41 @@ def bruto(campo: Campo, valor: Any) -> Any:
         return None
     if campo.tipo == "numero":
         numero = float(valor) if isinstance(valor, (Decimal, float)) else valor
-        return int(numero) if campo.unidade == "dias" or float(numero).is_integer() else round(numero, 4)
+        return int(numero) if campo.unidade in _UM or float(numero).is_integer() else round(numero, 4)
     if campo.tipo == "data":
         valor = _como_data(valor)
         return valor.replace(tzinfo=None, microsecond=0) if isinstance(valor, datetime) else valor
     return exibir(campo, valor)
 
 
-def _nome_do_grupo(campo: Campo, chave: Any) -> str:
+def nome_do_grupo(campo: Campo, chave: Any) -> str:
     if chave in (None, ""):
         return f"Sem {campo.rotulo.lower()}" if campo.tipo != "data" else "Sem data"
     if campo.tipo == "data":
-        ano, mes = str(chave).split("-")[:2]
-        return f"{MESES[int(mes) - 1]} de {ano}"
+        ano, _, mes = str(chave).partition("-")
+        return ano if not mes else f"{MESES[int(mes) - 1]} de {ano}"
     if campo.tipo == "sim_nao":
         return f"{campo.rotulo}: {exibir(campo, chave)}"
     return exibir(campo, chave)
 
 
+def avisos_do_assunto(acesso: Acesso, a: Assunto | None) -> list[str]:
+    if a is not None and a.geral and acesso.planta_id is not None:
+        return ["Este assunto não é separado por planta. O relatório mostra a empresa toda."]
+    return []
+
+
 def montar(acesso: Acesso, d: Definicao, *, inicio: int = 0, limite: int | None = TAMANHO_PAGINA) -> dict:
     """Executa o relatório: linhas da página, grupos que aparecem nela e totais de tudo."""
     a = ASSUNTOS.get(d.assunto)
-    todos = acesso.campos(a) if a else {}
     citados = [*d.campos, *(o.campo for o in d.ordem), *([d.agrupar] if d.agrupar else [])]
-    q = Consulta(acesso, d.assunto, d.filtro, extras=tuple(citados))
+    q = Consulta(acesso, d.assunto, d.filtro, extras=tuple(citados), calculados=d.calculados)
+    todos = q.campos
     avisos = []
     escondidos = [todos[n].rotulo for n in dict.fromkeys(citados) if n in todos and not acesso.ve_campo(todos[n])]
     if escondidos:
         avisos.append(f"Seu usuário não pode ver: {', '.join(escondidos)}.")
-    if a is not None and a.geral and acesso.planta_id is not None:
-        avisos.append("Este assunto não é separado por planta. O relatório mostra a empresa toda.")
+    avisos += avisos_do_assunto(acesso, a)
     if any(n not in todos for n in citados):
         avisos.append("Um campo deste relatório foi excluído do sistema e saiu da lista.")
     nomes = [n for n in dict.fromkeys(d.campos) if n in todos and acesso.ve_campo(todos[n]) and not todos[n].so_filtro]
@@ -407,7 +448,7 @@ def montar(acesso: Acesso, d: Definicao, *, inicio: int = 0, limite: int | None 
         dentro = q.selecao.filter(alvo).with_entities(grupo.label("g"), *(q.expressao(n).label(f"s{i}") for i, n in enumerate(somaveis))).subquery()
         for chave, quantos, *somas_ in acesso.db.execute(
                 select(dentro.c.g, func.count(), *(func.sum(dentro.c[f"s{i}"]) for i in range(len(somaveis)))).group_by(dentro.c.g)):
-            grupos[chave] = {"nome": _nome_do_grupo(todos[agrupar], chave), "total": quantos, "somas": dict(zip(somaveis, somas_, strict=True))}
+            grupos[chave] = {"nome": nome_do_grupo(todos[agrupar], chave), "total": quantos, "somas": dict(zip(somaveis, somas_, strict=True))}
     return {
         "assunto": a, "nomes": nomes, "campos": [todos[n] for n in nomes], "linhas": linhas, "total": total, "totais": totais,
         "grupos": grupos, "agrupado": todos[agrupar].rotulo if agrupar else None, "avisos": avisos, "consulta": q,
@@ -453,13 +494,17 @@ def para_tela(acesso: Acesso, d: Definicao, inicio: int, limite: int) -> dict:
 
 def para_arquivo(acesso: Acesso, d: Definicao, formato: str) -> dict:
     """Todas as linhas. Relatório grande demais é recusado: cortar em silêncio daria um arquivo incompleto."""
+    r = montar(acesso, d, limite=LIMITE_EXPORTACAO[formato] + 1)
+    conferir_tamanho(r["total"], formato)
+    return r
+
+
+def conferir_tamanho(linhas: int, formato: str) -> None:
     limite = LIMITE_EXPORTACAO[formato]
-    r = montar(acesso, d, limite=limite + 1)
-    if r["total"] > limite:
+    if linhas > limite:
         maximo = numero_legivel(limite, 0)
         dica = "Use Excel ou CSV, ou filtre mais." if formato == "pdf" else "Use CSV, ou filtre mais." if formato == "xlsx" else "Filtre mais."
-        raise HTTPException(422, f"Este relatório tem {numero_legivel(r['total'], 0)} linhas e este formato aceita até {maximo}. {dica}")
-    return r
+        raise HTTPException(422, f"Este relatório tem {numero_legivel(linhas, 0)} linhas e este formato aceita até {maximo}. {dica}")
 
 
 def executar_seguro(funcao: Callable, *args, **k):
@@ -474,19 +519,3 @@ def executar_seguro(funcao: Callable, *args, **k):
 def planta_do_relatorio(acesso: Acesso, a: Assunto) -> Planta | None:
     """A planta que vai no cabeçalho. Vazio é a empresa toda."""
     return acesso.db.get(Planta, acesso.planta_id) if acesso.planta_id and not a.geral else None
-
-
-def para_email(acesso: Acesso, nome: str, d: Definicao, limite: int) -> dict:
-    """O relatório no formato que o envio agendado já sabe desenhar."""
-    r = montar(acesso, d, limite=limite)
-    a = r["assunto"]
-    planta = planta_do_relatorio(acesso, a)
-    linhas = [{n: exibir(c, v) for n, c, v in zip(r["nomes"], r["campos"], linha[1:], strict=False)} for linha in r["linhas"]]
-    # O e-mail mostra só o começo; a diferença vira "…e mais N linhas".
-    return {
-        "titulo": nome, "total": r["total"], "unidade": a.singular if r["total"] == 1 else a.plural,
-        "fonte": a.rotulo, "planta": planta.nome if planta else "todas",
-        "destaques": [{"titulo": "Filtros", "texto": r["consulta"].frase()}] if r["consulta"].filtro.itens else [],
-        "tabela": {"colunas": [{"chave": n, "rotulo": c.rotulo, "tipo": "texto"} for n, c in zip(r["nomes"], r["campos"], strict=True)],
-                   "linhas": linhas, "total": r["total"]},
-    }

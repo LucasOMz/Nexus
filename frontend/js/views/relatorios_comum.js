@@ -89,6 +89,15 @@ export function agendarEnvio(salvo, podeOutros, aoMudar) {
       aoMudar(salvo);
     } catch (e) { mostrarErro(e, "agendar o envio"); }
   };
+  // Agenda nova já vem com o arquivo; a que existe fica como a pessoa deixou.
+  const marca = (texto, ligado) => { const c = el("input", { type: "checkbox" }); c.checked = ligado; return [c, el("label", { class: "rl-pop-opcao" }, c, texto)]; };
+  const [anexar, linhaAnexar] = marca("Anexar o arquivo no e-mail", ag ? !!ag.anexo : true);
+  const [soCom, linhaSoCom] = marca("Só enviar se houver algum resultado", ag ? !!ag.so_com_resultado : true);
+  const formato = el("select", { "aria-label": "Formato do anexo" }, ...[["pdf", "PDF"], ["xlsx", "Excel"], ["csv", "CSV"]].map(([v, t]) => el("option", { value: v }, t)));
+  formato.value = ag?.anexo || "pdf";
+  const mostrarFormato = () => { formato.hidden = !anexar.checked; };
+  anexar.addEventListener("change", mostrarFormato);
+  mostrarFormato();
   const acoes = [{ label: "Cancelar", variant: "text" }];
   if (ag) acoes.push({ label: "Parar envio", variant: "text", onClick: (close) => gravar(close, undefined, () => "Envio cancelado") });
   acoes.push({ label: "Agendar", variant: "filled", onClick: (close) => {
@@ -96,15 +105,16 @@ export function agendarEnvio(salvo, podeOutros, aoMudar) {
     if (!marcados.length) { toast("Escolha ao menos um dia"); return; }
     if (!hora.value) { toast("Escolha o horário"); return; }
     if (!escolhidos.size) { toast("Escolha quem recebe"); return; }
-    gravar(close, { dias: marcados, hora: hora.value, destinatarios: [...escolhidos] }, (a) => `Agendado: ${a.resumo}`);
+    gravar(close, { dias: marcados, hora: hora.value, destinatarios: [...escolhidos], anexo: anexar.checked ? formato.value : null, so_com_resultado: soCom.checked }, (a) => `Agendado: ${a.resumo}`);
   } });
   dialog({
     title: `Agendar envio · ${salvo.nome}`,
     body: el("div", {},
-      el("p", { class: "muted", style: "margin-top:0" }, "O relatório é gerado na hora do envio, com os filtros salvos, e vai no corpo do e-mail."),
+      el("p", { class: "muted", style: "margin-top:0" }, "O relatório é gerado na hora do envio, com os filtros salvos. O começo dele aparece no próprio e-mail."),
       el("div", { class: "field" }, el("label", {}, "Dias"), el("div", { class: "rl-dias" }, ...dias)),
       el("div", { class: "field" }, el("label", {}, "Horário"), hora),
       el("div", { class: "field" }, el("label", {}, "Quem recebe"), destinos),
+      el("div", { class: "field" }, el("div", { class: "rm-anexo" }, linhaAnexar, formato), linhaSoCom),
       ag?.ultimo_erro ? el("p", { class: "text-error" }, `Último envio falhou: ${ag.ultimo_erro}`) : null),
     actions: acoes,
   });

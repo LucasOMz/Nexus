@@ -5,19 +5,23 @@
 import { api } from "../api.js";
 import { el, icon, toast, dialog, mostrarErro, emptyState, skeleton } from "../ui.js";
 import { COR_SITUACAO, agendarEnvio, download, fmtNumero, irPara, nomeDeArquivo, semAcento } from "./relatorios_comum.js";
-import { abrirFiltros, vazio } from "./relatorios_filtros.js";
+import { GRUPO_CALCULADOS, abrirCalculado, campoDe } from "./relatorios_calculado.js";
+import { abrirFiltros, condicoesDe, vazio } from "./relatorios_filtros.js";
+import { controles, desenharGrafico, resumoInicial, tabelaCruzada } from "./relatorios_resumo.js";
 
 /** O que está sendo montado, por endereço: voltar e avançar no navegador não perde o trabalho. */
 const rascunhos = new Map();
 export const esquecerRascunho = (chave) => rascunhos.delete(chave);
 
-const definicaoDe = (r) => ({ assunto: r.assunto, campos: r.campos, filtro: r.filtro, ordem: r.ordem, agrupar: r.agrupar });
+const definicaoDe = (r) => ({ assunto: r.assunto, campos: r.campos, filtro: r.filtro, ordem: r.ordem, agrupar: r.agrupar,
+  calculados: r.calculados, visao: r.visao, resumo: r.resumo });
+const VISOES = [["lista", "Lista", "lista"], ["resumo", "Resumo cruzado", "grade"], ["grafico", "Gráfico", "graficos"]];
 const retrato = (r) => JSON.stringify([r.nome, definicaoDe(r)]);
 
 function comecar(cat, chave, salvo) {
   if (salvo) {
     const d = structuredClone(salvo.definicao);
-    const r = { ...d, nome: salvo.nome, salvoId: salvo.id };
+    const r = { calculados: [], visao: "lista", resumo: null, ...d, nome: salvo.nome, salvoId: salvo.id };
     r.original = retrato(r);
     return r;
   }
@@ -25,7 +29,7 @@ function comecar(cat, chave, salvo) {
   const padrao = cat.filtros.find((f) => f.assunto === chave && f.padrao);
   if (padrao) toast(`Filtro padrão “${padrao.nome}” aplicado`);
   const r = { assunto: chave, campos: [...a.padrao.campos], filtro: padrao ? structuredClone(padrao.filtro) : vazio(), ordem: structuredClone(a.padrao.ordem),
-    agrupar: null, nome: `Relatório de ${a.rotulo}`, salvoId: null };
+    agrupar: null, calculados: [], visao: "lista", resumo: null, nome: `Relatório de ${a.rotulo}`, salvoId: null };
   r.original = null;
   return r;
 }
@@ -39,9 +43,17 @@ export function renderMontador(root, cat, { novo, salvo }) {
   const endereco = salvo ? `salvo=${salvo.id}` : `novo=${novo}`;
   if (!rascunhos.has(endereco)) rascunhos.set(endereco, comecar(cat, novo, salvo));
   const r = rascunhos.get(endereco);
-  const assunto = cat.assuntos.find((a) => a.chave === r.assunto);
-  const campos = new Map(assunto.campos.map((c) => [c.chave, c]));
-  const colunaveis = assunto.campos.filter((c) => !c.so_filtro);
+  const original = cat.assuntos.find((a) => a.chave === r.assunto);
+  // O assunto com os campos calculados deste relatório, refeito quando eles mudam.
+  let assunto;
+  let campos;
+  let colunaveis;
+  function atualizarCampos() {
+    assunto = { ...original, campos: [...original.campos, ...r.calculados.map((c) => campoDe(c, original.campos))] };
+    campos = new Map(assunto.campos.map((c) => [c.chave, c]));
+    colunaveis = assunto.campos.filter((c) => !c.so_filtro);
+  }
+  atualizarCampos();
   // Campo excluído do sistema ou que a pessoa não vê: o servidor avisa, e aqui não vira opção.
   const rotulo = (chave) => campos.get(chave)?.rotulo || "Campo indisponível";
   const salvoAtual = () => cat.relatorios.find((x) => x.id === r.salvoId) || null;
@@ -63,6 +75,9 @@ export function renderMontador(root, cat, { novo, salvo }) {
   const chips = el("div", { class: "rl-chips rm-chips" });
   const painel = el("aside", { class: "card rm-campos" });
   const area = el("section", { class: "card rm-area" });
+  const segundo = el("section", { class: "card rm-area" });
+  const layout = el("div", { class: "rm-layout" }, painel, el("div", { class: "rm-principal" }, area, segundo));
+  segundo.hidden = true;
 
   root.replaceChildren(
     el("div", { class: "rm-topo" },
@@ -71,7 +86,7 @@ export function renderMontador(root, cat, { novo, salvo }) {
         el("div", {}, el("label", { class: "rm-nome-caixa" }, nome, el("span", { class: "rm-ic muted", html: icon("edit", 17) })), resumo)),
       el("div", { class: "rm-acoes" }, btnSalvar,
         el("button", { type: "button", class: "btn outline", html: `${icon("calendario", 18)} Agendar`, onclick: () => agendar() }), btnExportar)),
-    chips, el("div", { class: "rm-layout" }, painel, area));
+    chips, layout);
 
   function desenharSalvar() {
     const salvo_ = salvoAtual();
@@ -80,7 +95,7 @@ export function renderMontador(root, cat, { novo, salvo }) {
 
   // --- Filtros ---------------------------------------------------------------
   function editarFiltros(novoFiltro = false) {
-    abrirFiltros({ cat, assunto, filtro: r.filtro, novo: novoFiltro, aoAplicar: (f) => { r.filtro = f; carregar(); }, aoMudarSalvos: () => {} });
+    abrirFiltros({ cat, assunto: { ...assunto, campos: assunto.campos.filter((c) => !c.so_coluna) }, calculados: r.calculados, filtro: r.filtro, novo: novoFiltro, aoAplicar: (f) => { r.filtro = f; carregar(); }, aoMudarSalvos: () => {} });
   }
 
   function desenharChips() {
@@ -105,7 +120,35 @@ export function renderMontador(root, cat, { novo, salvo }) {
     el("button", { type: "button", class: "rm-campos-topo", "aria-expanded": "false", onclick: (e) => {
       e.currentTarget.setAttribute("aria-expanded", String(painel.classList.toggle("aberto")));
     } }, el("h2", {}, "Campos"), quantos, el("span", { class: "rm-ic rm-so-celular", html: icon("chevron", 18) })),
-    el("div", { class: "rm-campos-corpo" }, busca, escolhidos, listaCampos));
+    el("div", { class: "rm-campos-corpo" }, busca, escolhidos, listaCampos),
+    el("button", { type: "button", class: "btn text small rm-criar", html: `${icon("plus", 16)} Criar campo calculado`, onclick: () => calculado() }));
+
+  function calculado(atual) {
+    abrirCalculado({ assunto: original, calculados: r.calculados, atual, aoSalvar: (calc) => {
+      if (atual) r.calculados = r.calculados.map((c) => (c.id === calc.id ? calc : c));
+      else { r.calculados = [...r.calculados, calc]; r.campos = [...r.campos, calc.id]; }
+      atualizarCampos();
+      // Uma mudança pode tirar o campo do que ele servia antes.
+      if (r.agrupar === calc.id && !campos.get(calc.id).agrupavel) r.agrupar = null;
+      if (usadoNoResumo(calc.id)) r.resumo = null;
+      carregar();
+      toast(atual ? "Campo atualizado" : `Campo “${calc.nome}” criado`);
+    } });
+  }
+
+  const usadoNoResumo = (id) => r.resumo && [r.resumo.linhas.campo, r.resumo.colunas?.campo, r.resumo.campo].includes(id);
+
+  function excluirCalculado(calc) {
+    if (condicoesDe(r.filtro).some((c) => c.campo === calc.id)) { toast("Um filtro usa este campo. Tire o filtro antes."); return; }
+    if (r.campos.length === 1 && r.campos[0] === calc.id) { toast("O relatório precisa de ao menos um campo"); return; }
+    r.calculados = r.calculados.filter((c) => c.id !== calc.id);
+    r.campos = r.campos.filter((c) => c !== calc.id);
+    r.ordem = r.ordem.filter((o) => o.campo !== calc.id);
+    if (r.agrupar === calc.id) r.agrupar = null;
+    if (usadoNoResumo(calc.id)) r.resumo = null;
+    atualizarCampos();
+    carregar();
+  }
 
   function marcar(chave, ligar) {
     if (!ligar && r.campos.length === 1) { toast("O relatório precisa de ao menos um campo"); desenharCampos(); return; }
@@ -168,7 +211,11 @@ export function renderMontador(root, cat, { novo, salvo }) {
     listaCampos.replaceChildren(...(grupos.size ? [...grupos].flatMap(([g, cs]) => [el("h3", { class: "rl-grupo" }, g), ...cs.map((c) => {
       const caixa = el("input", { type: "checkbox", onchange: () => marcar(c.chave, caixa.checked) });
       caixa.checked = r.campos.includes(c.chave);
-      return el("label", { class: "rl-pop-opcao" }, caixa, c.rotulo);
+      const linha = el("label", { class: "rl-pop-opcao" }, caixa, c.rotulo);
+      const calc = c.grupo === GRUPO_CALCULADOS && r.calculados.find((x) => x.id === c.chave);
+      return calc ? el("div", { class: "rm-calculado" }, linha,
+        el("button", { type: "button", class: "rl-chip-x", "aria-label": `Mudar ${c.rotulo}`, title: "Mudar", html: icon("edit", 14), onclick: () => calculado(calc) }),
+        el("button", { type: "button", class: "rl-chip-x", "aria-label": `Excluir ${c.rotulo}`, title: "Excluir", html: icon("trash", 14), onclick: () => excluirCalculado(calc) })) : linha;
     })]) : [el("p", { class: "muted" }, "Nenhum campo com esse nome.")]));
   }
 
@@ -176,6 +223,61 @@ export function renderMontador(root, cat, { novo, salvo }) {
     quantos.textContent = `${r.campos.length} ${r.campos.length === 1 ? "escolhido" : "escolhidos"}`;
     escolhidos.replaceChildren(el("h3", { class: "rl-grupo" }, "Na tabela, nesta ordem"), ...r.campos.map(itemEscolhido));
     desenharLista();
+  }
+
+  // --- Lista, resumo ou gráfico ----------------------------------------------
+  function abas() {
+    return el("div", { class: "rm-seg rm-abas", role: "group", "aria-label": "Como mostrar" }, ...VISOES.map(([v, nomeVisao, ic]) =>
+      el("button", { type: "button", "aria-pressed": String(r.visao === v), html: `${icon(ic, 16)} ${nomeVisao}`, onclick: () => trocarVisao(v) })));
+  }
+
+  function trocarVisao(v) {
+    if (r.detalhe) { r.filtro = r.detalhe.filtro; r.detalhe = null; }
+    if (v !== "lista" && !r.resumo) {
+      r.resumo = resumoInicial(colunaveis, r.agrupar);
+      if (!r.resumo) { toast("Este assunto não tem campos para resumir"); return; }
+    }
+    r.visao = v;
+    dados = null;
+    carregar();
+  }
+
+  /** Mostra na lista os registros de um número, guardando o caminho de volta. */
+  function abrirRegistros(condicoes, nomeGrupo) {
+    r.detalhe = { filtro: r.filtro, visao: r.visao, nome: nomeGrupo };
+    r.filtro = r.filtro.juntar === "todas" || !r.filtro.itens.length ? { juntar: "todas", itens: [...r.filtro.itens, ...condicoes] }
+      : { juntar: "todas", itens: [r.filtro, ...condicoes] };
+    r.visao = "lista";
+    dados = null;
+    carregar();
+  }
+
+  const voltarDoDetalhe = () => (r.detalhe ? el("div", { class: "rm-aviso rm-detalhe" },
+    el("button", { type: "button", class: "btn outline small", html: `${icon("back", 16)} Voltar ao ${r.detalhe.visao === "grafico" ? "gráfico" : "resumo"}`, onclick: () => trocarVisao(r.detalhe.visao) }),
+    el("span", {}, "Mostrando: ", el("b", {}, r.detalhe.nome))) : "");
+
+  function desenharTopo(d) {
+    resumo.replaceChildren("Assunto: ", el("b", {}, assunto.rotulo),
+      d.filtros.length ? ` · ${fmtNumero(d.total)} de ${fmtNumero(d.de)} ${assunto.plural}` : ` · ${fmtNumero(d.total)} ${d.unidade}`);
+    return d.avisos.map((a) => el("p", { class: "rm-aviso" }, el("span", { class: "rm-ic", html: icon("info", 16) }), a));
+  }
+
+  function desenharResumo() {
+    const grafico = r.visao === "grafico";
+    const avisos = desenharTopo(dados);
+    const topo = [el("div", { class: "rm-barra" }, abas(), dados.total ? el("span", { class: "muted rm-clique" }, `Clique em um ${grafico ? "item" : "número"} para ver os registros`) : null),
+      controles(r.resumo, colunaveis, assunto.plural, grafico, carregar)];
+    segundo.hidden = grafico || !dados.total;
+    if (!dados.total) {
+      area.replaceChildren(...topo, ...avisos, emptyState("relatorios", "Nada para mostrar", dados.filtros.length ? "Nenhum registro atende a estes filtros." : "Ainda não há registros deste assunto."));
+      return;
+    }
+    const desenho = desenharGrafico(dados.grafico, r.resumo, desenharSalvar, abrirRegistros);
+    if (grafico) area.replaceChildren(...topo, ...avisos, desenho);
+    else {
+      area.replaceChildren(...topo, ...avisos, tabelaCruzada(dados, r.resumo, carregar, abrirRegistros));
+      segundo.replaceChildren(desenho);
+    }
   }
 
   // --- Tabela ----------------------------------------------------------------
@@ -188,11 +290,11 @@ export function renderMontador(root, cat, { novo, salvo }) {
     const ordenar = el("select", { "aria-label": "Ordenar por", onchange: () => { r.ordem = ordenar.value ? [{ campo: ordenar.value, desc: false }] : []; carregar(); } },
       ...opcoes(colunaveis, "Sem ordem"));
     ordenar.value = o?.campo || "";
-    return el("div", { class: "rm-barra" },
+    return el("div", { class: "rm-barra" }, abas(), el("div", { class: "rm-ferramentas" },
       el("label", { class: "rl-agrupar" }, el("span", { class: "muted" }, "Agrupar"), agrupar),
       el("label", { class: "rl-agrupar" }, el("span", { class: "muted" }, "Ordenar"), ordenar),
       o ? el("button", { type: "button", class: "iconbtn", title: o.desc ? "Do maior para o menor" : "Do menor para o maior", "aria-label": o.desc ? "Ordem decrescente. Trocar" : "Ordem crescente. Trocar",
-        html: icon(o.desc ? "down" : "up", 18), onclick: () => ordenarPor(o.campo) }) : null);
+        html: icon(o.desc ? "down" : "up", 18), onclick: () => ordenarPor(o.campo) }) : null));
   }
 
   function ordenarPor(chave) {
@@ -242,9 +344,7 @@ export function renderMontador(root, cat, { novo, salvo }) {
 
   function desenharTabela() {
     const d = dados;
-    resumo.replaceChildren("Assunto: ", el("b", {}, assunto.rotulo),
-      d.filtros.length ? ` · ${fmtNumero(d.total)} de ${fmtNumero(d.de)} ${assunto.plural}` : ` · ${fmtNumero(d.total)} ${d.unidade}`);
-    const avisos = d.avisos.map((a) => el("p", { class: "rm-aviso" }, el("span", { class: "rm-ic", html: icon("info", 16) }), a));
+    const avisos = [voltarDoDetalhe(), ...desenharTopo(d)];
     if (!d.total) {
       area.replaceChildren(barra(), ...avisos, emptyState("relatorios", "Nada para mostrar", d.filtros.length ? "Nenhum registro atende a estes filtros." : "Ainda não há registros deste assunto."));
       return;
@@ -275,24 +375,31 @@ export function renderMontador(root, cat, { novo, salvo }) {
       el("tfoot", {}, linhaDeSoma("rm-total", `Total: ${fmtNumero(d.total)} ${d.unidade}`, "", d.totais)))), rodape);
   }
 
+  const pedirResumo = () => api.request("POST", "/relatorios/montador/resumo", { body: { definicao: definicaoDe(r) }, enfileirar: false });
   const pedir = (inicio) => api.request("POST", "/relatorios/montador/consultar", { body: { definicao: definicaoDe(r), inicio }, enfileirar: false });
 
   async function carregar() {
     const meu = ++pedido;
+    const lista = r.visao === "lista";
+    if (!lista && !r.resumo) r.resumo = resumoInicial(colunaveis, r.agrupar);
+    layout.classList.toggle("sem-campos", !lista);
+    if (lista) segundo.hidden = true;
     desenharCampos();
     desenharSalvar();
     area.setAttribute("aria-busy", "true");
     if (!dados) area.replaceChildren(skeleton(6));
     try {
-      const resposta = await pedir(0);
+      const resposta = await (lista ? pedir(0) : pedirResumo());
       if (meu !== pedido) return;
       dados = resposta;
-      desenharTabela();
+      if (lista) desenharTabela(); else desenharResumo();
     } catch (e) {
       if (meu !== pedido) return;
       dados = null;
       resumo.textContent = `Assunto: ${assunto.rotulo}`;
-      area.replaceChildren(barra(), el("p", { class: "text-error rm-falha" }, e.message),
+      segundo.hidden = true;
+      area.replaceChildren(...(lista ? [barra(), voltarDoDetalhe()] : [el("div", { class: "rm-barra" }, abas()), controles(r.resumo, colunaveis, assunto.plural, r.visao === "grafico", carregar)]),
+        el("p", { class: "text-error rm-falha" }, e.message),
         r.filtro.itens.length ? el("button", { type: "button", class: "btn outline small", onclick: () => editarFiltros() }, "Rever filtros") : "");
     } finally {
       if (meu === pedido) { area.removeAttribute("aria-busy"); btnExportar.disabled = !dados?.total; desenharChips(); }
@@ -326,7 +433,7 @@ export function renderMontador(root, cat, { novo, salvo }) {
     };
     dialog({
       title: "Salvar relatório",
-      body: el("div", {}, el("p", { class: "muted", style: "margin-top:0" }, "Guarda os campos, os filtros, a ordem e o grupo. Datas como “próximos 90 dias” são refeitas a cada uso."),
+      body: el("div", {}, el("p", { class: "muted", style: "margin-top:0" }, "Guarda os campos, os filtros, a ordem, o resumo e o gráfico. Datas como “próximos 90 dias” são refeitas a cada uso."),
         el("div", { class: "field" }, el("label", {}, "Nome"), campoNome),
         el("label", { class: "rl-pop-opcao" }, equipe, "Compartilhar com a equipe (cada pessoa vê só o que já pode ver)")),
       actions: [{ label: "Cancelar", variant: "text" },
@@ -347,11 +454,14 @@ export function renderMontador(root, cat, { novo, salvo }) {
     const escolha = (nomeOpcao, texto, ligado) => { const c = el("input", { type: "checkbox", name: nomeOpcao }); c.checked = ligado; return [c, el("label", { class: "rl-pop-opcao" }, c, texto)]; };
     const [total, linhaTotal] = escolha("total", "Totais em destaque", true);
     const [filtros, linhaFiltros] = escolha("filtros", "Filtros usados", true);
+    const lista = r.visao === "lista";
+    const [grafico, linhaGrafico] = escolha("grafico", "Gráfico", true);
+    const [tabela, linhaTabela] = escolha("tabela", "Tabela", true);
     const [assinatura, linhaAssinatura] = escolha("assinatura", "Espaço para assinatura", false);
     const folha = el("select", {}, el("option", { value: "auto" }, "Automática"), el("option", { value: "retrato" }, "Em pé"), el("option", { value: "paisagem" }, "Deitada"));
     const quebrar = el("select", {}, el("option", { value: "" }, "Não"), el("option", { value: "1" }, `A cada grupo (${rotulo(r.agrupar)})`));
-    const soPdf = el("div", {}, el("h3", { class: "rl-secao" }, "O que entra no PDF"), el("div", { class: "rm-duas" }, linhaTotal, r.filtro.itens.length ? linhaFiltros : null, linhaAssinatura),
-      el("div", { class: "rm-duas" }, el("div", { class: "field" }, el("label", {}, "Folha"), folha), r.agrupar ? el("div", { class: "field" }, el("label", {}, "Começar outra página"), quebrar) : null));
+    const soPdf = el("div", {}, el("h3", { class: "rl-secao" }, "O que entra no PDF"), el("div", { class: "rm-duas" }, linhaTotal, !lista || r.agrupar ? linhaGrafico : null, lista ? null : linhaTabela, r.filtro.itens.length ? linhaFiltros : null, linhaAssinatura),
+      el("div", { class: "rm-duas" }, el("div", { class: "field" }, el("label", {}, "Folha"), folha), lista && r.agrupar ? el("div", { class: "field" }, el("label", {}, "Começar outra página"), quebrar) : null));
     const explicacao = el("p", { class: "muted" });
     const baixar = el("button", { type: "button", class: "btn filled" });
     const formatos = [["pdf", "PDF", "doc", ""], ["xlsx", "Excel", "grade", "Números e datas prontos para somar e filtrar, com as setas de filtro no topo."],
@@ -366,15 +476,18 @@ export function renderMontador(root, cat, { novo, salvo }) {
       baixar.innerHTML = `${icon("download", 18)} Baixar ${texto}`;
     };
     const j = dialog({ title: "Exportar relatório", body: el("div", {},
-      el("p", { class: "muted", style: "margin-top:0" }, `${fmtNumero(dados.total)} ${dados.unidade}, com ${dados.colunas.length} ${dados.colunas.length === 1 ? "campo" : "campos"}.`),
+      el("p", { class: "muted", style: "margin-top:0" }, lista
+        ? `${fmtNumero(dados.total)} ${dados.unidade}, com ${dados.colunas.length} ${dados.colunas.length === 1 ? "campo" : "campos"}.`
+        : `${dados.grafico.titulo}, com ${fmtNumero(dados.total)} ${dados.unidade}.`),
       el("div", { class: "rm-seg", role: "group", "aria-label": "Formato" }, ...botoes), soPdf, explicacao),
     actions: [{ label: "Cancelar", variant: "text" }, { elemento: baixar }] });
     baixar.addEventListener("click", async () => {
+      if (!lista && formato === "pdf" && !grafico.checked && !tabela.checked) { toast("Marque o gráfico ou a tabela"); return; }
       baixar.disabled = true;
       baixar.textContent = "Gerando…";
       const titulo = r.nome.trim() || `Relatório de ${assunto.rotulo}`;
       const ok = await download("/relatorios/montador/arquivo", nomeDeArquivo(titulo, formato), { definicao: definicaoDe(r), formato, titulo, total: total.checked,
-        filtros: filtros.checked, assinatura: assinatura.checked, folha: folha.value, quebrar: !!quebrar.value });
+        filtros: filtros.checked, grafico: grafico.checked, tabela: tabela.checked, assinatura: assinatura.checked, folha: folha.value, quebrar: !!quebrar.value });
       if (ok) { j.close(); toast("Arquivo baixado"); } else { baixar.disabled = false; desenhar(); }
     });
     desenhar();

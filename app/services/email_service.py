@@ -30,6 +30,7 @@ from __future__ import annotations
 
 import smtplib
 import ssl
+from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
@@ -41,6 +42,14 @@ from app.models.notificacao import ConfiguracaoSMTP
 # Curto de propósito: se o servidor de e-mail não responde em 15 segundos, a
 # tentativa seguinte também não vai ajudar, e o agendador não pode ficar preso.
 TIMEOUT = 15
+
+
+@dataclass(frozen=True)
+class Anexo:
+    nome: str
+    conteudo: bytes
+    # Tipo MIME, como "application/pdf".
+    tipo: str
 
 
 class SMTPNaoConfigurado(RuntimeError):
@@ -98,6 +107,7 @@ def _montar(
     assunto: str,
     corpo_texto: str,
     corpo_html: str | None = None,
+    anexo: Anexo | None = None,
 ) -> EmailMessage:
     msg = EmailMessage()
     prefixo = (cfg.assunto_prefixo or "").strip()
@@ -111,6 +121,9 @@ def _montar(
     msg.set_content(corpo_texto)
     if corpo_html:
         msg.add_alternative(corpo_html, subtype="html")
+    if anexo:
+        tipo, _, subtipo = anexo.tipo.partition(";")[0].partition("/")
+        msg.add_attachment(anexo.conteudo, maintype=tipo, subtype=subtipo, filename=anexo.nome)
     return msg
 
 
@@ -120,6 +133,7 @@ def enviar(
     assunto: str,
     corpo_texto: str,
     corpo_html: str | None = None,
+    anexo: Anexo | None = None,
 ) -> None:
     """Entrega a mensagem. Levanta `FalhaEnvio` com o motivo quando não dá.
 
@@ -136,7 +150,7 @@ def enviar(
     cfg = configuracao(db)
     assert cfg is not None  # `pronto` já garantiu
 
-    msg = _montar(cfg, destinatario, assunto, corpo_texto, corpo_html)
+    msg = _montar(cfg, destinatario, assunto, corpo_texto, corpo_html, anexo)
 
     try:
         if cfg.seguranca == "ssl":
