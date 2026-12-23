@@ -4,7 +4,7 @@
  */
 import { api } from "../api.js";
 import { el, icon, toast, dialog, mostrarErro, emptyState, skeleton } from "../ui.js";
-import { COR_SITUACAO, agendarEnvio, download, fmtNumero, irPara, nomeDeArquivo, semAcento } from "./relatorios_comum.js";
+import { COR_SITUACAO, chaveLiga, download, fmtNumero, formularioEnvio, irPara, janelaEnviar, nomeDeArquivo, semAcento } from "./relatorios_comum.js";
 import { GRUPO_CALCULADOS, abrirCalculado, campoDe } from "./relatorios_calculado.js";
 import { abrirFiltros, condicoesDe, vazio } from "./relatorios_filtros.js";
 import { controles, desenharGrafico, resumoInicial, tabelaCruzada } from "./relatorios_resumo.js";
@@ -85,7 +85,7 @@ export function renderMontador(root, cat, { novo, salvo }) {
         el("button", { type: "button", class: "iconbtn", "aria-label": "Voltar para Relatórios", title: "Voltar", html: icon("back", 22), onclick: () => irPara() }),
         el("div", {}, el("label", { class: "rm-nome-caixa" }, nome, el("span", { class: "rm-ic muted", html: icon("edit", 17) })), resumo)),
       el("div", { class: "rm-acoes" }, btnSalvar,
-        el("button", { type: "button", class: "btn outline", html: `${icon("calendario", 18)} Agendar`, onclick: () => agendar() }), btnExportar)),
+        el("button", { type: "button", class: "btn outline", html: `${icon("email", 18)} Enviar por e-mail`, onclick: () => enviar() }), btnExportar)),
     chips, layout);
 
   function desenharSalvar() {
@@ -443,11 +443,15 @@ export function renderMontador(root, cat, { novo, salvo }) {
     campoNome.select();
   }
 
-  function agendar() {
-    const s = salvoAtual();
-    const abrir = (x) => agendarEnvio(x, cat.pode_agendar_outros, () => {});
-    if (s?.meu && !mudou()) abrir(s); else { toast("Salve o relatório para poder agendar"); salvar(abrir); }
+  const tituloAtual = () => r.nome.trim() || `Relatório de ${assunto.rotulo}`;
+  /** O que o envio por e-mail precisa saber deste relatório. */
+  function dadosDoEnvio(opcoes) {
+    const s = salvoAtual()?.meu ? salvoAtual() : null;
+    return { ag: s?.agenda, pedido: () => ({ nome: tituloAtual(), definicao: definicaoDe(r), opcoes: opcoes?.() || s?.agenda?.opcoes || null }),
+      // A agenda repete o relatório salvo: o que mudou é salvo antes, com um nome.
+      salvo: (depois) => { if (s && !mudou()) return depois(s); toast("Dê um nome ao relatório para agendar"); return salvar(depois); } };
   }
+  const enviar = () => { if (dados?.total) janelaEnviar(cat, dadosDoEnvio()); else toast("Não há registros para enviar"); };
 
   function exportar() {
     let formato = "pdf";
@@ -463,34 +467,69 @@ export function renderMontador(root, cat, { novo, salvo }) {
     const soPdf = el("div", {}, el("h3", { class: "rl-secao" }, "O que entra no PDF"), el("div", { class: "rm-duas" }, linhaTotal, !lista || r.agrupar ? linhaGrafico : null, lista ? null : linhaTabela, r.filtro.itens.length ? linhaFiltros : null, linhaAssinatura),
       el("div", { class: "rm-duas" }, el("div", { class: "field" }, el("label", {}, "Folha"), folha), lista && r.agrupar ? el("div", { class: "field" }, el("label", {}, "Começar outra página"), quebrar) : null));
     const explicacao = el("p", { class: "muted" });
+    const titulo = tituloAtual();
+    const opcoesPdf = () => ({ total: total.checked, filtros: filtros.checked, grafico: grafico.checked, tabela: tabela.checked,
+      assinatura: assinatura.checked, folha: folha.value, quebrar: !!quebrar.value });
+    const opcoes = () => ({ definicao: definicaoDe(r), titulo, ...opcoesPdf() });
+    const semConteudo = () => !lista && !grafico.checked && !tabela.checked;
+    const folhaPrevia = el("div", { class: "rm-previa-folha", "aria-live": "polite" });
+    const notaPrevia = el("p", { class: "muted" });
+    const previa = el("div", { class: "rm-previa" }, folhaPrevia, notaPrevia);
+    let vez = 0, espera;
+    /** A primeira página do PDF, refeita quando uma opção muda. */
+    const verPrevia = async () => {
+      const minha = ++vez;
+      const avisar = (texto) => { folhaPrevia.replaceChildren(el("p", { class: "muted" }, texto)); notaPrevia.textContent = ""; };
+      if (semConteudo()) { folhaPrevia.removeAttribute("aria-busy"); avisar("Marque o gráfico ou a tabela para ver a prévia."); return; }
+      folhaPrevia.setAttribute("aria-busy", "true");
+      if (!folhaPrevia.querySelector("img")) avisar("Montando a prévia…");
+      try {
+        const p = await api.request("POST", "/relatorios/montador/previa", { body: opcoes(), enfileirar: false });
+        if (minha !== vez) return;
+        const imagem = () => el("img", { src: p.imagem, alt: "Primeira página do PDF" });
+        folhaPrevia.replaceChildren(el("button", { type: "button", "aria-label": "Ampliar a prévia", title: "Ampliar", onclick: () => {
+          const { dlg } = dialog({ title: "Prévia do PDF", body: el("div", { class: "rm-previa-folha" }, imagem()), actions: [{ label: "Fechar", variant: "text" }] });
+          dlg.classList.add("rm-ampliada");
+        } }, imagem()));
+        notaPrevia.textContent = !p.mais_paginas ? "Clique na folha para ampliar." : assinatura.checked ? "Esta é a primeira página. A assinatura sai na última." : "Esta é a primeira página. Clique nela para ampliar.";
+      } catch (e) { if (minha === vez) avisar(e.message); }
+      if (minha === vez) folhaPrevia.removeAttribute("aria-busy");
+    };
+    soPdf.addEventListener("change", () => { clearTimeout(espera); espera = setTimeout(verPrevia, 250); });
     const baixar = el("button", { type: "button", class: "btn filled" });
     const formatos = [["pdf", "PDF", "doc", ""], ["xlsx", "Excel", "grade", "Números e datas prontos para somar e filtrar, com as setas de filtro no topo."],
       ["csv", "CSV", "lista", "Texto simples, separado por ponto e vírgula. Bom para importar em outro sistema."]];
     const botoes = formatos.map(([f, texto, ic]) => el("button", { type: "button", html: `${icon(ic, 16)} ${texto}`, onclick: () => { formato = f; desenhar(); } }));
+    let j;
     const desenhar = () => {
       const [, texto, , ajuda] = formatos.find(([f]) => f === formato);
       botoes.forEach((b, i) => b.setAttribute("aria-pressed", String(formatos[i][0] === formato)));
-      soPdf.hidden = formato !== "pdf";
+      soPdf.hidden = previa.hidden = formato !== "pdf";
+      j?.dlg.classList.toggle("rm-exportar", formato === "pdf");
       explicacao.hidden = formato === "pdf";
       explicacao.textContent = ajuda;
       baixar.innerHTML = `${icon("download", 18)} Baixar ${texto}`;
     };
-    const j = dialog({ title: "Exportar relatório", body: el("div", {},
+    const envio = formularioEnvio(cat, { ...dadosDoEnvio(opcoesPdf), formato: () => formato, aoTerminar: () => j.close() });
+    envio.corpo.append(el("div", { class: "rm-envio-acao" }, envio.botao));
+    // Ligar uma chave abre campos embaixo: o botão de enviar continua à vista.
+    const mostrarBotao = () => envio.botao.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    const porEmail = el("div", { class: "rm-por-email", onchange: (e) => { if (e.target.role === "switch" && e.target.checked) mostrarBotao(); } }, chaveLiga("Enviar por e-mail", false, envio.corpo).elemento, envio.corpo);
+    j = dialog({ title: "Exportar relatório", body: el("div", { class: "rm-exportar-corpo" }, el("div", {},
       el("p", { class: "muted", style: "margin-top:0" }, lista
         ? `${fmtNumero(dados.total)} ${dados.unidade}, com ${dados.colunas.length} ${dados.colunas.length === 1 ? "campo" : "campos"}.`
         : `${dados.grafico.titulo}, com ${fmtNumero(dados.total)} ${dados.unidade}.`),
-      el("div", { class: "rm-seg", role: "group", "aria-label": "Formato" }, ...botoes), soPdf, explicacao),
+      el("div", { class: "rm-seg", role: "group", "aria-label": "Formato" }, ...botoes), soPdf, explicacao, porEmail), previa),
     actions: [{ label: "Cancelar", variant: "text" }, { elemento: baixar }] });
     baixar.addEventListener("click", async () => {
-      if (!lista && formato === "pdf" && !grafico.checked && !tabela.checked) { toast("Marque o gráfico ou a tabela"); return; }
+      if (formato === "pdf" && semConteudo()) { toast("Marque o gráfico ou a tabela"); return; }
       baixar.disabled = true;
       baixar.textContent = "Gerando…";
-      const titulo = r.nome.trim() || `Relatório de ${assunto.rotulo}`;
-      const ok = await download("/relatorios/montador/arquivo", nomeDeArquivo(titulo, formato), { definicao: definicaoDe(r), formato, titulo, total: total.checked,
-        filtros: filtros.checked, grafico: grafico.checked, tabela: tabela.checked, assinatura: assinatura.checked, folha: folha.value, quebrar: !!quebrar.value });
+      const ok = await download("/relatorios/montador/arquivo", nomeDeArquivo(titulo, formato), { ...opcoes(), formato });
       if (ok) { j.close(); toast("Arquivo baixado"); } else { baixar.disabled = false; desenhar(); }
     });
     desenhar();
+    verPrevia();
   }
 
   desenharChips();

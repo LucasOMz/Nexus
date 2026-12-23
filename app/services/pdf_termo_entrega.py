@@ -35,6 +35,15 @@ def dimensoes_pdf(pdf: bytes) -> list[list[float]]:
             raise HTTPException(422, "Não foi possível abrir o PDF. Confira se ele está protegido por senha.") from exc
 
 
+def total_de_paginas(pdf: bytes) -> int:
+    with _PDFIUM:
+        documento = PdfDocument(pdf)
+        try:
+            return len(documento)
+        finally:
+            documento.close()
+
+
 def imagem_pagina(pdf: bytes, pagina: int, escala: float = 1.4) -> bytes:
     with _PDFIUM:
         try:

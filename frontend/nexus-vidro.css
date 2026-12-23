@@ -199,10 +199,10 @@
 :root[data-estilo="vidro"][data-theme][data-theme] input:is([type="checkbox"], [type="radio"]):disabled { opacity: .5; cursor: default; }
 :root[data-estilo="vidro"][data-theme][data-theme] :is(.switch, .perm-item) { border-radius: 14px; border-color: var(--v-campo-borda); background: var(--v-campo); }
 :root[data-estilo="vidro"][data-theme][data-theme] :is(.switch, .perm-item):has(> input:checked) { border-color: color-mix(in srgb, var(--md-sys-color-primary) 40%, transparent); background: var(--md-sys-color-primary-container); }
-:root[data-estilo="vidro"][data-theme][data-theme] :is(.switch, .perm-item) > input[type="checkbox"] {
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.switch, .perm-item, .rm-envio-chave) > input[type="checkbox"] {
   width: 38px; min-width: 38px; height: 23px; min-height: 23px; border: 0; border-radius: 99px; transition: background-color var(--dur), background-position var(--dur);
   background: radial-gradient(circle, #fff 0 8.5px, transparent 9.2px) 0 0 / 23px 23px no-repeat var(--v-desligado); }
-:root[data-estilo="vidro"][data-theme][data-theme] :is(.switch, .perm-item) > input[type="checkbox"]:checked { background-position: 100% 0; background-color: var(--md-sys-color-primary); background-image: radial-gradient(circle, var(--md-sys-color-on-primary) 0 8.5px, transparent 9.2px); }
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.switch, .perm-item, .rm-envio-chave) > input[type="checkbox"]:checked { background-position: 100% 0; background-color: var(--md-sys-color-primary); background-image: radial-gradient(circle, var(--md-sys-color-on-primary) 0 8.5px, transparent 9.2px); }
 
 /* Janelas de formulário: blocos agrupados e botões sempre à vista. */
 :root[data-estilo="vidro"][data-theme][data-theme] .dialog .form-section { margin: 18px 0; padding: 18px; border: 0; border-radius: 20px; background: var(--md-sys-color-surface-container-low); box-shadow: var(--v-brilho); }

@@ -716,7 +716,7 @@ class Tabela(Flowable):
 
 
 # ---------------------------------------------------------------- documento
-def _canvas_com_rodape(rodape: str) -> type[Canvas]:
+def _canvas_com_rodape(rodape: str, cortado: bool = False) -> type[Canvas]:
     class Numerado(Canvas):
         """Só depois da última página se sabe o total de "Página 1 de N"."""
 
@@ -739,7 +739,7 @@ def _canvas_com_rodape(rodape: str) -> type[Canvas]:
                 self.setFillColor(FRACA)
                 self.setFont(NORMAL, 7.5)
                 self.drawString(MARGEM, 8.5 * mm, _caber(rodape, NORMAL, 7.5, direita - MARGEM - 35 * mm))
-                self.drawRightString(direita, 8.5 * mm, f"Página {self._pageNumber} de {len(guardadas)}")
+                self.drawRightString(direita, 8.5 * mm, f"Página {self._pageNumber}" + ("" if cortado else f" de {len(guardadas)}"))
                 super().showPage()
             super().save()
 
@@ -762,10 +762,12 @@ def gerar(
     assinatura: bool = False,
     grafico: dict | None = None,
     sem_tabela: bool = False,
+    cortado: bool = False,
 ) -> bytes:
     """Monta o PDF. ``resumo`` é o dicionário do catálogo (total, composição, ranking, destaques).
 
-    ``deitada`` vazia escolhe a folha pela quantidade de colunas.
+    ``deitada`` vazia escolhe a folha pela quantidade de colunas. ``cortado`` avisa que faltam
+    linhas (prévia): o rodapé não diz um total de páginas que não é o do arquivo.
     """
     pagina = landscape(A4) if (len(colunas) > 7 if deitada is None else deitada) else A4
     largura, altura = pagina
@@ -841,7 +843,7 @@ def gerar(
         PageTemplate("demais", quadro(19 * mm), onPage=demais),
     ])
     rodape = "  ·  ".join(p for p in ("Nexus", titulo, empresa) if p)
-    doc.build(historia, canvasmaker=_canvas_com_rodape(rodape))
+    doc.build(historia, canvasmaker=_canvas_com_rodape(rodape, cortado))
     return buf.getvalue()
 
 

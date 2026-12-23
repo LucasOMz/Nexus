@@ -1,6 +1,7 @@
 """O relatório montado em PDF, Excel, CSV ou no corpo do e-mail. Vale para lista, resumo e gráfico."""
 from __future__ import annotations
 
+import base64
 import csv
 import io
 from collections.abc import Iterable, Sequence
@@ -11,7 +12,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from app.models.core import ConfiguracaoSistema
-from app.services import pdf_relatorio, xlsx_simples
+from app.services import pdf_relatorio, pdf_termo_entrega, xlsx_simples
 from app.services import relatorios_catalogo as catalogo
 from app.services import relatorios_montador as montador
 from app.services import relatorios_resumo as resumo
@@ -72,7 +73,7 @@ def _folha(o: Opcoes) -> bool | None:
 
 # --- Lista --------------------------------------------------------------------
 
-def _pdf_lista(r: dict, titulo: str, d: Definicao, o: Opcoes, acesso: Acesso) -> bytes:
+def _pdf_lista(r: dict, titulo: str, d: Definicao, o: Opcoes, acesso: Acesso, cortado: bool = False) -> bytes:
     campos, nomes, a = r["campos"], r["nomes"], r["assunto"]
 
     def somas(valores: dict) -> tuple[str, ...]:
@@ -103,7 +104,7 @@ def _pdf_lista(r: dict, titulo: str, d: Definicao, o: Opcoes, acesso: Acesso) ->
         desenho = resumo.grafico(resumo.cruzar(acesso, d.model_copy(update={"resumo": pedido})))
     return pdf_relatorio.gerar(
         titulo, colunas=colunas, linhas=linhas, numeros=numeros, filtros=r["consulta"].frase() if o.filtros else "", deitada=_folha(o),
-        quebrar_grupos=o.quebrar and bool(r["agrupar"]), assinatura=o.assinatura, grafico=desenho, **_cabecalho_pdf(acesso, a))
+        quebrar_grupos=o.quebrar and bool(r["agrupar"]), assinatura=o.assinatura, grafico=desenho, cortado=cortado, **_cabecalho_pdf(acesso, a))
 
 
 def _lista(acesso: Acesso, d: Definicao, formato: str, titulo: str, o: Opcoes) -> Arquivo:
@@ -171,6 +172,30 @@ def _resumo(acesso: Acesso, d: Definicao, formato: str, titulo: str, o: Opcoes) 
 def gerar(acesso: Acesso, d: Definicao, formato: str, titulo: str, opcoes: Opcoes | None = None) -> Arquivo:
     monta = _lista if d.visao == "lista" else _resumo
     return montador.executar_seguro(monta, acesso, d, formato, titulo, opcoes or Opcoes())
+
+
+# --- Prévia -------------------------------------------------------------------
+
+# Mais do que cabe numa página: a primeira sai igual sem ler o relatório inteiro.
+LINHAS_PREVIA = 80
+
+
+def _previa(acesso: Acesso, d: Definicao, titulo: str, o: Opcoes) -> tuple[bytes, bool]:
+    """O PDF que basta para a primeira página e se ele ficou sem o resto das linhas."""
+    if d.visao == "lista":
+        r = montador.montar(acesso, d, limite=LINHAS_PREVIA)
+        montador.conferir_tamanho(r["total"], "pdf")
+        cortado = r["total"] > LINHAS_PREVIA
+        return _pdf_lista(r, titulo, d, o, acesso, cortado), cortado
+    return _pdf_resumo(resumo.cruzar(acesso, d, max_linhas=resumo.MAX_LINHAS_PDF), titulo, d, o, acesso), False
+
+
+def previa(acesso: Acesso, d: Definicao, titulo: str, opcoes: Opcoes) -> dict:
+    """A primeira página do PDF como imagem, com as mesmas opções do arquivo."""
+    pdf, cortado = montador.executar_seguro(_previa, acesso, d, titulo, opcoes)
+    imagem = pdf_termo_entrega.imagem_pagina(pdf, 1, 1.9)
+    return {"imagem": "data:image/png;base64," + base64.b64encode(imagem).decode(),
+            "mais_paginas": cortado or pdf_termo_entrega.total_de_paginas(pdf) > 1}
 
 
 # --- Relatórios prontos -------------------------------------------------------

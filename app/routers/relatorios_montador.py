@@ -55,10 +55,16 @@ class ContarIn(Entrada):
     calculados: list[Calculado] = Field(default_factory=list, max_length=MAX_CALCULADOS)
 
 
-class ArquivoIn(arquivo.Opcoes):
+class PreviaIn(arquivo.Opcoes):
     definicao: montador.Definicao
-    formato: Literal["pdf", "xlsx", "csv"]
     titulo: str = Field(min_length=1, max_length=120)
+
+    def opcoes(self) -> arquivo.Opcoes:
+        return arquivo.Opcoes(**self.model_dump(include=set(arquivo.Opcoes.model_fields)))
+
+
+class ArquivoIn(PreviaIn):
+    formato: Literal["pdf", "xlsx", "csv"]
 
 
 class RelatorioIn(Entrada):
@@ -115,9 +121,15 @@ def listar_valores(assunto: str = Query(max_length=40), campo: str = Query(max_l
 
 # --- Exportação ---------------------------------------------------------------
 
+@router.post("/previa")
+def ver_previa(body: PreviaIn, acesso: montador.Acesso = Depends(_acesso)) -> dict:
+    """A primeira página do PDF, para conferir antes de baixar."""
+    return arquivo.previa(acesso, body.definicao, body.titulo, body.opcoes())
+
+
 @router.post("/arquivo")
 def exportar(body: ArquivoIn, request: Request, acesso: montador.Acesso = Depends(_acesso)) -> Response:
-    feito = arquivo.gerar(acesso, body.definicao, body.formato, body.titulo, arquivo.Opcoes(**body.model_dump(include=set(arquivo.Opcoes.model_fields))))
+    feito = arquivo.gerar(acesso, body.definicao, body.formato, body.titulo, body.opcoes())
     audit(acesso.db, acesso.user, "exportar_relatorio", "relatorio", None, ip=request.client.host if request.client else None,
           diff={"relatorio": body.titulo, "assunto": body.definicao.assunto, **feito.detalhes, "linhas": feito.linhas, "formato": body.formato})
     acesso.db.commit()

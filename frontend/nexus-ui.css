@@ -1507,6 +1507,53 @@ table.data.rm-tabela td { padding: 10px 11px; }
 .rm-rodape:empty { display: none; }
 
 .dialog.rm-janela { max-width: 900px; }
+/* Envio por e-mail: a chave mostra ou esconde os campos. */
+.rm-envio-chave { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 6px 0; font-size: 1rem; cursor: pointer; }
+.dialog .rm-envio-chave input[type="checkbox"] {
+  appearance: none; flex: none; width: 42px; min-width: 42px; height: 25px; min-height: 25px; margin: 0; padding: 0; border: 0; border-radius: 99px; cursor: pointer;
+  background: radial-gradient(circle, #fff 0 9px, transparent 9.8px) 0 0 / 25px 25px no-repeat var(--md-sys-color-outline); transition: background-color .15s, background-position .15s; }
+.dialog .rm-envio-chave input[type="checkbox"]:checked { background-color: var(--md-sys-color-primary); background-position: 100% 0; background-image: radial-gradient(circle, var(--md-sys-color-on-primary) 0 9px, transparent 9.8px); }
+.rm-envio-chave input:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
+.rm-envio-campos { padding-top: 8px; }
+.rm-envio-campos[hidden], .rm-envio[hidden], .rm-emails[hidden] { display: none; }
+.rm-envio-acao .btn { scroll-margin-bottom: 100px; }
+.rm-envio-acao { display: flex; justify-content: flex-end; margin-top: 14px; }
+.rm-emails { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 10px; }
+.rm-email { display: inline-flex; align-items: center; max-width: 100%; height: 36px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 999px; font-size: .9rem; }
+.rm-email.sim { border-color: var(--md-sys-color-primary); background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); font-weight: 600; }
+.rm-email button { border: 0; background: none; color: inherit; font: inherit; cursor: pointer; }
+.rm-email-nome { display: inline-flex; align-items: center; gap: 6px; min-width: 0; height: 100%; padding: 0 4px 0 11px; }
+.rm-email-nome span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rm-email-x { display: grid; place-items: center; flex: none; width: 26px; height: 26px; margin-right: 4px; padding: 0; border-radius: 50%; opacity: 0; transition: opacity .12s; }
+.rm-email:hover .rm-email-x, .rm-email:focus-within .rm-email-x { opacity: 1; }
+.rm-email-x:hover { background: var(--md-sys-color-error); color: var(--md-sys-color-on-error); }
+/* No toque não existe passar o mouse. */
+@media (hover: none) { .rm-email-x { opacity: 1; } }
+.rm-email-novo { display: flex; gap: 8px; }
+.rm-email-novo input { flex: 1; min-width: 0; }
+.rm-email-novo .btn { flex: none; }
+.rm-agendado { padding: 12px 0; }
+.rm-agendado:first-child { border-top: 0; }
+.rm-agendado .rm-linha-nome { flex: 1; gap: 2px; }
+.rm-agendado small { overflow-wrap: anywhere; }
+.rm-agendado small.text-error { color: var(--md-sys-color-error); }
+.rm-envio-aviso { display: flex; gap: 10px; margin: 4px 0 16px; padding: 12px 14px; border-radius: 12px; background: #FFF0DA; color: #8A5300; font-size: .92rem; line-height: 1.4; }
+:root[data-theme="dark"] .rm-envio-aviso { background: #3D2C0B; color: #F5D08A; }
+.rm-envio-aviso a { display: block; margin-top: 4px; color: inherit; font-weight: 600; text-decoration: underline; }
+.rm-por-email { margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--md-sys-color-outline-variant); }
+/* Exportar: opções de um lado, a primeira página do PDF do outro. */
+.dialog.rm-exportar { max-width: 1040px; }
+.dialog.rm-exportar .rm-exportar-corpo { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 28px; }
+.dialog.rm-ampliada { max-width: 1000px; }
+.rm-previa { position: sticky; top: 0; align-self: start; display: flex; flex-direction: column; min-width: 0; padding: 18px; border-radius: 18px; background: var(--md-sys-color-surface-container-high); }
+.rm-previa[hidden] { display: none; }
+.rm-previa > p { margin: 12px 0 0; text-align: center; font-size: .88rem; }
+.rm-previa-folha { display: grid; place-items: center; flex: 1; min-height: 200px; text-align: center; transition: opacity .15s; }
+.rm-previa-folha[aria-busy="true"]:has(img) { opacity: .5; }
+.rm-previa-folha button { display: block; padding: 0; border: 0; background: none; cursor: zoom-in; }
+.rm-previa-folha img { display: block; width: auto; max-width: 100%; height: auto; border-radius: 3px; box-shadow: 0 4px 18px rgb(0 0 0 / .22); }
+.rm-previa .rm-previa-folha img { max-height: 62vh; }
+@media (max-width: 860px) { .dialog.rm-exportar .rm-exportar-corpo { grid-template-columns: minmax(0, 1fr); gap: 18px; } .rm-previa { position: static; } }
 .rm-dica { margin: -10px 0 14px; }
 .rm-salvos { margin-bottom: 14px; }
 .rm-fila { display: flex; flex-wrap: wrap; gap: 8px; }

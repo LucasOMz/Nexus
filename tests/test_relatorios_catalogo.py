@@ -58,7 +58,8 @@ def test_exporta_excel_de_verdade(client, auth_headers):
     assert client.get("/api/v1/relatorios/ver/ativos_status/arquivo?formato=pdf", headers=auth_headers).content[:4] == b"%PDF"
 
 
-def test_salvar_e_agendar(client, auth_headers):
+def test_salvar_e_agendar(client, auth_headers, monkeypatch):
+    monkeypatch.setattr("app.services.email_service.pronto", lambda db: (True, ""))
     r = client.post("/api/v1/relatorios/salvos", headers=auth_headers,
                     json={"nome": "Fechamento mensal", "relatorio": "ativos_status", "params": {"agrupar": "categoria", "lixo": 1}})
     assert r.status_code == 201, r.text
@@ -67,11 +68,11 @@ def test_salvar_e_agendar(client, auth_headers):
 
     me = client.get("/api/v1/auth/me", headers=auth_headers).json()
     r = client.put(f"/api/v1/relatorios/salvos/{salvo['id']}/agenda", headers=auth_headers,
-                   json={"dias": [0], "hora": "08:00", "destinatarios": [me["id"]]})
+                   json={"dias": [0], "hora": "08:00", "emails": [me["email"]]})
     assert r.status_code == 200, r.text
     assert r.json()["agenda"]["resumo"] == "toda segunda, 08:00"
     assert client.put(f"/api/v1/relatorios/salvos/{salvo['id']}/agenda", headers=auth_headers,
-                      json={"dias": [0], "hora": "08:00", "destinatarios": [99999]}).status_code == 422
+                      json={"dias": [0], "hora": "08:00", "emails": ["sem arroba"]}).status_code == 422
 
     enviados = []
     from app.services import email_service
