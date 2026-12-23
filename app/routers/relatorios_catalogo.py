@@ -5,10 +5,9 @@ estas servem a tela nova, que mostra cada relatório antes de exportar.
 """
 from __future__ import annotations
 
-import csv
-import io
 import re
 from datetime import datetime
+from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
@@ -20,8 +19,7 @@ from app.core.permissoes import acessa_todas_as_plantas, eh_admin
 from app.core.planta import planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import FiltroSalvo, Usuario
-from app.routers.relatorios import nome_da_empresa
-from app.services import pdf_relatorio, xlsx_simples
+from app.services import relatorios_arquivo as arquivo
 from app.services import relatorios_catalogo as catalogo
 from app.services.audit_service import audit
 
@@ -99,12 +97,6 @@ def ver(
     return catalogo.gerar(db, user, planta_id, chave, _params(request))
 
 
-def tabela_texto(dados: dict) -> tuple[list[str], list[list[str]]]:
-    colunas = dados["tabela"]["colunas"]
-    return ([c["rotulo"] for c in colunas],
-            [[catalogo.valor_texto(c, linha.get(c["chave"])) for c in colunas] for linha in dados["tabela"]["linhas"]])
-
-
 def _nome_arquivo(titulo: str, ext: str) -> str:
     base = re.sub(r"[^\w-]+", "_", titulo.lower()).strip("_") or "relatorio"
     return f"{base}_{datetime.now().strftime('%Y%m%d')}.{ext}"
@@ -120,28 +112,12 @@ def exportar(
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ) -> Response:
     dados = catalogo.gerar(db, user, planta_id, chave, _params(request))
-    cabecalho, linhas = tabela_texto(dados)
     nome = _nome_arquivo(dados["titulo"], formato)
-    if formato == "pdf":
-        conteudo = pdf_relatorio.do_catalogo(dados, linhas, empresa=nome_da_empresa(db), autor=user.nome)
-        tipo = "application/pdf"
-    elif formato == "xlsx":
-        # Na planilha, número é número: dá para somar e filtrar.
-        colunas = dados["tabela"]["colunas"]
-        brutas = [[linha.get(c["chave"]) if c["tipo"] in ("numero", "moeda") else catalogo.valor_texto(c, linha.get(c["chave"]))
-                   for c in colunas] for linha in dados["tabela"]["linhas"]]
-        conteudo = xlsx_simples.gerar(dados["titulo"], cabecalho, brutas)
-        tipo = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    else:
-        buf = io.StringIO()
-        w = csv.writer(buf, delimiter=";")
-        w.writerow(cabecalho)
-        w.writerows(linhas)
-        conteudo, tipo = ("﻿" + buf.getvalue()).encode("utf-8"), "text/csv; charset=utf-8"
+    conteudo = arquivo.gerar_pronto(db, dados, formato, user.nome)
     audit(db, user, "exportar_relatorio", "relatorio", None, ip=request.client.host if request.client else None,
           diff={"relatorio": chave, "formato": formato})
     db.commit()
-    return Response(content=conteudo, media_type=tipo,
+    return Response(content=conteudo, media_type=arquivo.TIPOS[formato],
                     headers={"Content-Disposition": f"attachment; filename*=UTF-8''{quote(nome)}"})
 
 
@@ -175,6 +151,10 @@ class AgendaIn(BaseModel):
     dias: list[int] = Field(min_length=1, max_length=7)
     hora: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
     destinatarios: list[int] = Field(min_length=1, max_length=20)
+    # O arquivo vai junto com o e-mail.
+    anexo: Literal["pdf", "xlsx", "csv"] | None = None
+    # Sem nenhum registro, o e-mail daquele dia não sai.
+    so_com_resultado: bool = False
 
     @field_validator("dias")
     @classmethod
@@ -218,7 +198,8 @@ def agendar(
         if validos != len(ids):
             raise HTTPException(422, "Um dos destinatários não existe, está inativo ou não tem e-mail.")
         anterior = filtros.get("agenda") or {}
-        filtros["agenda"] = {"dias": body.dias, "hora": body.hora, "destinatarios": ids,
+        filtros["agenda"] = {"dias": body.dias, "hora": body.hora, "destinatarios": ids, "anexo": body.anexo,
+                             "so_com_resultado": body.so_com_resultado,
                              "ultimo_envio": anterior.get("ultimo_envio"), "ultimo_erro": None}
     f.filtros = filtros
     audit(db, user, "agendar_relatorio", "filtro", f.id, ip=request.client.host if request.client else None,

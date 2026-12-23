@@ -123,7 +123,7 @@ function limpar(grupo) {
   return { juntar: grupo.juntar, itens };
 }
 
-const todasAsCondicoes = (g) => g.itens.flatMap((i) => (eGrupo(i) ? todasAsCondicoes(i) : [i]));
+export const condicoesDe = (g) => g.itens.flatMap((i) => (eGrupo(i) ? condicoesDe(i) : [i]));
 /** O que vai ao servidor: sem as marcas que só a tela usa. */
 const paraEnviar = (g) => ({ juntar: g.juntar, itens: g.itens.map((i) => (eGrupo(i) ? paraEnviar(i)
   : { campo: i.campo, op: i.op, valor: SEM_VALOR.has(i.op) ? null : i.valor ?? null })) });
@@ -173,7 +173,7 @@ function seletorDeValores(assunto, campo, escolhidos, aoMudar, foco) {
  * Abre a janela. `aoAplicar` recebe o filtro pronto.
  * @param {{cat: object, assunto: object, filtro: object, novo?: boolean, aoAplicar: (f: object) => void, aoMudarSalvos?: () => void}} p
  */
-export function abrirFiltros({ cat, assunto, filtro, novo = false, aoAplicar, aoMudarSalvos = () => {} }) {
+export function abrirFiltros({ cat, assunto, calculados = [], filtro, novo = false, aoAplicar, aoMudarSalvos = () => {} }) {
   let raiz = structuredClone(filtro);
   const campos = new Map(assunto.campos.map((c) => [c.chave, c]));
   const corpo = el("div", {});
@@ -205,10 +205,10 @@ export function abrirFiltros({ cat, assunto, filtro, novo = false, aoAplicar, ao
     clearTimeout(espera);
     const meu = ++pedido;
     const prontas = limpar(raiz);
-    if (todasAsCondicoes(prontas).some(incompleta)) { contagem.className = "rm-contagem"; contagem.textContent = "Preencha a condição para ver o total"; return; }
+    if (condicoesDe(prontas).some(incompleta)) { contagem.className = "rm-contagem"; contagem.textContent = "Preencha a condição para ver o total"; return; }
     espera = setTimeout(async () => {
       try {
-        const r = await api.request("POST", "/relatorios/montador/contar", { body: { assunto: assunto.chave, filtro: paraEnviar(prontas) }, enfileirar: false });
+        const r = await api.request("POST", "/relatorios/montador/contar", { body: { assunto: assunto.chave, filtro: paraEnviar(prontas), calculados }, enfileirar: false });
         if (meu !== pedido) return;
         contagem.className = "rm-contagem";
         contagem.replaceChildren(el("b", {}, fmtNumero(r.total)), ` de ${fmtNumero(r.de)} ${assunto.plural}`);
@@ -345,7 +345,7 @@ export function abrirFiltros({ cat, assunto, filtro, novo = false, aoAplicar, ao
   /** Marca o que falta preencher. Devolve o filtro limpo ou `null`. */
   function pronto() {
     const limpo = limpar(raiz);
-    const condicoes = todasAsCondicoes(limpo);
+    const condicoes = condicoesDe(limpo);
     for (const c of condicoes) c.falta = incompleta(c);
     if (condicoes.some((c) => c.falta)) {
       desenhar();

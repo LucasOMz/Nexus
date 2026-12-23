@@ -10,6 +10,7 @@ com dezenas de milhares de linhas.
 from __future__ import annotations
 
 import io
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
@@ -310,6 +311,208 @@ class Numeros(Flowable):
             c.drawString(x + 5 * mm, 3.7 * mm, _caber(rotulo, NORMAL, 8.5, w - 9 * mm))
 
 
+class Grafico(Flowable):
+    """O gráfico do relatório: barras, colunas, linha ou rosca.
+
+    Recebe os pontos já escritos (``nome``, ``valor``, ``texto``), os mesmos que a tela mostra.
+    """
+
+    TITULO_ALTURA = 13 * mm
+
+    def __init__(self, largura: float, dados: dict) -> None:
+        super().__init__()
+        self.width, self.dados, self.tipo, self.pontos = largura, dados, dados["tipo"], dados["pontos"]
+        if self.tipo == "rosca":
+            self.pontos = dados["fatias"]
+        corpo = {"barras": len(self.pontos) * 6.4 * mm, "rosca": max(42 * mm, len(self.pontos) * 6.4 * mm)}.get(self.tipo, 52 * mm)
+        self.nota = dados.get("nota") or ""
+        self.height = self.TITULO_ALTURA + corpo + 5 * mm + (5 * mm if self.nota else 0)
+
+    def draw(self) -> None:
+        c = self.canv
+        c.setFillColor(white)
+        c.setStrokeColor(LINHA)
+        c.setLineWidth(.8)
+        c.roundRect(0, 0, self.width, self.height, 7, stroke=1, fill=1)
+        c.setFillColor(TINTA)
+        c.setFont(NEGRITO, 9.5)
+        c.drawString(5 * mm, self.height - 8 * mm, _caber(self.dados["titulo"], NEGRITO, 9.5, self.width - 10 * mm))
+        if self.nota:
+            c.setFillColor(FRACA)
+            c.setFont(NORMAL, 7.5)
+            c.drawString(5 * mm, 4 * mm, _caber(self.nota, NORMAL, 7.5, self.width - 10 * mm))
+        {"barras": self._barras, "colunas": self._colunas, "linha": self._linha, "rosca": self._rosca}[self.tipo]()
+
+    def _cor(self, ponto: dict) -> Color:
+        """Situação tem cor própria; o resto usa a cor do relatório."""
+        propria = CORES_SITUACAO.get(ponto["nome"]) if self.dados.get("situacao") else None
+        return HexColor(CORES[propria]) if propria else VERDE
+
+    def _limites(self) -> tuple[float, float]:
+        """Do menor ao maior valor, sempre com o zero dentro."""
+        valores = [p["valor"] for p in self.pontos] or [0]
+        menor, maior = min(0, *valores), max(0, *valores)
+        return menor, maior if maior > menor else menor + 1
+
+    def _barras(self) -> None:
+        c, util, passo = self.canv, self.width - 10 * mm, 6.4 * mm
+        w_nome = min(max((stringWidth(p["nome"], NORMAL, 8.5) for p in self.pontos), default=0) + 1, util * .38)
+        w_valor = max((stringWidth(p["texto"], NEGRITO, 8.5) for p in self.pontos), default=0) + 2.5 * mm
+        menor, maior = self._limites()
+        # Com valores negativos, o texto deles fica à esquerda da barra.
+        antes = w_valor if menor < 0 else 0
+        bx, w = 5 * mm + w_nome + 3 * mm + antes, max(util - w_nome - 3 * mm - w_valor - antes, 10)
+        zero = bx + w * -menor / (maior - menor)
+        for n, p in enumerate(self.pontos):
+            y = self.height - self.TITULO_ALTURA - 3.6 * mm - n * passo
+            c.setFillColor(TINTA)
+            c.setFont(NORMAL, 8.5)
+            c.drawString(5 * mm, y, _caber(p["nome"], NORMAL, 8.5, w_nome))
+            barra = w * abs(p["valor"]) / (maior - menor)
+            if barra:
+                barra = max(barra, 1.5)
+                raio, x = min(2, barra / 2), zero if p["valor"] > 0 else zero - barra
+                c.setFillColor(self._cor(p))
+                c.roundRect(x, y - .5 * mm, barra, 3.6 * mm, raio, stroke=0, fill=1)
+                c.rect(zero if p["valor"] > 0 else zero - raio, y - .5 * mm, raio, 3.6 * mm, stroke=0, fill=1)
+            c.setFillColor(TINTA)
+            c.setFont(NEGRITO, 8.5)
+            if p["valor"] < 0:
+                c.drawRightString(zero - barra - 1.6 * mm, y, p["texto"])
+            else:
+                c.drawString(zero + barra + 1.6 * mm, y, p["texto"])
+
+    def _area(self) -> tuple[float, float, float, float]:
+        """Esquerda, base, largura e altura de onde colunas e linha são desenhadas."""
+        base = (5 if self.nota else 0) * mm + 11 * mm
+        return 7 * mm, base, self.width - 14 * mm, self.height - self.TITULO_ALTURA - base - 3 * mm
+
+    def _nomes(self, x: float, base: float, passo: float) -> None:
+        """Nomes embaixo. Sem espaço para todos, pula alguns em vez de encavalar."""
+        c = self.canv
+        # "Setembro de 2026" vira "set/2026", como na tela.
+        nomes = [re.sub(r"^(\w{3})\w* de (\d+)$", lambda m: f"{m[1].lower()}/{m[2]}", p["nome"]) for p in self.pontos]
+        maior = max(stringWidth(nome, NORMAL, 7.5) for nome in nomes)
+        pular = max(1, -int(-min(maior + 3 * mm, 26 * mm) // passo)) if self.dados["tipo"] == "linha" or len(self.pontos) > 16 else 1
+        c.setFont(NORMAL, 7.5)
+        c.setFillColor(FRACA)
+        for n, nome in enumerate(nomes):
+            # O último sempre aparece, e o intervalo é contado a partir dele.
+            if (len(self.pontos) - 1 - n) % pular == 0:
+                linhas = _quebrar(nome, NORMAL, 7.5, passo * pular - 1.5 * mm)[:2]
+                for i, parte in enumerate(linhas):
+                    meio = stringWidth(parte, NORMAL, 7.5) / 2
+                    centro = min(max(x + passo * (n + .5), x + meio), x + passo * len(self.pontos) - meio)
+                    c.drawCentredString(centro, base - 4 * mm - i * 3.2 * mm, parte)
+
+    def _colunas(self) -> None:
+        c, (x, base, w, h) = self.canv, self._area()
+        if not self.pontos:
+            return
+        passo = w / len(self.pontos)
+        menor, maior = self._limites()
+        zero = base + h * -menor / (maior - menor)
+        largura = min(passo * .62, 16 * mm)
+        cabem = max(stringWidth(p["texto"], NEGRITO, 7.5) for p in self.pontos) < passo - 1
+        for n, p in enumerate(self.pontos):
+            altura, cx = h * abs(p["valor"]) / (maior - menor), x + passo * (n + .5)
+            if altura:
+                altura = max(altura, 1.5)
+                raio, y = min(2.5, altura / 2, largura / 2), zero if p["valor"] > 0 else zero - altura
+                c.setFillColor(self._cor(p))
+                c.roundRect(cx - largura / 2, y, largura, altura, raio, stroke=0, fill=1)
+                c.rect(cx - largura / 2, zero if p["valor"] > 0 else zero - raio, largura, raio, stroke=0, fill=1)
+            if cabem:
+                c.setFillColor(TINTA)
+                c.setFont(NEGRITO, 7.5)
+                c.drawCentredString(cx, zero + altura + 1.2 * mm if p["valor"] >= 0 else zero - altura - 3 * mm, p["texto"])
+        c.setStrokeColor(LINHA)
+        c.line(x, zero, x + w, zero)
+        self._nomes(x, base, passo)
+
+    def _linha(self) -> None:
+        c, (x, base, w, h) = self.canv, self._area()
+        passo = w / len(self.pontos)
+        menor, maior = self._limites()
+
+        def y(valor: float) -> float:
+            return base + h * (valor - menor) / (maior - menor)
+
+        c.setStrokeColor(LINHA)
+        c.setLineWidth(.6)
+        for parte in range(3):
+            c.line(x, base + h * parte / 2, x + w, base + h * parte / 2)
+        pontos = [(x + passo * (n + .5), y(p["valor"])) for n, p in enumerate(self.pontos)]
+        c.setStrokeColor(VERDE)
+        c.setLineWidth(1.6)
+        c.setLineJoin(1)
+        caminho = c.beginPath()
+        caminho.moveTo(*pontos[0])
+        for px, py in pontos[1:]:
+            caminho.lineTo(px, py)
+        c.drawPath(caminho, stroke=1, fill=0)
+        # Só o maior e o último têm o número: um em cada ponto não se lê.
+        maiores = max(range(len(pontos)), key=lambda n: self.pontos[n]["valor"])
+        c.setLineWidth(1.2)
+        for n in {maiores, len(pontos) - 1}:
+            px, py = pontos[n]
+            texto_ = self.pontos[n]["texto"]
+            c.setFillColor(VERDE)
+            c.setStrokeColor(white)
+            c.circle(px, py, 2.6, stroke=1, fill=1)
+            meio = stringWidth(texto_, NEGRITO, 8) / 2
+            centro = min(max(px, x + meio), x + w - meio)
+            # O fundo branco evita que a linha passe por dentro do número.
+            c.setFillColor(white)
+            c.rect(centro - meio - 1, py + 1.6 * mm, 2 * meio + 2, 3 * mm, stroke=0, fill=1)
+            c.setFillColor(TINTA)
+            c.setFont(NEGRITO, 8)
+            c.drawCentredString(centro, py + 2 * mm, texto_)
+        self._nomes(x, base, passo)
+
+    def _rosca(self) -> None:
+        c, soma = self.canv, sum(p["valor"] for p in self.pontos) or 1
+        raio, base = 20 * mm, (5 if self.nota else 0) * mm + 3 * mm
+        cx, cy = 5 * mm + raio, base + (self.height - self.TITULO_ALTURA - base) / 2
+        inicio, cores = 90.0, []
+        c.setStrokeColor(white)
+        c.setLineWidth(1.5)
+        for n, p in enumerate(self.pontos):
+            propria = CORES_SITUACAO.get(p["nome"]) if self.dados.get("situacao") else None
+            cor = HexColor(CORES["cinza"] if p["nome"] == "Outros" else CORES[propria] if propria else PALETA[n % len(PALETA)])
+            cores.append(cor)
+            angulo = 360 * p["valor"] / soma
+            c.setFillColor(cor)
+            if angulo >= 359.99:
+                c.circle(cx, cy, raio, stroke=0, fill=1)
+            elif angulo > 0:
+                c.wedge(cx - raio, cy - raio, cx + raio, cy + raio, inicio, -angulo, stroke=1, fill=1)
+            inicio -= angulo
+        c.setFillColor(white)
+        c.circle(cx, cy, raio * .62, stroke=0, fill=1)
+        total, tam = self.dados["total"], 13.0
+        while tam > 6 and stringWidth(total, NEGRITO, tam) > raio * 1.1:
+            tam -= .5
+        c.setFillColor(TITULO)
+        c.setFont(NEGRITO, tam)
+        c.drawCentredString(cx, cy - tam * .35, total)
+        x, passo = cx + raio + 9 * mm, 6.4 * mm
+        largura = min(self.width - x - 5 * mm, 100 * mm)
+        topo = cy + (len(self.pontos) - 1) * passo / 2
+        for n, (p, cor) in enumerate(zip(self.pontos, cores, strict=True)):
+            y = topo - n * passo - 1 * mm
+            c.setFillColor(cor)
+            c.circle(x + 1.2 * mm, y + 1 * mm, 1.2 * mm, stroke=0, fill=1)
+            c.setFillColor(TINTA)
+            c.setFont(NORMAL, 8.5)
+            c.drawString(x + 4.5 * mm, y, _caber(p["nome"], NORMAL, 8.5, largura - 45 * mm))
+            c.setFont(NEGRITO, 8.5)
+            c.drawRightString(x + largura - 12 * mm, y, p["texto"])
+            c.setFont(NORMAL, 8.5)
+            c.setFillColor(FRACA)
+            c.drawRightString(x + largura, y, f"{p['valor'] / soma * 100:.0f}%")
+
+
 class Assinatura(Flowable):
     """Duas linhas para assinar no fim do relatório."""
 
@@ -557,6 +760,8 @@ def gerar(
     deitada: bool | None = None,
     quebrar_grupos: bool = False,
     assinatura: bool = False,
+    grafico: dict | None = None,
+    sem_tabela: bool = False,
 ) -> bytes:
     """Monta o PDF. ``resumo`` é o dicionário do catálogo (total, composição, ranking, destaques).
 
@@ -617,11 +822,13 @@ def gerar(
         historia.append(Spacer(1, 3 * mm))
         if linhas:
             historia += [Paragraph("Detalhamento", estilo(11, TINTA, NEGRITO)), Spacer(1, 2.5 * mm)]
+    if grafico and grafico["pontos"]:
+        historia += [Grafico(util, grafico), Spacer(1, 6 * mm)]
     if linhas:
         tabela = Tabela(util, colunas, linhas)
         for n, parte in enumerate(tabela.por_grupo() if quebrar_grupos else [tabela]):
             historia += [PageBreak(), parte] if n else [parte]
-    else:
+    elif not sem_tabela:
         historia.append(Paragraph("Nenhum registro encontrado com esses filtros.", estilo(10, FRACA)))
 
     if assinatura:

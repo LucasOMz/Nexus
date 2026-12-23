@@ -102,7 +102,7 @@ class Campo:
     expressao: Callable[[Contexto], Any]
     tipo: str = "texto"
     opcoes: tuple[str, ...] = ()
-    # R$, GB, %, dias
+    # R$, GB, %, dias, meses, anos
     unidade: str = ""
     somar: bool = False
     # Módulo exigido além do módulo do assunto.
@@ -116,6 +116,10 @@ class Campo:
     # Só serve para filtrar, não vira coluna.
     so_filtro: bool = False
     data_em_texto: bool = False
+    # Só vira coluna, não serve para filtrar.
+    so_coluna: bool = False
+    # Campos de onde sai um campo calculado: (nome, campo).
+    origem: tuple[tuple[str, Campo], ...] = ()
 
 
 @dataclass(frozen=True)

@@ -1,8 +1,6 @@
 """Montador de relatórios: consulta, exportação, relatórios e filtros salvos."""
 from __future__ import annotations
 
-import csv
-import io
 from datetime import datetime, timezone
 from typing import Literal
 from urllib.parse import quote
@@ -16,12 +14,13 @@ from app.core.permissoes import acessa_todas_as_plantas, eh_admin
 from app.core.planta import planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import FiltroSalvo, Usuario
-from app.routers.relatorios import nome_da_empresa
 from app.routers.relatorios_catalogo import TIPO, _nome_arquivo, _salvo_out, _usuario
-from app.services import pdf_relatorio, xlsx_simples
+from app.services import relatorios_arquivo as arquivo
 from app.services import relatorios_filtros as rf
 from app.services import relatorios_montador as montador
+from app.services import relatorios_resumo as resumo
 from app.services.audit_service import audit
+from app.services.relatorios_calculados import MAX_CALCULADOS, Calculado
 
 router = APIRouter(prefix="/relatorios/montador", tags=["relatorios"])
 TIPO_FILTRO = "relatorio_filtro"
@@ -46,20 +45,20 @@ class ConsultaIn(Entrada):
     limite: int = Field(default=montador.TAMANHO_PAGINA, ge=1, le=montador.MAX_PAGINA)
 
 
+class ResumoIn(Entrada):
+    definicao: montador.Definicao
+
+
 class ContarIn(Entrada):
     assunto: str = Field(max_length=40)
     filtro: rf.Grupo = Field(default_factory=rf.Grupo)
+    calculados: list[Calculado] = Field(default_factory=list, max_length=MAX_CALCULADOS)
 
 
-class ArquivoIn(Entrada):
+class ArquivoIn(arquivo.Opcoes):
     definicao: montador.Definicao
     formato: Literal["pdf", "xlsx", "csv"]
     titulo: str = Field(min_length=1, max_length=120)
-    total: bool = True
-    filtros: bool = True
-    assinatura: bool = False
-    folha: Literal["auto", "retrato", "paisagem"] = "auto"
-    quebrar: bool = False
 
 
 class RelatorioIn(Entrada):
@@ -97,9 +96,15 @@ def consultar(body: ConsultaIn, acesso: montador.Acesso = Depends(_acesso)) -> d
     return montador.executar_seguro(montador.para_tela, acesso, body.definicao, body.inicio, body.limite)
 
 
+@router.post("/resumo")
+def resumir(body: ResumoIn, acesso: montador.Acesso = Depends(_acesso)) -> dict:
+    """O resumo cruzado e os pontos do gráfico."""
+    return montador.executar_seguro(resumo.para_tela, acesso, body.definicao)
+
+
 @router.post("/contar")
 def contar(body: ContarIn, acesso: montador.Acesso = Depends(_acesso)) -> dict:
-    return montador.executar_seguro(montador.contar, acesso, body.assunto, body.filtro)
+    return montador.executar_seguro(montador.contar, acesso, body.assunto, body.filtro, body.calculados)
 
 
 @router.get("/valores")
@@ -110,78 +115,13 @@ def listar_valores(assunto: str = Query(max_length=40), campo: str = Query(max_l
 
 # --- Exportação ---------------------------------------------------------------
 
-def _seguro(valor: str) -> str:
-    """Texto que começaria uma fórmula no Excel vira texto comum."""
-    return "'" + valor if valor[:1] in ("=", "+", "@", "\t", "\r") or (valor[:1] == "-" and not valor[1:2].isdigit()) else valor
-
-
-def _csv(r: dict) -> bytes:
-    buf = io.StringIO()
-    w = csv.writer(buf, delimiter=";")
-    w.writerow([c.rotulo for c in r["campos"]])
-    for linha in r["linhas"]:
-        celulas = []
-        for campo, valor in zip(r["campos"], linha[1:], strict=False):
-            if campo.tipo == "numero":
-                valor = montador.bruto(campo, valor)
-                celulas.append("" if valor is None else str(valor).replace(".", ","))
-            else:
-                texto = montador.exibir(campo, valor)
-                celulas.append("" if texto == montador.VAZIO else _seguro(texto))
-        w.writerow(celulas)
-    return ("\ufeff" + buf.getvalue()).encode("utf-8")
-
-
-def _xlsx(r: dict, titulo: str) -> bytes:
-    campos = r["campos"]
-    return xlsx_simples.gerar(titulo, [c.rotulo for c in campos], (
-        [montador.bruto(c, v) for c, v in zip(campos, linha[1:], strict=False)] for linha in r["linhas"]), filtro=True)
-
-
-def _pdf(r: dict, body: ArquivoIn, acesso: montador.Acesso) -> bytes:
-    campos, nomes, a = r["campos"], r["nomes"], r["assunto"]
-
-    def somas(valores: dict) -> tuple[str, ...]:
-        return tuple(montador.exibir(c, valores[n] or 0) if n in valores else "" for n, c in zip(nomes, campos, strict=True))
-
-    linhas: list = []
-    atual = object()
-    for linha in r["linhas"]:
-        if r["agrupar"] and linha.grupo != atual:
-            atual = linha.grupo
-            g = r["grupos"][atual]
-            linhas.append(pdf_relatorio.Faixa(f"{g['nome']}  ·  {montador.numero_legivel(g['total'], 0)}", somas(g["somas"])))
-        linhas.append([montador.exibir(c, v) for c, v in zip(campos, linha[1:], strict=False)])
-    unidade = a.singular if r["total"] == 1 else a.plural
-    quantos = montador.numero_legivel(r["total"], 0)
-    if linhas and (body.total or r["totais"]):
-        linhas.append(pdf_relatorio.Faixa(f"Total: {quantos} {unidade}", somas(r["totais"]), total=True))
-    numeros = [(quantos, unidade[:1].upper() + unidade[1:])] if body.total else []
-    if body.total:
-        numeros += [(montador.exibir(c, r["totais"][n] or 0), c.rotulo) for n, c in zip(nomes, campos, strict=True) if n in r["totais"]]
-    colunas = [pdf_relatorio.Coluna(c.rotulo, direita=c.tipo == "numero", forte=i == 0, situacao=n.startswith("status"))
-               for i, (n, c) in enumerate(zip(nomes, campos, strict=True))]
-    planta = montador.planta_do_relatorio(acesso, a)
-    return pdf_relatorio.gerar(
-        body.titulo, f"{f'Planta {planta.nome}' if planta else 'Todas as plantas'}  ·  {a.rotulo}", colunas, linhas,
-        empresa=nome_da_empresa(acesso.db), autor=acesso.user.nome, numeros=numeros,
-        filtros=r["consulta"].frase() if body.filtros else "", deitada={"retrato": False, "paisagem": True}.get(body.folha),
-        quebrar_grupos=body.quebrar and bool(r["agrupar"]), assinatura=body.assinatura)
-
-
-_TIPO_ARQUIVO = {"pdf": "application/pdf", "csv": "text/csv; charset=utf-8",
-                 "xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"}
-
-
 @router.post("/arquivo")
 def exportar(body: ArquivoIn, request: Request, acesso: montador.Acesso = Depends(_acesso)) -> Response:
-    r = montador.executar_seguro(montador.para_arquivo, acesso, body.definicao, body.formato)
-    conteudo = _pdf(r, body, acesso) if body.formato == "pdf" else _xlsx(r, body.titulo) if body.formato == "xlsx" else _csv(r)
+    feito = arquivo.gerar(acesso, body.definicao, body.formato, body.titulo, arquivo.Opcoes(**body.model_dump(include=set(arquivo.Opcoes.model_fields))))
     audit(acesso.db, acesso.user, "exportar_relatorio", "relatorio", None, ip=request.client.host if request.client else None,
-          diff={"relatorio": body.titulo, "assunto": body.definicao.assunto, "campos": r["nomes"], "filtros": r["consulta"].descrever(),
-                "linhas": r["total"], "formato": body.formato})
+          diff={"relatorio": body.titulo, "assunto": body.definicao.assunto, **feito.detalhes, "linhas": feito.linhas, "formato": body.formato})
     acesso.db.commit()
-    return Response(conteudo, media_type=_TIPO_ARQUIVO[body.formato], headers={
+    return Response(feito.conteudo, media_type=arquivo.TIPOS[body.formato], headers={
         "Content-Disposition": f"attachment; filename*=UTF-8''{quote(_nome_arquivo(body.titulo, body.formato))}"})
 
 
@@ -273,6 +213,8 @@ def _nome(nome: str) -> str:
 def _conferir(acesso: montador.Acesso, d: montador.Definicao) -> None:
     """Relatório com campo ou filtro inválido nem chega a ser salvo."""
     montador.executar_seguro(montador.montar, acesso, d, limite=1)
+    if d.visao != "lista":
+        montador.executar_seguro(resumo.cruzar, acesso, d)
 
 
 @router.post("/relatorios", status_code=201)

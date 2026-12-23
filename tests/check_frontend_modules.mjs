@@ -43,7 +43,7 @@ const modulos = [
   "js/views/software.js", "js/views/descarte.js", "js/views/admin_lgpd.js",
   "js/views/ativos.js", "js/views/produtos.js", "js/views/movimentacoes.js",
   "js/views/manutencoes.js", "js/views/scanner.js", "js/views/relatorios.js", "js/views/relatorios_comum.js",
-  "js/views/relatorios_filtros.js", "js/views/relatorios_inicio.js", "js/views/relatorios_montador.js",
+  "js/views/relatorios_calculado.js", "js/views/relatorios_filtros.js", "js/views/relatorios_inicio.js", "js/views/relatorios_montador.js", "js/views/relatorios_resumo.js",
   "js/views/cadastros.js", "js/views/admin.js", "js/views/admin_etiquetas.js",
   "js/views/admin_backups.js", "js/views/admin_auth.js", "js/views/admin_auditoria.js",
   "js/views/admin_ollama.js",
