@@ -46,13 +46,7 @@ from app.core.segredos_instalacao import SENHAS_ADMIN_PADRAO_ANTIGAS
 from app.database import get_db
 from app.models.core import ConfiguracaoSistema, Usuario
 from app.models.enums import PapelUsuario
-from app.schemas.auth import (
-    ConfirmacaoLoginMFA,
-    PoliticaSessao,
-    RefreshRequest,
-    Token,
-    TrocaSenhaIn,
-)
+from app.schemas.auth import ConfirmacaoLoginMFA, PoliticaSessao, RefreshRequest, Token, TrocaSenhaIn
 from app.schemas.common import UsuarioOut
 from app.services import sessoes
 from app.services.audit_service import audit

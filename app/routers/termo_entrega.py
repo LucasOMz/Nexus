@@ -21,14 +21,9 @@ from app.models.agente import TokenAgente
 from app.models.core import Ativo, ConfiguracaoSistema, Termo
 from app.models.termo_entrega import EntregaTermo, ModeloTermoEntrega
 from app.schemas.termo_entrega import (
-    AceiteEntrega,
-    ConfigEntrega,
-    ConfirmacaoAgenteEntrega,
-    ConfirmarEnvioEntrega,
-    IdentidadeEntrega,
+    AceiteEntrega, ConfigEntrega, ConfirmacaoAgenteEntrega, ConfirmarEnvioEntrega, IdentidadeEntrega,
 )
-from app.services import atribuicao_ad, email_service, ldap_service, pdf_termo_entrega
-from app.services import termo_entrega as termos
+from app.services import atribuicao_ad, email_service, ldap_service, pdf_termo_entrega, termo_entrega as termos
 from app.services.agente_service import buscar_token
 from app.services.audit_service import audit
 
