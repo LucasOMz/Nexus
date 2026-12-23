@@ -28,6 +28,7 @@ from app.core.planta import aplicar_filtro, exigir_planta, planta_ativa, planta_
 from app.database import get_db
 from app.models.core import Usuario
 from app.models.kanban import Atividade, AtividadeItem, AtividadeResponsavel, Bucket
+from app.routers.relatorios import nome_da_empresa
 
 router = APIRouter(
     prefix="/kanban",
@@ -829,6 +830,7 @@ def exportar(
     por: str = Query(default="prazo", pattern="^(prazo|conclusao)$"),
     campos: str = Query(default=""),
     db: Session = Depends(get_db),
+    user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ) -> Response:
     """Exporta as atividades em PDF ou CSV.
@@ -918,13 +920,15 @@ def exportar(
     conteudo = kanban_export.para_pdf(
         atividades,
         pedidos,
-        titulo="Relatório de atividades — Kanban",
+        titulo="Atividades da equipe",
         periodo=(
             f"{de.strftime('%d/%m/%Y') if de else 'início'} a "
             f"{ate.strftime('%d/%m/%Y') if ate else 'hoje'}"
         ),
         filtros="; ".join(partes),
         nomes=nomes,
+        empresa=nome_da_empresa(db),
+        autor=user.nome,
     )
     return Response(
         content=conteudo,

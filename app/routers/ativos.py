@@ -393,7 +393,7 @@ def exportar_ativos(
             linha.append(a.valor)
         rows.append(linha)
     nome = f"ativos_{dominio.value if dominio else 'todos'}.{formato}"
-    return _deliver(formato, nome, "Ativos", headers, rows, f"{len(rows)} equipamento(s)")
+    return _deliver(formato, nome, "Ativos", headers, rows, db=db, user=user)
 
 
 # ---------------------------------------------------------------------------

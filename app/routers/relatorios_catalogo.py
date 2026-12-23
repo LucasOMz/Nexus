@@ -20,10 +20,10 @@ from app.core.permissoes import acessa_todas_as_plantas, eh_admin
 from app.core.planta import planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import FiltroSalvo, Usuario
+from app.routers.relatorios import nome_da_empresa
+from app.services import pdf_relatorio, xlsx_simples
 from app.services import relatorios_catalogo as catalogo
-from app.services import xlsx_simples
 from app.services.audit_service import audit
-from app.services.pdf_service import build_relatorio_pdf
 
 router = APIRouter(prefix="/relatorios", tags=["relatorios"])
 _usuario = require_module("relatorios")
@@ -122,8 +122,8 @@ def exportar(
     cabecalho, linhas = tabela_texto(dados)
     nome = _nome_arquivo(dados["titulo"], formato)
     if formato == "pdf":
-        sub = f"{dados['total']} {dados['unidade']} · fonte: {dados['fonte']} · planta: {dados['planta']}"
-        conteudo, tipo = build_relatorio_pdf(dados["titulo"], cabecalho, linhas, sub), "application/pdf"
+        conteudo = pdf_relatorio.do_catalogo(dados, linhas, empresa=nome_da_empresa(db), autor=user.nome)
+        tipo = "application/pdf"
     elif formato == "xlsx":
         # Na planilha, número é número: dá para somar e filtrar.
         colunas = dados["tabela"]["colunas"]

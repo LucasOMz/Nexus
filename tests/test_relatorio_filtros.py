@@ -108,13 +108,13 @@ class TestEscopoDosRelatorios:
             assert "ESCOPO-A" not in csv_b.text
             assert "ESCOPO-B" in client.get(url, headers=auth_headers).text
 
-        gerador = relatorios.build_relatorio_pdf
+        gerador = relatorios.pdf_relatorio.de_lista
 
-        def verificar_linhas(titulo, colunas, linhas, subtitulo):
+        def verificar_linhas(titulo, colunas, linhas, subtitulo, **contexto):
             assert [linha[0] for linha in linhas] == ["ESCOPO-A"]
-            return gerador(titulo, colunas, linhas, subtitulo)
+            return gerador(titulo, colunas, linhas, subtitulo, **contexto)
 
-        monkeypatch.setattr(relatorios, "build_relatorio_pdf", verificar_linhas)
+        monkeypatch.setattr(relatorios.pdf_relatorio, "de_lista", verificar_linhas)
         pdf = client.get("/api/v1/relatorios/inventario?formato=pdf", headers=headers)
         assert pdf.status_code == 200
         assert pdf.content.startswith(b"%PDF")
