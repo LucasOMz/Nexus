@@ -22,7 +22,7 @@ Para conectar pelo terminal logo após instalar:
 
 ```sh
 sudo /usr/lib/nexus-agente/nexus-configurar <<'JSON'
-{"operacao":"configurar","servidor":"http://192.168.7.19:4545"}
+{"operacao":"configurar","servidor":"http://nexus.empresa.local:4545"}
 JSON
 ```
 

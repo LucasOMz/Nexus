@@ -9,7 +9,7 @@ Com dois cliques, abre a tela de instalação. Para instalar em silêncio, rode 
 um terminal administrativo:
 
 ```powershell
-.\NexusAgente-Setup-1.2.0.exe --quiet --servidor http://192.168.7.19:4545 --codigo SEU-CODIGO-DE-INSTALACAO
+.\NexusAgente-Setup-1.2.0.exe --quiet --servidor http://nexus.empresa.local:4545 --codigo SEU-CODIGO-DE-INSTALACAO
 ```
 
 `--servidor` é o endereço base do Nexus. `--codigo` é **opcional**: sem ele, a
@@ -29,7 +29,7 @@ administrador e sem serviço: a própria bandeja coleta e envia enquanto o
 usuário está conectado. Serve para testar; para o parque, use o `NexusAgente-Setup`.
 
 ```powershell
-.\installer_nexus.exe --quiet --servidor http://192.168.7.19:4545 --codigo SEU-CODIGO-DE-INSTALACAO
+.\installer_nexus.exe --quiet --servidor http://nexus.empresa.local:4545 --codigo SEU-CODIGO-DE-INSTALACAO
 ```
 
 Sem `--quiet`, abre a janela de instalação. Outras opções: `--sem-inicializacao`

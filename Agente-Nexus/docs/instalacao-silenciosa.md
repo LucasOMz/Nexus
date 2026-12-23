@@ -7,7 +7,7 @@ Como instalar, configurar e remover o agente em massa, sem interação.
 Um único `.exe`: com dois cliques, abre a tela de instalação; com `--quiet`, instala sem interface. Execute em uma sessão elevada ou pela conta SYSTEM. Para instalar e conectar automaticamente:
 
 ```cmd
-NexusAgente-Setup-1.2.0.exe --quiet --servidor http://192.168.7.19:4545 --codigo SEU-CODIGO-DE-INSTALACAO
+NexusAgente-Setup-1.2.0.exe --quiet --servidor http://nexus.empresa.local:4545 --codigo SEU-CODIGO-DE-INSTALACAO
 ```
 
 `--servidor` é o endereço base do Nexus, sem `/#/home`. `--codigo` é **opcional** (1.2): com um código de instalação válido, gerado em **Administração → Agente Nexus**, a máquina é aprovada direto; sem ele, entra na fila de aprovação do Nexus, ou é aprovada sozinha se estiver no domínio permitido e a política permitir.
@@ -35,7 +35,7 @@ Execute o instalador com uma conta administradora ou por SYSTEM. A bandeja abre 
 ### Comando básico
 
 ```cmd
-NexusAgente-Setup-1.2.0.exe --quiet --servidor http://192.168.7.19:4545 --codigo SEU-CODIGO-DE-INSTALACAO
+NexusAgente-Setup-1.2.0.exe --quiet --servidor http://nexus.empresa.local:4545 --codigo SEU-CODIGO-DE-INSTALACAO
 ```
 
 ### Log
@@ -101,7 +101,7 @@ Se a instalação foi feita sem `--servidor`/`--codigo`, rode o registro com um 
 
 ```cmd
 "C:\Program Files\Nexus\Agente\agente.exe" registrar ^
-   --servidor http://192.168.7.19:4545 ^
+   --servidor http://nexus.empresa.local:4545 ^
    --codigo AAAA-BBBB-CCCC
 ```
 
@@ -159,7 +159,7 @@ Conteúdo do `.bat`:
 setlocal
 
 set SETUP=\\servidor\deploy$\NexusAgente-Setup-1.2.0.exe
-set SERVIDOR=http://192.168.7.19:4545
+set SERVIDOR=http://nexus.empresa.local:4545
 set CODIGO=AAAA-BBBB-CCCC
 
 rem Já tem esta versão? Não faz nada.
