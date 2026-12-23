@@ -45,12 +45,12 @@ def test_cada_pessoa_guarda_os_proprios_emails(client, auth_headers, parque):  #
     meu = client.get("/api/v1/auth/me", headers=auth_headers).json()["email"]
     assert client.get(ENVIOS, headers=auth_headers).json()["emails"] == [meu]
     lista = ["ana@empresa.example", " chefe@interno.local ", "ANA@empresa.example"]
-    r = client.put(f"{ENVIOS}/emails", headers=auth_headers, json={"emails": lista})
+    r = client.put("/api/v1/avisos-email/emails", headers=auth_headers, json={"emails": lista})
     assert r.json()["emails"] == ["ana@empresa.example", "chefe@interno.local"]
     assert client.get("/api/v1/relatorios/catalogo", headers=auth_headers).json()["emails"] == r.json()["emails"]
     assert "ana@empresa.example" not in client.get(ENVIOS, headers=_conta(21)).json()["emails"]
     # Esvaziar a lista não traz o endereço da conta de volta.
-    client.put(f"{ENVIOS}/emails", headers=auth_headers, json={"emails": []})
+    client.put("/api/v1/avisos-email/emails", headers=auth_headers, json={"emails": []})
     assert client.get(ENVIOS, headers=auth_headers).json()["emails"] == []
     # A lista não aparece nem se cria pela rota genérica de filtros.
     assert client.get("/api/v1/relatorios/filtros", headers=auth_headers).json() == []
@@ -59,7 +59,7 @@ def test_cada_pessoa_guarda_os_proprios_emails(client, auth_headers, parque):  #
 
 @pytest.mark.parametrize("ruim", ["sem arroba", "a@b", "a@b.com, c@d.com", "a@b.com\nBcc: c@d.com", "Ana <a@b.com>", ""])
 def test_email_invalido_e_recusado(client, auth_headers, correio, ruim):
-    assert client.put(f"{ENVIOS}/emails", headers=auth_headers, json={"emails": [ruim]}).status_code == 422
+    assert client.put("/api/v1/avisos-email/emails", headers=auth_headers, json={"emails": [ruim]}).status_code == 422
     _enviar(client, auth_headers, ruim, status=422)
     assert correio.enviados == []
 

@@ -107,8 +107,7 @@ def _laco() -> None:
             resultado = notificacoes_email.despachar(db)
             if resultado.enviados or resultado.falhas:
                 log.info(
-                    "E-mail: %s enviado(s), %s falha(s), %s pulado(s)",
-                    resultado.enviados, resultado.falhas, resultado.pulados,
+                    "E-mail: %s enviado(s), %s falha(s)", resultado.enviados, resultado.falhas,
                 )
         except Exception:  # noqa: BLE001
             # Um ciclo ruim não pode encerrar o agendador: o próximo tenta de

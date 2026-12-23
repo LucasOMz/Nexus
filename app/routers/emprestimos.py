@@ -30,9 +30,11 @@ from app.models.emprestimo import (
 from app.models.enums import StatusAtivo
 from app.models.notificacao import EmailEnviado
 from app.schemas.common import Page
-from app.services import email_service
+from app.services import avisos_email, email_service
 from app.services import emprestimo_service as svc
 from app.services.audit_service import audit
+from app.services.avisos_email import AvisosEmprestimo
+from app.services.notificacoes_email import emails_do_emprestimo
 
 router = APIRouter(prefix="/emprestimos", tags=["emprestimos"])
 
@@ -40,6 +42,9 @@ router = APIRouter(prefix="/emprestimos", tags=["emprestimos"])
 # ---------------------------------------------------------------------------
 # Schemas (locais: são exclusivos deste ciclo)
 # ---------------------------------------------------------------------------
+SEM_EMAIL = "Esta pessoa não tem e-mail no sistema. Digite o e-mail dela, ligue o aviso da TI ou desligue os avisos."
+
+
 class ReservaIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -54,6 +59,7 @@ class ReservaIn(BaseModel):
     # um equipamento que ainda está com outra pessoa, desde que as datas não
     # se cruzem.
     retirada_prevista: datetime | None = None
+    avisos: AvisosEmprestimo | None = None
 
 
 class DatasIn(BaseModel):
@@ -611,9 +617,14 @@ def reservar(
         )
         ativo.emprestado_para_id = body.usuario_id
 
+    if body.avisos is not None:
+        db.refresh(emp)
+        if body.avisos.ativo and not emails_do_emprestimo(emp, body.avisos.model_dump()):
+            raise HTTPException(422, SEM_EMAIL)
+        avisos_email.guardar(db, user, "emprestimo", emp.id, body.avisos)
     audit(db, user, "reservar", "emprestimo", emp.id,
           ip=request.client.host if request.client else None,
-          diff={"ativo": ativo.patrimonio})
+          diff={"ativo": ativo.patrimonio, **({"avisos": body.avisos.model_dump()} if body.avisos else {})})
     db.commit()
     db.refresh(emp)
     return _saida(db, emp)
@@ -953,7 +964,6 @@ def cobrar(
              if prevista and atraso > 0 else
              f"O prazo é {prevista.strftime('%d/%m/%Y')}." if prevista else "")
     corpo = (
-        f"Olá, {_pessoa(emp)}.\n\n"
         f"O equipamento {emp.ativo_patrimonio} {modelo} emprestado a você precisa ser devolvido à TI. "
         f"{prazo}\n\nSe precisar de mais tempo, fale com a equipe para estender o empréstimo.\n\n"
         f"— {user.nome}"

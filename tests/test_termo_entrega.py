@@ -44,7 +44,7 @@ def _configurar(client, headers, monkeypatch, tmp_path, exigir_agente=False):
     monkeypatch.setattr(rotas._AGENTE, "is_allowed", lambda _: True)
     monkeypatch.setattr(email_service, "pronto", lambda _: (True, "OK"))
     emails = []
-    monkeypatch.setattr(email_service, "enviar", lambda db, email, assunto, texto: emails.append((email, texto)))
+    monkeypatch.setattr(email_service, "enviar", lambda db, email, assunto, texto, nome=None: emails.append((email, texto)))
     monkeypatch.setattr(ldap_service, "buscar_usuario", lambda cfg, login: (
         True, "OK", {"login": login, "nome": "João Exemplo", "email": "joao@empresa.com"},
     ))

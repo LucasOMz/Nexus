@@ -1,763 +1,428 @@
-"""Notificações por e-mail — catálogo, coleta e despacho.
+"""O envio dos avisos de empréstimo, transferência, contrato e impressora.
 
-## Como isto se liga ao que já existe
+Quem recebe e quando está em cada objeto (`avisos_email`). Aqui, a cada ciclo
+do agendador, o estado do banco diz o que há para avisar, e `emails_enviados`
+diz o que já saiu. Um aviso que não saiu volta no ciclo seguinte.
 
-O Nexus **já calculava** notificações para o sino (`routers/notificacoes.py`),
-montando a lista na hora a partir dos dados. Este módulo faz o mesmo cálculo e
-**entrega por e-mail** — em vez de duplicar a regra, reaproveita a mesma
-consulta.
-
-A diferença é que o sino mostra o que está acontecendo; o e-mail precisa
-decidir **o que ainda não foi dito** — daí o histórico.
-
-## O catálogo é a fonte da verdade
-
-`CATALOGO` descreve cada aviso: nome, variáveis, texto padrão e frequência
-sugerida. A tela de administração o lê para montar a lista de opções, para
-mostrar as variáveis disponíveis e para saber o que o técnico pode escolher.
-
-Acrescentar um aviso novo é acrescentar uma entrada aqui — **a tela se
-atualiza sozinha**, sem lista paralela para manter em sincronia.
-
-## As três decisões que fazem isto ser útil, e não spam
-
-1. **Não repetir** — o mesmo aviso sobre o mesmo objeto não é reenviado no
-   mesmo período (toner baixo é um estado contínuo, não um evento)
-2. **Frequência por aviso** — devolução atrasada é diária; contrato vencendo
-   é semanal
-3. **Janela de horário** — e-mail às 3h não é lido; vira ruído e treina a
-   pessoa a ignorar
+O sino é outra coisa: mostra tudo a quem tem acesso, com ou sem e-mail.
 """
 from __future__ import annotations
 
 import logging
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 
-from sqlalchemy import or_
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.core.permissoes import pode_inventario, pode_modulo
 from app.models.contrato import Contrato
-from app.models.core import Ativo, Transferencia, Usuario
-from app.models.enums import StatusAtivo
-from app.models.impressora import AtivoImpressora, SuprimentoImpressora
-from app.models.notificacao import EmailEnviado, PreferenciaNotificacao, TemplateNotificacao
-from app.services import email_service
+from app.models.core import Ativo, Transferencia
+from app.models.emprestimo import Emprestimo, SituacaoEmprestimo
+from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora
+from app.models.notificacao import AvisoEmail, ConfiguracaoSMTP, EmailEnviado
+from app.services import email_mensagem, email_service, snmp_service
 from app.services import monitor_impressoras as monitor
+from app.services.audit_service import audit
 
 log = logging.getLogger("app.notificacoes")
 
-# Quantos dias antes do vencimento o aviso começa.
-DIAS_DEVOLUCAO = 3
-DIAS_CONTRATO = 30
-
-FREQUENCIAS = ("imediata", "diaria", "semanal")
-
-# Teto de e-mails por ciclo.
-#
-# ## Por que existe
-#
-# Na primeira execução com o SMTP ligado, **todos** os avisos acumulados
-# disparam de uma vez. Na base atual há 8.827 suprimentos abaixo do mínimo —
-# seriam 8.827 e-mails numa única rodada.
-#
-# O limite não é cosmético: além de inundar a caixa de entrada, servidores
-# SMTP aplicam throttle e passam a **recusar** a conexão depois de algumas
-# dezenas por minuto. O resultado seria uma pilha de falhas, e o sistema
-# pareceria quebrado.
-#
-# O que passa do teto **não se perde**: fica sem registro em `emails_enviados`
-# e é enviado nos ciclos seguintes.
+# Servidores de e-mail recusam a conexão depois de algumas dezenas por minuto.
+# O que passa do teto sai no ciclo seguinte.
 MAXIMO_POR_CICLO = 50
+# Um endereço com erro só é tentado de novo depois de uma hora, e por um dia.
+ESPERA_APOS_FALHA = timedelta(hours=1)
+MAXIMO_DE_FALHAS = 24
+# "Aprovada", "saiu" e "chegou" de dias atrás já não são notícia.
+VALIDADE_DO_FATO = timedelta(days=3)
+# Depois de avisar, o nível precisa subir além disto para um novo aviso valer.
+FOLGA_DO_NIVEL = 5
+
+# Chave de cada aviso, como aparece na Auditoria e na prévia da mensagem.
+NOMES = {
+    "emprestimo_proximo": "Devolução próxima",
+    "emprestimo_hoje": "Devolução é hoje",
+    "emprestimo_atrasado": "Devolução atrasada",
+    "transferencia_pendente": "Transferência aguardando aprovação",
+    "transferencia_aprovada": "Transferência aprovada",
+    "transferencia_recusada": "Transferência recusada",
+    "transferencia_enviada": "Transferência saiu para entrega",
+    "transferencia_recebida": "Transferência recebida",
+    "contrato_vencendo": "Contrato perto do fim",
+    "impressora_suprimento": "Suprimento de impressora acabando",
+}
+
+
+@dataclass(frozen=True)
+class Item:
+    """Um fato avisado uma vez só, e a linha dele na mensagem."""
+
+    referencia: str
+    rotulo: str
+    valor: str
+
+
+@dataclass
+class Evento:
+    chave: str
+    frase: str
+    emails: list[str]
+    itens: list[Item]
+    # O que identifica o assunto: "NB-0216". Com vários itens, vira "3 equipamentos".
+    nome: str | None = None
+    dados: list[tuple[str, str]] = field(default_factory=list)
+    # Repete depois de tantos dias; sem valor, avisa uma vez.
+    repetir_dias: int | None = None
+    # (entidade, id) do registro na Auditoria.
+    objeto: tuple[str, int | None] = ("email", None)
+
+
+def _dias(n: int) -> str:
+    return f"{n} dia" if n == 1 else f"{n} dias"
+
+
+def _data(valor: date | datetime | None) -> date | None:
+    return valor.date() if isinstance(valor, datetime) else valor
+
+
+def _utc(valor: datetime) -> datetime:
+    return valor if valor.tzinfo else valor.replace(tzinfo=timezone.utc)
+
+
+def _equipamento(ativo: Ativo) -> str:
+    return " · ".join(x for x in (_patrimonio(ativo), " ".join(x for x in (ativo.marca, ativo.modelo) if x)) if x)
+
+
+def _patrimonio(ativo: Ativo) -> str:
+    return ativo.patrimonio or ativo.numero_serie or f"#{ativo.id}"
 
 
 # ---------------------------------------------------------------------------
-# Catálogo
+# O que há para avisar agora
 # ---------------------------------------------------------------------------
-#
-# Cada entrada:
-#   nome        — como aparece na tela
-#   descricao   — o que dispara, em uma frase
-#   nivel       — "erro" | "urgente" | "info" (mesma escala do sino)
-#   padrao      — frequência sugerida, escolhida por ser a que resolve o caso
-#   variaveis   — os campos que o template pode usar
-#   assunto     — texto padrão do assunto (aceita {{variavel}})
-#   corpo       — texto padrão do corpo
-#
-CATALOGO: dict[str, dict] = {
-    "emprestimo_atrasado": {
-        "nome": "Devolução atrasada",
-        "descricao": "Equipamento com data de devolução já vencida.",
-        "nivel": "erro",
-        "padrao": "diaria",
-        "variaveis": ["patrimonio", "numero_serie", "modelo", "planta", "quem",
-                      "chamado", "dias_atraso", "devolucao_prevista"],
-        "assunto": "Devolução atrasada — {{patrimonio}}",
-        "corpo": (
-            "O equipamento {{patrimonio}} ({{modelo}}) está com devolução "
-            "atrasada há {{dias_atraso}} dia(s).\n\n"
-            "Planta: {{planta}}\n"
-            "Com: {{quem}}\n"
-            "Chamado: {{chamado}}\n"
-            "Data prevista: {{devolucao_prevista}}\n"
-        ),
-    },
-    "emprestimo_hoje": {
-        "nome": "Devolução é hoje",
-        "descricao": "O equipamento precisa voltar hoje.",
-        "nivel": "urgente",
-        "padrao": "imediata",
-        "variaveis": ["patrimonio", "numero_serie", "modelo", "planta", "quem",
-                      "chamado", "devolucao_prevista"],
-        "assunto": "Devolução é hoje — {{patrimonio}}",
-        "corpo": (
-            "O equipamento {{patrimonio}} ({{modelo}}) precisa ser devolvido hoje.\n\n"
-            "Planta: {{planta}}\n"
-            "Com: {{quem}}\n"
-            "Chamado: {{chamado}}\n"
-        ),
-    },
-    "emprestimo_proximo": {
-        "nome": "Devolução próxima",
-        "descricao": "Faltam poucos dias para a devolução.",
-        "nivel": "info",
-        "padrao": "diaria",
-        "variaveis": ["patrimonio", "numero_serie", "modelo", "planta", "quem",
-                      "chamado", "dias_restantes", "devolucao_prevista"],
-        "assunto": "Devolução em {{dias_restantes}} dia(s) — {{patrimonio}}",
-        "corpo": (
-            "O equipamento {{patrimonio}} ({{modelo}}) deve ser devolvido em "
-            "{{dias_restantes}} dia(s).\n\n"
-            "Planta: {{planta}}\n"
-            "Com: {{quem}}\n"
-            "Chamado: {{chamado}}\n"
-            "Data prevista: {{devolucao_prevista}}\n"
-        ),
-    },
-    "transferencia_pendente": {
-        "nome": "Transferência aguardando aprovação",
-        "descricao": "Há transferência de ativo esperando decisão.",
-        "nivel": "urgente",
-        "padrao": "diaria",
-        "variaveis": ["patrimonio", "numero_serie", "modelo", "origem", "destino",
-                      "solicitante", "motivo"],
-        "assunto": "Transferência aguardando aprovação — {{patrimonio}}",
-        "corpo": (
-            "A transferência do equipamento {{patrimonio}} ({{modelo}}) está "
-            "aguardando aprovação.\n\n"
-            "Origem: {{origem}}\n"
-            "Destino: {{destino}}\n"
-            "Solicitante: {{solicitante}}\n"
-            "Motivo: {{motivo}}\n"
-        ),
-    },
-    "contrato_vencendo": {
-        "nome": "Contrato perto do fim",
-        "descricao": "Contrato de locação ou serviço vence em breve.",
-        "nivel": "info",
-        "padrao": "semanal",
-        "variaveis": ["numero", "tipo", "fornecedor", "planta", "fim",
-                      "dias_restantes", "valor_mensal"],
-        "assunto": "Contrato {{numero}} vence em {{dias_restantes}} dia(s)",
-        "corpo": (
-            "O contrato {{numero}} ({{tipo}}) vence em {{dias_restantes}} dia(s).\n\n"
-            "Fornecedor: {{fornecedor}}\n"
-            "Planta: {{planta}}\n"
-            "Fim: {{fim}}\n"
-            "Valor mensal: {{valor_mensal}}\n"
-        ),
-    },
-    "toner_baixo": {
-        "nome": "Toner acabando",
-        "descricao": "Suprimento de impressora no nível mínimo ou abaixo.",
-        "nivel": "aviso",
-        "padrao": "semanal",
-        "variaveis": ["patrimonio", "modelo_impressora", "planta", "ip",
-                      "suprimento", "cor", "estoque_atual", "estoque_minimo"],
-        "assunto": "Toner acabando — {{patrimonio}} ({{suprimento}})",
-        "corpo": (
-            "A impressora {{patrimonio}} está com o suprimento abaixo do mínimo.\n\n"
-            "Suprimento: {{suprimento}} {{cor}}\n"
-            "Em estoque: {{estoque_atual}} (mínimo {{estoque_minimo}})\n"
-            "Modelo: {{modelo_impressora}}\n"
-            "Planta: {{planta}}\n"
-            "IP: {{ip}}\n"
-        ),
-    },
-    "impressora_nivel_baixo": {
-        "nome": "Nível baixo medido por SNMP",
-        "descricao": "Aviso de toner, coletor ou peça abaixo do limite do monitor.",
-        "nivel": "aviso",
-        "padrao": "imediata",
-        "variaveis": ["patrimonio", "tipo_alerta", "item", "mensagem"],
-        "assunto": "Impressora {{patrimonio}} · {{tipo_alerta}}",
-        "corpo": "{{item}}\n{{mensagem}}\nConsulte a leitura no Monitor de impressoras.",
-    },
+def coletar(db: Session, hoje: date | None = None) -> list[Evento]:
+    """Só olha os objetos com avisos ligados. Atualiza a queda de nível das impressoras."""
+    hoje = hoje or date.today()
+    por_tipo: dict[str, dict[int, AvisoEmail]] = defaultdict(dict)
+    for a in db.scalars(select(AvisoEmail).order_by(AvisoEmail.id)):
+        if a.config.get("ativo"):
+            por_tipo[a.tipo][a.referencia_id] = a
+    return [
+        *_emprestimos(db, por_tipo["emprestimo"], hoje),
+        *_transferencias(db, por_tipo["transferencia"]),
+        *_contratos(db, por_tipo["contrato"], hoje),
+        *_impressoras(db, por_tipo["impressora"]),
+    ]
+
+
+def _com_aviso(tipo: str):
+    return select(AvisoEmail.referencia_id).where(AvisoEmail.tipo == tipo)
+
+
+def emails_do_emprestimo(emp: Emprestimo, config: dict) -> list[str]:
+    emails = list(config["emails"]) if config["ti"] else []
+    if config["pessoa"]:
+        conta = emp.usuario
+        da_conta = conta.email if conta is not None and conta.ativo and conta.deleted_at is None else None
+        if da_pessoa := config.get("pessoa_email") or da_conta:
+            emails.append(da_pessoa)
+    return list({e.lower(): e for e in reversed(emails)}.values())[::-1]
+
+
+def _emprestimos(db: Session, avisos: dict[int, AvisoEmail], hoje: date) -> list[Evento]:
+    if not avisos:
+        return []
+    eventos = []
+    # Reservado ainda não saiu: não há o que devolver.
+    consulta = select(Emprestimo).options(
+        selectinload(Emprestimo.ativo).selectinload(Ativo.planta), selectinload(Emprestimo.usuario),
+    ).where(
+        Emprestimo.id.in_(_com_aviso("emprestimo")), Emprestimo.situacao == SituacaoEmprestimo.RETIRADO, Emprestimo.deleted_at.is_(None),
+        Emprestimo.devolucao_prevista.isnot(None),
+    ).order_by(Emprestimo.devolucao_prevista)
+    for emp in db.scalars(consulta):
+        aviso = avisos.get(emp.id)
+        if aviso is None or emp.ativo is None:
+            continue
+        c = aviso.config
+        prazo = _data(emp.devolucao_prevista)
+        dias = (prazo - hoje).days
+        repetir = None
+        if dias < 0 and c["atraso"]:
+            chave, repetir = "emprestimo_atrasado", c["atraso"]
+            frase = f"O prazo de devolução do equipamento terminou há {_dias(-dias)}."
+        elif dias == 0 and c["no_dia"]:
+            chave, frase = "emprestimo_hoje", "O equipamento precisa ser devolvido hoje."
+        elif dias > 0 and c["antes"] and dias <= c["antes"]:
+            chave = "emprestimo_proximo"
+            frase = "O equipamento precisa ser devolvido amanhã." if dias == 1 else f"Faltam {_dias(dias)} para devolver o equipamento."
+        else:
+            continue
+        eventos.append(Evento(
+            chave, frase, emails_do_emprestimo(emp, c),
+            # O prazo faz parte: estendeu, avisa de novo.
+            [Item(f"{emp.id}:{prazo.isoformat()}", "Equipamento", _equipamento(emp.ativo))],
+            nome=_patrimonio(emp.ativo), repetir_dias=repetir, objeto=("emprestimo", emp.id),
+            dados=[("Com", emp.retirado_por_nome_final or "—"), ("Prazo", prazo.strftime("%d/%m/%Y")),
+                   ("Planta", emp.ativo.planta_sigla or "—")],
+        ))
+    return eventos
+
+
+def _fato_da_transferencia(t: Transferencia, c: dict) -> list[tuple[str, str, datetime | None]]:
+    """(chave, frase, quando) de cada etapa avisada. Sem data, vale enquanto durar."""
+    fatos: list[tuple[str, str, datetime | None]] = []
+    if c["aprovacao"] and t.status == "aguardando_destino":
+        fatos.append(("transferencia_pendente", "Uma transferência espera a aprovação da planta de destino.", None))
+    if c["aprovacao"] and t.status == "aguardando_admin":
+        fatos.append(("transferencia_pendente", "Uma transferência espera a aprovação do administrador.", None))
+    if c["decisao"] and t.aprovado_admin_em:
+        fatos.append(("transferencia_aprovada", "A transferência foi aprovada.", t.aprovado_admin_em))
+    if c["decisao"] and t.status == "recusada" and t.recusado_em:
+        fatos.append(("transferencia_recusada", "A transferência foi recusada.", t.recusado_em))
+    if c["envio"] and t.enviado_em:
+        fatos.append(("transferencia_enviada", "O equipamento saiu para entrega.", t.enviado_em))
+    if c["recebimento"] and t.recebido_em:
+        fatos.append(("transferencia_recebida", "O equipamento chegou e foi conferido no destino.", t.recebido_em))
+    if c["recebimento"] and t.status == "transferida_direta":
+        fatos.append(("transferencia_recebida", "O equipamento foi transferido, sem etapa de aprovação.", t.created_at))
+    return fatos
+
+
+def _transferencias(db: Session, avisos: dict[int, AvisoEmail]) -> list[Evento]:
+    if not avisos:
+        return []
+    corte = datetime.now(timezone.utc) - VALIDADE_DO_FATO
+    vivas = select(Transferencia).options(
+        selectinload(Transferencia.ativo), selectinload(Transferencia.planta_origem),
+        selectinload(Transferencia.planta_destino), selectinload(Transferencia.solicitado_por),
+    ).where(Transferencia.id.in_(_com_aviso("transferencia")), Transferencia.status != "cancelada").order_by(Transferencia.id)
+    # Os equipamentos de um lote vão juntos na mesma mensagem.
+    juntos: dict[tuple, Evento] = {}
+    for t in db.scalars(vivas):
+        aviso = avisos.get(t.id)
+        if aviso is None or t.ativo is None:
+            continue
+        emails = aviso.config["emails"]
+        for chave, frase, quando in _fato_da_transferencia(t, aviso.config):
+            if quando is not None and _utc(quando) < corte:
+                continue
+            etapa = t.status if chave == "transferencia_pendente" else "feito"
+            motivo = t.motivo_recusa if chave == "transferencia_recusada" else None
+            grupo = (chave, etapa, t.lote or t.id, tuple(emails), motivo)
+            if grupo not in juntos:
+                dados = [("De", t.planta_origem.nome if t.planta_origem else "—"),
+                         ("Para", t.planta_destino.nome if t.planta_destino else "—"),
+                         ("Pedido por", t.solicitado_por.nome if t.solicitado_por else "—")]
+                if motivo:
+                    dados.append(("Motivo da recusa", motivo))
+                if chave == "transferencia_enviada" and t.transporte:
+                    dados.append(("Transporte", t.transporte))
+                juntos[grupo] = Evento(chave, frase, emails, [], dados=dados, objeto=("transferencia", t.id))
+            juntos[grupo].itens.append(Item(f"{t.id}:{etapa}", "Equipamento", _equipamento(t.ativo)))
+    return list(juntos.values())
+
+
+def _contratos(db: Session, avisos: dict[int, AvisoEmail], hoje: date) -> list[Evento]:
+    if not avisos:
+        return []
+    eventos = []
+    consulta = select(Contrato).where(Contrato.id.in_(_com_aviso("contrato")), Contrato.deleted_at.is_(None), Contrato.fim >= hoje).order_by(Contrato.fim)
+    for ct in db.scalars(consulta):
+        aviso = avisos.get(ct.id)
+        if aviso is None:
+            continue
+        c = aviso.config
+        dias = (ct.fim - hoje).days
+        if dias == 0:
+            if not c["ultimo_dia"]:
+                continue
+            marco, frase = 0, "Hoje é o último dia do contrato."
+        else:
+            # Só o marco mais próximo: quem já passou do lembrete não recebe o primeiro aviso.
+            marcos = [m for m in (c["antes"], c["lembrete"]) if m and dias <= m]
+            if not marcos:
+                continue
+            marco = min(marcos)
+            frase = "O contrato termina amanhã." if dias == 1 else f"O contrato termina em {_dias(dias)}."
+        dados = [("Fim", ct.fim.strftime("%d/%m/%Y")), ("Fornecedor", ct.fornecedor.nome if ct.fornecedor else "—")]
+        if ct.valor_mensal is not None:
+            dados.append(("Valor mensal", "R$ " + f"{ct.valor_mensal:,.2f}".translate(str.maketrans(",.", ".,"))))
+        if ct.planta:
+            dados.append(("Planta", ct.planta.nome))
+        eventos.append(Evento("contrato_vencendo", frase, c["emails"], [Item(f"{ct.id}:{ct.fim.isoformat()}:{marco}", "Contrato", ct.numero)],
+                              nome=ct.numero, dados=dados, objeto=("contrato", ct.id)))
+    return eventos
+
+
+def _baixos(ativo: Ativo, c: dict, estado: EstadoMonitorImpressora | None, host: str | None,
+            politica: monitor.PoliticaMonitor) -> tuple[dict[str, tuple[str, str]], set[str]]:
+    """O que está baixo agora (chave → rótulo e valor) e o que não dá para saber."""
+    baixos: dict[str, tuple[str, str]] = {}
+    incertos: set[str] = set()
+    if c["estoque"]:
+        for s in ativo.suprimentos:
+            # Mínimo zero é o valor de quem nunca preencheu.
+            if s.deleted_at is None and s.estoque_minimo > 0 and s.estoque_atual <= s.estoque_minimo:
+                nome = " ".join(x for x in (s.tipo.value.capitalize(), s.modelo, s.cor) if x)
+                baixos[f"estoque-{s.id}"] = (nome, f"{s.estoque_atual} em estoque (mínimo {s.estoque_minimo})")
+    leitura = monitor.leitura(estado, host, politica) if estado is not None else None
+    confiavel = leitura is not None and leitura["comunicacao"] == "online" and not leitura["leitura_desatualizada"]
+    anteriores = (estado.suprimentos if estado is not None else [])
+    for s in anteriores:
+        chave, nivel = f"nivel-{s.get('indice')}", s.get("percentual")
+        peca = snmp_service.categoria_suprimento(s) in ("peca", "residuos")
+        limite = (politica.percentual if c["pecas"] else None) if peca else c["toner"]
+        if limite is None:
+            continue
+        if not confiavel or nivel is None:
+            incertos.add(chave)
+        elif nivel <= limite:
+            baixos[chave] = (s.get("descricao") or "Suprimento", f"{round(nivel)}%")
+        elif nivel <= limite + FOLGA_DO_NIVEL:
+            incertos.add(chave)
+    return baixos, incertos
+
+
+def _impressoras(db: Session, avisos: dict[int, AvisoEmail]) -> list[Evento]:
+    if not avisos:
+        return []
+    geral, plantas = monitor.politicas(db)
+    ids = _com_aviso("impressora")
+    fichas = {f.ativo_id: f for f in db.scalars(select(AtivoImpressora).where(AtivoImpressora.ativo_id.in_(ids)))}
+    estados = {e.ativo_id: e for e in db.scalars(select(EstadoMonitorImpressora).where(EstadoMonitorImpressora.ativo_id.in_(ids)))}
+    agora = datetime.now(timezone.utc).isoformat()
+    eventos = []
+    consulta = select(Ativo).options(selectinload(Ativo.suprimentos), selectinload(Ativo.planta)).where(
+        Ativo.id.in_(ids), Ativo.deleted_at.is_(None)).order_by(Ativo.id)
+    for ativo in db.scalars(consulta):
+        aviso = avisos.get(ativo.id)
+        if aviso is None:
+            continue
+        politica = plantas.get(ativo.planta_id, geral)
+        baixos, incertos = _baixos(ativo, aviso.config, estados.get(ativo.id), monitor.endereco(fichas.get(ativo.id)), politica)
+        antes = aviso.estado or {}
+        # Continua aberto o que segue baixo, e o que não deu para ler agora.
+        abertos = {k: v for k, v in antes.items() if k in baixos or k in incertos}
+        abertos.update({k: agora for k in baixos if k not in abertos})
+        if abertos != antes:
+            aviso.estado = abertos
+        if baixos:
+            eventos.append(Evento(
+                "impressora_suprimento", "A impressora precisa de atenção.", aviso.config["emails"],
+                [Item(f"{ativo.id}:{k}:{abertos[k]}", rotulo, valor) for k, (rotulo, valor) in baixos.items()],
+                nome=_patrimonio(ativo), objeto=("ativo", ativo.id),
+                dados=[("Impressora", _equipamento(ativo)), ("Planta", ativo.planta_sigla or "—")]))
+    return eventos
+
+
+# ---------------------------------------------------------------------------
+# Mensagem
+# ---------------------------------------------------------------------------
+def montar(evento: Evento, itens: list[Item]) -> tuple[str, str, str]:
+    """Assunto, texto e HTML. A saudação e a assinatura entram no envio."""
+    nome = evento.nome or (itens[0].valor.split(" · ")[0] if len(itens) == 1 else f"{len(itens)} equipamentos")
+    linhas = [*((i.rotulo, i.valor) for i in itens), *evento.dados]
+    texto = evento.frase + "\n\n" + "\n".join(f"{r}: {v}" for r, v in linhas)
+    return f"{NOMES[evento.chave]}: {nome}", texto, email_mensagem.paragrafos(evento.frase) + email_mensagem.tabela(linhas)
+
+
+EXEMPLOS = {
+    "emprestimo_atrasado": Evento("emprestimo_atrasado", "O prazo de devolução do equipamento terminou há 2 dias.", [],
+                                  [Item("", "Equipamento", "NB-0001 · Notebook de exemplo")], nome="NB-0001",
+                                  dados=[("Com", "Maria Silva"), ("Prazo", "10/03/2026"), ("Planta", "MTZ")]),
+    "transferencia_pendente": Evento("transferencia_pendente", "Uma transferência espera a aprovação da planta de destino.", [],
+                                     [Item("", "Equipamento", "NB-0001 · Notebook de exemplo")],
+                                     dados=[("De", "Matriz"), ("Para", "Filial"), ("Pedido por", "Maria Silva")]),
+    "contrato_vencendo": Evento("contrato_vencendo", "O contrato termina em 30 dias.", [],
+                                [Item("", "Contrato", "LOC-001")], nome="LOC-001",
+                                dados=[("Fim", "10/04/2026"), ("Fornecedor", "Fornecedor de exemplo")]),
+    "impressora_suprimento": Evento("impressora_suprimento", "A impressora precisa de atenção.", [],
+                                    [Item("", "Toner preto", "12%")], nome="IMP-0001",
+                                    dados=[("Impressora", "IMP-0001 · Impressora de exemplo"), ("Planta", "MTZ")]),
 }
 
 
 # ---------------------------------------------------------------------------
-# Evento
-# ---------------------------------------------------------------------------
-@dataclass
-class Evento:
-    """Um aviso concreto, pronto para ser entregue.
-
-    `referencia` é o que torna o aviso único: o id do empréstimo, do contrato,
-    do suprimento. Sem ela, "já avisei sobre atraso" bloquearia o **segundo**
-    empréstimo atrasado da mesma pessoa.
-    """
-
-    chave: str
-    referencia: str
-    contexto: dict[str, str]
-    planta_id: int | None = None
-    usuario_id: int | None = None      # destinatário único, quando houver
-    resumo: str = ""
-    destinatarios: tuple[int, ...] | None = None
-    lembrete_horas: int | None = None
-
-
-def _texto_dias(dias: int) -> str:
-    if dias == 0:
-        return "hoje"
-    if dias == 1:
-        return "amanhã"
-    return f"em {dias} dias"
-
-
-def _moeda(valor) -> str:
-    if valor is None:
-        return "—"
-    try:
-        return f"R$ {float(valor):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
-    except (TypeError, ValueError):
-        return str(valor)
-
-
-# ---------------------------------------------------------------------------
-# Coleta
-# ---------------------------------------------------------------------------
-def coletar(db: Session) -> list[Evento]:
-    """Monta os avisos de agora, a partir do estado do banco.
-
-    Não envia nada — só descreve o que **está acontecendo**. A separação
-    importa: assim a tela de prévia consegue mostrar o que seria enviado sem
-    enviar.
-    """
-    hoje = date.today()
-    eventos: list[Evento] = []
-
-    # --- empréstimos ------------------------------------------------------
-    #
-    # Mesma consulta do sino: `Ativo` com data de devolução dentro da janela.
-    # O `em_uso` (retirado) entra também: a reserva ainda não saiu, mas já
-    # tem data, e atraso de reserva também precisa ser avisado.
-    consulta = (
-        db.query(Ativo)
-        .options(selectinload(Ativo.planta), selectinload(Ativo.emprestado_para))
-        .filter(
-            Ativo.deleted_at.is_(None),
-            Ativo.devolucao_prevista.isnot(None),
-            Ativo.devolucao_prevista <= hoje + timedelta(days=DIAS_DEVOLUCAO),
-            Ativo.status.in_([StatusAtivo.EMPRESTADO, StatusAtivo.RESERVADO]),
-        )
-    )
-
-    for a in consulta.order_by(Ativo.devolucao_prevista).all():
-        dias = (a.devolucao_prevista - hoje).days
-        comum = {
-            "patrimonio": a.patrimonio or a.numero_serie or f"#{a.id}",
-            "numero_serie": a.numero_serie or "—",
-            "modelo": a.modelo or "sem modelo",
-            "planta": a.planta_sigla or "—",
-            "quem": a.emprestado_para_nome or "—",
-            "chamado": a.numero_chamado or "sem chamado",
-            "devolucao_prevista": a.devolucao_prevista.strftime("%d/%m/%Y"),
-        }
-
-        if dias < 0:
-            eventos.append(Evento(
-                chave="emprestimo_atrasado",
-                referencia=str(a.id),
-                contexto={**comum, "dias_atraso": str(abs(dias))},
-                planta_id=a.planta_id,
-                resumo=f"{comum['patrimonio']} atrasado {abs(dias)}d",
-            ))
-        elif dias == 0:
-            eventos.append(Evento(
-                chave="emprestimo_hoje",
-                referencia=str(a.id),
-                contexto=comum,
-                planta_id=a.planta_id,
-                resumo=f"{comum['patrimonio']} vence hoje",
-            ))
-        else:
-            eventos.append(Evento(
-                chave="emprestimo_proximo",
-                referencia=str(a.id),
-                contexto={**comum, "dias_restantes": str(dias)},
-                planta_id=a.planta_id,
-                resumo=f"{comum['patrimonio']} vence {_texto_dias(dias)}",
-            ))
-
-    # --- transferências pendentes ----------------------------------------
-    pendentes = (
-        db.query(Transferencia)
-        .options(selectinload(Transferencia.ativo))
-        .filter(
-            Transferencia.deleted_at.is_(None),
-            Transferencia.status == "aguardando_destino",
-        )
-        .all()
-    )
-    for t in pendentes:
-        ativo = t.ativo
-        if ativo is None:
-            continue
-        eventos.append(Evento(
-            chave="transferencia_pendente",
-            referencia=str(t.id),
-            contexto={
-                "patrimonio": ativo.patrimonio or ativo.numero_serie or f"#{ativo.id}",
-                "numero_serie": ativo.numero_serie or "—",
-                "modelo": ativo.modelo or "sem modelo",
-                "origem": str(t.planta_origem_id or "—"),
-                "destino": str(t.planta_destino_id or "—"),
-                "solicitante": str(t.solicitado_por_id or "—"),
-                "motivo": t.motivo_detalhe or t.motivo or "—",
-            },
-            planta_id=t.planta_destino_id,
-            resumo=f"transferência #{t.id} pendente",
-        ))
-
-    # --- contratos --------------------------------------------------------
-    limite = hoje + timedelta(days=DIAS_CONTRATO)
-    contratos = (
-        db.query(Contrato)
-        .filter(
-            Contrato.deleted_at.is_(None),
-            Contrato.fim.isnot(None),
-            Contrato.fim >= hoje,
-            Contrato.fim <= limite,
-        )
-        .all()
-    )
-    for c in contratos:
-        dias = (c.fim - hoje).days
-        eventos.append(Evento(
-            chave="contrato_vencendo",
-            referencia=str(c.id),
-            contexto={
-                "numero": c.numero or f"#{c.id}",
-                "tipo": str(c.tipo or "—"),
-                "fornecedor": str(c.fornecedor_id or "—"),
-                "planta": str(c.planta_id or "—"),
-                "fim": c.fim.strftime("%d/%m/%Y"),
-                "dias_restantes": str(dias),
-                "valor_mensal": _moeda(c.valor_mensal),
-            },
-            planta_id=c.planta_id,
-            resumo=f"contrato {c.numero} vence em {dias}d",
-        ))
-
-    # --- suprimentos de impressora ---------------------------------------
-    suprimentos = (
-        db.query(SuprimentoImpressora)
-        .options(selectinload(SuprimentoImpressora.ativo))
-        .filter(
-            SuprimentoImpressora.deleted_at.is_(None),
-            SuprimentoImpressora.estoque_minimo.isnot(None),
-            SuprimentoImpressora.estoque_atual <= SuprimentoImpressora.estoque_minimo,
-        )
-        .all()
-    )
-    for s in suprimentos:
-        ativo = s.ativo
-        if ativo is None:
-            continue
-        ficha = db.get(AtivoImpressora, ativo.id)
-        eventos.append(Evento(
-            chave="toner_baixo",
-            referencia=str(s.id),
-            contexto={
-                "patrimonio": ativo.patrimonio or ativo.numero_serie or f"#{ativo.id}",
-                "modelo_impressora": ativo.modelo or "—",
-                "planta": ativo.planta_sigla or "—",
-                "ip": (ficha.ip if ficha else None) or "—",
-                "suprimento": str(s.tipo or "suprimento"),
-                "cor": s.cor or "",
-                "estoque_atual": str(s.estoque_atual),
-                "estoque_minimo": str(s.estoque_minimo),
-            },
-            planta_id=ativo.planta_id,
-            resumo=f"toner baixo em {ativo.patrimonio}",
-        ))
-
-    eventos.extend(_alertas_monitor(db))
-    return eventos
-
-
-def _alertas_monitor(db: Session) -> list[Evento]:
-    geral, plantas = monitor.politicas(db)
-    if not geral.destinatarios and not any(p.destinatarios for p in plantas.values()):
-        return []
-    eventos = []
-    for ativo_id, planta_id, ip, hostname, estado in db.execute(monitor.buscar_impressoras()):
-        politica = plantas.get(planta_id, geral)
-        if not politica.destinatarios or not estado or not estado.sucesso_em:
-            continue
-        host = (ip or "").strip() or (hostname or "").strip()
-        if estado.endereco != host or estado.comunicacao != "online":
-            continue
-        leitura = monitor.leitura(estado, host, politica)
-        if leitura["leitura_desatualizada"]:
-            continue
-        ativo = db.get(Ativo, ativo_id) if leitura["alertas"] else None
-        if not ativo:
-            continue
-        validos = {
-            str(s.get("indice")) for s in leitura["suprimentos"]
-            if s.get("observado_em") and monitor.agora_utc() - datetime.fromisoformat(s["observado_em"])
-            <= timedelta(minutes=2 * politica.intervalo_minutos)
-        }
-        for alerta in leitura["alertas"]:
-            if str(alerta["indice"]) not in validos:
-                continue
-            item = estado.alertas_abertos.get(str(alerta["indice"]))
-            if not item:
-                continue
-            tipo = "Alerta de peça" if alerta["categoria"] == "peca" else "Alerta de suprimento"
-            eventos.append(Evento(
-                chave="impressora_nivel_baixo",
-                referencia=f"{ativo_id}:{alerta['indice']}:{item['aberto_em']}",
-                contexto={"patrimonio": ativo.patrimonio or f"#{ativo_id}", "tipo_alerta": tipo,
-                          "item": alerta["descricao"], "mensagem": alerta["mensagem"]},
-                planta_id=planta_id, resumo=tipo,
-                destinatarios=tuple(politica.destinatarios), lembrete_horas=politica.lembrete_horas,
-            ))
-    return eventos
-
-
-# ---------------------------------------------------------------------------
-# Destinatários e preferências
-# ---------------------------------------------------------------------------
-def _usuarios_elegiveis(db: Session, evento: Evento) -> list[Usuario]:
-    """Quem pode receber este aviso.
-
-    Regra: usuário **ativo**, **com e-mail**, e — fora do administrador —
-    **da mesma planta do evento**. Um aviso de outra unidade não é assunto
-    dele, e mandar isso treina a pessoa a ignorar os avisos.
-
-    A permissão de módulo **não** é checada aqui: quem decide receber é a
-    preferência pessoal, e o aviso não expõe dado que o usuário já não veja
-    na tela. Filtrar por módulo exigiria recalcular a matriz a cada aviso, e
-    o ganho seria esconder o próprio objeto do trabalho.
-    """
-    q = db.query(Usuario).filter(
-        Usuario.deleted_at.is_(None),
-        Usuario.ativo.is_(True),
-        Usuario.email.isnot(None),
-        Usuario.email != "",
-    )
-    if evento.usuario_id is not None:
-        q = q.filter(Usuario.id == evento.usuario_id)
-    elif evento.planta_id is not None:
-        q = q.filter(or_(
-            Usuario.papel == "admin",
-            Usuario.planta_id == evento.planta_id,
-        ))
-    if evento.destinatarios is None:
-        return q.all()
-    return [u for u in q.filter(Usuario.id.in_(evento.destinatarios))
-            if pode_modulo(u, "monitor") and pode_inventario(u, "impressora")]
-
-
-def _preferencia(db: Session, usuario_id: int, chave: str) -> PreferenciaNotificacao | None:
-    return (
-        db.query(PreferenciaNotificacao)
-        .filter(
-            PreferenciaNotificacao.usuario_id == usuario_id,
-            PreferenciaNotificacao.chave == chave,
-        )
-        .first()
-    )
-
-
-def _pode_enviar_agora(
-    pref_ativo: bool,
-    frequencia: str,
-    hora: int,
-    dias_semana: str | None,
-    agora: datetime,
-) -> bool:
-    """A janela de frequência permite enviar neste ciclo?
-
-    ## Por que a hora importa
-
-    "Diária" não significa "a qualquer momento": significa **uma vez por dia,
-    no horário que a pessoa escolheu**. Sem o horário, o resumo sairia quando
-    o agendador rodasse — às 3h da manhã, para quem trabalha de dia.
-    """
-    if not pref_ativo or frequencia == "desligada":
-        return False
-
-    if frequencia == "imediata":
-        return True
-
-    if agora.hour != hora:
-        return False
-
-    if frequencia == "semanal":
-        if not dias_semana:
-            return agora.weekday() == 0      # sem escolha: segunda-feira
-        try:
-            dias = {int(d) for d in dias_semana.split(",") if d.strip()}
-        except ValueError:
-            dias = {1}
-        # ISO: 1 = segunda. `weekday()` do Python: 0 = segunda.
-        return (agora.weekday() + 1) in dias
-
-    return True  # diaria
-
-
-def _ja_enviado(
-    db: Session,
-    usuario_id: int,
-    evento: Evento,
-    frequencia: str,
-    agora: datetime,
-) -> bool:
-    """O mesmo aviso já saiu dentro do período?
-
-    A janela depende da frequência:
-
-    | Frequência | Não repete por |
-    |---|---|
-    | imediata | para sempre (uma vez por objeto) |
-    | diaria | 1 dia |
-    | semanal | 7 dias |
-    """
-    q = db.query(EmailEnviado).filter(
-        EmailEnviado.usuario_id == usuario_id,
-        EmailEnviado.chave == evento.chave,
-        EmailEnviado.referencia == evento.referencia,
-        EmailEnviado.ok.is_(True),
-    )
-
-    if evento.lembrete_horas is not None:
-        if evento.lembrete_horas:
-            janela_horas = max(evento.lembrete_horas, {"diaria": 24, "semanal": 168}.get(frequencia, 0))
-            q = q.filter(EmailEnviado.enviado_em >= agora - timedelta(hours=janela_horas))
-        return db.query(q.exists()).scalar()
-
-    if frequencia == "imediata":
-        # Nunca repete: o objeto mudou de estado, então muda a referência.
-        return db.query(q.exists()).scalar()
-
-    janela = timedelta(days=1 if frequencia == "diaria" else 7)
-    return db.query(q.filter(EmailEnviado.enviado_em >= agora - janela).exists()).scalar()
-
-
-# ---------------------------------------------------------------------------
-# Template
-# ---------------------------------------------------------------------------
-def renderizar(texto: str, contexto: dict[str, str]) -> str:
-    """Troca `{{variavel}}` pelo valor.
-
-    Substituição literal, e não um motor de template. Um motor traria
-    expressões, laços e acesso a atributos — e o texto é editado pelo
-    administrador pela interface, então não pode ser código.
-
-    Variável desconhecida vira `—` em vez de erro: o aviso ainda sai, com uma
-    lacuna visível, o que é melhor que o aviso não sair nada.
-    """
-    if not texto:
-        return ""
-    saida = texto
-    for chave, valor in contexto.items():
-        saida = saida.replace("{{" + chave + "}}", str(valor))
-    # Sobrou alguma? Marca para ficar óbvio na revisão do template.
-    import re
-
-    return re.sub(r"\{\{\s*\w+\s*\}\}", "—", saida)
-
-
-def _template(db: Session, evento: Evento) -> tuple[str, str]:
-    """Assunto e corpo: o personalizado, se existir; senão o do catálogo."""
-    meta = CATALOGO.get(evento.chave, {})
-    assunto = meta.get("assunto", "")
-    corpo = meta.get("corpo", "")
-
-    custom = db.query(TemplateNotificacao).filter(
-        TemplateNotificacao.chave == evento.chave
-    ).first()
-    if custom is not None:
-        assunto = custom.assunto or assunto
-        corpo = custom.corpo or corpo
-
-    return (
-        renderizar(assunto, evento.contexto),
-        renderizar(corpo, evento.contexto),
-    )
-
-
-# ---------------------------------------------------------------------------
-# Despacho
+# Envio
 # ---------------------------------------------------------------------------
 @dataclass
 class Resultado:
     enviados: int = 0
-    pulados: int = 0
     falhas: int = 0
-    detalhes: list[str] = field(default_factory=list)
+    motivo: str = ""
 
-    def como_dict(self) -> dict:
-        return {
-            "enviados": self.enviados,
-            "pulados": self.pulados,
-            "falhas": self.falhas,
-            "detalhes": self.detalhes[:50],
-        }
+
+def _falta_avisar(db: Session, evento: Evento, email: str, agora: datetime) -> list[Item]:
+    """Os itens que este endereço ainda não recebeu, fora os que estão falhando."""
+    linhas = db.execute(select(EmailEnviado.referencia, EmailEnviado.ok, func.max(EmailEnviado.enviado_em), func.count())
+                        .where(EmailEnviado.chave == evento.chave, func.lower(EmailEnviado.destinatario) == email.lower(),
+                               EmailEnviado.referencia.in_([i.referencia for i in evento.itens]))
+                        .group_by(EmailEnviado.referencia, EmailEnviado.ok)).all()
+    fora = set()
+    for referencia, ok, ultimo, vezes in linhas:
+        ultimo = _utc(ultimo)
+        if ok:
+            passou = evento.repetir_dias and (agora.date() - ultimo.astimezone(agora.tzinfo).date()).days >= evento.repetir_dias
+            if not passou:
+                fora.add(referencia)
+        elif vezes >= MAXIMO_DE_FALHAS or agora - ultimo < ESPERA_APOS_FALHA:
+            fora.add(referencia)
+    return [i for i in evento.itens if i.referencia not in fora]
+
+
+def _na_janela(cfg: ConfiguracaoSMTP, hora: int) -> bool:
+    inicio = 0 if cfg.hora_inicio is None else cfg.hora_inicio
+    fim = 23 if cfg.hora_fim is None else cfg.hora_fim
+    # A janela pode virar o dia (22h às 6h).
+    return inicio <= hora <= fim if inicio <= fim else hora >= inicio or hora <= fim
 
 
 def despachar(db: Session, agora: datetime | None = None) -> Resultado:
-    """Percorre os avisos e envia o que couber agora.
+    """Um ciclo de envio. Cada mensagem é confirmada no banco antes da próxima."""
+    agora = agora or datetime.now().astimezone()
+    r = Resultado()
+    pronto, motivo = email_service.pronto(db)
+    if not pronto:
+        r.motivo = motivo
+        return r
+    cfg = email_service.configuracao(db)
+    if cfg is not None and not _na_janela(cfg, agora.hour):
+        r.motivo = "Fora do horário de envio."
+        return r
 
-    ## A ordem das verificações importa
-
-    1. SMTP configurado? — sem isso, não há o que fazer
-    2. Janela de horário do sistema — e-mail fora dela espera
-    3. Para cada evento, para cada destinatário: preferência → frequência →
-       já enviado?
-
-    A checagem de `já enviado` é a **última** de propósito: as anteriores são
-    baratas (sem consulta pesada), e inverter a ordem faria o banco trabalhar
-    para descobrir que o aviso estava desligado.
-    """
-    resultado = Resultado()
-    agora = agora or datetime.now(timezone.utc)
-
-    ok, motivo = email_service.pronto(db)
-    if not ok:
-        resultado.detalhes.append(f"SMTP indisponível: {motivo}")
-        return resultado
-
-    from app.models.notificacao import ConfiguracaoSMTP
-
-    cfg = db.query(ConfiguracaoSMTP).filter(ConfiguracaoSMTP.id == 1).first()
-    # Janela de horário do sistema. O agendador pode chamar a qualquer hora;
-    # quem decide se é hora de incomodar é a configuração.
-    if cfg is not None:
-        hora_local = agora.hour
-        inicio, fim = cfg.hora_inicio or 0, cfg.hora_fim or 23
-        if inicio <= fim:
-            dentro = inicio <= hora_local <= fim
-        else:                                   # janela que vira o dia
-            dentro = hora_local >= inicio or hora_local <= fim
-        if not dentro:
-            resultado.detalhes.append(
-                f"Fora da janela de envio ({inicio}h–{fim}h)."
-            )
-            return resultado
-
-    eventos = coletar(db)
-    if not eventos:
-        resultado.detalhes.append("Nenhum aviso no momento.")
-        return resultado
-
+    eventos = coletar(db, agora.date())
+    db.commit()
     for evento in eventos:
-        meta = CATALOGO.get(evento.chave)
-        if meta is None:
-            continue
-
-        # Teto por ciclo: a primeira execução com SMTP ligado dispara tudo o
-        # que estava acumulado. O que passa do limite não se perde — sem
-        # registro em `emails_enviados`, volta no próximo ciclo.
-        if resultado.enviados >= MAXIMO_POR_CICLO:
-            resultado.detalhes.append(
-                f"Teto de {MAXIMO_POR_CICLO} e-mails por ciclo atingido; "
-                "o restante segue nos próximos ciclos."
-            )
-            break
-
-        for usuario in _usuarios_elegiveis(db, evento):
-            pref = _preferencia(db, usuario.id, evento.chave)
-
-            # Sem preferência registrada, vale o padrão do catálogo: quem
-            # nunca abriu a tela recebe o que é importante, e não silêncio.
-            pref_ativo = pref.ativo if pref is not None else True
-            frequencia = (pref.frequencia if pref is not None else meta["padrao"])
-            hora = pref.hora if pref is not None else 8
-            dias = pref.dias_semana if pref is not None else None
-
-            if not _pode_enviar_agora(pref_ativo, frequencia, hora, dias, agora):
-                resultado.pulados += 1
+        for email in evento.emails:
+            if r.enviados >= MAXIMO_POR_CICLO:
+                r.motivo = "Teto do ciclo atingido; o restante sai no próximo."
+                return r
+            itens = _falta_avisar(db, evento, email, agora)
+            if not itens:
                 continue
-
-            if _ja_enviado(db, usuario.id, evento, frequencia, agora):
-                resultado.pulados += 1
-                continue
-
-            assunto, corpo = _template(db, evento)
-
+            assunto, texto, html = montar(evento, itens)
+            erro = None
+            servidor_fora = False
             try:
-                email_service.enviar(db, usuario.email, assunto, corpo)
-                db.add(EmailEnviado(
-                    usuario_id=usuario.id,
-                    chave=evento.chave,
-                    referencia=evento.referencia,
-                    destinatario=usuario.email,
-                    assunto=assunto[:300],
-                    resumo=evento.resumo or None,
-                    enviado_em=agora,
-                    ok=True,
-                ))
-                db.commit()
-                resultado.enviados += 1
-            except Exception as e:
-                db.rollback()
-                db.add(EmailEnviado(
-                    usuario_id=usuario.id,
-                    chave=evento.chave,
-                    referencia=evento.referencia,
-                    destinatario=usuario.email,
-                    assunto=assunto[:300],
-                    resumo=evento.resumo or None,
-                    enviado_em=agora,
-                    ok=False,
-                    erro=str(e)[:2000],
-                ))
-                db.commit()
-                resultado.falhas += 1
-                resultado.detalhes.append(f"{usuario.email}: {e}")
-                log.warning("Falha ao enviar para %s: %s", usuario.email, e)
-
-    return resultado
-
-
-def previa(db: Session, limite: int = 20) -> list[dict]:
-    """O que seria enviado agora, por destinatário.
-
-    A tela usa isto para o administrador **conferir o texto** antes de ligar o
-    envio — ver o e-mail montado é diferente de confiar no template.
-    """
-    # A prévia não aplica janela de horário nem frequência: mostra tudo o que
-    # existe agora, para o administrador conferir o texto. Quem filtra é o
-    # despacho — aqui, filtrar esconderia justamente o que se quer revisar.
-    saida: list[dict] = []
-    for evento in coletar(db):
-        for usuario in _usuarios_elegiveis(db, evento):
-            if len(saida) >= limite:
-                return saida
-            assunto, corpo = _template(db, evento)
-            saida.append({
-                "chave": evento.chave,
-                "destinatario": usuario.email,
-                "nome": usuario.nome,
-                "assunto": assunto,
-                "corpo": corpo,
-                "referencia": evento.referencia,
-            })
-    return saida
+                email_service.enviar(db, email, assunto, texto, html)
+            except email_service.DestinatarioRecusado as e:
+                erro = str(e)
+            except (email_service.FalhaEnvio, email_service.SMTPNaoConfigurado) as e:
+                erro, servidor_fora = str(e), True
+            for i in itens:
+                db.add(EmailEnviado(chave=evento.chave, referencia=i.referencia, destinatario=email, assunto=assunto[:300],
+                                    enviado_em=agora.astimezone(timezone.utc), ok=erro is None, erro=erro))
+            audit(db, None, "aviso_email_falhou" if erro else "aviso_email", evento.objeto[0], evento.objeto[1],
+                  diff={"aviso": NOMES[evento.chave], "para": email, "assunto": assunto, **({"erro": erro} if erro else {})})
+            db.commit()
+            if erro is None:
+                r.enviados += 1
+                continue
+            r.falhas += 1
+            log.warning("E-mail: falha ao avisar (%s): %s", evento.chave, erro)
+            # Servidor fora do ar: insistir com os outros só prende o ciclo.
+            if servidor_fora:
+                r.motivo = erro
+                return r
+    return r

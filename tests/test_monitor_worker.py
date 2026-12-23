@@ -52,9 +52,8 @@ def test_fila_worker_historico_email_e_preservacao_da_leitura(client, auth_heade
         ativo_id = impressora(db, "IMP1")
 
     rota = "/api/v1/monitor/impressoras"
-    politica = client.get(rota + "/configuracao-coleta", headers=auth_headers).json()["politica"]
-    assert client.put(rota + "/configuracao-coleta", headers=auth_headers,
-                      json={"politica": {**politica, "destinatarios": [1]}}).status_code == 200
+    assert client.put(f"/api/v1/avisos-email/impressora/{ativo_id}", headers=auth_headers,
+                      json={"emails": ["ti@empresa.example"]}).status_code == 200
     for _ in range(2):
         assert client.post(rota + "/fila", headers=auth_headers, json={"ativo_id": ativo_id}).status_code == 202
     assert client.get(rota + "/leituras", headers=auth_headers).json()[str(ativo_id)]["fila"] == "aguardando"
@@ -86,7 +85,7 @@ def test_fila_worker_historico_email_e_preservacao_da_leitura(client, auth_heade
         assert situacao["fila"] is None
         assert len(chamadas) == i + 1
         with TestingSession() as db:
-            assert len(notificacoes_email._alertas_monitor(db)) == (1 if i == 0 else 0)
+            assert len(notificacoes_email.coletar(db)) == (1 if i == 0 else 0)
 
     tipos = [evento["tipo"] for evento in situacao["historico"]]
     assert tipos.count("alerta_aberto") == tipos.count("alerta_resolvido") == tipos.count("amostra") == 1

@@ -16,6 +16,7 @@ import { renderLabelSVG, renderAvisos } from "../label.js";
 import { importarAtivos } from "./importar_ativos.js";
 import { precisaListaDelegada, renderAtivosDelegados } from "./ativos_delegados.js";
 import { openForm as abrirManutencao } from "./manutencoes.js";
+import { blocoAvisos, carregarAvisos } from "./avisos_email.js";
 
 // Itens por página. 25 é o padrão; 50 ajuda quando a lista é longa.
 const TAMANHOS_PAGINA = [25, 50];
@@ -872,6 +873,11 @@ export async function abrirTransferencia(ativos, lookups, plantas, aoConcluir) {
   motivo.addEventListener("change", () => { campoDetalhe.hidden = motivo.value !== "outro"; });
   const semAprovacao = state.isAdmin ? el("input", { type: "checkbox" }) : null;
 
+  let avisos = null;
+  if (podeOutraPlanta && state.podeModulo("movimentacoes")) {
+    try { avisos = blocoAvisos("transferencia", await carregarAvisos("transferencia")); } catch (e) { mostrarErro(e, "abrir a transferência"); return; }
+  }
+
   let modo = "planta";
   const blocoPlanta = el("div", {},
     el("div", { class: "form-grid" },
@@ -883,7 +889,8 @@ export async function abrirTransferencia(ativos, lookups, plantas, aoConcluir) {
     campoDetalhe,
     semAprovacao ? el("label", { class: "row", style: "gap:8px;font-size:13.5px" }, semAprovacao, "Transferir agora, sem aprovação") : null,
     el("p", { class: "muted", style: "font-size:12.5px;margin:6px 0 0" },
-      "Depois da aprovação de quem recebe e do administrador, a origem envia; cada equipamento muda de planta quando o destino confere a chegada."));
+      "Depois da aprovação de quem recebe e do administrador, a origem envia; cada equipamento muda de planta quando o destino confere a chegada."),
+    avisos?.elemento);
   const escolherModo = (novo) => {
     modo = novo;
     blocoPlanta.hidden = modo !== "planta";
@@ -916,6 +923,8 @@ export async function abrirTransferencia(ativos, lookups, plantas, aoConcluir) {
           return;
         }
         if (motivo.value === "outro" && detalhe.value.trim().length < 3) { toast("Descreva o motivo da transferência"); return; }
+        const avisar = avisos ? await avisos.ler() : undefined;
+        if (avisar === null) return;
         close();
         let ok = 0;
         const falhas = [];
@@ -929,6 +938,7 @@ export async function abrirTransferencia(ativos, lookups, plantas, aoConcluir) {
           if (detalhe.value.trim()) dados.append("motivo_detalhe", detalhe.value.trim());
           if (semAprovacao) dados.append("exigir_aprovacao", String(!semAprovacao.checked));
           if (lote) dados.append("lote", lote);
+          if (avisar) dados.append("avisos", JSON.stringify(avisar));
           try { await api.postForm("/transferencias", dados); ok++; }
           catch (e) { falhas.push(`${ativo.patrimonio || ativo.numero_serie}: ${e.message}`); }
         }

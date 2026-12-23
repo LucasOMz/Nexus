@@ -7,6 +7,7 @@ from decimal import Decimal
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.models.enums import TipoContrato
+from app.services.avisos_email import AvisosContrato
 
 
 class SemVazios(BaseModel):
@@ -31,6 +32,8 @@ class ContratoIn(SemVazios):
     valor_total: Decimal | None = None
     dia_vencimento: int | None = Field(default=None, ge=1, le=31)
     observacoes: str | None = None
+    # Sem este campo, os avisos do contrato ficam como estão.
+    avisos: AvisosContrato | None = None
 
     @model_validator(mode="after")
     def _coerente(self):

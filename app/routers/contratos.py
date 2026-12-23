@@ -30,6 +30,7 @@ from app.schemas.contratos import (
     RenovarIn,
     VincularAtivosIn,
 )
+from app.services import avisos_email
 from app.services.audit_service import audit
 
 log = logging.getLogger(__name__)
@@ -133,9 +134,11 @@ def criar(
     # selecionada no seletor, o contrato nasce nela.
     planta_destino = body.planta_id if acessa_todas_as_plantas(user) and planta_id is None else planta_id
 
-    obj = Contrato(**body.model_dump(exclude={"planta_id"}), planta_id=planta_destino)
+    obj = Contrato(**body.model_dump(exclude={"planta_id", "avisos"}), planta_id=planta_destino)
     db.add(obj)
     db.flush()
+    if body.avisos is not None:
+        avisos_email.guardar(db, user, "contrato", obj.id, body.avisos)
     audit(db, user, "create", "contrato", obj.id, ip=_ip(request),
           diff={**body.model_dump(mode="json")})
     db.commit()
@@ -167,8 +170,10 @@ def atualizar(
     if repetido is not None:
         raise HTTPException(409, f"O número '{body.numero}' já é do contrato {repetido.id}.")
 
-    for campo, valor in body.model_dump(exclude={"planta_id"}).items():
+    for campo, valor in body.model_dump(exclude={"planta_id", "avisos"}).items():
         setattr(c, campo, valor)
+    if body.avisos is not None:
+        avisos_email.guardar(db, user, "contrato", c.id, body.avisos)
 
     audit(db, user, "update", "contrato", c.id, ip=_ip(request),
           diff={**body.model_dump(mode="json")})

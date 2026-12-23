@@ -39,14 +39,6 @@ TIPOS: dict[str, tuple[str, str]] = {
     "contagem": ("Contagens", "contagens"),
     "agente": ("Agente", "ativos"),
 }
-# Tipo da tela → chaves do catálogo de e-mail que cobrem o mesmo fato.
-EMAIL_DO_TIPO = {
-    "emprestimo": ("emprestimo_atrasado", "emprestimo_hoje", "emprestimo_proximo"),
-    "transferencia": ("transferencia_pendente",),
-    "contrato": ("contrato_vencendo",),
-    "suprimento": ("toner_baixo",),
-    "impressora": ("impressora_nivel_baixo",),
-}
 
 
 def agora() -> datetime:

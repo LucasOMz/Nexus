@@ -14,8 +14,10 @@ import re
 from dataclasses import dataclass, field
 from datetime import datetime
 from html import escape
+from typing import Annotated
 
 from fastapi import HTTPException
+from pydantic import AfterValidator
 from sqlalchemy.orm import Session
 
 from app.models.core import FiltroSalvo, Usuario
@@ -32,6 +34,22 @@ MAX_EMAILS = 50
 MAX_TENTATIVAS = 3
 # Aceita domínio interno (empresa.local); recusa espaço, vírgula e quebra de linha.
 EMAIL = re.compile(r"[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+")
+def _email(valor: str) -> str:
+    valor = valor.strip()
+    if not EMAIL.fullmatch(valor) or len(valor) > 160:
+        raise ValueError(f"“{valor[:80]}” não é um e-mail válido.")
+    return valor
+
+
+def _sem_repetir(valores: list[str]) -> list[str]:
+    unicos: dict[str, str] = {}
+    for v in valores:
+        unicos.setdefault(v.lower(), v)
+    return list(unicos.values())
+
+
+Email = Annotated[str, AfterValidator(_email)]
+Emails = Annotated[list[Email], AfterValidator(_sem_repetir)]
 # Muitos servidores de e-mail recusam mensagens de 10 MB, e o anexo cresce um terço ao ser enviado.
 MAX_ANEXO = 7 * 1024 * 1024
 

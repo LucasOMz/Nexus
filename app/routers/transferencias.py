@@ -21,6 +21,7 @@ from __future__ import annotations
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
+from pydantic import ValidationError
 from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
@@ -30,7 +31,9 @@ from app.core.planta import planta_ativa
 from app.database import get_db
 from app.models.core import Ativo, Manutencao, Planta, Transferencia, Usuario
 from app.models.enums import StatusAtivo
+from app.services import avisos_email
 from app.services.audit_service import audit
+from app.services.avisos_email import AvisosTransferencia
 
 router = APIRouter(prefix="/transferencias", tags=["transferencias"])
 
@@ -243,6 +246,7 @@ def solicitar(
     observacoes: str | None = Form(default=None),
     exigir_aprovacao: bool = Form(default=True),
     lote: str | None = Form(default=None, max_length=40),
+    avisos: str | None = Form(default=None, max_length=8000, description="AvisosTransferencia em JSON"),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
 ) -> dict:
@@ -254,6 +258,13 @@ def solicitar(
 
     if not exigir_aprovacao and _papel(user) != "admin":
         raise HTTPException(403, "Somente administradores podem transferir sem aprovação.")
+
+    avisar = None
+    if avisos:
+        try:
+            avisar = AvisosTransferencia.model_validate_json(avisos)
+        except ValidationError as e:
+            raise HTTPException(422, e.errors()[0]["msg"].removeprefix("Value error, ")) from e
 
     ativo = db.get(Ativo, ativo_id, populate_existing=True, with_for_update={"of": Ativo})
     if ativo is None or ativo.deleted_at is not None:
@@ -299,15 +310,19 @@ def solicitar(
     db.flush()
 
     ip = request.client.host if request.client else None
+    com_avisos = {}
+    if avisar is not None:
+        avisos_email.guardar(db, user, "transferencia", t.id, avisar)
+        com_avisos = {"avisos": avisar.model_dump()}
     if exigir_aprovacao:
         audit(db, user, "transferencia_solicitada", "transferencia", t.id, ip=ip,
-              diff={"ativo": ativo.patrimonio, "destino": destino.sigla, "motivo": motivo})
+              diff={"ativo": ativo.patrimonio, "destino": destino.sigla, "motivo": motivo, **com_avisos})
     else:
         _mover_ativo(ativo, destino.id)
         audit(db, user, "transferencia_direta", "transferencia", t.id, ip=ip,
               diff={"ativo": ativo.patrimonio, "ativo_id": ativo.id, "de": t.planta_origem_id,
                     "para": destino.id, "motivo": motivo, "motivo_detalhe": t.motivo_detalhe,
-                    "exigir_aprovacao": False})
+                    "exigir_aprovacao": False, **com_avisos})
     db.commit()
     return _serializar(_carregar(db, t.id))
 

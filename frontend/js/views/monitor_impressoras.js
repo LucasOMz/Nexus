@@ -145,19 +145,8 @@ async function configurarAlertas(caixa) {
     caixaOpcao("alertar_pecas", "Alertar por vida útil baixa de peças");
     numero("amostra_horas", "Intervalo entre amostras do histórico (horas, 0 desliga amostras)", 0, 168);
     numero("retencao_dias", "Retenção do histórico (dias)", 1, 3650);
-    numero("lembrete_horas", "Intervalo entre lembretes por e-mail (horas, 0 avisa uma vez)", 0, 720);
-    const destinatarios = atual.destinatarios.map(usuario => ({
-      usuario,
-      caixa: el("input", { type: "checkbox", checked: politica.destinatarios.includes(usuario.id) }),
-    }));
-    const listaDestinatarios = el("div", { class: "mon-destinatarios-lista" },
-      ...destinatarios.map(({ usuario, caixa }) =>
-        el("label", { class: "mon-destinatario" }, caixa, el("span", {}, usuario.nome))));
-    grupo.append(el("fieldset", { class: "mon-destinatarios" },
-      el("legend", {}, "Destinatários de e-mail"),
-      destinatarios.length ? listaDestinatarios : el("p", { class: "muted" }, "Nenhum usuário disponível."),
-      el("p", { class: "muted" }, "Sem destinatários marcados, o aviso fica na tela. E-mails seguem SMTP e preferências de notificação. "
-        + "Falhas seguidas espaçam novas tentativas. O limite do servidor vale para todas as plantas.")));
+    grupo.append(el("p", { class: "muted" }, "Quem recebe por e-mail fica na ficha de cada impressora, em Avisos por e-mail. "
+      + "Falhas seguidas espaçam novas tentativas. O limite do servidor vale para todas as plantas."));
     function sincronizarCampos() {
       grupo.disabled = id !== 0 && herdar.checked;
       origem.textContent = !id ? "Política padrão do servidor"
@@ -174,7 +163,6 @@ async function configurarAlertas(caixa) {
       for (const [chave, input] of Object.entries(inputs)) {
         valores[chave] = input.type === "checkbox" ? input.checked : input.valueAsNumber;
       }
-      valores.destinatarios = destinatarios.filter(({ caixa }) => caixa.checked).map(({ usuario }) => usuario.id);
       salvar.disabled = escopo.disabled = true;
       try {
         const resposta = await api.put(destino, { herdar: herdar.checked, politica: valores });

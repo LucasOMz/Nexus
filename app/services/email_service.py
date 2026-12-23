@@ -34,10 +34,13 @@ from dataclasses import dataclass
 from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core import segredos
+from app.models.core import Usuario
 from app.models.notificacao import ConfiguracaoSMTP
+from app.services import email_mensagem
 
 # Curto de propósito: se o servidor de e-mail não responde em 15 segundos, a
 # tentativa seguinte também não vai ajudar, e o agendador não pode ficar preso.
@@ -58,6 +61,10 @@ class SMTPNaoConfigurado(RuntimeError):
 
 class FalhaEnvio(RuntimeError):
     """O servidor recusou, não respondeu, ou a credencial está errada."""
+
+
+class DestinatarioRecusado(FalhaEnvio):
+    """O problema é só este endereço: os outros ainda podem receber."""
 
 
 def configuracao(db: Session) -> ConfiguracaoSMTP | None:
@@ -134,8 +141,12 @@ def enviar(
     corpo_texto: str,
     corpo_html: str | None = None,
     anexo: Anexo | None = None,
+    nome: str | None = None,
 ) -> None:
-    """Entrega a mensagem. Levanta `FalhaEnvio` com o motivo quando não dá.
+    """Entrega a mensagem, vestida com a saudação e a assinatura padrão.
+
+    Sem `nome`, vale o da conta que tem este e-mail.
+    Levanta `FalhaEnvio` com o motivo quando não dá.
 
     ## A ordem das exceções
 
@@ -150,6 +161,9 @@ def enviar(
     cfg = configuracao(db)
     assert cfg is not None  # `pronto` já garantiu
 
+    if nome is None:
+        nome = db.scalar(select(Usuario.nome).where(func.lower(Usuario.email) == destinatario.lower(), Usuario.deleted_at.is_(None)).limit(1))
+    corpo_texto, corpo_html = email_mensagem.vestir(cfg, nome, corpo_texto, corpo_html)
     msg = _montar(cfg, destinatario, assunto, corpo_texto, corpo_html, anexo)
 
     try:
@@ -175,7 +189,7 @@ def enviar(
             "Confira as credenciais e, se for Gmail/Outlook, a senha de aplicativo."
         ) from e
     except smtplib.SMTPRecipientsRefused as e:
-        raise FalhaEnvio(f"O servidor recusou o destinatário {destinatario}.") from e
+        raise DestinatarioRecusado(f"O servidor recusou o destinatário {destinatario}.") from e
     except smtplib.SMTPSenderRefused as e:
         raise FalhaEnvio(
             "O servidor recusou o remetente. Ele costuma exigir que o remetente "
