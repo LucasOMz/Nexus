@@ -16,6 +16,7 @@ from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import (
     Ativo,
+    ConfiguracaoSistema,
     FiltroSalvo,
     Manutencao,
     Movimentacao,
@@ -24,8 +25,8 @@ from app.models.core import (
 )
 from app.models.enums import Dominio, TipoMov
 from app.schemas.relatorios import FiltroSalvoCreate, FiltroSalvoOut, FiltroSalvoUpdate
+from app.services import pdf_relatorio
 from app.services.audit_service import audit
-from app.services.pdf_service import build_relatorio_pdf
 
 router = APIRouter(prefix="/relatorios", tags=["relatorios"])
 
@@ -54,8 +55,16 @@ def _respond_csv(headers: list[str], rows: list[list[Any]], filename: str) -> Re
     )
 
 
-def _respond_pdf(titulo: str, headers: list[str], rows: list[list[Any]], filename: str, subtitulo: str = "") -> Response:
-    pdf = build_relatorio_pdf(titulo, headers, rows, subtitulo)
+def nome_da_empresa(db: Session) -> str | None:
+    return db.query(ConfiguracaoSistema.empresa_nome).limit(1).scalar()
+
+
+def _respond_pdf(
+    titulo: str, headers: list[str], rows: list[list[Any]], filename: str, subtitulo: str, db: Session, user: Usuario | None,
+) -> Response:
+    total = f"{pdf_relatorio.numero(len(rows))} {'registro' if len(rows) == 1 else 'registros'}"
+    pdf = pdf_relatorio.de_lista(titulo, headers, rows, "  ·  ".join(p for p in (subtitulo, total) if p),
+                                 empresa=nome_da_empresa(db), autor=user.nome if user else None)
     return Response(
         content=pdf,
         media_type="application/pdf",
@@ -64,10 +73,11 @@ def _respond_pdf(titulo: str, headers: list[str], rows: list[list[Any]], filenam
 
 
 def _deliver(
-    formato: str, filename: str, titulo: str, headers: list[str], rows: list[list[Any]], subtitulo: str = ""
+    formato: str, filename: str, titulo: str, headers: list[str], rows: list[list[Any]], subtitulo: str = "",
+    *, db: Session, user: Usuario | None = None,
 ) -> Response:
     if formato == "pdf":
-        return _respond_pdf(titulo, headers, rows, filename, subtitulo)
+        return _respond_pdf(titulo, headers, rows, filename, subtitulo, db, user)
     return _respond_csv(headers, rows, filename)
 
 
@@ -103,7 +113,8 @@ def relatorio_inventario(
             a.departamento.nome if a.departamento else "",
             a.data_garantia, a.valor,
         ])
-    return _deliver(formato, f"inventario_{dominio.value}.{formato}", "Inventário de Ativos", headers, rows, f"Domínio: {dominio.value}")
+    return _deliver(formato, f"inventario_{dominio.value}.{formato}", "Inventário de Ativos", headers, rows,
+                    "Impressoras" if dominio == Dominio.IMPRESSORA else "Equipamentos de TI", db=db, user=user)
 
 
 @router.get("/ativos-por-usuario")
@@ -126,7 +137,7 @@ def relatorio_ativos_por_usuario(
     rows_q = aplicar_filtro(q, Ativo, planta_id).order_by(Usuario.nome, Ativo.patrimonio).all()
     headers = ["Colaborador", "Patrimônio", "Modelo", "Data Atribuição"]
     rows = [[r[0], r[1], r[2], r[3]] for r in rows_q]
-    return _deliver(formato, f"ativos_por_usuario.{formato}", "Ativos por Usuário", headers, rows)
+    return _deliver(formato, f"ativos_por_usuario.{formato}", "Ativos por Usuário", headers, rows, db=db, user=user)
 
 
 @router.get("/movimentacoes")
@@ -168,7 +179,7 @@ def relatorio_movimentacoes(
             m.quantidade,
             m.origem_localizacao_id, m.destino_localizacao_id, m.observacoes,
         ])
-    return _deliver(formato, f"movimentacoes.{formato}", "Movimentações", headers, rows)
+    return _deliver(formato, f"movimentacoes.{formato}", "Movimentações", headers, rows, db=db, user=user)
 
 
 @router.get("/manutencoes")
@@ -197,7 +208,7 @@ def relatorio_manutencoes(
         ]
         for m in manuts
     ]
-    return _deliver(formato, f"manutencoes.{formato}", "Manutenções", headers, rows)
+    return _deliver(formato, f"manutencoes.{formato}", "Manutenções", headers, rows, db=db, user=user)
 
 
 @router.get("/garantias")
@@ -225,7 +236,7 @@ def relatorio_garantias(
     rows = [
         [a.patrimonio, a.modelo, a.dominio.value, a.data_garantia, (a.data_garantia - hoje).days] for a in ativos
     ]
-    return _deliver(formato, f"garantias.{formato}", f"Garantias ({dias} dias)", headers, rows)
+    return _deliver(formato, f"garantias.{formato}", f"Garantias ({dias} dias)", headers, rows, db=db, user=user)
 
 
 @router.get("/consumiveis-minimo")
@@ -233,6 +244,7 @@ def relatorio_consumiveis_minimo(
     dominio: Dominio = Query(default=Dominio.TI),
     formato: str = Query(default="csv"),
     db: Session = Depends(get_db),
+    user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     # Estoque de produtos e movimentos de consumíveis não têm uma planta de origem.
@@ -262,7 +274,7 @@ def relatorio_consumiveis_minimo(
         [p.sku, p.nome, saldo_v, p.estoque_minimo, "ABAIXO DO MÍNIMO" if saldo_v <= p.estoque_minimo else "ok"]
         for p, saldo_v in produtos
     ]
-    return _deliver(formato, f"consumiveis_minimo.{formato}", "Consumíveis abaixo do mínimo", headers, rows)
+    return _deliver(formato, f"consumiveis_minimo.{formato}", "Consumíveis abaixo do mínimo", headers, rows, db=db, user=user)
 
 
 # ---------------------------------------------------------------------------

@@ -1,4 +1,4 @@
-"""Geração de PDFs: Termo de Responsabilidade e Relatórios.
+"""Geração do Termo de Responsabilidade em PDF.
 
 O Termo é gerado com hash SHA-256 do próprio PDF para garantir integridade
 (critério de aceite "Termo PDF com hash de integridade").
@@ -7,15 +7,12 @@ from __future__ import annotations
 
 import hashlib
 import io
-from collections.abc import Iterable, Sequence
 from datetime import datetime
-from typing import Any
 
-from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer
 
 
 def _sha256(data: bytes) -> str:
@@ -70,39 +67,3 @@ def build_termo_pdf(
     doc.build(story)
     data = buf.getvalue()
     return data, _sha256(data)
-
-
-def build_relatorio_pdf(
-    titulo: str,
-    headers: Sequence[str],
-    rows: Iterable[Sequence[Any]],
-    subtitulo: str = "",
-) -> bytes:
-    """Gera um relatório tabular em PDF."""
-    buf = io.BytesIO()
-    doc = SimpleDocTemplate(buf, pagesize=A4, rightMargin=15 * mm, leftMargin=15 * mm, topMargin=18 * mm, bottomMargin=18 * mm)
-    styles = getSampleStyleSheet()
-    story = [Paragraph(titulo, styles["Title"])]
-    if subtitulo:
-        story.append(Paragraph(subtitulo, styles["Normal"]))
-    story.append(Spacer(1, 6 * mm))
-
-    data = [list(headers)] + [[str(c) if c is not None else "" for c in row] for row in rows]
-    table = Table(data, repeatRows=1)
-    table.setStyle(
-        TableStyle(
-            [
-                ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#6750A4")),
-                ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-                ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-                ("FONTSIZE", (0, 0), (-1, 0), 9),
-                ("FONTSIZE", (0, 1), (-1, -1), 8),
-                ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#CAC4D0")),
-                ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F4F0FA")]),
-                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
-            ]
-        )
-    )
-    story.append(table)
-    doc.build(story)
-    return buf.getvalue()

@@ -25,17 +25,8 @@ import io
 from collections.abc import Iterable
 from datetime import date, datetime
 
-from reportlab.lib import colors
-from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet
-from reportlab.lib.units import mm
-from reportlab.platypus import (
-    Paragraph,
-    SimpleDocTemplate,
-    Spacer,
-    Table,
-    TableStyle,
-)
+from app.services import pdf_relatorio
+from app.services.pdf_relatorio import Coluna
 
 # Colunas possíveis, na ordem em que aparecem. `True` = pedida pelo cliente.
 CAMPOS = ("descricao", "responsaveis", "checklist", "prazo", "prioridade")
@@ -171,112 +162,39 @@ def para_pdf(
     periodo: str,
     filtros: str,
     nomes: dict[int, str] | None = None,
+    empresa: str | None = None,
+    autor: str | None = None,
 ) -> bytes:
-    """Relatório em A4 paisagem — cabeçalho, resumo e a tabela."""
+    """Relatório no mesmo visual dos demais: contagem no subtítulo e a tabela."""
     nomes = nomes or {}
     itens = list(atividades)
-    buf = io.BytesIO()
-
-    doc = SimpleDocTemplate(
-        buf,
-        pagesize=A4,
-        rightMargin=12 * mm,
-        leftMargin=12 * mm,
-        topMargin=14 * mm,
-        bottomMargin=14 * mm,
-        title=titulo,
-    )
-
-    estilos = getSampleStyleSheet()
-    titulo_estilo = estilos["Title"]
-    titulo_estilo.fontSize = 16
-    corpo = estilos["BodyText"]
-    corpo.fontSize = 9
-    corpo.leading = 12
-
     concluidas = sum(1 for a in itens if a.concluida_em)
     atrasadas = sum(1 for a in itens if a.atrasada)
 
-    historia = [
-        Paragraph(titulo, titulo_estilo),
-        Spacer(1, 3 * mm),
-        Paragraph(
-            f"<b>Período:</b> {periodo} &nbsp;&nbsp; "
-            f"<b>Filtros:</b> {filtros or 'nenhum'} &nbsp;&nbsp; "
-            f"<b>Gerado em:</b> {datetime.now().strftime('%d/%m/%Y %H:%M')}",
-            corpo,
-        ),
-        Spacer(1, 2 * mm),
-        Paragraph(
-            f"<b>{len(itens)}</b> atividade(s) — "
-            f"{concluidas} concluída(s), {len(itens) - concluidas} aberta(s), "
-            f"{atrasadas} atrasada(s)",
-            corpo,
-        ),
-        Spacer(1, 5 * mm),
-    ]
+    colunas = [Coluna("#"), Coluna("Título", forte=True), Coluna("Coluna"), Coluna("Situação", situacao=True)]
+    opcionais = {"prazo": "Prazo", "prioridade": "Prioridade", "responsaveis": "Responsáveis",
+                 "checklist": "Checklist", "descricao": "Descrição"}
+    pedidos = [c for c in opcionais if c in campos]
+    colunas += [Coluna(opcionais[c]) for c in pedidos]
 
-    # Colunas proporcionais: título é o que ocupa espaço.
-    cabecalho = ["#", "Título", "Coluna", "Situação"]
-    larguras = [10 * mm, 0, 34 * mm, 22 * mm]
-
-    if "prazo" in campos:
-        cabecalho.append("Prazo")
-        larguras.append(22 * mm)
-    if "prioridade" in campos:
-        cabecalho.append("Prioridade")
-        larguras.append(20 * mm)
-    if "responsaveis" in campos:
-        cabecalho.append("Responsáveis")
-        larguras.append(38 * mm)
-    if "checklist" in campos:
-        cabecalho.append("Checklist")
-        larguras.append(18 * mm)
-    if "descricao" in campos:
-        cabecalho.append("Descrição")
-        larguras.append(52 * mm)
-
-    largura_util = A4[0] - 24 * mm
-    larguras[1] = largura_util - sum(larguras) + larguras[1]
-
-    linhas = [cabecalho]
+    linhas = []
     for n, a in enumerate(itens, start=1):
-        linha = [
-            str(n),
-            Paragraph(a.titulo or "", corpo),
-            a.bucket.nome if a.bucket else "",
-            _rotulo_situacao(a),
-        ]
+        feito, total = _itens(a)
+        extras = {
+            "prazo": _fmt_data(a.prazo),
+            "prioridade": str(getattr(a.prioridade, "value", a.prioridade) or "").capitalize(),
+            "responsaveis": _responsaveis(a, nomes),
+            "checklist": f"{feito}/{total}" if total else "",
+            "descricao": (a.descricao or "")[:300],
+        }
+        situacao = "Atrasada" if a.atrasada else _rotulo_situacao(a)
+        linhas.append([str(n), a.titulo or "—", a.bucket.nome if a.bucket else "—", situacao,
+                       *(extras[c] or "—" for c in pedidos)])
 
-        if "prazo" in campos:
-            linha.append(_fmt_data(a.prazo))
-        if "prioridade" in campos:
-            linha.append(getattr(a.prioridade, "value", a.prioridade) or "")
-        if "responsaveis" in campos:
-            linha.append(Paragraph(_responsaveis(a, nomes), corpo))
-        if "checklist" in campos:
-            feito, total = _itens(a)
-            linha.append(f"{feito}/{total}" if total else "")
-        if "descricao" in campos:
-            linha.append(Paragraph((a.descricao or "")[:300], corpo))
-
-        linhas.append(linha)
-
-    tabela = Table(linhas, colWidths=larguras, repeatRows=1)
-    tabela.setStyle(TableStyle([
-        ("BACKGROUND", (0, 0), (-1, 0), colors.HexColor("#1F3A5F")),
-        ("TEXTCOLOR", (0, 0), (-1, 0), colors.white),
-        ("FONTNAME", (0, 0), (-1, 0), "Helvetica-Bold"),
-        ("FONTSIZE", (0, 0), (-1, -1), 8),
-        ("VALIGN", (0, 0), (-1, -1), "TOP"),
-        ("GRID", (0, 0), (-1, -1), 0.4, colors.HexColor("#B8C4D0")),
-        # Zebra: sem ela, 40 linhas de texto viram um bloco só.
-        ("ROWBACKGROUNDS", (0, 1), (-1, -1), [colors.white, colors.HexColor("#F2F5F8")]),
-        ("TOPPADDING", (0, 0), (-1, -1), 4),
-        ("BOTTOMPADDING", (0, 0), (-1, -1), 4),
-    ]))
-
-    historia.append(tabela)
-    doc.build(historia)
-
-    return buf.getvalue()
+    subtitulo = "  ·  ".join(p for p in (
+        f"Período: {periodo}",
+        f"Filtros: {filtros}" if filtros else "",
+        f"{len(itens)} {'atividade' if len(itens) == 1 else 'atividades'}: {concluidas} concluídas, "
+        f"{len(itens) - concluidas} abertas, {atrasadas} atrasadas",
+    ) if p)
+    return pdf_relatorio.gerar(titulo, subtitulo, colunas, linhas, empresa=empresa, autor=autor)
