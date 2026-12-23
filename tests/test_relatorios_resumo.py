@@ -1,14 +1,21 @@
 """Resumo cruzado, gráfico, campo calculado e envio com anexo dos relatórios montados."""
 from __future__ import annotations
 
+import base64
 import io
 import zipfile
 from datetime import datetime, timedelta
 
 import pytest
+from PIL import Image
 
-from app.models.core import Ativo, FiltroSalvo
-from app.services import email_service, relatorios_agendados, relatorios_montador
+from app.models.core import Ativo, FiltroSalvo, LogAuditoria
+from app.services import (
+    email_service,
+    relatorios_agendados,
+    relatorios_arquivo,
+    relatorios_montador,
+)
 from tests.conftest import TestingSession
 from tests.test_relatorios_montador import (  # noqa: F401 — o parque de exemplo é o mesmo
     BASE,
@@ -227,11 +234,42 @@ def test_resumo_sai_nos_tres_formatos(client, auth_headers, parque):  # noqa: F8
     assert _baixar(client, auth_headers, _def(agrupar="departamento", campos=["patrimonio", "valor"]), "pdf")[:4] == b"%PDF"
 
 
+def test_previa_mostra_a_primeira_pagina(client, auth_headers, parque):  # noqa: F811
+    def ver(status=200, **k):
+        r = client.post(f"{BASE}/previa", headers=auth_headers, json={"titulo": "Prévia", **k})
+        assert r.status_code == status, r.text
+        return r.json()
+
+    def tamanho(p):
+        return Image.open(io.BytesIO(base64.b64decode(p["imagem"].removeprefix("data:image/png;base64,")))).size
+
+    lista = _def(campos=["patrimonio", "valor"])
+    em_pe, deitada = ver(definicao=lista), ver(definicao=lista, folha="paisagem")
+    assert tamanho(em_pe)[0] < tamanho(em_pe)[1] and tamanho(deitada)[0] > tamanho(deitada)[1]
+    assert em_pe["mais_paginas"] is False and ver(definicao=lista, assinatura=True)["imagem"] != em_pe["imagem"]
+    assert ver(definicao=_def(visao="grafico", resumo=_resumo()), tabela=False)["mais_paginas"] is False
+    ver(422, definicao=_def(campos=["nao_existe"]))
+    # Ver a prévia não é exportar.
+    with TestingSession() as db:
+        assert not db.query(LogAuditoria).filter(LogAuditoria.acao == "exportar_relatorio").count()
+
+
+def test_previa_nao_le_o_relatorio_inteiro(client, auth_headers, parque, monkeypatch):  # noqa: F811
+    corpo = {"titulo": "Prévia", "definicao": _def(campos=["patrimonio", "valor"])}
+    monkeypatch.setattr(relatorios_arquivo, "LINHAS_PREVIA", 2)
+    r = client.post(f"{BASE}/previa", headers=auth_headers, json=corpo)
+    assert r.status_code == 200 and r.json()["mais_paginas"] is True
+    monkeypatch.setitem(relatorios_montador.LIMITE_EXPORTACAO, "pdf", 3)
+    r = client.post(f"{BASE}/previa", headers=auth_headers, json=corpo)
+    assert r.status_code == 422 and "aceita até 3" in r.json()["detail"]
+
+
 def _despachar(client, h, monkeypatch, definicao, **agenda):
     salvo = client.post(f"{BASE}/relatorios", json={"nome": "Garantias", "definicao": definicao}, headers=h).json()
-    r = client.put(f"/api/v1/relatorios/salvos/{salvo['id']}/agenda", headers=h, json={"dias": [0], "hora": "08:00", "destinatarios": [1], **agenda})
+    r = client.put(f"/api/v1/relatorios/salvos/{salvo['id']}/agenda", headers=h, json={"dias": [0], "hora": "08:00", "emails": ["ana@empresa.example"], **agenda})
     assert r.status_code == 200, r.text
     enviados = []
+    monkeypatch.setattr("app.services.email_service.pronto", lambda db: (True, ""))
     monkeypatch.setattr("app.services.email_service.enviar", lambda db, para, assunto, texto, html=None, anexo=None: enviados.append((html, anexo)))
     with TestingSession() as db:
         relatorios_agendados.despachar(db, datetime(2026, 12, 14, 9, 0).astimezone())
@@ -259,6 +297,34 @@ def test_envio_sem_resultado_ou_com_arquivo_grande(client, auth_headers, parque,
     monkeypatch.setattr(relatorios_agendados, "MAX_ANEXO", 10)
     (html, anexo), = _despachar(client, auth_headers, monkeypatch, _def(), anexo="csv")
     assert anexo is None and "grande demais" in html
+
+
+def test_sem_smtp_o_envio_espera_na_fila(client, auth_headers, parque, monkeypatch):  # noqa: F811
+    assert client.get("/api/v1/relatorios/catalogo", headers=auth_headers).json()["email_pronto"] is False
+    salvo = client.post(f"{BASE}/relatorios", json={"nome": "Garantias", "definicao": _def()}, headers=auth_headers).json()
+    url, agenda = f"/api/v1/relatorios/salvos/{salvo['id']}/agenda", {"dias": [0], "hora": "08:00", "emails": ["ana@empresa.example"], "anexo": "pdf"}
+    assert client.put(url, headers=auth_headers, json={**agenda, "opcoes": {"assinatura": True}}).status_code == 200
+    enviados, opcoes = [], []
+    original = relatorios_arquivo.gerar
+    monkeypatch.setattr(relatorios_arquivo, "gerar", lambda *a: opcoes.append(a[-1]) or original(*a))
+    monkeypatch.setattr("app.services.email_service.enviar", lambda db, para, *a, **k: enviados.append(para))
+
+    def despachar(dia, hora=9):
+        with TestingSession() as db:
+            relatorios_agendados.despachar(db, datetime(2026, 12, dia, hora, 0).astimezone())
+            return db.get(FiltroSalvo, salvo["id"]).filtros["agenda"]
+
+    assert not despachar(14, 7).get("pendente"), "antes da hora não há o que esperar"
+    na_fila = despachar(14)
+    assert na_fila["pendente"].startswith("2026-12-14") and na_fila["ultimo_envio"] is None and not na_fila["ultimo_erro"]
+    # Mudar a agenda não tira da fila nem desfaz as opções do PDF.
+    assert client.put(url, headers=auth_headers, json=agenda).json()["agenda"]["opcoes"]["assinatura"] is True
+    assert despachar(21)["pendente"] == na_fila["pendente"] and enviados == []
+    # O SMTP foi configurado numa quarta: sai na hora, uma vez só.
+    monkeypatch.setattr("app.services.email_service.pronto", lambda db: (True, ""))
+    assert despachar(23)["pendente"] is None and len(enviados) == 1 and opcoes[0].assinatura
+    despachar(23, 10)
+    assert len(enviados) == 1
 
 
 def test_mensagem_com_anexo_e_valida():

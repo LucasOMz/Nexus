@@ -7,7 +7,7 @@ import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, skeleton, fmtMoney, fmtMoneyCurto, statusBadge, mostrarErro, emptyState } from "../ui.js";
-import { agendarEnvio, download, fmtNumero, irPara, menu, nomeDeArquivo } from "./relatorios_comum.js";
+import { download, fmtNumero, irPara, janelaEnviar, menu, nomeDeArquivo } from "./relatorios_comum.js";
 import { renderInicio } from "./relatorios_inicio.js";
 import { renderMontador } from "./relatorios_montador.js";
 import { donut, barsH, barsV, linhaMensal } from "../charts.js";
@@ -595,19 +595,19 @@ async function renderPronto(root, cat, endereco, chave, salvo) {
   if (atual.endereco !== endereco) atual = { endereco, chave, params: structuredClone(salvo?.params || {}), salvoId: salvo?.id || null };
   let dados = null;
   const palco = el("div", { class: "rl-palco" });
-  const btnAgendar = el("button", { type: "button", class: "btn outline", html: icon("calendario", 18) + " Agendar envio", onclick: () => agendar() });
+  const btnEnviar = el("button", { type: "button", class: "btn outline", html: icon("email", 18) + " Enviar por e-mail", onclick: () => enviar() });
   const btnExportar = el("button", { type: "button", class: "btn filled", html: icon("download", 18) + " Exportar", onclick: (e) => menuExportar(e.currentTarget) });
   root.replaceChildren(
     el("div", { class: "ativos-topo row between wrap" },
       el("button", { type: "button", class: "btn text", html: icon("back", 18) + " Relatórios", onclick: () => irPara() }),
-      el("div", { class: "ativos-topo-acoes row wrap" }, btnAgendar, btnExportar)),
+      el("div", { class: "ativos-topo-acoes row wrap" }, btnEnviar, btnExportar)),
     palco);
 
   const salvoAtual = () => cat.salvos.find((s) => s.id === atual.salvoId) || null;
 
   async function abrir() {
     const especial = !!ESPECIAIS[atual.chave];
-    btnAgendar.style.display = btnExportar.style.display = especial ? "none" : "";
+    btnEnviar.style.display = btnExportar.style.display = especial ? "none" : "";
     if (atual.chave === "visao") {
       palco.replaceChildren(el("div", { class: "rl-cab" }, el("div", {}, el("h2", { class: "rl-titulo" }, ESPECIAIS.visao),
         el("p", { class: "muted rl-meta" }, `${state.dominioLabel} · indicadores e gráficos para leitura rápida`))));
@@ -791,7 +791,7 @@ async function renderPronto(root, cat, endereco, chave, salvo) {
     const rodape = el("div", { class: "rl-rodape" },
       el("span", {}, t.linhas.length > LIMITE ? `${LIMITE} de ${t.linhas.length} linhas · exporte para ver tudo` : t.rodape),
       salvo?.agenda ? el("span", { class: "rl-agenda-nota", html: icon("calendario", 15) + " " +
-        `Este relatório vai para ${salvo.agenda.destinatarios.map((u) => u.email).join(", ")} ${salvo.agenda.resumo}`.replace(/[<>&]/g, "") }) : null);
+        `Este relatório vai para ${salvo.agenda.emails.join(", ")} ${salvo.agenda.resumo}`.replace(/[<>&]/g, "") }) : null);
     return el("section", { class: "card rl-tabela-card" },
       el("div", { class: "table-wrap" }, el("table", { class: "data ativos-tabela rl-tabela" },
         el("thead", {}, el("tr", {}, ...t.colunas.map((c) => el("th", { class: c.tipo === "texto" || c.tipo === "data" ? "" : "num" }, c.rotulo)))),
@@ -840,11 +840,13 @@ async function renderPronto(root, cat, endereco, chave, salvo) {
 
   const queryParams = () => queryDe(atual.params);
 
-  function agendar() {
+  function enviar() {
     if (!dados) return;
     const s = salvoAtual();
-    if (s) agendarEnvio(s, cat.pode_agendar_outros, desenharRelatorio);
-    else salvarComo(() => agendar());
+    janelaEnviar(cat, { ag: s?.agenda, aoTerminar: desenharRelatorio,
+      pedido: () => ({ nome: s?.nome || dados.titulo, relatorio: atual.chave, params: queryParams() }),
+      // A agenda repete o relatório salvo: com outros filtros, ele é salvo antes.
+      salvo: (depois) => (s && JSON.stringify(queryDe(s.params)) === JSON.stringify(queryParams()) ? depois(s) : salvarComo(depois)) });
   }
 
   await abrir();

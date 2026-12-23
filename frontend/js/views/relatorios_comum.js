@@ -1,5 +1,5 @@
 /**
- * O que as telas de Relatórios dividem: baixar arquivo, menu, agenda de envio.
+ * O que as telas de Relatórios dividem: baixar arquivo, menu, envio por e-mail.
  * @module views/relatorios_comum
  */
 import { api } from "../api.js";
@@ -58,64 +58,154 @@ export function menu(ancora, itens) {
   caixa.querySelector("button")?.focus();
 }
 
-/** Janela dos dias, hora e destinatários. `aoMudar` recebe o relatório salvo com a agenda nova. */
-export function agendarEnvio(salvo, podeOutros, aoMudar) {
-  const ag = salvo.agenda;
+const EMAIL = /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/;
+/** Quem recebeu o último envio desta sessão já vem marcado no próximo. */
+let usados = [];
+const mesmo = (a, b) => a.toLowerCase() === b.toLowerCase();
+
+/** Os e-mails que a pessoa guardou: clicar escolhe quem recebe, o X tira da lista. */
+function campoEmails(cat, marcados) {
+  const escolhidos = new Set(marcados || (usados.some((e) => cat.emails.includes(e)) ? usados.filter((e) => cat.emails.includes(e)) : cat.emails.slice(0, 1)));
+  const caixa = el("div", { class: "rm-emails" });
+  const novo = el("input", { type: "email", placeholder: "nome@empresa.com", "aria-label": "Adicionar e-mail", autocomplete: "off", maxlength: "160" });
+  const guardar = async (emails) => {
+    try {
+      cat.emails = (await api.request("PUT", "/relatorios/envios/emails", { body: { emails }, enfileirar: false })).emails;
+      return true;
+    } catch (e) { mostrarErro(e, "guardar o e-mail"); return false; }
+  };
+  const desenhar = () => {
+    // Uma agenda pode usar um endereço que já saiu da lista.
+    const todos = [...cat.emails, ...[...escolhidos].filter((e) => !cat.emails.some((x) => mesmo(x, e)))];
+    caixa.replaceChildren(...todos.map((email) => el("span", { class: `rm-email${escolhidos.has(email) ? " sim" : ""}` },
+      el("button", { type: "button", class: "rm-email-nome", "aria-pressed": String(escolhidos.has(email)), title: escolhidos.has(email) ? "Vai receber. Clique para desmarcar." : "Clique para enviar a este e-mail",
+        onclick: () => { if (!escolhidos.delete(email)) escolhidos.add(email); desenhar(); } }, el("span", { class: "rm-ic", html: escolhidos.has(email) ? icon("check", 15) : icon("plus", 15) }), el("span", {}, email)),
+      el("button", { type: "button", class: "rm-email-x", "aria-label": `Excluir ${email} da lista`, title: "Excluir da lista", html: icon("close", 14), onclick: async () => {
+        if (cat.emails.includes(email) && !await guardar(cat.emails.filter((x) => x !== email))) return;
+        escolhidos.delete(email);
+        desenhar();
+      } }))));
+    caixa.hidden = !todos.length;
+  };
+  const adicionar = async () => {
+    const email = novo.value.trim();
+    if (!email) return true;
+    if (!EMAIL.test(email)) { toast("Confira o e-mail digitado"); novo.focus(); return false; }
+    const existente = cat.emails.find((x) => mesmo(x, email));
+    if (!existente && !await guardar([...cat.emails, email])) return false;
+    escolhidos.add(existente || email);
+    novo.value = "";
+    desenhar();
+    return true;
+  };
+  novo.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); adicionar(); } });
+  desenhar();
+  return {
+    elemento: el("div", { class: "field" }, el("label", {}, "Para"), caixa,
+      el("div", { class: "rm-email-novo" }, novo, el("button", { type: "button", class: "btn outline", onclick: async () => { await adicionar(); novo.focus(); } }, "Adicionar"))),
+    /** O que ficou digitado sem clicar em Adicionar também vale. */
+    async ler() {
+      if (!await adicionar()) return null;
+      if (!escolhidos.size) { toast("Escolha ou digite quem recebe"); return null; }
+      usados = [...escolhidos];
+      return usados;
+    },
+  };
+}
+
+/** Uma chave de ligar e desligar que mostra ou esconde `campos`. */
+export function chaveLiga(texto, ligado, campos, aoMudar = () => {}) {
+  const chave = el("input", { type: "checkbox", role: "switch" });
+  chave.checked = ligado;
+  const mudar = () => { campos.hidden = !chave.checked; aoMudar(chave.checked); };
+  chave.addEventListener("change", mudar);
+  mudar();
+  return { chave, elemento: el("label", { class: "rm-envio-chave" }, el("b", {}, texto), chave) };
+}
+
+/**
+ * Enviar um relatório por e-mail agora ou, se a pessoa quiser, agendar.
+ * @param {object} cat o catálogo, com `emails`, `fila` e `email_pronto`
+ * @param {{ag?: object, editar?: boolean, formato?: () => string, pedido?: () => object, salvo?: (depois: Function) => void, aoTerminar: Function}} o
+ *   `editar`: só a agenda. `formato`: o formato já escolhido fora daqui. `pedido`: o relatório de agora.
+ *   `salvo`: entrega o relatório salvo, pedindo um nome se precisar.
+ */
+export function formularioEnvio(cat, { ag, editar = false, formato, pedido, salvo, aoTerminar }) {
+  const para = campoEmails(cat, ag?.emails);
   const dias = DIAS_SEMANA.map((rotulo, i) => {
     const c = el("input", { type: "checkbox", value: i });
     c.checked = ag ? ag.dias.includes(i) : i === 0;
     return el("label", { class: "rl-dia" }, c, rotulo);
   });
   const hora = el("input", { type: "time", value: ag?.hora || "08:00", required: "" });
-  const escolhidos = new Set(ag ? ag.destinatarios.map((u) => u.id) : [state.user.id]);
-  let destinos = el("p", { style: "margin:0" }, `Para você (${state.user.email || "sem e-mail"})`);
-  if (podeOutros) {
-    destinos = el("div", { class: "rl-pop-lista" }, el("p", { class: "muted" }, "Carregando usuários…"));
-    api.get("/usuarios").then((us) => {
-      destinos.replaceChildren(...us.filter((u) => u.ativo !== false && u.email).map((u) => {
-        const c = el("input", { type: "checkbox", value: u.id });
-        c.checked = escolhidos.has(u.id);
-        c.addEventListener("change", () => { if (c.checked) escolhidos.add(u.id); else escolhidos.delete(u.id); });
-        return el("label", { class: "rl-pop-opcao" }, c, `${u.nome} · ${u.email}`);
-      }));
-    }).catch((e) => destinos.replaceChildren(el("p", { class: "text-error" }, e.message)));
+  const soCom = el("input", { type: "checkbox" });
+  soCom.checked = ag ? !!ag.so_com_resultado : true;
+  const anexo = el("select", {}, ...[["pdf", "PDF"], ["xlsx", "Excel"], ["csv", "CSV"], ["", "Sem arquivo, só no texto do e-mail"]].map(([v, t]) => el("option", { value: v }, t)));
+  anexo.value = ag ? ag.anexo || "" : "pdf";
+  const camposAgenda = el("div", { class: "rm-envio-campos" },
+    el("div", { class: "field" }, el("label", {}, "Dias"), el("div", { class: "rl-dias" }, ...dias)),
+    el("div", { class: "field" }, el("label", {}, "Horário"), hora),
+    el("label", { class: "rl-pop-opcao" }, soCom, "Só enviar se houver algum resultado"),
+    ag?.ultimo_erro && cat.email_pronto ? el("p", { class: "text-error" }, `Último envio falhou: ${ag.ultimo_erro}`) : null);
+  const botao = el("button", { type: "button", class: "btn filled" });
+  const nomear = (agendado) => { botao.innerHTML = agendado ? `${icon("calendario", 18)} Salvar agendamento` : `${icon("email", 18)} Enviar agora`; };
+  const { chave, elemento: linhaAgendar } = chaveLiga("Agendar envio", editar, camposAgenda, nomear);
+
+  async function enviarAgora(emails) {
+    const p = pedido();
+    const r = await api.request("POST", "/relatorios/envios", { body: { ...p, emails, anexo: formato ? formato() : anexo.value || null }, enfileirar: false });
+    if (r.na_fila) {
+      cat.fila = (await api.get("/relatorios/envios")).fila;
+      toast("Na fila: sai assim que o SMTP for configurado");
+    } else {
+      const falhas = Object.keys(r.falhas);
+      toast(falhas.length ? `Enviado, mas não chegou a ${falhas.join(", ")}` : `Enviado para ${emails.length === 1 ? emails[0] : `${emails.length} e-mails`}`);
+    }
+    aoTerminar();
   }
-  const gravar = async (close, corpo, aviso) => {
-    try {
-      const { agenda } = await api.put(`/relatorios/salvos/${salvo.id}/agenda`, corpo);
-      salvo.agenda = agenda;
-      close();
-      toast(aviso(agenda));
-      aoMudar(salvo);
-    } catch (e) { mostrarErro(e, "agendar o envio"); }
-  };
-  // Agenda nova já vem com o arquivo; a que existe fica como a pessoa deixou.
-  const marca = (texto, ligado) => { const c = el("input", { type: "checkbox" }); c.checked = ligado; return [c, el("label", { class: "rl-pop-opcao" }, c, texto)]; };
-  const [anexar, linhaAnexar] = marca("Anexar o arquivo no e-mail", ag ? !!ag.anexo : true);
-  const [soCom, linhaSoCom] = marca("Só enviar se houver algum resultado", ag ? !!ag.so_com_resultado : true);
-  const formato = el("select", { "aria-label": "Formato do anexo" }, ...[["pdf", "PDF"], ["xlsx", "Excel"], ["csv", "CSV"]].map(([v, t]) => el("option", { value: v }, t)));
-  formato.value = ag?.anexo || "pdf";
-  const mostrarFormato = () => { formato.hidden = !anexar.checked; };
-  anexar.addEventListener("change", mostrarFormato);
-  mostrarFormato();
-  const acoes = [{ label: "Cancelar", variant: "text" }];
-  if (ag) acoes.push({ label: "Parar envio", variant: "text", onClick: (close) => gravar(close, undefined, () => "Envio cancelado") });
-  acoes.push({ label: "Agendar", variant: "filled", onClick: (close) => {
+
+  async function agendar(emails) {
     const marcados = dias.map((d) => d.querySelector("input")).filter((c) => c.checked).map((c) => Number(c.value));
     if (!marcados.length) { toast("Escolha ao menos um dia"); return; }
     if (!hora.value) { toast("Escolha o horário"); return; }
-    if (!escolhidos.size) { toast("Escolha quem recebe"); return; }
-    gravar(close, { dias: marcados, hora: hora.value, destinatarios: [...escolhidos], anexo: anexar.checked ? formato.value : null, so_com_resultado: soCom.checked }, (a) => `Agendado: ${a.resumo}`);
-  } });
-  dialog({
-    title: `Agendar envio · ${salvo.nome}`,
-    body: el("div", {},
-      el("p", { class: "muted", style: "margin-top:0" }, "O relatório é gerado na hora do envio, com os filtros salvos. O começo dele aparece no próprio e-mail."),
-      el("div", { class: "field" }, el("label", {}, "Dias"), el("div", { class: "rl-dias" }, ...dias)),
-      el("div", { class: "field" }, el("label", {}, "Horário"), hora),
-      el("div", { class: "field" }, el("label", {}, "Quem recebe"), destinos),
-      el("div", { class: "field" }, el("div", { class: "rm-anexo" }, linhaAnexar, formato), linhaSoCom),
-      ag?.ultimo_erro ? el("p", { class: "text-error" }, `Último envio falhou: ${ag.ultimo_erro}`) : null),
-    actions: acoes,
+    const corpo = { dias: marcados, hora: hora.value, emails, anexo: formato ? formato() : anexo.value || null, so_com_resultado: soCom.checked, opcoes: pedido?.().opcoes || null };
+    await salvo(async (s) => {
+      try {
+        s.agenda = (await api.put(`/relatorios/salvos/${s.id}/agenda`, corpo)).agenda;
+        toast(`Agendado: ${s.agenda.resumo}`);
+        aoTerminar();
+      } catch (e) { mostrarErro(e, "agendar o envio"); }
+    });
+  }
+
+  botao.addEventListener("click", async () => {
+    botao.disabled = true;
+    try {
+      const emails = await para.ler();
+      if (emails) await (chave.checked ? agendar(emails) : enviarAgora(emails));
+    } catch (e) { mostrarErro(e, "enviar o relatório"); }
+    botao.disabled = false;
   });
+
+  return {
+    botao,
+    corpo: el("div", { class: "rm-envio" },
+      cat.email_pronto ? null : el("div", { class: "rm-envio-aviso" }, el("span", { class: "rm-ic", html: icon("alerta", 18) }), el("span", {},
+        el("b", {}, "O SMTP ainda não está configurado em Administração. "), "Pode enviar: a mensagem fica na fila e sai assim que o SMTP for configurado.",
+        state.user.papel === "admin" ? el("a", { href: "#/admin?aba=notificacoes", onclick: () => document.querySelectorAll(".overlay").forEach((o) => o.remove()) }, "Configurar SMTP") : null)),
+      para.elemento, formato ? null : el("div", { class: "field" }, el("label", {}, "Arquivo anexado"), anexo),
+      editar ? null : linhaAgendar, camposAgenda),
+  };
+}
+
+/** Janela "Enviar por e-mail" do relatório aberto. */
+export function janelaEnviar(cat, o) {
+  const envio = formularioEnvio(cat, { ...o, aoTerminar: () => { j.close(); o.aoTerminar?.(); } });
+  const j = dialog({ title: "Enviar por e-mail", body: envio.corpo, actions: [{ label: "Cancelar", variant: "text" }, { elemento: envio.botao }] });
+}
+
+/** Cria ou muda a agenda de um relatório salvo. */
+export function editarAgenda(salvo, cat, aoMudar) {
+  const envio = formularioEnvio(cat, { ag: salvo.agenda, editar: true, salvo: (depois) => depois(salvo), aoTerminar: () => { j.close(); aoMudar(); } });
+  const j = dialog({ title: `Agendamento · ${salvo.nome}`, body: envio.corpo, actions: [{ label: "Cancelar", variant: "text" }, { elemento: envio.botao }] });
 }

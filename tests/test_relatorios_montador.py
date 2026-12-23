@@ -507,11 +507,12 @@ def test_filtro_salvo_padrao_unico_por_assunto(client, auth_headers, parque):
 def test_agendamento_envia_o_relatorio_montado(client, auth_headers, parque, monkeypatch):
     corpo = {"nome": "Garantias", "definicao": _def(campos=["patrimonio", "data_garantia"], filtro=_filtro(("data_garantia", "passou")))}
     salvo = client.post(f"{BASE}/relatorios", json=corpo, headers=auth_headers).json()
-    r = client.put(f"/api/v1/relatorios/salvos/{salvo['id']}/agenda", headers=auth_headers, json={"dias": [0], "hora": "08:00", "destinatarios": [1]})
+    r = client.put(f"/api/v1/relatorios/salvos/{salvo['id']}/agenda", headers=auth_headers, json={"dias": [0], "hora": "08:00", "emails": ["ana@empresa.example"]})
     assert r.status_code == 200, r.text
     # Salvar de novo não apaga a agenda.
     assert client.put(f"{BASE}/relatorios/{salvo['id']}", json=corpo, headers=auth_headers).json()["agenda"]["resumo"] == "toda segunda, 08:00"
     enviados = []
+    monkeypatch.setattr("app.services.email_service.pronto", lambda db: (True, ""))
     monkeypatch.setattr("app.services.email_service.enviar", lambda db, para, assunto, texto, html=None: enviados.append((assunto, html)))
     monkeypatch.setattr(relatorios_agendados, "LINHAS_NO_EMAIL", 1)
     with TestingSession() as db:

@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.deps import require_module
@@ -19,6 +19,7 @@ from app.core.permissoes import acessa_todas_as_plantas, eh_admin
 from app.core.planta import planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import FiltroSalvo, Usuario
+from app.services import email_service, relatorios_agendados
 from app.services import relatorios_arquivo as arquivo
 from app.services import relatorios_catalogo as catalogo
 from app.services.audit_service import audit
@@ -41,13 +42,12 @@ def _limpar(params: dict) -> dict:
 
 def _salvo_out(f: FiltroSalvo, db: Session) -> dict:
     agenda = (f.filtros or {}).get("agenda")
-    destinatarios = []
     if agenda:
-        usuarios = db.query(Usuario).filter(Usuario.id.in_(agenda.get("destinatarios") or [0])).all()
-        destinatarios = [{"id": u.id, "nome": u.nome, "email": u.email} for u in usuarios]
+        agenda = {**{k: v for k, v in agenda.items() if k != "destinatarios"},
+                  "emails": relatorios_agendados.emails_da_agenda(db, agenda), "resumo": resumo_agenda(agenda)}
     return {"id": f.id, "nome": f.nome, "relatorio": f.filtros.get("relatorio"), "params": f.filtros.get("params") or {},
             "planta_id": f.filtros.get("planta_id"),
-            "agenda": {**agenda, "destinatarios": destinatarios, "resumo": resumo_agenda(agenda)} if agenda else None}
+            "agenda": agenda or None}
 
 
 def resumo_agenda(agenda: dict | None) -> str | None:
@@ -83,7 +83,10 @@ def listar_catalogo(
             # Os montados pela pessoa vêm de /relatorios/montador/assuntos.
             "salvos": [_salvo_out(f, db) for f in salvos if f.filtros.get("relatorio") in catalogo.CATALOGO],
             "opcoes": catalogo.opcoes_de_filtro(db, planta_id),
-            "pode_agendar_outros": eh_admin(user)}
+            "pode_agendar_outros": eh_admin(user),
+            # Sem SMTP dá para agendar; a tela avisa que o envio fica na fila.
+            "email_pronto": email_service.pronto(db)[0],
+            **relatorios_agendados.do_usuario(db, user)}
 
 
 @router.get("/ver/{chave}")
@@ -147,14 +150,33 @@ def salvar(
     return _salvo_out(f, db)
 
 
+def _email(valor: str) -> str:
+    valor = valor.strip()
+    if not relatorios_agendados.EMAIL.fullmatch(valor) or len(valor) > 160:
+        raise ValueError(f"“{valor[:80]}” não é um e-mail válido.")
+    return valor
+
+
+def _sem_repetir(valores: list[str]) -> list[str]:
+    unicos: dict[str, str] = {}
+    for v in valores:
+        unicos.setdefault(v.lower(), v)
+    return list(unicos.values())
+
+
+Emails = Annotated[list[Annotated[str, AfterValidator(_email)]], AfterValidator(_sem_repetir)]
+
+
 class AgendaIn(BaseModel):
     dias: list[int] = Field(min_length=1, max_length=7)
     hora: str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
-    destinatarios: list[int] = Field(min_length=1, max_length=20)
+    emails: Emails = Field(min_length=1, max_length=20)
     # O arquivo vai junto com o e-mail.
     anexo: Literal["pdf", "xlsx", "csv"] | None = None
     # Sem nenhum registro, o e-mail daquele dia não sai.
     so_com_resultado: bool = False
+    # O que entra no PDF anexado. Sem isso, fica como estava.
+    opcoes: arquivo.Opcoes | None = None
 
     @field_validator("dias")
     @classmethod
@@ -181,25 +203,19 @@ def agendar(
 ) -> dict:
     """Agenda (ou, com corpo vazio, cancela) o envio por e-mail.
 
-    Só vai para contas ativas do sistema, nunca para um endereço digitado: o
-    relatório carrega dados do inventário. Quem não é administrador só agenda
-    para si mesmo.
+    Cada pessoa agenda os próprios relatórios, para os endereços que escolher. O
+    relatório sai com o acesso dela, e o endereço fica registrado na auditoria.
     """
     f = _meu_salvo(db, user, salvo_id)
     filtros = dict(f.filtros or {})
     if body is None:
         filtros.pop("agenda", None)
     else:
-        ids = sorted(set(body.destinatarios))
-        if not eh_admin(user) and ids != [user.id]:
-            raise HTTPException(403, "Você só pode agendar o envio para o seu próprio e-mail.")
-        validos = db.query(Usuario).filter(Usuario.id.in_(ids), Usuario.ativo.is_(True), Usuario.deleted_at.is_(None),
-                                           Usuario.email.isnot(None)).count()
-        if validos != len(ids):
-            raise HTTPException(422, "Um dos destinatários não existe, está inativo ou não tem e-mail.")
         anterior = filtros.get("agenda") or {}
-        filtros["agenda"] = {"dias": body.dias, "hora": body.hora, "destinatarios": ids, "anexo": body.anexo,
+        filtros["agenda"] = {"dias": body.dias, "hora": body.hora, "emails": body.emails, "anexo": body.anexo,
                              "so_com_resultado": body.so_com_resultado,
+                             "opcoes": body.opcoes.model_dump() if body.opcoes else anterior.get("opcoes"),
+                             "pendente": anterior.get("pendente"),
                              "ultimo_envio": anterior.get("ultimo_envio"), "ultimo_erro": None}
     f.filtros = filtros
     audit(db, user, "agendar_relatorio", "filtro", f.id, ip=request.client.host if request.client else None,
