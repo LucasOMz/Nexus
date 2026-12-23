@@ -83,3 +83,9 @@ def test_lista_grande_nao_demora():
     inicio = time.monotonic()
     pdf_relatorio.de_lista("Movimentações", ["Data", "Tipo", "Ativo", "Produto", "Qtd", "Origem", "Destino", "Observações"], linhas)
     assert time.monotonic() - inicio < 30
+
+
+def test_numeros_e_assinatura_reservam_espaco():
+    """Sem altura, os números saíam impressos por cima do título."""
+    for bloco in (pdf_relatorio.Numeros(400, [("64", "Ativos")]), pdf_relatorio.Assinatura(400)):
+        assert bloco.wrap(400, 800)[1] > 40

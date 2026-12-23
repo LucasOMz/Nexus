@@ -29,6 +29,7 @@ from reportlab.platypus import (
     Flowable,
     Frame,
     NextPageTemplate,
+    PageBreak,
     PageTemplate,
     Paragraph,
     Spacer,
@@ -41,6 +42,7 @@ TINTA = HexColor("#17211c")
 FRACA = HexColor("#5c6a63")
 LINHA = HexColor("#dfe6e2")
 FUNDO = HexColor("#f4f7f5")
+VERDE_FAIXA = HexColor("#e9f4ee")
 NEGATIVO = HexColor("#b42525")
 
 CORES = {"azul": "#1f66c9", "verde": "#12965a", "laranja": "#e39a1f", "roxo": "#8a4fc0",
@@ -69,6 +71,14 @@ CORES_SITUACAO = {
     "Em uso": "azul", "Estoque": "verde", "Manutenção": "laranja", "Emprestado": "roxo", "Reservado": "cinza",
     "Descartado": "vermelho", "Aberta": "laranja", "Em andamento": "azul", "Concluída": "verde",
     "Cancelada": "cinza", "Atrasada": "vermelho",
+    "Aguardando destino": "laranja", "Aguardando administrador": "laranja", "Aprovada": "verde", "Em trânsito": "azul",
+    "Recebida": "verde", "Transferida sem aprovação": "verde", "Recusada": "vermelho",
+    "Retirado": "azul", "Devolvido": "laranja", "Vistoriado": "verde", "Cancelado": "cinza",
+    "Zerado": "vermelho", "Abaixo do mínimo": "vermelho", "Atenção": "laranja", "Em dia": "verde",
+    "Em contagem": "azul", "Finalizada": "laranja", "Rascunho": "laranja", "Emitido": "verde", "Não iniciada": "cinza",
+    "Não enviado": "cinza", "Enviando": "azul", "Enviado": "azul", "Assinando": "azul", "Aguardando o computador": "laranja",
+    "Código vencido": "vermelho", "Link vencido": "vermelho", "Falha no envio": "vermelho", "Assinado": "verde", "Substituído": "cinza",
+    "Pendente": "laranja", "Aprovado": "verde", "Suspenso": "laranja", "Revogado": "vermelho", "Recusado": "vermelho",
 }
 
 
@@ -78,6 +88,16 @@ class Coluna:
     direita: bool = False
     forte: bool = False
     situacao: bool = False  # mostra a bolinha colorida do status
+
+
+@dataclass(frozen=True)
+class Faixa:
+    """Linha que atravessa a tabela: começo de um grupo ou o total do relatório."""
+
+    rotulo: str
+    # Um texto por coluna; vazio onde não há soma.
+    valores: tuple[str, ...]
+    total: bool = False
 
 
 # ---------------------------------------------------------------- texto
@@ -263,6 +283,52 @@ class Resumo(Flowable):
             c.drawString(bx + barra + 1.6 * mm, y, valor)
 
 
+class Numeros(Flowable):
+    """Os totais do relatório em destaque, lado a lado."""
+
+    def __init__(self, largura: float, itens: Sequence[tuple[str, str]]) -> None:
+        super().__init__()
+        self.width, self.height, self.itens = largura, 17 * mm, itens[:4]
+
+    def draw(self) -> None:
+        c = self.canv
+        w = min((self.width - VAO * (len(self.itens) - 1)) / len(self.itens), 62 * mm)
+        for n, (valor, rotulo) in enumerate(self.itens):
+            x = n * (w + VAO)
+            c.setFillColor(FUNDO)
+            c.roundRect(x, 0, w, self.height, 6, stroke=0, fill=1)
+            c.setFillColor(VERDE)
+            c.rect(x, 3 * mm, .9 * mm, self.height - 6 * mm, stroke=0, fill=1)
+            tam = 16.0
+            while tam > 9 and stringWidth(valor, NEGRITO, tam) > w - 9 * mm:
+                tam -= .5
+            c.setFillColor(TITULO)
+            c.setFont(NEGRITO, tam)
+            c.drawString(x + 5 * mm, 8.4 * mm, valor)
+            c.setFillColor(FRACA)
+            c.setFont(NORMAL, 8.5)
+            c.drawString(x + 5 * mm, 3.7 * mm, _caber(rotulo, NORMAL, 8.5, w - 9 * mm))
+
+
+class Assinatura(Flowable):
+    """Duas linhas para assinar no fim do relatório."""
+
+    def __init__(self, largura: float) -> None:
+        super().__init__()
+        self.width, self.height = largura, 30 * mm
+
+    def draw(self) -> None:
+        c, w = self.canv, (self.width - 16 * mm) / 2
+        c.setStrokeColor(FRACA)
+        c.setLineWidth(.6)
+        c.setFillColor(FRACA)
+        c.setFont(NORMAL, 8.5)
+        for n, rotulo in enumerate(("Responsável", "Data e visto")):
+            x = n * (w + 16 * mm)
+            c.line(x, 8 * mm, x + w, 8 * mm)
+            c.drawString(x, 4 * mm, rotulo)
+
+
 class Avisos(Flowable):
     """Destaques do relatório lado a lado; o texto quebra linha, não é cortado."""
 
@@ -299,20 +365,22 @@ class Tabela(Flowable):
     FOLGA = 6  # respiro lateral da célula
     RESPIRO = 9  # soma do respiro de cima e de baixo
 
-    def __init__(self, largura: float, colunas: Sequence[Coluna], linhas: Sequence[Sequence[str]]) -> None:
+    def __init__(self, largura: float, colunas: Sequence[Coluna], linhas: Sequence[Sequence[str] | Faixa]) -> None:
         super().__init__()
         self.width, self.colunas, self.inicio = largura, colunas, 0
         n = len(colunas)
         self.tam = 8.5 if n <= 8 else 7.5 if n <= 10 else 6.5
         self.entrelinha = self.tam * 1.25
         self.cores = {k: HexColor(CORES[v]) for k, v in CORES_SITUACAO.items()}
-        self.larguras = self._distribuir(linhas)
+        # As somas também precisam caber na coluna.
+        self.larguras = self._distribuir([linha.valores if isinstance(linha, Faixa) else linha for linha in linhas])
         self.cabecalho = [_quebrar(c.rotulo, NEGRITO, self.tam - .5, w - 2 * self.FOLGA)
                           for c, w in zip(colunas, self.larguras, strict=True)]
         self.h_cab = self._altura(self.cabecalho)
-        self.linhas = [[_quebrar(str(v), self._fonte(c), self.tam, w - 2 * self.FOLGA - self._bolinha(c))
+        self.linhas = [linha if isinstance(linha, Faixa) else
+                       [_quebrar(str(v), self._fonte(c), self.tam, w - 2 * self.FOLGA - self._bolinha(c))
                         for c, w, v in zip(colunas, self.larguras, linha, strict=True)] for linha in linhas]
-        self.alturas = [self._altura(linha) for linha in self.linhas]
+        self.alturas = [self.entrelinha + self.RESPIRO if isinstance(linha, Faixa) else self._altura(linha) for linha in self.linhas]
         self.fim = len(self.linhas)
 
     def _fonte(self, c: Coluna) -> str:
@@ -352,11 +420,19 @@ class Tabela(Flowable):
         while corte < self.fim and usado + self.alturas[corte] <= altura:
             usado += self.alturas[corte]
             corte += 1
+        # O nome do grupo não fica sozinho no fim da página.
+        if self.inicio + 1 < corte < self.fim and isinstance(self.linhas[corte - 1], Faixa):
+            corte -= 1
         if corte == self.inicio:
             return []
         if corte == self.fim:
             return [self]
         return [self._parte(self.inicio, corte), self._parte(corte, self.fim)]
+
+    def por_grupo(self) -> list[Tabela]:
+        """Uma parte para cada grupo, para começar cada um em outra página."""
+        cortes = [i for i, linha in enumerate(self.linhas) if isinstance(linha, Faixa) and not linha.total]
+        return [self._parte(a, b) for a, b in zip([0, *cortes[1:]], [*cortes[1:], self.fim], strict=True)]
 
     def _parte(self, inicio: int, fim: int) -> Tabela:
         # As partes dividem as mesmas listas: só muda o intervalo.
@@ -394,6 +470,28 @@ class Tabela(Flowable):
                 y -= self.entrelinha
             x += largura
 
+    def _faixa(self, faixa: Faixa, topo: float, altura: float) -> None:
+        c = self.canv
+        c.setFillColor(white if faixa.total else VERDE_FAIXA)
+        c.rect(0, topo - altura, self.width, altura, stroke=0, fill=1)
+        if faixa.total:
+            c.setStrokeColor(VERDE)
+            c.setLineWidth(1.2)
+            c.line(0, topo, self.width, topo)
+            c.setStrokeColor(LINHA)
+            c.setLineWidth(.5)
+        y = topo - altura / 2 - self.tam * .36
+        c.setFillColor(TITULO)
+        c.setFont(NEGRITO, self.tam)
+        x, livre = 0.0, self.width
+        for valor, largura in zip(faixa.valores, self.larguras, strict=True):
+            if valor:
+                livre = min(livre, x + largura - self.FOLGA - stringWidth(valor, NEGRITO, self.tam))
+                c.drawRightString(x + largura - self.FOLGA, y, valor)
+            x += largura
+        if livre > 3 * self.FOLGA:
+            c.drawString(self.FOLGA, y, _caber(faixa.rotulo, NEGRITO, self.tam, livre - 2 * self.FOLGA))
+
     def draw(self) -> None:
         c, topo = self.canv, self.height
         c.setFillColor(FUNDO)
@@ -406,7 +504,10 @@ class Tabela(Flowable):
         c.setStrokeColor(LINHA)
         c.setLineWidth(.5)
         for i in range(self.inicio, self.fim):
-            self._celulas(self.linhas[i], topo, self.alturas[i])
+            if isinstance(self.linhas[i], Faixa):
+                self._faixa(self.linhas[i], topo, self.alturas[i])
+            else:
+                self._celulas(self.linhas[i], topo, self.alturas[i])
             topo -= self.alturas[i]
             c.line(0, topo, self.width, topo)
 
@@ -446,14 +547,22 @@ def gerar(
     titulo: str,
     subtitulo: str,
     colunas: Sequence[Coluna],
-    linhas: Sequence[Sequence[str]],
+    linhas: Sequence[Sequence[str] | Faixa],
     *,
     resumo: dict | None = None,
     empresa: str | None = None,
     autor: str | None = None,
+    numeros: Sequence[tuple[str, str]] = (),
+    filtros: str = "",
+    deitada: bool | None = None,
+    quebrar_grupos: bool = False,
+    assinatura: bool = False,
 ) -> bytes:
-    """Monta o PDF. ``resumo`` é o dicionário do catálogo (total, composição, ranking, destaques)."""
-    pagina = landscape(A4) if len(colunas) > 7 else A4
+    """Monta o PDF. ``resumo`` é o dicionário do catálogo (total, composição, ranking, destaques).
+
+    ``deitada`` vazia escolhe a folha pela quantidade de colunas.
+    """
+    pagina = landscape(A4) if (len(colunas) > 7 if deitada is None else deitada) else A4
     largura, altura = pagina
     util = largura - 2 * MARGEM
     empresa = empresa or ""
@@ -495,8 +604,12 @@ def gerar(
         Paragraph(escape(titulo), estilo(22, TITULO, NEGRITO)),
         Spacer(1, 1 * mm),
         Paragraph(escape(subtitulo), estilo(9.5, FRACA)),
-        Spacer(1, 6 * mm),
     ]
+    if filtros:
+        historia += [Spacer(1, 1 * mm), Paragraph(f'<font name="{NEGRITO}">Filtros:</font> {escape(filtros)}', estilo(9.5, FRACA))]
+    historia.append(Spacer(1, 6 * mm))
+    if numeros:
+        historia += [Numeros(util, numeros), Spacer(1, 6 * mm)]
     if resumo is not None:
         historia += [Resumo(util, resumo), Spacer(1, 4 * mm)]
         if resumo.get("destaques"):
@@ -505,9 +618,14 @@ def gerar(
         if linhas:
             historia += [Paragraph("Detalhamento", estilo(11, TINTA, NEGRITO)), Spacer(1, 2.5 * mm)]
     if linhas:
-        historia.append(Tabela(util, colunas, linhas))
+        tabela = Tabela(util, colunas, linhas)
+        for n, parte in enumerate(tabela.por_grupo() if quebrar_grupos else [tabela]):
+            historia += [PageBreak(), parte] if n else [parte]
     else:
         historia.append(Paragraph("Nenhum registro encontrado com esses filtros.", estilo(10, FRACA)))
+
+    if assinatura:
+        historia.append(Assinatura(util))
 
     buf = io.BytesIO()
     doc = BaseDocTemplate(buf, pagesize=pagina, title=titulo, author="Nexus")

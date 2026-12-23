@@ -16,6 +16,7 @@ from sqlalchemy.orm import Session
 from app.models.core import FiltroSalvo, Usuario
 from app.services import email_service
 from app.services import relatorios_catalogo as catalogo
+from app.services import relatorios_montador as montador
 
 log = logging.getLogger(__name__)
 LINHAS_NO_EMAIL = 100
@@ -38,7 +39,8 @@ def corpo_html(dados: dict) -> str:
         "<tr>" + "".join(f'<td style="padding:6px 10px;border-bottom:1px solid #eee">{escape(catalogo.valor_texto(c, linha.get(c["chave"])))}</td>'
                          for c in colunas) + "</tr>"
         for linha in linhas[:LINHAS_NO_EMAIL])
-    resto = f"<p>…e mais {len(linhas) - LINHAS_NO_EMAIL} linhas. Abra o relatório no Nexus para ver tudo.</p>" if len(linhas) > LINHAS_NO_EMAIL else ""
+    total = dados["tabela"].get("total", len(linhas))
+    resto = f"<p>…e mais {total - LINHAS_NO_EMAIL} linhas. Abra o relatório no Nexus para ver tudo.</p>" if total > LINHAS_NO_EMAIL else ""
     destaques = "".join(f"<li><b>{escape(d['titulo'])}</b> — {escape(d['texto'])}</li>" for d in dados.get("destaques", []))
     return (f"<h2 style=\"margin:0\">{escape(dados['titulo'])}</h2>"
             f"<p style=\"color:#555\">{dados['total']} {escape(dados['unidade'])} · fonte: {escape(dados['fonte'])} · planta: {escape(dados['planta'])}</p>"
@@ -52,6 +54,16 @@ def corpo_texto(dados: dict) -> str:
     linhas = [" · ".join(catalogo.valor_texto(c, linha.get(c["chave"])) for c in colunas)
               for linha in dados["tabela"]["linhas"][:LINHAS_NO_EMAIL]]
     return f"{dados['titulo']}\n{dados['total']} {dados['unidade']} · {dados['fonte']}\n\n" + "\n".join(linhas)
+
+
+def gerar(db: Session, dono: Usuario, planta_id: int | None, f: FiltroSalvo) -> dict:
+    """Gera um relatório salvo, pronto ou montado, com o acesso de quem o salvou."""
+    if f.filtros.get("relatorio") != montador.CHAVE:
+        return catalogo.gerar(db, dono, planta_id, f.filtros["relatorio"], f.filtros.get("params") or {})
+    acesso = montador.Acesso(db, dono, planta_id)
+    if "relatorios" not in acesso.modulos:
+        raise HTTPException(403, "Quem agendou não tem mais acesso a Relatórios.")
+    return montador.executar_seguro(montador.para_email, acesso, f.nome, montador.Definicao.model_validate(f.filtros["definicao"]), LINHAS_NO_EMAIL)
 
 
 def despachar(db: Session, agora: datetime | None = None) -> int:
@@ -70,7 +82,7 @@ def despachar(db: Session, agora: datetime | None = None) -> int:
         try:
             if dono is None or not dono.ativo or dono.deleted_at is not None:
                 raise HTTPException(403, "Quem agendou não está mais ativo.")
-            dados = catalogo.gerar(db, dono, planta_do_agendamento(dono, f), f.filtros["relatorio"], f.filtros.get("params") or {})
+            dados = gerar(db, dono, planta_do_agendamento(dono, f), f)
             destinos = db.query(Usuario).filter(Usuario.id.in_(agenda.get("destinatarios") or [0]), Usuario.ativo.is_(True),
                                                 Usuario.deleted_at.is_(None), Usuario.email.isnot(None)).all()
             for u in destinos:

@@ -82,6 +82,7 @@ from app.routers import (
     qrcode,
     relatorios,
     relatorios_catalogo,
+    relatorios_montador,
     reportes,
     scanner,
     software,
@@ -372,6 +373,7 @@ app.include_router(scanner.router, prefix=API)
 app.include_router(contagens.router, prefix=API)
 app.include_router(relatorios.router, prefix=API, dependencies=[Depends(require_module("relatorios"))])
 app.include_router(relatorios_catalogo.router, prefix=API)
+app.include_router(relatorios_montador.router, prefix=API)
 app.include_router(graficos.router, prefix=API)
 app.include_router(admin.router, prefix=API)
 app.include_router(admin_painel.router, prefix=API)

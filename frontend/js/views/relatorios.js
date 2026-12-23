@@ -7,6 +7,9 @@ import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, skeleton, fmtMoney, fmtMoneyCurto, statusBadge, mostrarErro, emptyState } from "../ui.js";
+import { agendarEnvio, download, fmtNumero, irPara, menu, nomeDeArquivo } from "./relatorios_comum.js";
+import { renderInicio } from "./relatorios_inicio.js";
+import { renderMontador } from "./relatorios_montador.js";
 import { donut, barsH, barsV, linhaMensal } from "../charts.js";
 
 /**
@@ -42,16 +45,6 @@ function filtrosAtivos() {
   return q;
 }
 
-
-async function download(path, filename) {
-  try {
-    const a = document.createElement("a");
-    a.href = await api.blob(path);
-    a.download = filename;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-  } catch (e) { mostrarErro(e, "baixar o relatório"); }
-}
 
 // ---------------------------------------------------------------------------
 // Parque: comprado x locado
@@ -542,12 +535,11 @@ const ICONE_DESTAQUE = { parado: "historico", garantia: "shield", tendencia: "gr
   local: "mapPin", dinheiro: "wallet" };
 const COR = { azul: "#1e5bb8", verde: "#0f7a4a", laranja: "#e0a33b", roxo: "#8e4fb8", cinza: "#9aa5a0", vermelho: "#c62828", amarelo: "#cfa81a" };
 const PALETA = ["#0f7a4a", "#1e5bb8", "#e0a33b", "#8e4fb8", "#2a9d8f", "#c62828", "#9aa5a0"];
-const DIAS_SEMANA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 
 const ESPECIAIS = { visao: "Visão geral (gráficos)", arquivos: "Exportações em lista" };
-let atual = { chave: "ativos_status", params: {}, salvoId: null };
+/** Relatório pronto aberto agora. Trocar de planta mantém os filtros escolhidos. */
+let atual = { endereco: "", chave: "", params: {}, salvoId: null };
 
-const fmtNumero = (v) => Number(v).toLocaleString("pt-BR");
 function fmtValor(col, v) {
   if (v === null || v === undefined || v === "") return "—";
   if (col.tipo === "moeda") return fmtMoney(v);
@@ -564,74 +556,53 @@ function queryDe(params) {
   return q;
 }
 
+/** O endereço diz o que abrir: nada (início), `?novo=`, `?salvo=` ou `?ver=`. */
 export async function renderRelatorios(root) {
   ctx.setTitle("Relatórios");
   ctx.setFab(null);
+  const endereco = location.hash;
+  const pedido = new URLSearchParams(endereco.split("?")[1] || "");
+  root.replaceChildren(el("h1", { class: "page-title" }, "Relatórios"), skeleton(6));
   let cat;
-  try { cat = await api.get("/relatorios/catalogo"); }
-  catch (e) {
+  try {
+    const [prontos, montador] = await Promise.all([api.get("/relatorios/catalogo"), api.get("/relatorios/montador/assuntos")]);
+    cat = { ...prontos, ...montador };
+  } catch (e) {
     root.replaceChildren(el("h1", { class: "page-title" }, "Relatórios"), el("div", { class: "card" }, el("p", { class: "text-error" }, e.message)));
     return;
   }
-  const todos = cat.grupos.flatMap((g) => g.relatorios);
-  if (!ESPECIAIS[atual.chave] && !todos.some((r) => r.chave === atual.chave)) atual = { chave: todos[0]?.chave || "visao", params: {}, salvoId: null };
+  // A pessoa já foi para outra tela enquanto a lista carregava.
+  if (location.hash !== endereco) return;
 
+  const prontos = [...cat.grupos.flatMap((g) => g.relatorios).map((r) => ({ ...r, icone: ICONE_RELATORIO[r.icone] || "relatorios" })),
+    { chave: "visao", titulo: ESPECIAIS.visao, icone: "graficos" }, { chave: "arquivos", titulo: ESPECIAIS.arquivos, icone: "download" }];
+  const id = Number(pedido.get("salvo")) || null;
+  if (pedido.has("ver")) {
+    const salvo = cat.salvos.find((s) => s.id === id);
+    if (prontos.some((p) => p.chave === pedido.get("ver"))) { await renderPronto(root, cat, endereco, pedido.get("ver"), salvo); return; }
+  } else if (id) {
+    const salvo = cat.relatorios.find((s) => s.id === id);
+    if (salvo) { renderMontador(root, cat, { salvo }); return; }
+    toast("Esse relatório não existe mais ou deixou de ser compartilhado");
+  } else if (cat.assuntos.some((a) => a.chave === pedido.get("novo"))) {
+    renderMontador(root, cat, { novo: pedido.get("novo") });
+    return;
+  }
+  renderInicio(root, cat, prontos);
+}
+
+async function renderPronto(root, cat, endereco, chave, salvo) {
+  if (atual.endereco !== endereco) atual = { endereco, chave, params: structuredClone(salvo?.params || {}), salvoId: salvo?.id || null };
   let dados = null;
-  const busca = el("input", { type: "search", placeholder: "Buscar relatório", "aria-label": "Buscar relatório" });
-  const lista = el("nav", { class: "rl-lista", "aria-label": "Relatórios" });
   const palco = el("div", { class: "rl-palco" });
   const btnAgendar = el("button", { type: "button", class: "btn outline", html: icon("calendario", 18) + " Agendar envio", onclick: () => agendar() });
   const btnExportar = el("button", { type: "button", class: "btn filled", html: icon("download", 18) + " Exportar", onclick: (e) => menuExportar(e.currentTarget) });
-
   root.replaceChildren(
     el("div", { class: "ativos-topo row between wrap" },
-      el("div", {}, el("h1", { class: "page-title" }, "Relatórios"),
-        el("p", { class: "page-sub" }, "Monte, salve e agende relatórios do inventário")),
-      el("div", { class: "ativos-topo-acoes" }, btnAgendar, btnExportar)),
-    el("div", { class: "rl-layout" },
-      el("aside", { class: "card rl-lado" }, el("label", { class: "ativos-busca rl-busca" }, el("span", { html: icon("search", 18) }), busca), lista),
-      palco));
-  busca.addEventListener("input", desenharLista);
+      el("button", { type: "button", class: "btn text", html: icon("back", 18) + " Relatórios", onclick: () => irPara() }),
+      el("div", { class: "ativos-topo-acoes row wrap" }, btnAgendar, btnExportar)),
+    palco);
 
-  function item(chave, titulo, icone, { lado = null, params = {}, salvoId = null, excluir = null } = {}) {
-    const ativo = atual.chave === chave && (salvoId ? atual.salvoId === salvoId : !atual.salvoId);
-    return el("div", { class: `rl-item${ativo ? " ativo" : ""}` },
-      el("button", { type: "button", class: "rl-item-btn", "aria-current": ativo ? "page" : null,
-        onclick: () => { atual = { chave, params: structuredClone(params), salvoId }; desenharLista(); abrir(); } },
-      el("span", { html: icon(icone, 19) }), el("span", { class: "rl-item-nome" }, titulo), lado ? el("span", { class: "rl-item-lado" }, lado) : null),
-      excluir ? el("button", { type: "button", class: "rl-item-x", title: "Excluir", "aria-label": `Excluir ${titulo}`, html: icon("close", 15), onclick: excluir }) : null);
-  }
-
-  function desenharLista() {
-    const q = busca.value.trim().toLowerCase();
-    const casa = (t) => !q || t.toLowerCase().includes(q);
-    const blocos = [];
-    cat.grupos.forEach((g, i) => {
-      const itens = g.relatorios.filter((r) => casa(r.titulo)).map((r) => item(r.chave, r.titulo, ICONE_RELATORIO[r.icone] || "relatorios"));
-      if (i === 0 && casa(ESPECIAIS.visao)) itens.push(item("visao", ESPECIAIS.visao, "graficos"));
-      if (itens.length) blocos.push(el("h3", { class: "rl-grupo" }, g.nome), ...itens);
-    });
-    if (casa(ESPECIAIS.arquivos)) blocos.push(el("h3", { class: "rl-grupo" }, "Arquivos"), item("arquivos", ESPECIAIS.arquivos, "download"));
-    const salvos = cat.salvos.filter((s) => casa(s.nome));
-    if (salvos.length) {
-      blocos.push(el("h3", { class: "rl-grupo" }, "Meus relatórios"), ...salvos.map((s) => item(s.relatorio, s.nome, s.agenda ? "calendario" : "star", {
-        lado: s.agenda ? abreviarAgenda(s.agenda.resumo) : "salvo", params: s.params, salvoId: s.id,
-        excluir: async () => {
-          if (!await confirmSheet("Excluir relatório salvo", `Excluir “${s.nome}”${s.agenda ? " e cancelar o envio agendado" : ""}?`)) return;
-          try {
-            await api.del(`/relatorios/filtros/${s.id}`);
-            cat.salvos = cat.salvos.filter((x) => x.id !== s.id);
-            if (atual.salvoId === s.id) atual.salvoId = null;
-            desenharLista();
-            toast("Relatório excluído");
-          } catch (e) { mostrarErro(e); }
-        },
-      })));
-    }
-    lista.replaceChildren(...(blocos.length ? blocos : [el("p", { class: "muted rl-vazio" }, "Nenhum relatório com esse nome.")]));
-  }
-
-  const abreviarAgenda = (r) => (r || "").replace(/^toda (\w{3})\w*/, "toda $1.").replace(/^todo (\w{3})\w*/, "todo $1.").split(",")[0];
   const salvoAtual = () => cat.salvos.find((s) => s.id === atual.salvoId) || null;
 
   async function abrir() {
@@ -832,21 +803,12 @@ export async function renderRelatorios(root) {
   // --- Ações ---------------------------------------------------------------
   async function baixar(formato) {
     const q = new URLSearchParams({ ...queryDe(atual.params), formato });
-    const nome = `${(salvoAtual()?.nome || dados.titulo).toLowerCase().replace(/[^\p{L}\d]+/gu, "_")}.${formato}`;
-    await download(`/relatorios/ver/${atual.chave}/arquivo?${q}`, nome);
+    await download(`/relatorios/ver/${atual.chave}/arquivo?${q}`, nomeDeArquivo(salvoAtual()?.nome || dados.titulo, formato));
   }
 
   function menuExportar(ancora) {
     if (!dados) return;
-    document.querySelector(".rl-menu")?.remove();
-    const menu = el("div", { class: "rl-menu card", role: "menu" },
-      ...[["pdf", "PDF", "doc"], ["xlsx", "Excel (.xlsx)", "arquivo"], ["csv", "CSV", "download"]].map(([f, r, ic]) =>
-        el("button", { type: "button", role: "menuitem", html: icon(ic, 17) + " " + r, onclick: () => { menu.remove(); baixar(f); } })));
-    const r = ancora.getBoundingClientRect();
-    menu.style.top = `${r.bottom + window.scrollY + 6}px`;
-    menu.style.left = `${r.right + window.scrollX - 200}px`;
-    document.body.append(menu);
-    setTimeout(() => document.addEventListener("pointerdown", (e) => { if (!menu.contains(e.target)) menu.remove(); }, { once: true }), 0);
+    menu(ancora, [["PDF", "doc", () => baixar("pdf")], ["Excel (.xlsx)", "arquivo", () => baixar("xlsx")], ["CSV", "download", () => baixar("csv")]]);
   }
 
   async function salvarComo(depois) {
@@ -862,10 +824,12 @@ export async function renderRelatorios(root) {
           try {
             const s = await api.post("/relatorios/salvos", { nome: nome.value.trim(), relatorio: atual.chave, params: queryParams() });
             cat.salvos.push(s);
+            // O endereço passa a ser o do salvo, sem recarregar a tela.
             atual.salvoId = s.id;
+            atual.endereco = `#/relatorios?ver=${atual.chave}&salvo=${s.id}`;
+            history.replaceState(null, "", atual.endereco);
             close();
             toast("Relatório salvo em Meus relatórios");
-            desenharLista();
             desenharRelatorio();
             depois?.(s);
           } catch (e) { mostrarErro(e, "salvar o relatório"); }
@@ -876,59 +840,12 @@ export async function renderRelatorios(root) {
 
   const queryParams = () => queryDe(atual.params);
 
-  async function agendar() {
+  function agendar() {
     if (!dados) return;
-    const salvo = salvoAtual();
-    if (!salvo) { salvarComo((s) => agendar(s)); return; }
-    const ag = salvo.agenda;
-    const dias = DIAS_SEMANA.map((rotulo, i) => {
-      const c = el("input", { type: "checkbox", value: i });
-      c.checked = ag ? ag.dias.includes(i) : i === 0;
-      return el("label", { class: "rl-dia" }, c, rotulo);
-    });
-    const hora = el("input", { type: "time", value: ag?.hora || "08:00", required: "" });
-    let escolhidos = new Set(ag ? ag.destinatarios.map((u) => u.id) : [state.user.id]);
-    let destinos = el("p", { style: "margin:0" }, `Para você (${state.user.email || "sem e-mail"})`);
-    if (cat.pode_agendar_outros) {
-      destinos = el("div", { class: "rl-pop-lista" }, el("p", { class: "muted" }, "Carregando usuários…"));
-      api.get("/usuarios").then((us) => {
-        destinos.replaceChildren(...us.filter((u) => u.ativo !== false && u.email).map((u) => {
-          const c = el("input", { type: "checkbox", value: u.id });
-          c.checked = escolhidos.has(u.id);
-          c.addEventListener("change", () => { if (c.checked) escolhidos.add(u.id); else escolhidos.delete(u.id); });
-          return el("label", { class: "rl-pop-opcao" }, c, `${u.nome} · ${u.email}`);
-        }));
-      }).catch((e) => destinos.replaceChildren(el("p", { class: "text-error" }, e.message)));
-    }
-    const acoes = [{ label: "Cancelar", variant: "text" }];
-    if (ag) acoes.push({ label: "Parar envio", variant: "text", onClick: async (close) => {
-      try { Object.assign(salvo, await api.put(`/relatorios/salvos/${salvo.id}/agenda`)); close(); toast("Envio cancelado"); desenharLista(); desenharRelatorio(); }
-      catch (e) { mostrarErro(e); }
-    } });
-    acoes.push({ label: "Agendar", variant: "filled", onClick: async (close) => {
-      const marcados = dias.map((d) => d.querySelector("input")).filter((c) => c.checked).map((c) => Number(c.value));
-      if (!marcados.length) { toast("Escolha ao menos um dia"); return; }
-      if (!escolhidos.size) { toast("Escolha quem recebe"); return; }
-      try {
-        Object.assign(salvo, await api.put(`/relatorios/salvos/${salvo.id}/agenda`, { dias: marcados, hora: hora.value, destinatarios: [...escolhidos] }));
-        close();
-        toast(`Agendado: ${salvo.agenda.resumo}`);
-        desenharLista();
-        desenharRelatorio();
-      } catch (e) { mostrarErro(e, "agendar o envio"); }
-    } });
-    dialog({
-      title: `Agendar envio · ${salvo.nome}`,
-      body: el("div", {},
-        el("p", { class: "muted", style: "margin-top:0" }, "O relatório é gerado na hora do envio, com os filtros salvos, e vai por e-mail."),
-        el("div", { class: "field" }, el("label", {}, "Dias"), el("div", { class: "rl-dias" }, ...dias)),
-        el("div", { class: "field" }, el("label", {}, "Horário"), hora),
-        el("div", { class: "field" }, el("label", {}, "Quem recebe"), destinos),
-        ag?.ultimo_erro ? el("p", { class: "text-error" }, `Último envio falhou: ${ag.ultimo_erro}`) : null),
-      actions: acoes,
-    });
+    const s = salvoAtual();
+    if (s) agendarEnvio(s, cat.pode_agendar_outros, desenharRelatorio);
+    else salvarComo(() => agendar());
   }
 
-  desenharLista();
   await abrir();
 }

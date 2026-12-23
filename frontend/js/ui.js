@@ -222,7 +222,7 @@ export function toast(message, actionLabel, actionFn, duration) {
 }
 
 /** Abre um diálogo M3 (bottom sheet no mobile). */
-export function dialog({ title, body, actions = [], wide = false }) {
+export function dialog({ title, body, actions = [], wide = false, fixa = false }) {
   const overlay = el("div", { class: "overlay" });
   const actionsHtml = el("div", { class: "dialog-actions" });
   const dlg = el("div", { class: "dialog" + (wide ? " wide" : "") },
@@ -234,7 +234,8 @@ export function dialog({ title, body, actions = [], wide = false }) {
   document.body.append(overlay);
 
   const close = () => overlay.remove();
-  overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
+  // `fixa`: um clique fora não joga fora o que a pessoa está montando.
+  if (!fixa) overlay.addEventListener("click", (e) => { if (e.target === overlay) close(); });
   for (const a of actions) {
     // `elemento` permite passar um botão já montado — usado quando o botão
     // precisa ficar desabilitado até o formulário ser preenchido.
