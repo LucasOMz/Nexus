@@ -22,3 +22,5 @@ tests
 frontend/node_modules
 # Template de importacao da stack — nao precisa entrar na imagem.
 .env.stack
+# Agente das estações: distribuído pelas releases, fora da imagem.
+Agente-Nexus/

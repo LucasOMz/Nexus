@@ -1,0 +1,3 @@
+linux/** text eol=lf
+VERSION text eol=lf
+scripts/*.py text eol=lf

@@ -1,0 +1,10 @@
+#!/bin/sh
+set -e
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload
+fi
+# remove/upgrade preservam o vínculo para reinstalar; purge zera a máquina:
+# na próxima instalação o agente cria outra chave e se inscreve de novo.
+if [ "$1" = purge ]; then
+    rm -rf /var/lib/nexus-agente
+fi
