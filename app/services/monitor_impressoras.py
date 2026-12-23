@@ -31,6 +31,7 @@ class PoliticaMonitor(BaseModel):
     alertar_pecas: bool = True
     amostra_horas: int = Field(default=24, ge=0, le=168)
     retencao_dias: int = Field(default=90, ge=1, le=3650)
+    # Sem uso: os e-mails agora são de cada impressora. Ficam para aceitar a política já gravada.
     destinatarios: list[int] = Field(default_factory=list, max_length=50)
     lembrete_horas: int = Field(default=0, ge=0, le=720)
 

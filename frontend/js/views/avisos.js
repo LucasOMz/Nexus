@@ -16,8 +16,6 @@ import { ctx } from "../context.js";
 import { el, icon, skeleton, emptyState, dialog, mostrarErro, toast } from "../ui.js";
 
 const ABAS = [["todos", "Todos"], ["nao_lidos", "Não lidos"], ["acao", "Pedem ação"]];
-const FREQUENCIAS = [["imediata", "Na hora"], ["diaria", "Resumo diário"], ["semanal", "Resumo semanal"], ["desligada", "Não receber"]];
-const DIAS = [[1, "Seg"], [2, "Ter"], [3, "Qua"], [4, "Qui"], [5, "Sex"], [6, "Sáb"], [7, "Dom"]];
 
 const ic = (nome, tamanho = 20) => el("span", { class: "av-ic-svg", html: icon(nome, tamanho) });
 
@@ -30,9 +28,7 @@ export async function renderAvisos(root) {
   let dados = null;
 
   const sub = el("p", { class: "muted av-sub" }, "Tudo o que o Nexus precisou te contar");
-  const btnPrefs = el("button", { class: "btn outline", type: "button" }, ic("settings", 18), "Preferências");
   const btnTodos = el("button", { class: "btn filled", type: "button" }, ic("check", 18), "Marcar todos como lidos");
-  btnPrefs.addEventListener("click", () => preferencias());
   btnTodos.addEventListener("click", () => marcarTodos());
 
   const abas = el("div", { class: "av-abas", role: "tablist" });
@@ -43,7 +39,7 @@ export async function renderAvisos(root) {
   root.append(
     el("div", { class: "av-topo" },
       el("div", {}, el("h1", { class: "page-title" }, "Avisos"), sub),
-      el("div", { class: "av-acoes" }, btnPrefs, btnTodos)),
+      el("div", { class: "av-acoes" }, btnTodos)),
     el("div", { class: "av-grade" },
       el("div", { class: "av-principal" }, el("div", { class: "av-barra" }, abas, tipo), lista),
       lateral));
@@ -59,9 +55,6 @@ export async function renderAvisos(root) {
   }
 
   function pintar() {
-    const n = dados.novos_por_email;
-    sub.textContent = "Tudo o que o Nexus precisou te contar"
-      + (n ? ` · ${n === 1 ? "o novo também chegou" : `os ${n} novos também chegaram`} por e-mail` : "");
     btnTodos.disabled = !dados.contagens.nao_lidos;
 
     abas.replaceChildren(...ABAS.map(([valor, rotulo]) => {
@@ -178,13 +171,6 @@ export async function renderAvisos(root) {
   }
 
   function pintarLateral() {
-    const r = dados.recebimento;
-    let email;
-    if (!r.smtp_configurado) email = "o envio de e-mail não está configurado";
-    else if (!r.tem_email) email = "seu usuário não tem e-mail cadastrado";
-    else email = r.email_tipos.length ? juntar(r.email_tipos) : "nenhum aviso";
-    const editar = el("button", { type: "button", class: "av-link" }, "Editar");
-    editar.addEventListener("click", () => preferencias());
     const canal = (nome, titulo, texto, tom = "") => el("div", { class: "av-canal" },
       el("span", { class: `av-canal-ic ${tom}` }, ic(nome)),
       el("div", {}, el("b", {}, titulo), el("span", { class: "muted" }, texto)));
@@ -202,56 +188,10 @@ export async function renderAvisos(root) {
 
     lateral.replaceChildren(
       el("div", { class: "card av-recebe" },
-        el("div", { class: "av-recebe-cab" }, el("h2", {}, "Como você recebe"), editar),
+        el("div", { class: "av-recebe-cab" }, el("h2", {}, "Como você recebe")),
         canal("bell", "No sistema", "todos os avisos"),
-        canal("email", "Por e-mail", email, r.email_ativo ? "" : "off"),
-        canal("calendario", "Resumo semanal",
-          r.resumo_semanal && r.email_ativo ? `toda ${r.resumo_semanal.dias}, ${r.resumo_semanal.hora}` : "desligado",
-          r.resumo_semanal && r.email_ativo ? "azul" : "off")),
+        canal("email", "Por e-mail", "escolhido em cada empréstimo, transferência, contrato e impressora")),
       silenciados);
-  }
-
-  async function preferencias() {
-    let p;
-    try { p = await api.get("/notificacoes-email/preferencias"); } catch (e) { mostrarErro(e); return; }
-    const linhas = p.itens.map((i) => {
-      const sel = el("select", {}, ...FREQUENCIAS.map(([v, r]) => el("option", { value: v }, r)));
-      sel.value = i.ativo ? i.frequencia : "desligada";
-      const horaSel = el("select", { class: "av-pref-hora" },
-        ...Array.from({ length: 24 }, (_, h) => el("option", { value: String(h) }, `${String(h).padStart(2, "0")}:00`)));
-      horaSel.value = String(i.hora ?? 8);
-      const escolhidos = new Set(String(i.dias_semana || "1").split(",").filter(Boolean).map(Number));
-      const dias = el("div", { class: "av-pref-dias" }, ...DIAS.map(([n, r]) => {
-        const b = el("button", { type: "button", class: escolhidos.has(n) ? "on" : "" }, r);
-        b.addEventListener("click", () => { escolhidos.has(n) ? escolhidos.delete(n) : escolhidos.add(n); b.classList.toggle("on"); });
-        return b;
-      }));
-      const ajustar = () => { horaSel.hidden = !["diaria", "semanal"].includes(sel.value); dias.hidden = sel.value !== "semanal"; };
-      sel.addEventListener("change", ajustar);
-      ajustar();
-      return { i, sel, horaSel, escolhidos,
-        no: el("div", { class: "av-pref" },
-          el("div", {}, el("b", {}, i.nome), el("span", { class: "muted" }, i.descricao)),
-          el("div", { class: "av-pref-ctl" }, sel, horaSel, dias)) };
-    });
-    const aviso = !p.tem_email ? el("div", { class: "recado aviso" }, "Seu usuário não tem e-mail cadastrado: os avisos aparecem só no sistema.") : null;
-    dialog({
-      title: "Preferências de avisos",
-      wide: true,
-      body: el("div", { class: "av-prefs" },
-        el("p", { class: "muted", style: "margin:0 0 8px" }, "No sistema você vê todos os avisos. Aqui você escolhe o que também chega por e-mail, e quando."),
-        aviso, ...linhas.map((l) => l.no)),
-      actions: [
-        { label: "Cancelar", variant: "text" },
-        { label: "Salvar", variant: "filled", onClick: async (fechar) => {
-          const itens = linhas.map(({ i, sel, horaSel, escolhidos }) => ({
-            chave: i.chave, ativo: sel.value !== "desligada", frequencia: sel.value, hora: Number(horaSel.value),
-            dias_semana: sel.value === "semanal" ? ([...escolhidos].sort().join(",") || "1") : i.dias_semana,
-          }));
-          try { await api.put("/notificacoes-email/preferencias", { itens }); fechar(); toast("Preferências salvas"); await carregar(); } catch (e) { mostrarErro(e); }
-        } },
-      ],
-    });
   }
 
   await carregar();
@@ -259,11 +199,6 @@ export async function renderAvisos(root) {
 
 function avisarSino() {
   window.dispatchEvent(new Event("nexus:avisos-lidos"));
-}
-
-function juntar(lista) {
-  if (lista.length <= 1) return lista.join("");
-  return `${lista.slice(0, -1).join(", ")} e ${lista[lista.length - 1]}`;
 }
 
 function grupoDoDia(iso) {

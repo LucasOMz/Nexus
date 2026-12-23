@@ -17,6 +17,7 @@ import { loadLookups } from "../lookups.js";
 import { abrirDetalhes } from "./ativo_detalhes.js";
 import { botaoAcoesAgente } from "./ativo_acoes_agente.js";
 import { openForm as abrirManutencao } from "./manutencoes.js";
+import { cartaoAvisosImpressora } from "./avisos_email.js";
 import {
   openForm, acaoQR, escolherDispositivo, alterarStatus, atribuir, excluirAtivo, abrirTransferencia,
   menuDeAcoes, diaMesAno, nomeEquipamento,
@@ -287,6 +288,8 @@ export async function renderFichaAtivo(root, id) {
           tile("Cor", imp.colorida ? "Colorida" : "Monocromática"), tile("Conexão", imp.conectividade),
           tile("Contador", imp.contador_paginas != null ? Number(imp.contador_paginas).toLocaleString("pt-BR") : null),
           tile("Driver", imp.driver))));
+      // Um erro aqui não pode esconder a ficha.
+      blocos.push(await cartaoAvisosImpressora(id).catch(() => null));
     }
 
     const alertas = ficha.alertas;
@@ -302,7 +305,7 @@ export async function renderFichaAtivo(root, id) {
       el("div", { class: "fa-linha" }, el("h2", {}, "Últimos eventos"),
         el("button", { type: "button", class: "fa-link", onclick: () => selecionarAba("historico") }, "Ver tudo")),
       eventos);
-    painel.replaceChildren(...blocos, el("div", { class: "fa-duas" }, cartaoAlertas, cartaoEventos));
+    painel.replaceChildren(...blocos.filter(Boolean), el("div", { class: "fa-duas" }, cartaoAlertas, cartaoEventos));
     const lista = await api.get(`/ativos/${id}/historico`, { limite: 4 }).catch(() => []);
     eventos.replaceChildren(...(lista.length ? lista.map(linhaEvento) : [el("li", { class: "muted" }, "Nada registrado ainda.")]));
   }

@@ -730,18 +730,13 @@ COMMIT;
 -- Notificacoes por e-mail
 -- ===========================================================================
 --
--- Quatro tabelas, tres papeis:
+--   config_smtp               a conta de envio e a mensagem padrao
+--   avisos_email              quem recebe e quando, por emprestimo,
+--                             transferencia, contrato ou impressora
+--   emails_enviados           o que ja saiu, para nao repetir
 --
---   config_smtp               a conta de envio (uma para todo o sistema)
---   templates_notificacao     o texto de cada aviso (opcional; sem linha, vale
---                             o padrao do catalogo em notificacoes_email.py)
---   preferencias_notificacao  o que cada tecnico quer receber, e quando
---   emails_enviados           historico — e a memoria que evita repetir
---
--- `emails_enviados` nao e so auditoria: e a trava de repeticao. O despacho
--- consulta (usuario_id, chave, referencia) antes de enviar; sem ela, o aviso
--- de toner baixo sairia a cada ciclo, porque toner baixo e um ESTADO, nao um
--- evento.
+-- templates_notificacao e preferencias_notificacao eram a configuracao
+-- antiga. Nada mais as le; ficam para nao apagar dado de quem atualiza.
 -- ===========================================================================
 
 CREATE TABLE IF NOT EXISTS config_smtp (
@@ -759,6 +754,8 @@ CREATE TABLE IF NOT EXISTS config_smtp (
     assunto_prefixo   VARCHAR(40) NOT NULL DEFAULT '[Nexus]',
     hora_inicio       INTEGER NOT NULL DEFAULT 7,
     hora_fim          INTEGER NOT NULL DEFAULT 19,
+    saudacao          VARCHAR(200),
+    assinatura        TEXT,
     atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     atualizado_por_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL
 );
@@ -788,6 +785,19 @@ CREATE TABLE IF NOT EXISTS preferencias_notificacao (
 
 CREATE INDEX IF NOT EXISTS ix_preferencias_notificacao_usuario_id ON preferencias_notificacao (usuario_id);
 CREATE INDEX IF NOT EXISTS ix_preferencias_notificacao_chave ON preferencias_notificacao (chave);
+
+CREATE TABLE IF NOT EXISTS avisos_email (
+    id                SERIAL PRIMARY KEY,
+    tipo              VARCHAR(20) NOT NULL,
+    referencia_id     INTEGER NOT NULL,
+    config            JSON NOT NULL,
+    estado            JSON NOT NULL,
+    atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    atualizado_por_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    CONSTRAINT uq_aviso_email_objeto UNIQUE (tipo, referencia_id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_avisos_email_atualizado_por_id ON avisos_email (atualizado_por_id);
 
 CREATE TABLE IF NOT EXISTS emails_enviados (
     id           SERIAL PRIMARY KEY,

@@ -42,6 +42,7 @@ from app.routers import (
     auth,
     auth_senha,
     avisos,
+    avisos_email,
     backups,
     banco,
     busca,
@@ -362,6 +363,7 @@ app.include_router(produtos.router, prefix=API, dependencies=[Depends(require_mo
 app.include_router(importacao_ativos.router, prefix=API)
 app.include_router(ativos.router, prefix=API)  # gate no próprio router
 app.include_router(avisos.router, prefix=API)
+app.include_router(avisos_email.router, prefix=API)
 app.include_router(ativo_ficha.router, prefix=API)
 app.include_router(termo_entrega.router, prefix=API)
 app.include_router(ia.router, prefix=API)

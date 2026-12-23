@@ -14,20 +14,16 @@ from app.core.deps import require_module
 from app.core.planta import planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import FiltroSalvo, Usuario
-from app.routers.relatorios_catalogo import Emails, _limpar
+from app.routers.relatorios_catalogo import _limpar
 from app.services import email_service, relatorios_agendados
 from app.services import relatorios_arquivo as arquivo
 from app.services import relatorios_montador as montador
 from app.services.audit_service import audit
+from app.services.relatorios_agendados import Emails
 
 router = APIRouter(prefix="/relatorios/envios", tags=["relatorios"])
 _usuario = require_module("relatorios")
 MAX_NA_FILA = 50
-
-
-class EmailsIn(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    emails: Emails = Field(max_length=relatorios_agendados.MAX_EMAILS)
 
 
 class EnvioIn(BaseModel):
@@ -56,18 +52,6 @@ def _ip(request: Request) -> str | None:
 @router.get("")
 def listar(db: Session = Depends(get_db), user: Usuario = Depends(_usuario)) -> dict:
     return relatorios_agendados.do_usuario(db, user)
-
-
-@router.put("/emails")
-def guardar_emails(body: EmailsIn, db: Session = Depends(get_db), user: Usuario = Depends(_usuario)) -> dict:
-    """Troca a lista de endereços de quem pediu."""
-    f = relatorios_agendados.lista_de_emails(db, user)
-    if f is None:
-        f = FiltroSalvo(usuario_id=user.id, nome="E-mails", tipo=relatorios_agendados.TIPO_EMAILS)
-        db.add(f)
-    f.filtros = {"emails": body.emails}
-    db.commit()
-    return {"emails": body.emails}
 
 
 @router.post("")

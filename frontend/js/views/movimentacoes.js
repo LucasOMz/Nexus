@@ -12,6 +12,7 @@ import { ctx } from "../context.js";
 import { state } from "../state.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtDate, mostrarErro } from "../ui.js";
 import { menuDeAcoes } from "./ativos.js";
+import { blocoAvisos, carregarAvisos, editarAvisos } from "./avisos_email.js";
 
 const MOTIVO_ROTULO = {
   emprestimo: "Empréstimo entre plantas",
@@ -337,6 +338,7 @@ function detalhe(t, recarregar) {
     t.status === "recusada" ? [`Recusada: ${t.motivo_recusa || ""}`, t.recusado_por, "x"] : null,
   ].filter(Boolean);
   const menu = [
+    state.canWrite && emAndamento(t) ? ["Avisos por e-mail", "email", () => { fechar(); editarAvisos("transferencia", t.id, `Avisos por e-mail — ${t.patrimonio}`); }] : null,
     podeCancelar(t) ? ["Cancelar pedido", "close", () => cancelar(t, fechar, recarregar), true] : null,
     t.manutencao_id ? ["Ver manutenção", "manutencoes", () => { fechar(); location.hash = "#/manutencoes"; }] : null,
   ].filter(Boolean);
@@ -512,6 +514,8 @@ async function tratarAvaria(t, acao, recarregar) {
 // ---------------------------------------------------------------------------
 async function novaTransferencia(itens, recarregar) {
   const plantas = (await api.get("/plantas/opcoes").catch(() => [])).filter(p => p.ativa !== false);
+  let avisos;
+  try { avisos = blocoAvisos("transferencia", await carregarAvisos("transferencia")); } catch (e) { mostrarErro(e, "abrir a transferência"); return; }
   const ocupados = new Set(itens.filter(emAndamento).map(t => t.ativo_id));
   const escolhidos = new Map();
   const busca = el("input", { type: "search", placeholder: "Patrimônio, série ou modelo", autocomplete: "off" });
@@ -561,6 +565,8 @@ async function novaTransferencia(itens, recarregar) {
     if (!escolhidos.size) { toast("Escolha ao menos um equipamento"); return; }
     if (!destino.value) { toast("Escolha a planta de destino"); return; }
     if (motivo.value === "outro" && detalheCampo.value.trim().length < 3) { toast("Descreva o motivo da transferência"); return; }
+    const avisar = await avisos.ler();
+    if (!avisar) return;
     botao.disabled = true;
     const lote = escolhidos.size > 1 ? `L-${Date.now().toString(36)}` : "";
     let ok = 0;
@@ -574,6 +580,7 @@ async function novaTransferencia(itens, recarregar) {
       if (obs.value.trim()) form.append("observacoes", obs.value.trim());
       if (exigir) form.append("exigir_aprovacao", String(exigir.checked));
       if (lote) form.append("lote", lote);
+      form.append("avisos", JSON.stringify(avisar));
       try { await api.postForm("/transferencias", form); ok++; }
       catch (e) { falhas.push(`${a.patrimonio}: ${e.message}`); }
     }
@@ -598,7 +605,8 @@ async function novaTransferencia(itens, recarregar) {
       caixaDetalhe,
       el("div", { class: "field" }, el("label", {}, "Observações"), obs),
       exigir ? el("label", { class: "row", style: "gap:8px" }, exigir, "Exigir aprovações (desmarque para transferir na hora)") : null,
-      el("p", { class: "muted" }, "Vários equipamentos para a mesma planta formam um lote: aparecem juntos no quadro e podem ser enviados de uma vez.")),
+      el("p", { class: "muted" }, "Vários equipamentos para a mesma planta formam um lote: aparecem juntos no quadro e podem ser enviados de uma vez."),
+      avisos.elemento),
     actions: [{ label: "Cancelar", variant: "text" }, { elemento: botao }],
   });
   desenharEscolhidos();

@@ -68,6 +68,7 @@ from app.models.kanban import (
 )
 from app.models.mapa import MapaProjeto
 from app.models.notificacao import (
+    AvisoEmail,
     ConfiguracaoSMTP,
     EmailEnviado,
     PreferenciaNotificacao,
@@ -108,6 +109,7 @@ __all__ = [
     "Conectividade",
     "ConfiguracaoSistema",
     "ConfiguracaoSMTP",
+    "AvisoEmail",
     "EmailEnviado",
     "PreferenciaNotificacao",
     "TemplateNotificacao",

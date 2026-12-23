@@ -95,15 +95,8 @@ def ler_configuracao_coleta(
         raise HTTPException(404, "Planta não encontrada.")
     geral, plantas = monitor.politicas(db)
     politica = plantas.get(escopo, geral).model_dump()
-    usuarios = db.query(Usuario).filter(Usuario.ativo.is_(True), Usuario.deleted_at.is_(None))
-    if escopo:
-        # Quem tem acesso a todas as plantas (planta vazia) também acompanha esta.
-        usuarios = usuarios.filter((Usuario.planta_id == escopo) | Usuario.planta_id.is_(None)
-                                   | (Usuario.papel == "admin"))
     return {"herdar": bool(escopo and escopo not in plantas),
-            "politica": {**politica, "maximo_servidor": geral.maximo_servidor},
-            "destinatarios": [{"id": u.id, "nome": u.nome} for u in usuarios.order_by(Usuario.nome)
-                              if pode_modulo(u, "monitor") and pode_inventario(u, "impressora")]}
+            "politica": {**politica, "maximo_servidor": geral.maximo_servidor}}
 
 
 @router.put("/configuracao-coleta")

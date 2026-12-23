@@ -1,37 +1,18 @@
-"""Notificações por e-mail — configuração, preferências e histórico.
+"""E-mail do sistema: a conta de envio, os avisos de cada objeto e o que já saiu.
 
-## A separação em três tabelas
+`avisos_email` diz quem recebe e quando, por empréstimo, transferência,
+contrato ou impressora. `emails_enviados` evita repetir o mesmo aviso.
 
-| Tabela | Quem manda |
-|---|---|
-| `config_smtp` | o **administrador** — uma configuração para todo o sistema |
-| `templates_notificacao` | o **administrador** — o texto de cada aviso |
-| `preferencias_notificacao` | **cada técnico** — o que quer receber e quando |
-
-## Por que o texto é do administrador, e não de cada usuário
-
-O aviso de "devolução atrasada" é comunicação da **empresa** com o técnico.
-Se cada um escrevesse o seu, o tom e a informação variariam sem controle, e
-não haveria como corrigir uma orientação errada que já foi enviada a trinta
-pessoas.
-
-O que o técnico decide é **o que receber e com que frequência** — e isso é o
-que resolve o problema real dele (caixa de entrada cheia).
-
-## Por que há histórico, e não só envio
-
-Três motivos práticos:
-
-1. **Não repetir** o mesmo aviso a cada ciclo do agendador (tonel é um estado
-   contínuo — sem isto, seriam e-mails a cada hora)
-2. **Provar** o que foi enviado, para quem e quando
-3. **Diagnosticar** falha de SMTP sem acesso ao log do servidor
+`templates_notificacao` e `preferencias_notificacao` eram a configuração
+antiga, por aviso e por técnico. Nada mais as lê; ficam para não apagar dado
+de quem atualiza.
 """
 from __future__ import annotations
 
 from datetime import datetime, timezone
 
 from sqlalchemy import (
+    JSON,
     Boolean,
     DateTime,
     ForeignKey,
@@ -85,8 +66,11 @@ class ConfiguracaoSMTP(Base):
     # entrada ("se começa com [Nexus], move para Notificações").
     assunto_prefixo: Mapped[str] = mapped_column(String(40), default="[Nexus]")
 
-    # Janela em que os e-mails comuns podem sair. Aviso urgente passa por
-    # cima — ver `despachar` em `notificacoes_email`.
+    # A mensagem padrão, que veste todo e-mail do sistema. Nulo = texto de fábrica.
+    saudacao: Mapped[str | None] = mapped_column(String(200))
+    assinatura: Mapped[str | None] = mapped_column(Text)
+
+    # Horário em que os avisos podem sair.
     hora_inicio: Mapped[int] = mapped_column(Integer, default=7)
     hora_fim: Mapped[int] = mapped_column(Integer, default=19)
 
@@ -97,20 +81,7 @@ class ConfiguracaoSMTP(Base):
 
 
 class TemplateNotificacao(Base):
-    """O texto de cada aviso, editável pelo administrador.
-
-    ## Variáveis
-
-    O corpo aceita `{{variavel}}`. A lista do que existe por aviso vem de
-    `notificacoes_email.CATALOGO` — a mesma que a tela mostra, para não haver
-    um conjunto documentado e outro real.
-
-    ## Por que não há template obrigatório
-
-    Sem linha nesta tabela, o aviso usa o texto padrão do catálogo. Isso
-    permite acrescentar um aviso novo ao sistema sem exigir que alguém o
-    configure antes de ele funcionar.
-    """
+    """Sem uso: o texto por aviso da configuração antiga."""
 
     __tablename__ = "templates_notificacao"
 
@@ -125,15 +96,7 @@ class TemplateNotificacao(Base):
 
 
 class PreferenciaNotificacao(Base):
-    """O que cada técnico quer receber, e quando.
-
-    ## Por que a frequência é por aviso, e não global
-
-    Os avisos têm naturezas diferentes: "devolução atrasada" precisa chegar no
-    dia; "toner abaixo de 10%" pode ser um resumo diário; "contrato vencendo"
-    cabe semanalmente. Uma frequência única obrigaria a escolher entre
-    spam e cegueira.
-    """
+    """Sem uso: o que cada técnico recebia na configuração antiga."""
 
     __tablename__ = "preferencias_notificacao"
     __table_args__ = (
@@ -162,17 +125,10 @@ class PreferenciaNotificacao(Base):
 
 
 class EmailEnviado(Base):
-    """Histórico de envios — e a memória que evita repetir.
+    """O que já saiu, para não repetir.
 
-    ## A chave de não-repetição
-
-    `(usuario_id, chave, referencia)` identifica um aviso concreto: "o
-    empréstimo #42 atrasado para a Ana". Consultada antes de enviar, ela
-    impede o mesmo aviso a cada ciclo.
-
-    `referencia` é o identificador do objeto dentro do tipo — o id do
-    empréstimo, o id do ativo. Sem ela, só haveria "já avisei sobre atraso",
-    e a Ana nunca saberia do **segundo** empréstimo atrasado.
+    `(chave, referencia, destinatario)` identifica um aviso: a devolução do
+    empréstimo 42, com aquele prazo, para aquele endereço.
     """
 
     __tablename__ = "emails_enviados"
@@ -194,3 +150,27 @@ class EmailEnviado(Base):
 
     ok: Mapped[bool] = mapped_column(Boolean, default=True)
     erro: Mapped[str | None] = mapped_column(Text)
+
+
+class AvisoEmail(Base):
+    """Quem recebe os e-mails de um empréstimo, transferência, contrato ou impressora, e quando.
+
+    Uma linha por objeto. Sem linha, o objeto não manda e-mail: o aviso fica
+    só no sino.
+    """
+
+    __tablename__ = "avisos_email"
+    __table_args__ = (UniqueConstraint("tipo", "referencia_id", name="uq_aviso_email_objeto"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    # emprestimo · transferencia · contrato · impressora
+    tipo: Mapped[str] = mapped_column(String(20))
+    referencia_id: Mapped[int] = mapped_column(Integer)
+    # O formato de cada tipo está em `services/avisos_email.py`.
+    config: Mapped[dict] = mapped_column(JSON, default=dict)
+    # Só impressora: o que está baixo agora e desde quando, para avisar uma vez por queda.
+    estado: Mapped[dict] = mapped_column(JSON, default=dict)
+    atualizado_em: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_agora)
+    atualizado_por_id: Mapped[int | None] = mapped_column(
+        ForeignKey("usuarios.id", ondelete="SET NULL"), index=True
+    )

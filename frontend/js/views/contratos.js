@@ -15,6 +15,7 @@ import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, mostrarErro, emptyState, skeleton } from "../ui.js";
+import { blocoAvisos, carregarAvisos } from "./avisos_email.js";
 
 const TIPOS = [
   ["locacao", "Locação"],
@@ -445,6 +446,12 @@ function fmtData(iso) {
 async function formulario(c, root) {
   let fornecedores = [];
   try { fornecedores = await api.get("/fornecedores"); } catch { /* o campo fica só com "sem fornecedor" */ }
+  let avisos;
+  try {
+    const dados = await carregarAvisos("contrato", c?.id);
+    if (c && !dados.configurado) dados.avisos.ativo = false;
+    avisos = blocoAvisos("contrato", dados);
+  } catch (e) { return mostrarErro(e, "abrir o contrato"); }
   const v = (nome, valor = "") => el("input", { name: nome, value: valor });
   const campos = {
     numero: v("numero", c?.numero || ""),
@@ -495,6 +502,7 @@ async function formulario(c, root) {
       el("div", { class: "field" }, el("label", {}, "Dia do vencimento"), campos.dia_vencimento),
       el("div", { class: "field", style: "grid-column:1/-1" },
         el("label", {}, "Observações"), campos.observacoes),
+      avisos.elemento,
     ),
     actions: [
       { label: "Cancelar", variant: "text" },
@@ -515,6 +523,8 @@ async function formulario(c, root) {
         if (!corpo.numero || !corpo.inicio) {
           return mostrarErro(new Error("Número e início são obrigatórios."));
         }
+        corpo.avisos = await avisos.ler();
+        if (!corpo.avisos) return;
         try {
           if (c) await api.put(`/contratos/${c.id}`, corpo);
           else await api.post("/contratos", corpo);

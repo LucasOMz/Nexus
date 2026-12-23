@@ -16,6 +16,7 @@ import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtDate, mostrarErro } from "../ui.js";
 import { menuDeAcoes } from "./ativos.js";
+import { blocoAvisos, carregarAvisos, editarAvisos } from "./avisos_email.js";
 
 const ROTULO = {
   reservado: "Reservado", retirado: "Em uso", devolvido: "Aguardando vistoria",
@@ -425,8 +426,10 @@ async function abrirDetalhe(item) {
       ...passos.map(([rotulo, , acao, perigo], n) => ({
         label: rotulo, variant: perigo ? "text" : n === 0 ? "filled" : "outline", onClick: (close) => { close(); acao(); },
       })),
+      state.canWrite && ["reservado", "retirado"].includes(e.situacao)
+        ? { label: "Avisos por e-mail", variant: "text", onClick: (close) => { close(); editarAvisos("emprestimo", item.id, `Avisos por e-mail — ${item.patrimonio || e.ativo_patrimonio}`); } } : null,
       { label: "Fechar", variant: "text" },
-    ],
+    ].filter(Boolean),
   });
   return d;
 }
@@ -614,7 +617,9 @@ async function verChecklist() {
  * @param {{ativo?: {id:number, patrimonio:string, nome:string}, dia?: string}} [preset]
  *   Vindo da agenda: o equipamento e o dia já escolhidos.
  */
-function abrirReserva(preset = {}) {
+async function abrirReserva(preset = {}) {
+  let avisos;
+  try { avisos = blocoAvisos("emprestimo", await carregarAvisos("emprestimo")); } catch (e) { mostrarErro(e, "abrir o empréstimo"); return; }
   const hoje = iso(new Date());
   // --- equipamento ---------------------------------------------------------
   // A busca do servidor cobre patrimônio, nº de série, modelo, marca, hostname e IP.
@@ -686,6 +691,7 @@ function abrirReserva(preset = {}) {
 
   buscaPessoa.addEventListener("input", () => {
     pessoa = null;
+    avisos.definirPessoa({ nome: buscaPessoa.value.trim() });
     pessoaEscolhida.classList.add("oculto");
     const alvo = normalizar(buscaPessoa.value);
     if (alvo.length < 2) { listaPessoas.innerHTML = ""; listaPessoas.classList.remove("aberto"); return; }
@@ -701,6 +707,7 @@ function abrirReserva(preset = {}) {
         type: "button", class: "busca-item",
         onclick: () => {
           pessoa = u;
+          avisos.definirPessoa(u);
           listaPessoas.innerHTML = "";
           listaPessoas.classList.remove("aberto");
           pessoaEscolhida.classList.remove("oculto");
@@ -723,15 +730,19 @@ function abrirReserva(preset = {}) {
       el("div", { class: "field" }, el("label", {}, "Finalidade"), finalidade),
       el("p", { class: "dica" },
         "A retirada é registrada depois, com o termo e a conferência. Com data futura, dá para reservar um equipamento "
-        + "que ainda está com outra pessoa, desde que as datas não se cruzem. Um usuário da lista recebe a cobrança por e-mail.")),
+        + "que ainda está com outra pessoa, desde que as datas não se cruzem."),
+      avisos.elemento),
     actions: [
       { label: "Cancelar", variant: "text" },
       { label: "Reservar", variant: "filled", onClick: async (close) => {
         if (!ativo) { mostrarErro(new Error("Escolha o equipamento na lista.")); return; }
         const nomeLivre = buscaPessoa.value.trim();
         if (!pessoa && !nomeLivre) { mostrarErro(new Error("Informe para quem é o empréstimo.")); return; }
+        const avisar = await avisos.ler();
+        if (!avisar) return;
         try {
           await api.post("/emprestimos", {
+            avisos: avisar,
             ativo_id: ativo.id,
             // Id E nome: o nome fica no registro mesmo se a conta for removida.
             usuario_id: pessoa?.id ?? null,

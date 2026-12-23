@@ -7,11 +7,11 @@ from __future__ import annotations
 
 import re
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
-from pydantic import AfterValidator, BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.deps import require_module
@@ -23,6 +23,7 @@ from app.services import email_service, relatorios_agendados
 from app.services import relatorios_arquivo as arquivo
 from app.services import relatorios_catalogo as catalogo
 from app.services.audit_service import audit
+from app.services.relatorios_agendados import Emails
 
 router = APIRouter(prefix="/relatorios", tags=["relatorios"])
 _usuario = require_module("relatorios")
@@ -148,23 +149,6 @@ def salvar(
     audit(db, user, "create", "filtro", f.id, ip=request.client.host if request.client else None, diff={"relatorio": body.relatorio})
     db.commit()
     return _salvo_out(f, db)
-
-
-def _email(valor: str) -> str:
-    valor = valor.strip()
-    if not relatorios_agendados.EMAIL.fullmatch(valor) or len(valor) > 160:
-        raise ValueError(f"“{valor[:80]}” não é um e-mail válido.")
-    return valor
-
-
-def _sem_repetir(valores: list[str]) -> list[str]:
-    unicos: dict[str, str] = {}
-    for v in valores:
-        unicos.setdefault(v.lower(), v)
-    return list(unicos.values())
-
-
-Emails = Annotated[list[Annotated[str, AfterValidator(_email)]], AfterValidator(_sem_repetir)]
 
 
 class AgendaIn(BaseModel):

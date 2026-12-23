@@ -177,8 +177,8 @@ def enviar(
     link = f"{modelo.url_publica}/termo-entrega.html#{codigo}"
     try:
         email_service.enviar(db, pessoa.email, "Termo de entrega de equipamento",
-                            f"Olá, {pessoa.nome}.\n\nAcesse o Nexus para ler e assinar seu termo de entrega. "
-                            f"O link fica válido por {modelo.prazo_horas} hora(s).\n\n{link}\n")
+                            f"Acesse o Nexus para ler e assinar seu termo de entrega. "
+                            f"O link fica válido por {modelo.prazo_horas} hora(s).\n\n{link}\n", nome=pessoa.nome)
     except (email_service.FalhaEnvio, email_service.SMTPNaoConfigurado):
         entrega.estado = "falha_envio"
         db.commit()
