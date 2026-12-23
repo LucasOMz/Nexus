@@ -282,7 +282,7 @@ def relatorio_consumiveis_minimo(
 # ---------------------------------------------------------------------------
 # Visões guardadas por outras telas, com rotas próprias: não aparecem nem se
 # alteram por aqui.
-_TIPOS_DE_OUTRAS_TELAS = ("painel_gestor", "ativos_visao")
+_TIPOS_DE_OUTRAS_TELAS = ("painel_gestor", "ativos_visao", "relatorio_filtro")
 
 
 @router.get("/filtros", response_model=list[FiltroSalvoOut])
@@ -301,6 +301,8 @@ def create_filtro(
 ):
     if body.tipo == "painel_gestor":
         raise HTTPException(422, "Salve esta visão no Painel do gestor.")
+    if body.tipo == "relatorio_filtro":
+        raise HTTPException(422, "Salve este filtro no montador de relatórios.")
     if body.tipo in _TIPOS_DE_OUTRAS_TELAS:
         raise HTTPException(422, "Salve esta visão na tela de Ativos.")
     obj = FiltroSalvo(usuario_id=user.id, **body.model_dump())

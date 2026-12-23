@@ -261,22 +261,25 @@ export const api = {
    * servidor responde 401 e o arquivo nunca aparece. Aqui a busca é feita com
    * o token e o conteúdo vira uma URL local do navegador.
    *
+   * Com `corpo`, o pedido vai por POST: um relatório montado não cabe no endereço.
+   *
    * Quem chama deve liberar depois com `URL.revokeObjectURL`.
    */
-  async blob(path, renovar = true) {
+  async blob(path, renovar = true, corpo = undefined) {
     const headers = {};
+    if (corpo !== undefined) headers["Content-Type"] = "application/json";
     const acesso = state.access;
     if (acesso) headers["Authorization"] = "Bearer " + acesso;
     incluirPlanta(headers);
 
     let res;
     try {
-      res = await fetch(this.base + path, { headers });
+      res = await fetch(this.base + path, corpo === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(corpo) });
     } catch {
       throw new ApiError(0, "Sem conexão com o servidor");
     }
     if (res.status === 401 && await tratarCredencial(res, acesso, renovar)) {
-      return this.blob(path, false);
+      return this.blob(path, false, corpo);
     }
     if (!res.ok) {
       let detalhe = null;

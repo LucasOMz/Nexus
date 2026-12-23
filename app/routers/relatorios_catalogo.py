@@ -82,7 +82,8 @@ def listar_catalogo(
               .filter(FiltroSalvo.usuario_id == user.id, FiltroSalvo.tipo == TIPO, FiltroSalvo.deleted_at.is_(None))
               .order_by(FiltroSalvo.created_at).all())
     return {"grupos": [{"nome": n, "relatorios": r} for n, r in grupos.items()],
-            "salvos": [_salvo_out(f, db) for f in salvos],
+            # Os montados pela pessoa vêm de /relatorios/montador/assuntos.
+            "salvos": [_salvo_out(f, db) for f in salvos if f.filtros.get("relatorio") in catalogo.CATALOGO],
             "opcoes": catalogo.opcoes_de_filtro(db, planta_id),
             "pode_agendar_outros": eh_admin(user)}
 
