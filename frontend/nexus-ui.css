@@ -584,8 +584,14 @@ button.ativos-chip:focus-visible, .ativos-chip button:focus-visible { outline: 2
   border-top: 1px solid var(--md-sys-color-outline-variant); }
 /* Muitas colunas: a lista rola de lado, e o menu ⋮ da linha fica sempre à vista. */
 .ativos-rolagem { overflow-x: auto; }
-table.data.ativos-lista :is(th, td).actions { position: sticky; right: 0; z-index: 1; display: table-cell; width: 44px; background: var(--rm-preso); }
-:root:not([data-estilo="vidro"]) table.data.ativos-lista td.actions { background: var(--md-sys-color-surface); }
+/* No cabeçalho a última coluna é vazia: presa, só dobraria a cor do fundo. */
+table.data.ativos-lista td.actions { position: sticky; right: 0; z-index: 1; display: table-cell; width: 44px; }
+/* O que chega debaixo do ⋮ some aos poucos (--corte vem da lista). Nada é
+   pintado por cima: um fundo aqui vira um quadrado sobre o vidro. O corte
+   vale para o conteúdo, não para a célula, senão o fundo da linha emenda. */
+.ativos-lista th > span { display: block; }
+.ativos-lista .sob-acoes > * { -webkit-mask-image: linear-gradient(to right, #000 calc(var(--corte) - 16px), transparent calc(var(--corte) + 10px));
+  mask-image: linear-gradient(to right, #000 calc(var(--corte) - 16px), transparent calc(var(--corte) + 10px)); }
 .ativos-lista :is(th, td).num { text-align: right; font-variant-numeric: tabular-nums; }
 .ativos-texto { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
