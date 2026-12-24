@@ -32,10 +32,12 @@ def buscar(
     quem está preso a uma planta não encontra ativos de outra. Sem isso, a
     busca furaria o isolamento multi-tenant, que é justamente o que o resto
     do sistema protege.
+
+    Vale também o que a pessoa pode abrir: módulo ou inventário sem acesso
+    não aparece no resultado.
     """
-    escopo = permissoes_efetivas(user) if hasattr(user, "_permissoes_acesso") else None
     resultado = servico.buscar(
-        db, q, planta_id=planta_id, permissoes=escopo,
+        db, q, planta_id=planta_id, permissoes=permissoes_efetivas(user),
         ver_usuarios=user.papel == PapelUsuario.ADMIN,
         ver_plantas=acessa_todas_as_plantas(user),
     )

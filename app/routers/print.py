@@ -12,7 +12,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session, selectinload
 
-from app.core.deps import require_write
+from app.core.deps import require_module, require_write
+from app.core.permissoes import permissoes_efetivas
 from app.core.planta import aplicar_filtro, planta_ativa, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import Ativo, DispositivoImpressao, TemplateEtiqueta, Usuario
@@ -31,7 +32,12 @@ from app.services.print_service import (
 )
 from app.services.qr_service import build_payload
 
-router = APIRouter(prefix="/print", tags=["print"])
+# Etiqueta sai da ficha do ativo, da leitura e da tela de impressão: quem não
+# abre nenhuma das três não gera nem imprime.
+router = APIRouter(
+    prefix="/print", tags=["print"],
+    dependencies=[Depends(require_module("ativos", "scanner", "impressao"))],
+)
 
 
 class PreviewRequest(BaseModel):
@@ -164,7 +170,7 @@ def dispositivos_disponiveis(
 def preview(
     body: PreviewRequest,
     db: Session = Depends(get_db),
-    _: Usuario = Depends(require_write),
+    user: Usuario = Depends(require_write),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ) -> dict:
     """Pré-visualização: devolve a geometria (para desenhar) e o PDF/etiqueta.
@@ -174,7 +180,7 @@ def preview(
     """
     ativo: Ativo | None = None
     if body.ativo_id is not None:
-        ativo = _buscar_ativo_da_etiqueta(db, body.ativo_id, planta_id)
+        ativo = _buscar_ativo_da_etiqueta(db, body.ativo_id, planta_id, user)
         _garantir_payload(db, ativo)
 
     if body.config is not None:
@@ -206,13 +212,13 @@ def preview(
 def preview_pdf(
     body: PreviewRequest,
     db: Session = Depends(get_db),
-    _: Usuario = Depends(require_write),
+    user: Usuario = Depends(require_write),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ) -> Response:
     """Gera o PDF da etiqueta (para visualizar ou imprimir em outra impressora)."""
     dados = _dados_exemplo()
     if body.ativo_id is not None:
-        ativo = _buscar_ativo_da_etiqueta(db, body.ativo_id, planta_id)
+        ativo = _buscar_ativo_da_etiqueta(db, body.ativo_id, planta_id, user)
         _garantir_payload(db, ativo)
         dados = dados_do_ativo(ativo)
 
@@ -242,17 +248,17 @@ def preview_pdf(
     )
 
 
-def _ativos_para_etiquetas(db: Session, planta_id: int | None):
+def _ativos_para_etiquetas(db: Session, planta_id: int | None, user: Usuario):
     q = (
         db.query(Ativo)
         .options(selectinload(Ativo.ti), selectinload(Ativo.impressora))
-        .filter(Ativo.deleted_at.is_(None))
+        .filter(Ativo.deleted_at.is_(None), Ativo.dominio.in_(permissoes_efetivas(user)["inventarios"]))
     )
     return aplicar_filtro(q, Ativo, planta_id)
 
 
-def _buscar_ativo_da_etiqueta(db: Session, ativo_id: int, planta_id: int | None) -> Ativo:
-    ativo = _ativos_para_etiquetas(db, planta_id).filter(Ativo.id == ativo_id).first()
+def _buscar_ativo_da_etiqueta(db: Session, ativo_id: int, planta_id: int | None, user: Usuario) -> Ativo:
+    ativo = _ativos_para_etiquetas(db, planta_id, user).filter(Ativo.id == ativo_id).first()
     if ativo is None:
         raise HTTPException(404, "Ativo não encontrado")
     return ativo
@@ -263,11 +269,11 @@ def etiqueta_pdf(
     ativo_id: int,
     template_id: int | None = None,
     db: Session = Depends(get_db),
-    _: Usuario = Depends(require_write),
+    user: Usuario = Depends(require_write),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ) -> Response:
     """PDF da etiqueta de um ativo — para imprimir manualmente em outra impressora."""
-    ativo = _buscar_ativo_da_etiqueta(db, ativo_id, planta_id)
+    ativo = _buscar_ativo_da_etiqueta(db, ativo_id, planta_id, user)
     _garantir_payload(db, ativo)
     template = db.get(TemplateEtiqueta, template_id) if template_id else obter_template_padrao(db)
     layout = montar_label(template, ativo)
@@ -287,7 +293,7 @@ def etiquetas_pdf(
     template_id: int | None = None,
     limite: int = 100,
     db: Session = Depends(get_db),
-    _: Usuario = Depends(require_write),
+    user: Usuario = Depends(require_write),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ) -> Response:
     """PDF com várias etiquetas (uma por página) — impressão manual.
@@ -295,7 +301,7 @@ def etiquetas_pdf(
     Aceita `ids` (lista separada por vírgula, na ordem da tela) ou, sem eles,
     todos os ativos do inventário indicado em `dominio`.
     """
-    consulta = _ativos_para_etiquetas(db, planta_id)
+    consulta = _ativos_para_etiquetas(db, planta_id, user)
 
     if ids:
         lista_ids = [int(v) for v in ids.split(",") if v.strip().isdigit()]
@@ -401,7 +407,7 @@ def print_one(
     body: PrintRequest, request: Request, db: Session = Depends(get_db),
     user: Usuario = Depends(require_write), planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    ativo = _buscar_ativo_da_etiqueta(db, body.ativo_id, planta_id)
+    ativo = _buscar_ativo_da_etiqueta(db, body.ativo_id, planta_id, user)
     dispositivo = _resolver_dispositivo(db, body.dispositivo_id, ativo.dominio, planta_id)
     template = _template_do_dispositivo(db, dispositivo)
     job = _print_ativo(db, ativo, body.formato, body.printer, body.copies, dispositivo, template)
@@ -417,7 +423,7 @@ def print_batch(
     user: Usuario = Depends(require_write), planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Impressão em massa: uma etiqueta por ativo da seleção."""
-    ativos = _ativos_para_etiquetas(db, planta_id).filter(Ativo.id.in_(body.ativo_ids)).all()
+    ativos = _ativos_para_etiquetas(db, planta_id, user).filter(Ativo.id.in_(body.ativo_ids)).all()
     if not ativos:
         raise HTTPException(404, "Nenhum ativo encontrado")
     dispositivo = _resolver_dispositivo(db, body.dispositivo_id, ativos[0].dominio, planta_id)

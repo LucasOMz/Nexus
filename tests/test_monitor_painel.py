@@ -5,12 +5,14 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 
+from sqlalchemy import event
+
 from app.core.security import create_access_token
 from app.models.contrato import Contrato
 from app.models.core import Ativo, Usuario
 from app.models.enums import FormaAquisicao, TipoContrato
 from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora, LeituraContador
-from tests.conftest import TestingSession
+from tests.conftest import TestingSession, engine
 
 API = "/api/v1/monitor/impressoras"
 
@@ -122,3 +124,37 @@ def test_alerta_de_toner_traz_previsao_de_troca(client, auth_headers):
     [alerta] = leitura["alertas"]
     assert alerta["estimativa"]["aplicavel"] is True
     assert alerta["estimativa"]["dias_restantes"] >= 0
+
+
+def test_ultima_e_penultima_leitura_sem_uma_consulta_por_impressora(client, auth_headers):
+    with TestingSession() as db:
+        ativa, parada, unica, _nunca = (_impressora(db, f"IMP-{n}") for n in range(4))
+        _leituras(db, ativa.id, (100, 10), (52, 30), (2, 70))
+        # Sem leitura há meses: a penúltima está fora do período carregado.
+        _leituras(db, parada.id, (200 * 24, 100), (190 * 24, 180), (180 * 24, 260))
+        _leituras(db, unica.id, (180 * 24, 5))
+        db.commit()
+
+    def consultas() -> tuple[dict, int]:
+        feitas = []
+
+        def contar(*args):
+            feitas.append(args[2])
+
+        event.listen(engine, "before_cursor_execute", contar)
+        try:
+            corpo = client.get(API, headers=auth_headers).json()
+        finally:
+            event.remove(engine, "before_cursor_execute", contar)
+        return {i["patrimonio"]: i for i in corpo["itens"]}, len(feitas)
+
+    itens, antes = consultas()
+    campos = ("ultima_leitura", "consumo_desde_a_anterior", "dias_entre_leituras")
+    assert {p: tuple(i[c] for c in campos) for p, i in itens.items()} == {
+        "IMP-0": (70, 40, 2), "IMP-1": (260, 80, 10), "IMP-2": (5, None, None), "IMP-3": (None, None, None)}
+
+    with TestingSession() as db:
+        for n in range(4, 24):
+            _leituras(db, _impressora(db, f"IMP-{n}").id, (50, n), (2, n * 2))
+        db.commit()
+    assert consultas()[1] == antes

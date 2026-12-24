@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.inventarios import TODOS
 from app.core.permissoes import acessa_todas_as_plantas, pode_inventario, pode_modulo
 from app.core.planta import aplicar_filtro
 from app.models.aviso import AvisoUsuario
@@ -150,7 +151,7 @@ def _contratos(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
     por_contrato = dict(
         db.query(Ativo.contrato_id, func.count(Ativo.id))
         .filter(Ativo.contrato_id.in_([c.id for c in contratos]), Ativo.deleted_at.is_(None))
-        .group_by(Ativo.contrato_id).all()
+        .group_by(Ativo.contrato_id).execution_options(**TODOS).all()
     ) if contratos else {}
     for c in contratos:
         dias = (c.fim - hoje).days

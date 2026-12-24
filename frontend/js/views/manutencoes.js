@@ -7,6 +7,7 @@
  *
  * @module views/manutencoes
  */
+import { criarPartes } from "../em_partes.js";
 import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
@@ -366,6 +367,7 @@ export async function renderManutencoes(root) {
       && (!termo || normalizar(`${i.os} ${i.patrimonio} ${i.numero_serie} ${i.descricao} ${i.modelo}`).includes(termo)));
   }
 
+  const partes = criarPartes(() => desenhar());
   function desenhar() {
     const base = filtrar(dados.itens);
     abas.replaceChildren(...[["abertas", "Em aberto", "aberta"], ["concluidas", "Concluídas", "concluida"], ["canceladas", "Canceladas", "cancelada"]]
@@ -385,13 +387,14 @@ export async function renderManutencoes(root) {
       : String(b.data_conclusao || b.data_abertura).localeCompare(String(a.data_conclusao || a.data_abertura)));
     const atual = visiveis.find(i => i.id === selecionada) || visiveis[0] || null;
     selecionada = atual?.id ?? null;
-    lista.replaceChildren(visiveis.length ? tabela(visiveis, atual, (i) => {
+    const naTela = partes.recortar(visiveis, [abaAtual, fornecedorAtual, buscaAtual].join("|"));
+    lista.replaceChildren(...(visiveis.length ? [tabela(naTela, atual, (i) => {
       selecionada = i.id;
       desenhar();
       // Com o painel abaixo da lista (telas estreitas), leva até ele.
       if (matchMedia("(max-width: 1200px)").matches) lateral.scrollIntoView({ behavior: "smooth", block: "start" });
-    })
-      : el("p", { class: "muted", style: "padding:24px 4px" }, "Nenhuma ordem com esse filtro."));
+    }), partes.mais(visiveis)].filter(Boolean)
+      : [el("p", { class: "muted", style: "padding:24px 4px" }, "Nenhuma ordem com esse filtro.")]));
     lateral.replaceChildren(...[atual ? painelDaOrdem(atual, dados, lookups) : null, aindaNaGarantia(dados, lookups)].filter(Boolean));
   }
 

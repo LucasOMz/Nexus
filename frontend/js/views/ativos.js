@@ -535,7 +535,7 @@ async function abrirEmprestimo(ativo) {
   const devolucao = el("input", { type: "date", value: comoData(daqui), min: comoData(hoje) });
   const paraSel = el("select", {},
     el("option", { value: "" }, "Não informado"),
-    ...usuarios.map((u) => el("option", { value: u.id }, `${u.nome} — ${u.email}`)),
+    ...usuarios.map((u) => el("option", { value: u.id }, u.email ? `${u.nome} — ${u.email}` : u.nome)),
   );
   const obs = el("textarea", { placeholder: "Observações (opcional)", rows: "2" });
 
@@ -656,7 +656,7 @@ export function atribuir(ativo, lookups, fecharFicha) {
       fecharFicha();
       toast("Ativo atribuído. Termo gerado.");
       refreshView();
-      if (body.login_ad || lookups.usuarios.some(u => u.id === body.usuario_id && u.login_ad)) abrirTermoEntrega(ativo.id, true);
+      if (body.login_ad || lookups.usuarios.some(u => u.id === body.usuario_id && (u.login_ad || u.conta_ad))) abrirTermoEntrega(ativo.id, true);
     } catch (erro) {
       aviso.textContent = erro.message;
     } finally {

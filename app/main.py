@@ -28,6 +28,7 @@ from starlette.concurrency import run_in_threadpool
 from app import __version__
 from app.config import settings
 from app.core.deps import require_module
+from app.core.inventarios import limitar_inventarios
 from app.core.rate_limit import api_limiter, chave_do_cliente, redis_contadores
 from app.core.uploads import LimiteDeUpload
 from app.database import SessionLocal, init_db
@@ -169,11 +170,16 @@ async def lifespan(_app: FastAPI):
         redis_contadores.fechar()
 
 
+# Em produção, as páginas técnicas ficam fora do ar: listam todas as rotas
+# para quem nem fez login, e a tela do sistema não usa nenhuma delas.
+_DOCS = {"docs_url": None, "redoc_url": None, "openapi_url": None} if settings.em_producao else {}
+
 app = FastAPI(
     title="Nexus",
     version="1.0.0",
     description="Inventário de TI + Impressoras com QR Code assinado e impressão térmica.",
     lifespan=lifespan,
+    **_DOCS,
 )
 
 # ---------------------------------------------------------------------------
@@ -346,6 +352,8 @@ def health() -> JSONResponse:
 # Routers da API v1.
 # ---------------------------------------------------------------------------
 API = "/api/v1"
+# Quem só acessa um inventário não vê nem altera registros do outro.
+INVENTARIOS_DA_CONTA = Depends(limitar_inventarios)
 # `require_module` protege o módulo inteiro; o frontend respeita as mesmas chaves.
 app.include_router(auth.router, prefix=API)
 app.include_router(auth_senha.router, prefix=API)
@@ -362,37 +370,37 @@ app.include_router(produtos.router, prefix=API, dependencies=[Depends(require_mo
 # "importar" como número e devolve 422 em vez de chegar na rota certa.
 app.include_router(importacao_ativos.router, prefix=API)
 app.include_router(ativos.router, prefix=API)  # gate no próprio router
-app.include_router(avisos.router, prefix=API)
-app.include_router(avisos_email.router, prefix=API)
+app.include_router(avisos.router, prefix=API, dependencies=[INVENTARIOS_DA_CONTA])
+app.include_router(avisos_email.router, prefix=API, dependencies=[INVENTARIOS_DA_CONTA])
 app.include_router(ativo_ficha.router, prefix=API)
 app.include_router(termo_entrega.router, prefix=API)
 app.include_router(ia.router, prefix=API)
-app.include_router(movimentacoes.router, prefix=API, dependencies=[Depends(require_module("movimentacoes"))])
-app.include_router(manutencoes.router, prefix=API, dependencies=[Depends(require_module("manutencoes"))])
+app.include_router(movimentacoes.router, prefix=API, dependencies=[Depends(require_module("movimentacoes")), INVENTARIOS_DA_CONTA])
+app.include_router(manutencoes.router, prefix=API, dependencies=[Depends(require_module("manutencoes")), INVENTARIOS_DA_CONTA])
 app.include_router(qrcode.router, prefix=API)
-app.include_router(zerados.router, prefix=API)
+app.include_router(zerados.router, prefix=API, dependencies=[INVENTARIOS_DA_CONTA])
 app.include_router(print_router.router, prefix=API)
-app.include_router(scanner.router, prefix=API)
-app.include_router(contagens.router, prefix=API)
-app.include_router(relatorios.router, prefix=API, dependencies=[Depends(require_module("relatorios"))])
+app.include_router(scanner.router, prefix=API, dependencies=[INVENTARIOS_DA_CONTA])
+app.include_router(contagens.router, prefix=API, dependencies=[INVENTARIOS_DA_CONTA])
+app.include_router(relatorios.router, prefix=API, dependencies=[Depends(require_module("relatorios")), INVENTARIOS_DA_CONTA])
 app.include_router(relatorios_catalogo.router, prefix=API)
 app.include_router(relatorios_montador.router, prefix=API)
 app.include_router(relatorios_envios.router, prefix=API)
 app.include_router(graficos.router, prefix=API)
 app.include_router(admin.router, prefix=API)
 app.include_router(admin_painel.router, prefix=API)
-app.include_router(emprestimos.router, prefix=API, dependencies=[Depends(require_module("emprestimos"))])
+app.include_router(emprestimos.router, prefix=API, dependencies=[Depends(require_module("emprestimos")), INVENTARIOS_DA_CONTA])
 app.include_router(etiquetas.router, prefix=API)
 app.include_router(mfa.router, prefix=API)
 app.include_router(monitor_impressoras.router, prefix=API)
 app.include_router(checklist.router, prefix=API)
-app.include_router(financeiro.router, prefix=API)  # gate por rota no próprio router
+app.include_router(financeiro.router, prefix=API, dependencies=[INVENTARIOS_DA_CONTA])  # gate por rota no próprio router
 app.include_router(backups.router, prefix=API)
 app.include_router(config_sistema.router, prefix=API)
 app.include_router(auditoria.router, prefix=API)
 app.include_router(plantas.router, prefix=API)
-app.include_router(calendario.router, prefix=API, dependencies=[Depends(require_module("calendario"))])
-app.include_router(notificacoes.router, prefix=API)
+app.include_router(calendario.router, prefix=API, dependencies=[Depends(require_module("calendario")), INVENTARIOS_DA_CONTA])
+app.include_router(notificacoes.router, prefix=API, dependencies=[INVENTARIOS_DA_CONTA])
 app.include_router(notificacoes_admin.router, prefix=API)
 app.include_router(manutencao_admin.router, prefix=API)
 app.include_router(agente.router, prefix=API)
@@ -406,16 +414,16 @@ app.include_router(banco.router, prefix=API)
 app.include_router(busca.router, prefix=API)
 app.include_router(contratos.router, prefix=API, dependencies=[Depends(require_module("contratos"))])
 app.include_router(lgpd.router, prefix=API)
-app.include_router(descarte.router, prefix=API, dependencies=[Depends(require_module("descarte"))])
-app.include_router(descarte_lotes.router, prefix=API)
+app.include_router(descarte.router, prefix=API, dependencies=[Depends(require_module("descarte")), INVENTARIOS_DA_CONTA])
+app.include_router(descarte_lotes.router, prefix=API, dependencies=[INVENTARIOS_DA_CONTA])
 # **Antes** do router de software: /softwares/{software_id} casa com
 # qualquer segmento, inclusive com /softwares/instalados. O FastAPI resolve
 # na ordem de registro, entao a rota mais especifica precisa vir primeiro.
 app.include_router(software_instalado.router, prefix=API)
-app.include_router(software.router, prefix=API)
+app.include_router(software.router, prefix=API, dependencies=[INVENTARIOS_DA_CONTA])
 # Transferências são a tela de Movimentações no frontend (mesma chave em
 # `grupos_acesso._PREFIXOS`).
-app.include_router(transferencias.router, prefix=API, dependencies=[Depends(require_module("movimentacoes"))])
+app.include_router(transferencias.router, prefix=API, dependencies=[Depends(require_module("movimentacoes")), INVENTARIOS_DA_CONTA])
 
 
 # ---------------------------------------------------------------------------

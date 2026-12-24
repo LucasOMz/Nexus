@@ -16,6 +16,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.deps import require_module
+from app.core.inventarios import TODOS
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.contrato import Contrato
@@ -100,6 +101,7 @@ def _montar(db: Session, ativos: list[Ativo]) -> list[dict]:
         db.query(Ativo.contrato_id, func.count(Ativo.id))
         .filter(Ativo.deleted_at.is_(None), Ativo.contrato_id.isnot(None))
         .group_by(Ativo.contrato_id)
+        .execution_options(**TODOS)  # o divisor do rateio é o contrato inteiro
         .all()
     )
 
@@ -596,7 +598,8 @@ def contratos_csv(
         db.query(Ativo.contrato_id, _func.count(Ativo.id))
         .filter(Ativo.deleted_at.is_(None), Ativo.contrato_id.isnot(None))
     )
-    cobertos = dict(aplicar_filtro(q_cobertos, Ativo, planta_id).group_by(Ativo.contrato_id).all())
+    cobertos = dict(aplicar_filtro(q_cobertos, Ativo, planta_id).group_by(Ativo.contrato_id)
+                    .execution_options(**TODOS).all())
 
     buf = io.StringIO()
     w = csv.writer(buf, delimiter=";", lineterminator="\n")

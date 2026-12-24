@@ -5,12 +5,13 @@ import math
 from datetime import datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi.responses import JSONResponse
 from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
-from app.core.deps import get_current_user, require_write
+from app.core.deps import get_current_user, require_delete, require_write
 from app.core.pagination import paginate, parse_pagination
-from app.core.permissoes import permissoes_efetivas, pode_acao, pode_inventario, pode_modulo
+from app.core.permissoes import permissoes_efetivas, pode_inventario, pode_modulo
 from app.database import get_db
 from app.models.core import Ativo, Categoria, Movimentacao, Produto, Usuario
 from app.models.enums import Dominio, TipoMov
@@ -23,11 +24,9 @@ router = APIRouter(prefix="/produtos", tags=["produtos"])
 
 def _produtos_do_usuario(db: Session, user: Usuario):
     q = db.query(Produto).filter(Produto.deleted_at.is_(None))
-    if hasattr(user, "_permissoes_acesso"):
-        if not pode_modulo(user, "produtos"):
-            raise HTTPException(403, "Seu usuário não tem acesso a este módulo")
-        q = q.filter(Produto.dominio.in_(permissoes_efetivas(user)["inventarios"]))
-    return q
+    if not pode_modulo(user, "produtos"):
+        raise HTTPException(403, "Seu usuário não tem acesso a este módulo")
+    return q.filter(Produto.dominio.in_(permissoes_efetivas(user)["inventarios"]))
 
 
 def _produto_do_usuario(db: Session, user: Usuario, produto_id: int) -> Produto:
@@ -80,12 +79,45 @@ def _situacao(saldo: int, minimo: int, dias: float | None) -> str:
     return "ok"
 
 
-@router.get("/painel")
-def painel_produtos(
+def _saldo():
+    """Entradas menos saídas, para somar por produto."""
+    return func.sum(case(
+        (Movimentacao.tipo == TipoMov.ENTRADA, Movimentacao.quantidade),
+        (Movimentacao.tipo == TipoMov.SAIDA, -Movimentacao.quantidade),
+        else_=0))
+
+
+def abaixo_do_minimo(db: Session, user: Usuario, dominio: Dominio | None = None) -> tuple[int, list[str]]:
+    """Quantos consumíveis estão zerados ou abaixo do mínimo, e os dois primeiros nomes.
+
+    A conta do painel (`_situacao`), feita no banco: o Início só precisa do
+    número, não da lista inteira com consumo e compra sugerida.
+    """
+    saldos = (db.query(Movimentacao.produto_id, _saldo().label("saldo"))
+              .filter(Movimentacao.deleted_at.is_(None), Movimentacao.produto_id.isnot(None))
+              .group_by(Movimentacao.produto_id).subquery())
+    saldo = func.coalesce(saldos.c.saldo, 0)
+    q = (_produtos_do_usuario(db, user).outerjoin(saldos, saldos.c.produto_id == Produto.id)
+         .filter(or_(saldo <= 0, saldo < func.coalesce(Produto.estoque_minimo, 0))))
+    if dominio is not None:
+        q = q.filter(Produto.dominio == dominio)
+    total = q.with_entities(func.count(Produto.id)).scalar() or 0
+    nomes = [n for (n,) in q.with_entities(Produto.nome).order_by(Produto.nome).limit(2)] if total else []
+    return total, nomes
+
+
+@router.get("/painel", response_model=dict)
+def painel_da_tela(
     dominio: Dominio | None = Query(default=None),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
 ):
+    # Resposta pronta: a lista já é só texto e número, e passar item por item
+    # pela conversão do FastAPI custava quase o mesmo que montar o painel.
+    return JSONResponse(painel_produtos(dominio, db, user))
+
+
+def painel_produtos(dominio: Dominio | None, db: Session, user: Usuario) -> dict:
     """Estoque, consumo e reposição dos consumíveis, de uma vez.
 
     ## O saldo é derivado
@@ -101,21 +133,24 @@ def painel_produtos(
     produtos = _produtos_do_usuario(db, user)
     if dominio is not None:
         produtos = produtos.filter(Produto.dominio == dominio)
-    produtos = produtos.order_by(Produto.nome).all()
-    ids = [p.id for p in produtos]
+    # Só as colunas da tela: montar o objeto inteiro de cada item custava mais
+    # que a própria consulta.
+    ids = produtos.with_entities(Produto.id)
+    produtos = produtos.with_entities(
+        Produto.id, Produto.sku, Produto.nome, Produto.unidade, Produto.categoria_id, Produto.fornecedor_id,
+        Produto.descricao, Produto.estoque_minimo, Produto.preco_unitario,
+    ).order_by(Produto.nome).all()
 
     agora = datetime.now(timezone.utc)
     desde = agora - timedelta(days=JANELA_DE_CONSUMO)
     inicio_mes = agora.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     saldos: dict[int, int] = {}
     consumo: dict[int, int] = {}
-    if ids:
+    if produtos:
         base = db.query(Movimentacao.produto_id).filter(
             Movimentacao.deleted_at.is_(None), Movimentacao.produto_id.in_(ids))
-        saldos = dict(base.with_entities(Movimentacao.produto_id, func.sum(case(
-            (Movimentacao.tipo == TipoMov.ENTRADA, Movimentacao.quantidade),
-            (Movimentacao.tipo == TipoMov.SAIDA, -Movimentacao.quantidade),
-            else_=0))).group_by(Movimentacao.produto_id).all())
+        saldos = dict(base.with_entities(Movimentacao.produto_id, _saldo())
+                      .group_by(Movimentacao.produto_id).all())
         consumo = dict(base.with_entities(Movimentacao.produto_id, func.sum(Movimentacao.quantidade))
                        .filter(Movimentacao.tipo == TipoMov.SAIDA, Movimentacao.data_mov >= desde)
                        .group_by(Movimentacao.produto_id).all())
@@ -144,7 +179,7 @@ def painel_produtos(
 
     # Saídas do mês e o quanto delas foi instalado em equipamentos.
     saidas_mes = valor_mes = instaladas = 0
-    if ids:
+    if produtos:
         for qtd, preco, finalidade in (
             db.query(Movimentacao.quantidade, Produto.preco_unitario, Movimentacao.finalidade)
             .join(Produto, Produto.id == Movimentacao.produto_id)
@@ -156,7 +191,7 @@ def painel_produtos(
                 instaladas += qtd
 
     ultimas = []
-    if ids:
+    if produtos:
         for m in (db.query(Movimentacao).filter(Movimentacao.deleted_at.is_(None), Movimentacao.produto_id.in_(ids))
                   .order_by(Movimentacao.data_mov.desc()).limit(5).all()):
             destino = db.get(Ativo, m.ativo_instalado_id) if m.ativo_instalado_id else None
@@ -200,11 +235,10 @@ def get_produto(produto_id: int, db: Session = Depends(get_db), user: Usuario = 
 def create_produto(
     body: ProdutoCreate, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(require_write)
 ):
-    if hasattr(user, "_permissoes_acesso"):
-        if not pode_modulo(user, "produtos"):
-            raise HTTPException(403, "Seu usuário não tem acesso a este módulo")
-        if not pode_inventario(user, body.dominio.value):
-            raise HTTPException(403, "Sem acesso a este inventário")
+    if not pode_modulo(user, "produtos"):
+        raise HTTPException(403, "Seu usuário não tem acesso a este módulo")
+    if not pode_inventario(user, body.dominio.value):
+        raise HTTPException(403, "Sem acesso a este inventário")
     if db.query(Produto).filter(Produto.sku == body.sku, Produto.deleted_at.is_(None)).first():
         raise HTTPException(409, "SKU já cadastrado")
     obj = Produto(**body.model_dump())
@@ -221,7 +255,7 @@ def update_produto(
     produto_id: int, body: ProdutoUpdate, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(require_write)
 ):
     obj = _produto_do_usuario(db, user, produto_id)
-    if hasattr(user, "_permissoes_acesso") and body.dominio is not None and not pode_inventario(user, body.dominio.value):
+    if body.dominio is not None and not pode_inventario(user, body.dominio.value):
         raise HTTPException(403, "Sem acesso a este inventário")
     for k, v in body.model_dump(exclude_unset=True).items():
         setattr(obj, k, v)
@@ -233,11 +267,8 @@ def update_produto(
 
 @router.delete("/{produto_id}", status_code=204)
 def delete_produto(
-    produto_id: int, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)
+    produto_id: int, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(require_delete)
 ):
-    acao = "pode_excluir" if hasattr(user, "_permissoes_acesso") else "pode_escrever"
-    if not pode_acao(user, acao):
-        raise HTTPException(403, "Seu usuário não tem permissão para excluir")
     obj = _produto_do_usuario(db, user, produto_id)
     obj.deleted_at = datetime.now(timezone.utc)
     audit(db, user, "delete", "produto", obj.id, ip=request.client.host if request.client else None)

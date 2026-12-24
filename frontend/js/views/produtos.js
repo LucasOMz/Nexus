@@ -7,6 +7,7 @@
  *
  * @module views/produtos
  */
+import { criarPartes } from "../em_partes.js";
 import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
@@ -376,6 +377,7 @@ export async function renderProdutos(root) {
     }, rotulo, el("span", { class: "ativos-aba-qtd" }, String(qtd)))));
   }
 
+  const partes = criarPartes(() => desenharLista());
   function desenharLista() {
     const termo = normalizar(buscaAtual);
     const visiveis = dados.itens.filter(i =>
@@ -383,8 +385,9 @@ export async function renderProdutos(root) {
         || (abaAtual === "abaixo" && ["zerado", "abaixo"].includes(i.situacao))
         || (abaAtual.startsWith("cat:") && i.categoria === abaAtual.slice(4)))
       && (!termo || normalizar(`${i.nome} ${i.sku} ${i.descricao || ""}`).includes(termo)));
-    lista.replaceChildren(visiveis.length ? tabela(visiveis, recarregar)
-      : el("p", { class: "muted", style: "padding:24px 4px" }, "Nenhum consumível com esse filtro."));
+    lista.replaceChildren(...(visiveis.length
+      ? [tabela(partes.recortar(visiveis, abaAtual + "|" + termo), recarregar), partes.mais(visiveis)].filter(Boolean)
+      : [el("p", { class: "muted", style: "padding:24px 4px" }, "Nenhum consumível com esse filtro.")]));
   }
 
   desenharAbas();
@@ -455,7 +458,7 @@ function tabela(itens, recarregar) {
               ["Histórico", "historico", () => verHistorico(i)],
               state.canWrite ? ["Movimentar", "swap", () => movimentar(i, { tipo: "saida", aoSalvar: recarregar })] : null,
               state.canWrite ? ["Editar", "edit", () => openForm(i, lookupsCache)] : null,
-              (state.escopoAcesso ? state.canDelete : state.canWrite) ? ["Excluir", "trash", () => excluir(i, recarregar), true] : null,
+              state.canDelete ? ["Excluir", "trash", () => excluir(i, recarregar), true] : null,
             ]) })));
       }))));
 }

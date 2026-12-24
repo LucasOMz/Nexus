@@ -32,6 +32,7 @@
  *
  * @module views/monitor_impressoras
  */
+import { criarPartes } from "../em_partes.js";
 import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
@@ -280,6 +281,7 @@ async function carregar(caixa, signal) {
     }, rotulo, el("span", { class: "ativos-aba-qtd" }, String(contagem[chave])))));
   }
 
+  const partes = criarPartes(() => desenharResultado());
   function desenharResultado() {
     const consulta = normalizarBusca(buscaAtual);
     const visiveis = impressoras.filter(i =>
@@ -292,9 +294,10 @@ async function carregar(caixa, signal) {
       return;
     }
     const abrir = i => abrirMonitoramentoImpressora(i.p.ativo_id, i.p.patrimonio || i.p.endereco, signal);
-    resultado.replaceChildren(localStorage.getItem(CHAVE_VISAO) === "lista"
-      ? tabela(visiveis, abrir)
-      : el("div", { class: "mon-grade" }, ...visiveis.map(i => cartao(i, abrir))));
+    const naTela = partes.recortar(visiveis, abaAtual + "|" + consulta);
+    resultado.replaceChildren(...[localStorage.getItem(CHAVE_VISAO) === "lista"
+      ? tabela(naTela, abrir)
+      : el("div", { class: "mon-grade" }, ...naTela.map(i => cartao(i, abrir))), partes.mais(visiveis)].filter(Boolean));
     if (focado) resultado.querySelector(`[data-impressora="${focado}"]`)?.focus({ preventScroll: true });
   }
 
