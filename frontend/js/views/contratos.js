@@ -16,16 +16,19 @@ import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, mostrarErro, emptyState, skeleton } from "../ui.js";
 import { blocoAvisos, carregarAvisos } from "./avisos_email.js";
-import { LOCALE, LOCALE_NUMEROS } from "../idioma.js";
+import { LOCALE, LOCALE_NUMEROS, plural, t } from "../idioma.js";
 
 const TIPOS = [
-  ["locacao", "Locação"],
-  ["comodato", "Comodato"],
-  ["compra", "Compra"],
+  ["locacao", t("Locação")],
+  ["comodato", t("Comodato")],
+  ["compra", t("Compra")],
 ];
 const TIPO_ROTULO = Object.fromEntries(TIPOS);
-const MESES = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"];
-const NOME_INVENTARIO = { impressora: ["impressora", "impressoras"], ti: ["equipamento de TI", "equipamentos de TI"] };
+const MESES = [t("jan"), t("fev"), t("mar"), t("abr"), t("mai"), t("jun"), t("jul"), t("ago"), t("set"), t("out"), t("nov"), t("dez")];
+const NOME_INVENTARIO = {
+  impressora: (n) => plural(n, "{n} impressora", "{n} impressoras"),
+  ti: (n) => plural(n, "{n} equipamento de TI", "{n} equipamentos de TI"),
+};
 
 // Aba, busca e recorte sobrevivem a um recarregamento da tela.
 let abaAtual = "todos";
@@ -34,11 +37,11 @@ let buscaAtual = "";
 let recorte = "";
 
 export async function renderContratos(root) {
-  ctx.setTitle("Contratos");
+  ctx.setTitle(t("Contratos"));
   ctx.setFab(null);
   root.innerHTML = "";
 
-  const exportar = el("button", { class: "btn outline", type: "button", html: icon("download", 18) + " Exportar custos",
+  const exportar = el("button", { class: "btn outline", type: "button", html: icon("download", 18) + " " + t("Exportar custos"),
     // Planilha de custo mensal. Existe porque o custo de locação não aparece
     // em lugar nenhum do financeiro tradicional — ele não é patrimônio nem
     // deprecia. É o que permite conferir a fatura do fornecedor.
@@ -60,12 +63,12 @@ export async function renderContratos(root) {
   const corpo = el("div", {}, skeleton(5));
   root.append(
     el("div", { class: "ativos-topo row between wrap" },
-      el("div", {}, el("h1", { class: "page-title" }, "Contratos"),
-        el("p", { class: "page-sub" }, "Locação, comodato e compra · custo mensal e vencimentos")),
+      el("div", {}, el("h1", { class: "page-title" }, t("Contratos")),
+        el("p", { class: "page-sub" }, t("Locação, comodato e compra · custo mensal e vencimentos"))),
       el("div", { class: "row wrap ativos-topo-acoes" },
         state.podeModulo("financeiro") ? exportar : null,
         state.canWrite ? el("button", { class: "btn filled", type: "button", onclick: () => formulario(null, root),
-          html: icon("add", 18) + " Novo contrato" }) : null)),
+          html: icon("add", 18) + " " + t("Novo contrato") }) : null)),
     corpo,
   );
 
@@ -78,14 +81,14 @@ export async function renderContratos(root) {
   }
   if (!corpo.isConnected) return;
   if (!contratos.length) {
-    corpo.replaceChildren(emptyState("relatorios", "Nenhum contrato cadastrado",
-      "Cadastre uma locação para acompanhar o custo mensal e o vencimento."));
+    corpo.replaceChildren(emptyState("relatorios", t("Nenhum contrato cadastrado"),
+      t("Cadastre uma locação para acompanhar o custo mensal e o vencimento.")));
     return;
   }
 
   const indicadores = el("div", { class: "mon-kpis ct-kpis" });
-  const abas = el("div", { class: "ativos-abas mon-abas", role: "tablist", "aria-label": "Tipo de contrato" });
-  const campoBusca = el("input", { type: "search", placeholder: "Número ou fornecedor", "aria-label": "Buscar contrato", value: buscaAtual });
+  const abas = el("div", { class: "ativos-abas mon-abas", role: "tablist", "aria-label": t("Tipo de contrato") });
+  const campoBusca = el("input", { type: "search", placeholder: t("Número ou fornecedor"), "aria-label": t("Buscar contrato"), value: buscaAtual });
   const lista = el("div");
   corpo.replaceChildren(
     indicadores,
@@ -126,20 +129,20 @@ export async function renderContratos(root) {
       return cartao;
     };
     indicadores.replaceChildren(
-      indicador("Custo mensal", moeda(mensal, 0), `${locacoes.length} contrato${locacoes.length === 1 ? "" : "s"} de locação em vigor`),
-      indicador("Equipamentos em contrato", inteiro(porTipo("locacao") + porTipo("comodato") + porTipo("compra")),
+      indicador(t("Custo mensal"), moeda(mensal, 0), plural(locacoes.length, "{n} contrato de locação em vigor", "{n} contratos de locação em vigor")),
+      indicador(t("Equipamentos em contrato"), inteiro(porTipo("locacao") + porTipo("comodato") + porTipo("compra")),
         `${inteiro(porTipo("locacao"))} locados · ${inteiro(porTipo("comodato"))} comodato · ${inteiro(porTipo("compra"))} comprados`),
-      filtro("vencendo", indicador("Vencem em 90 dias", String(vencendo.length),
-        vencendo.length ? [el("b", { class: "ativos-aviso" }, moeda(emJogo, 0) + "/mês"), " em jogo"] : "Nenhum vencimento próximo",
+      filtro("vencendo", indicador(t("Vencem em 90 dias"), String(vencendo.length),
+        vencendo.length ? [el("b", { class: "ativos-aviso" }, t("{valor}/mês", { valor: moeda(emJogo, 0) })), " " + t("em jogo")] : t("Nenhum vencimento próximo"),
         vencendo.length ? "aviso" : "")),
-      filtro("vencidos", indicador("Vencidos sem renovação", String(vencidos.length),
-        vencidos.length ? `${inteiro(descobertos)} equipamento${descobertos === 1 ? "" : "s"} sem cobertura` : "Nenhum contrato vencido com equipamentos",
+      filtro("vencidos", indicador(t("Vencidos sem renovação"), String(vencidos.length),
+        vencidos.length ? plural(descobertos, "{n} equipamento sem cobertura", "{n} equipamentos sem cobertura", { n: inteiro(descobertos) }) : t("Nenhum contrato vencido com equipamentos"),
         vencidos.length ? "erro" : "")),
     );
   }
 
   function desenharAbas() {
-    const opcoes = [["todos", "Todos"], ...TIPOS];
+    const opcoes = [["todos", t("Todos")], ...TIPOS];
     abas.replaceChildren(...opcoes.map(([chave, rotulo]) => el("button", {
       type: "button", role: "tab", class: "ativos-aba" + (abaAtual === chave ? " ativa" : ""),
       "aria-selected": String(abaAtual === chave),
@@ -158,10 +161,10 @@ export async function renderContratos(root) {
     // Com recorte de vencimento, o mais urgente primeiro.
     if (recorte) visiveis = [...visiveis].sort((a, b) => a.dias_para_vencer - b.dias_para_vencer);
     const aviso = recorte ? el("div", { class: "ct-recorte" },
-      recorte === "vencendo" ? "Mostrando só os que vencem em 90 dias." : "Mostrando só os vencidos com equipamentos.",
-      el("button", { type: "button", class: "btn text small", onclick: () => { recorte = ""; desenhar(); } }, "Mostrar todos")) : null;
+      recorte === "vencendo" ? t("Mostrando só os que vencem em 90 dias.") : t("Mostrando só os vencidos com equipamentos."),
+      el("button", { type: "button", class: "btn text small", onclick: () => { recorte = ""; desenhar(); } }, t("Mostrar todos"))) : null;
     if (!visiveis.length) {
-      lista.replaceChildren(...[aviso, el("p", { class: "muted mon-vazio", role: "status" }, "Nenhum contrato corresponde aos filtros.")].filter(Boolean));
+      lista.replaceChildren(...[aviso, el("p", { class: "muted mon-vazio", role: "status" }, t("Nenhum contrato corresponde aos filtros."))].filter(Boolean));
       return;
     }
     lista.replaceChildren(...[aviso, tabela(visiveis, root)].filter(Boolean));
@@ -206,30 +209,29 @@ function inteiro(n) {
 function quantosEquipamentos(c) {
   const dominios = Object.entries(c.ativos_por_dominio || {});
   if (dominios.length === 1 && NOME_INVENTARIO[dominios[0][0]]) {
-    const [singular, plural] = NOME_INVENTARIO[dominios[0][0]];
-    return `${c.total_ativos} ${c.total_ativos === 1 ? singular : plural}`;
+    return NOME_INVENTARIO[dominios[0][0]](c.total_ativos);
   }
-  return `${c.total_ativos} equipamento${c.total_ativos === 1 ? "" : "s"}`;
+  return plural(c.total_ativos, "{n} equipamento", "{n} equipamentos");
 }
 
 /** Texto e tom da coluna Situação. */
 function situacao(c) {
   const dias = c.dias_para_vencer;
-  if (c.tipo === "compra") return [c.valor_total ? "Pago · " + moeda(c.valor_total) : "Compra registrada", ""];
-  if (dias === null) return ["Prazo indeterminado", ""];
+  if (c.tipo === "compra") return [c.valor_total ? t("Pago · {valor_total}", { valor_total: moeda(c.valor_total) }) : t("Compra registrada"), ""];
+  if (dias === null) return [t("Prazo indeterminado"), ""];
   if (dias < 0) {
     const meses = Math.floor(-dias / 30);
-    return [meses >= 1 ? `Vencido há ${meses} ${meses === 1 ? "mês" : "meses"}` : `Vencido há ${-dias} dia${dias === -1 ? "" : "s"}`, "erro"];
+    return [meses >= 1 ? plural(meses, "Vencido há {n} mês", "Vencido há {n} meses") : plural(-dias, "Vencido há {n} dia", "Vencido há {n} dias"), "erro"];
   }
-  if (dias === 0) return ["Vence hoje", "erro"];
-  if (dias <= 90) return [`Vence em ${dias} dia${dias === 1 ? "" : "s"}`, dias <= 30 ? "erro" : "aviso"];
-  return ["Vigente", ""];
+  if (dias === 0) return [t("Vence hoje"), "erro"];
+  if (dias <= 90) return [plural(dias, "Vence em {n} dia", "Vence em {n} dias"), dias <= 30 ? "erro" : "aviso"];
+  return [t("Vigente"), ""];
 }
 
 /** A barra de vigência: quanto do prazo já passou, na cor da urgência. */
 function vigencia(c) {
-  if (c.tipo === "compra") return el("span", { class: "muted ct-vigencia-texto" }, "Compra em " + fmtData(c.inicio));
-  const texto = el("div", { class: "muted ct-vigencia-texto" }, fmtData(c.inicio) + " → " + (c.fim ? fmtData(c.fim) : "indeterminado"));
+  if (c.tipo === "compra") return el("span", { class: "muted ct-vigencia-texto" }, t("Compra em {inicio}", { inicio: fmtData(c.inicio) }));
+  const texto = el("div", { class: "muted ct-vigencia-texto" }, fmtData(c.inicio) + " → " + (c.fim ? fmtData(c.fim) : t("indeterminado")));
   if (!c.fim) return texto;
   const inicio = new Date(c.inicio + "T12:00").getTime();
   const fim = new Date(c.fim + "T12:00").getTime();
@@ -242,16 +244,16 @@ function vigencia(c) {
 function tabela(contratos, root) {
   return el("div", { class: "card ativos-tabela-caixa mon-tabela-caixa" },
     el("table", { class: "data ativos-tabela ct-tabela" },
-      el("thead", {}, el("tr", {}, ...["Contrato", "Tipo", "Equipamentos", "Valor mensal", "Vigência", "Situação", ""]
-        .map(t => el("th", {}, t)))),
+      el("thead", {}, el("tr", {}, ...[t("Contrato"), t("Tipo"), t("Equipamentos"), t("Valor mensal"), t("Vigência"), t("Situação"), ""]
+        .map(nome => el("th", {}, nome)))),
       el("tbody", {}, ...contratos.map(c => {
         const [texto, tom] = situacao(c);
         const abrir = () => detalhe(c.id, root);
         return el("tr", { tabindex: 0, onclick: abrir,
           onkeydown: ev => { if (ev.target === ev.currentTarget && ["Enter", " "].includes(ev.key)) { ev.preventDefault(); abrir(); } } },
-          el("td", {}, el("b", {}, c.numero), el("div", { class: "muted mon-tabela-sub" }, c.fornecedor_nome || "Sem fornecedor")),
+          el("td", {}, el("b", {}, c.numero), el("div", { class: "muted mon-tabela-sub" }, c.fornecedor_nome || t("Sem fornecedor"))),
           el("td", {}, el("span", { class: "badge ct-tipo " + c.tipo }, el("span", { class: "dot" }), TIPO_ROTULO[c.tipo] || c.tipo)),
-          el("td", {}, `${inteiro(c.total_ativos)} equip.`),
+          el("td", {}, t("{total_ativos} equip.", { total_ativos: inteiro(c.total_ativos) })),
           el("td", { class: "num" }, c.tipo === "compra" ? "—" : moeda(c.valor_mensal || 0)),
           el("td", { class: "ct-vigencia-celula" }, vigencia(c)),
           el("td", { class: tom ? "ativos-" + tom : "" }, texto),
@@ -270,37 +272,37 @@ function linhaDoTempo(contratos, root) {
     return el("div", { class: "ct-mes" },
       el("div", { class: "ct-mes-blocos" }, ...doMes.map(c => el("button", {
         type: "button", class: "ct-bloco " + (c.dias_para_vencer <= 30 ? "erro" : c.dias_para_vencer <= 90 ? "aviso" : ""),
-        title: `${c.numero} · vence em ${fmtData(c.fim)}`, "aria-label": `${c.numero}, vence em ${fmtData(c.fim)}`,
+        title: t("{numero} · vence em {fim}", { numero: c.numero, fim: fmtData(c.fim) }), "aria-label": t("{numero}, vence em {fim}", { numero: c.numero, fim: fmtData(c.fim) }),
         onclick: () => detalhe(c.id, root) }))),
       el("span", { class: "ct-mes-nome" }, MESES[mes.getMonth()]));
   });
   const ano = meses[0].getFullYear() === meses[11].getFullYear() ? String(meses[0].getFullYear())
     : `${MESES[meses[0].getMonth()]}/${String(meses[0].getFullYear()).slice(2)} a ${MESES[meses[11].getMonth()]}/${String(meses[11].getFullYear()).slice(2)}`;
   return el("div", { class: "card ct-painel" },
-    el("h2", { class: "ct-painel-titulo" }, "Vencimentos · " + ano),
+    el("h2", { class: "ct-painel-titulo" }, t("Vencimentos · {ano}", { ano })),
     el("div", { class: "ct-meses" }, ...colunas),
-    el("p", { class: "muted ct-painel-nota" }, "Cada bloco é um contrato que termina no mês. Vermelho: em até 30 dias."));
+    el("p", { class: "muted ct-painel-nota" }, t("Cada bloco é um contrato que termina no mês. Vermelho: em até 30 dias.")));
 }
 
 /** O que precisa de alguém: vencendo em 90 dias e vencidos com equipamento. */
 function decidirAgora(contratos, root) {
   const itens = [...contratos.filter(vencidoSemRenovacao), ...contratos.filter(venceEm90)]
     .sort((a, b) => a.dias_para_vencer - b.dias_para_vencer);
-  const caixa = el("div", { class: "card ct-painel" }, el("h2", { class: "ct-painel-titulo" }, "Decidir agora"));
+  const caixa = el("div", { class: "card ct-painel" }, el("h2", { class: "ct-painel-titulo" }, t("Decidir agora")));
   if (!itens.length) {
-    caixa.append(el("p", { class: "muted ct-painel-nota" }, "Nenhum contrato vencendo nos próximos 90 dias."));
+    caixa.append(el("p", { class: "muted ct-painel-nota" }, t("Nenhum contrato vencendo nos próximos 90 dias.")));
     return caixa;
   }
   for (const c of itens) {
     const vencido = c.dias_para_vencer < 0;
     const tom = vencido || c.dias_para_vencer <= 30 ? "erro" : "aviso";
     const sub = vencido
-      ? `Vencido · ${quantosEquipamentos(c)} ainda vinculado${c.total_ativos === 1 ? "" : "s"}`
+      ? plural(c.total_ativos, "Vencido · {equipamentos} ainda vinculado", "Vencido · {equipamentos} ainda vinculados", { equipamentos: quantosEquipamentos(c) })
       : `${situacao(c)[0]} · ${quantosEquipamentos(c)}`;
     const acoes = state.canWrite ? el("div", { class: "ct-decidir-acoes" },
-      el("button", { type: "button", class: "btn outline small", onclick: () => renovar(c, root) }, "Renovar"),
+      el("button", { type: "button", class: "btn outline small", onclick: () => renovar(c, root) }, t("Renovar")),
       c.tipo === "locacao" && c.ativos_locados
-        ? el("button", { type: "button", class: "btn outline small", onclick: () => detalhe(c.id, root) }, "Exercer compra")
+        ? el("button", { type: "button", class: "btn outline small", onclick: () => detalhe(c.id, root) }, t("Exercer compra"))
         : null) : null;
     caixa.append(el("div", { class: "ct-decidir" },
       el("span", { class: "ct-decidir-icone " + tom, html: icon(vencido ? "reporte" : "calendario", 19) }),
@@ -324,26 +326,26 @@ function renovar(c, root) {
   const valor = el("input", { inputmode: "decimal", placeholder: c.valor_mensal ? String(c.valor_mensal) : "",
     value: c.valor_mensal ? String(c.valor_mensal) : "" });
   dialog({
-    title: "Renovar " + c.numero,
+    title: t("Renovar {numero}", { numero: c.numero }),
     body: el("div", {},
       el("p", { class: "muted", style: "margin:0 0 12px;font-size:13px" },
-        (c.fim ? `Hoje termina em ${fmtData(c.fim)}. ` : "")
-        + "A renovação fica registrada na auditoria com o prazo e o valor anteriores."),
+        c.fim ? `${t("Hoje termina em {data}.", { data: fmtData(c.fim) })} ` : "",
+        t("A renovação fica registrada na auditoria com o prazo e o valor anteriores.")),
       el("div", { class: "grade" },
-        el("div", { class: "field" }, el("label", {}, "Novo fim"), fim,
-          el("span", { class: "dica" }, "Em branco = prazo indeterminado.")),
-        c.tipo === "locacao" ? el("div", { class: "field" }, el("label", {}, "Valor mensal (R$)"), valor,
-          el("span", { class: "dica" }, "Mude só se houve reajuste.")) : null)),
+        el("div", { class: "field" }, el("label", {}, t("Novo fim")), fim,
+          el("span", { class: "dica" }, t("Em branco = prazo indeterminado."))),
+        c.tipo === "locacao" ? el("div", { class: "field" }, el("label", {}, t("Valor mensal (R$)")), valor,
+          el("span", { class: "dica" }, t("Mude só se houve reajuste."))) : null)),
     actions: [
-      { label: "Cancelar", variant: "text" },
-      { label: "Renovar", variant: "filled", onClick: async (close) => {
+      { label: t("Cancelar"), variant: "text" },
+      { label: t("Renovar"), variant: "filled", onClick: async (close) => {
         const corpo = { fim: fim.value || null };
         const novoValor = valor.value.trim().replace(",", ".");
         if (c.tipo === "locacao" && novoValor && Number(novoValor) !== Number(c.valor_mensal)) corpo.valor_mensal = novoValor;
         try {
           await api.post(`/contratos/${c.id}/renovar`, corpo);
           close();
-          toast("Contrato renovado");
+          toast(t("Contrato renovado"));
           renderContratos(root);
         } catch (e) { mostrarErro(e); }
       } },
@@ -373,15 +375,15 @@ async function detalhe(id, root) {
       c.valor_mensal
         ? el("div", { style: "text-align:right" },
             el("b", {}, `R$ ${Number(c.valor_mensal).toLocaleString(LOCALE_NUMEROS, { minimumFractionDigits: 2 })}`),
-            el("div", { class: "muted", style: "font-size:12px" }, "por mês"))
+            el("div", { class: "muted", style: "font-size:12px" }, t("por mês")))
         : null,
     ),
 
     el("div", { class: "grade", style: "margin-top:16px" },
-      campo("Início", fmtData(c.inicio)),
-      campo("Fim", c.fim ? fmtData(c.fim) : "Prazo indeterminado"),
-      campo("Equipamentos", String(c.total_ativos)),
-      campo("Rateio por equipamento",
+      campo(t("Início"), fmtData(c.inicio)),
+      campo(t("Fim"), c.fim ? fmtData(c.fim) : t("Prazo indeterminado")),
+      campo(t("Equipamentos"), String(c.total_ativos)),
+      campo(t("Rateio por equipamento"),
         c.valor_mensal_por_ativo
           ? `R$ ${Number(c.valor_mensal_por_ativo).toLocaleString(LOCALE_NUMEROS, { minimumFractionDigits: 2 })}`
           : "—"),
@@ -392,27 +394,27 @@ async function detalhe(id, root) {
       : null,
 
     el("p", { class: "dica", style: "margin:18px 0 8px" },
-      `Equipamentos vinculados (${ativos.length})`),
+      t("Equipamentos vinculados ({n})", { n: ativos.length })),
     ativos.length
       ? el("div", {}, ...ativos.map((a) => linhaDeAtivo(a, c, root)))
-      : el("p", { class: "muted" }, "Nenhum equipamento vinculado ainda."),
+      : el("p", { class: "muted" }, t("Nenhum equipamento vinculado ainda.")),
 
     el("div", { class: "row", style: "margin-top:14px" },
       el("button", { class: "btn tonal", type: "button",
         onclick: () => vincularAtivos(c, root, ativos), _fecha: true },
-        "Vincular equipamentos"),
+        t("Vincular equipamentos")),
     ),
   );
 
   dialog({
-    title: "Contrato",
+    title: t("Contrato"),
     wide: true,
     body: corpo,
     actions: [
       ...(state.canWrite && c.tipo !== "compra"
-        ? [{ label: "Renovar", variant: "text", onClick: (close) => { close(); renovar(c, root); } }] : []),
-      ...(state.canWrite ? [{ label: "Editar", variant: "text", onClick: () => formulario(c, root) }] : []),
-      { label: "Fechar", variant: "filled" },
+        ? [{ label: t("Renovar"), variant: "text", onClick: (close) => { close(); renovar(c, root); } }] : []),
+      ...(state.canWrite ? [{ label: t("Editar"), variant: "text", onClick: () => formulario(c, root) }] : []),
+      { label: t("Fechar"), variant: "filled" },
     ],
   });
 }
@@ -423,13 +425,13 @@ function linhaDeAtivo(a, c, root) {
     el("div", {},
       el("b", {}, a.patrimonio),
       el("div", { class: "muted", style: "font-size:12px" },
-        [a.hostname, a.modelo, a.marca].filter(Boolean).join(" · ") || "sem detalhes")),
+        [a.hostname, a.modelo, a.marca].filter(Boolean).join(" · ") || t("sem detalhes"))),
     locado
       ? el("button", {
           class: "btn tonal", type: "button",
           onclick: () => exercerCompra(c, a, root),
-        }, "Exercer compra")
-      : el("span", { class: "chip ok" }, "Comprado"),
+        }, t("Exercer compra"))
+      : el("span", { class: "chip ok" }, t("Comprado")),
   );
 }
 
@@ -452,7 +454,7 @@ async function formulario(c, root) {
     const dados = await carregarAvisos("contrato", c?.id);
     if (c && !dados.configurado) dados.avisos.ativo = false;
     avisos = blocoAvisos("contrato", dados);
-  } catch (e) { return mostrarErro(e, "abrir o contrato"); }
+  } catch (e) { return mostrarErro(e, t("abrir o contrato")); }
   const v = (nome, valor = "") => el("input", { name: nome, value: valor });
   const campos = {
     numero: v("numero", c?.numero || ""),
@@ -462,7 +464,7 @@ async function formulario(c, root) {
     fim: el("input", { type: "date", name: "fim", value: c?.fim || "" }),
     valor_mensal: el("input", { name: "valor_mensal", inputmode: "decimal",
       value: c?.valor_mensal ? String(c.valor_mensal) : "" }),
-    fornecedor_id: el("select", { name: "fornecedor_id" }, el("option", { value: "" }, "Sem fornecedor"),
+    fornecedor_id: el("select", { name: "fornecedor_id" }, el("option", { value: "" }, t("Sem fornecedor")),
       ...fornecedores.map(f => el("option", { value: f.id, selected: c?.fornecedor_id === f.id ? "selected" : null }, f.nome))),
     valor_total: el("input", { name: "valor_total", inputmode: "decimal",
       value: c?.valor_total ? String(c.valor_total) : "" }),
@@ -474,12 +476,12 @@ async function formulario(c, root) {
   // O campo de mensalidade some no comodato: não há cobrança, e deixá-lo à
   // vista convidaria a preencher um valor que o servidor vai recusar.
   const campoMensal = el("div", { class: "field" },
-    el("label", {}, "Valor mensal (R$)"), campos.valor_mensal,
-    el("span", { class: "dica" }, "O valor do CONTRATO, não de cada equipamento."));
+    el("label", {}, t("Valor mensal (R$)")), campos.valor_mensal,
+    el("span", { class: "dica" }, t("O valor do CONTRATO, não de cada equipamento.")));
   const campoTotal = el("div", { class: "field" },
-    el("label", {}, "Valor pago (R$)"), campos.valor_total);
+    el("label", {}, t("Valor pago (R$)")), campos.valor_total);
   const atualizarTipo = () => {
-    const t = campos.tipo.value;
+    const tipo = campos.tipo.value;
     campoMensal.classList.toggle("oculto", t === "comodato" || t === "compra");
     campoTotal.classList.toggle("oculto", t !== "compra");
     campos.valor_mensal.required = t === "locacao";
@@ -488,26 +490,26 @@ async function formulario(c, root) {
   atualizarTipo();
 
   dialog({
-    title: c ? "Editar contrato" : "Novo contrato",
+    title: c ? t("Editar contrato") : t("Novo contrato"),
     wide: true,
     body: el("div", { class: "grade" },
-      el("div", { class: "field" }, el("label", {}, "Número *"), campos.numero),
-      el("div", { class: "field" }, el("label", {}, "Tipo"), campos.tipo),
-      el("div", { class: "field" }, el("label", {}, "Fornecedor"), campos.fornecedor_id),
-      el("div", { class: "field" }, el("label", {}, "Início *"), campos.inicio),
-      el("div", { class: "field" }, el("label", {}, "Fim"),
+      el("div", { class: "field" }, el("label", {}, t("Número *")), campos.numero),
+      el("div", { class: "field" }, el("label", {}, t("Tipo")), campos.tipo),
+      el("div", { class: "field" }, el("label", {}, t("Fornecedor")), campos.fornecedor_id),
+      el("div", { class: "field" }, el("label", {}, t("Início *")), campos.inicio),
+      el("div", { class: "field" }, el("label", {}, t("Fim")),
         campos.fim,
-        el("span", { class: "dica" }, "Em branco = prazo indeterminado.")),
+        el("span", { class: "dica" }, t("Em branco = prazo indeterminado."))),
       campoMensal,
       campoTotal,
-      el("div", { class: "field" }, el("label", {}, "Dia do vencimento"), campos.dia_vencimento),
+      el("div", { class: "field" }, el("label", {}, t("Dia do vencimento")), campos.dia_vencimento),
       el("div", { class: "field", style: "grid-column:1/-1" },
-        el("label", {}, "Observações"), campos.observacoes),
+        el("label", {}, t("Observações")), campos.observacoes),
       avisos.elemento,
     ),
     actions: [
-      { label: "Cancelar", variant: "text" },
-      { label: "Salvar", variant: "filled", onClick: async (close) => {
+      { label: t("Cancelar"), variant: "text" },
+      { label: t("Salvar"), variant: "filled", onClick: async (close) => {
         const corpo = {
           numero: campos.numero.value.trim(),
           tipo: campos.tipo.value,
@@ -522,7 +524,7 @@ async function formulario(c, root) {
           observacoes: campos.observacoes.value.trim() || null,
         };
         if (!corpo.numero || !corpo.inicio) {
-          return mostrarErro(new Error("Número e início são obrigatórios."));
+          return mostrarErro(new Error(t("Número e início são obrigatórios.")));
         }
         corpo.avisos = await avisos.ler();
         if (!corpo.avisos) return;
@@ -530,7 +532,7 @@ async function formulario(c, root) {
           if (c) await api.put(`/contratos/${c.id}`, corpo);
           else await api.post("/contratos", corpo);
           close();
-          toast(c ? "Contrato atualizado" : "Contrato criado");
+          toast(c ? t("Contrato atualizado") : t("Contrato criado"));
           renderContratos(root);
         } catch (e) { mostrarErro(e); }
       } },
@@ -549,12 +551,12 @@ async function formulario(c, root) {
 async function vincularAtivos(c, root, jaVinculados) {
   const escolhidos = new Set();
   const lista = el("div", { class: "vinculo-lista" },
-    el("p", { class: "muted" }, "Digite para buscar equipamentos."));
+    el("p", { class: "muted" }, t("Digite para buscar equipamentos.")));
   const campo = el("input", {
-    placeholder: "Patrimônio, hostname, série, modelo…",
+    placeholder: t("Patrimônio, hostname, série, modelo…"),
     autocomplete: "off",
   });
-  const contagem = el("span", { class: "muted", style: "font-size:12.5px" }, "Nenhum selecionado");
+  const contagem = el("span", { class: "muted", style: "font-size:12.5px" }, t("Nenhum selecionado"));
   const marcarLocado = el("input", { type: "checkbox", checked: "checked" });
 
   let timer = null;
@@ -564,7 +566,7 @@ async function vincularAtivos(c, root, jaVinculados) {
     const termo = campo.value.trim();
     if (termo.length < 2) {
       lista.innerHTML = "";
-      lista.append(el("p", { class: "muted" }, "Digite ao menos 2 letras."));
+      lista.append(el("p", { class: "muted" }, t("Digite ao menos 2 letras.")));
       return;
     }
     const meu = ++geracao;
@@ -578,7 +580,7 @@ async function vincularAtivos(c, root, jaVinculados) {
   function pintar(itens) {
     lista.innerHTML = "";
     if (!itens.length) {
-      lista.append(el("p", { class: "muted" }, "Nada encontrado."));
+      lista.append(el("p", { class: "muted" }, t("Nada encontrado.")));
       return;
     }
     for (const a of itens) {
@@ -596,8 +598,8 @@ async function vincularAtivos(c, root, jaVinculados) {
           if (cx.checked) escolhidos.add(a.id);
           else escolhidos.delete(a.id);
           contagem.textContent = escolhidos.size
-            ? `${escolhidos.size} selecionado(s)`
-            : "Nenhum selecionado";
+            ? plural(escolhidos.size, "{n} selecionado", "{n} selecionados")
+            : t("Nenhum selecionado");
         });
       }
       lista.append(el("label", { class: "vinculo-item" }, cx,
@@ -605,7 +607,7 @@ async function vincularAtivos(c, root, jaVinculados) {
           el("b", {}, a.patrimonio),
           el("span", { class: "muted", style: "font-size:12px;display:block" },
             [a.hostname, a.modelo, a.marca].filter(Boolean).join(" · ")
-            || "sem detalhes"))));
+            || t("sem detalhes")))));
     }
   }
 
@@ -615,27 +617,26 @@ async function vincularAtivos(c, root, jaVinculados) {
   });
 
   dialog({
-    title: "Vincular equipamentos",
+    title: t("Vincular equipamentos"),
     wide: true,
     body: el("div", {},
       el("p", { class: "muted", style: "margin:0 0 10px;font-size:13px" },
-        `Equipamentos entram no contrato ${c.numero} e passam a ser rateados `
-        + "entre os demais."),
+        t("Equipamentos entram no contrato {numero} e passam a ser rateados entre os demais.", { numero: c.numero })),
       el("div", { class: "field" }, campo),
       lista,
       el("div", { class: "row between wrap", style: "gap:10px;margin-top:14px" },
         contagem,
         el("label", { class: "opcao", style: "margin:0" }, marcarLocado,
           el("span", { class: "opcao-texto" },
-            el("span", { class: "opcao-titulo" }, "Marcar como locado"),
+            el("span", { class: "opcao-titulo" }, t("Marcar como locado")),
             el("span", { class: "opcao-dica" },
-              "Desmarque para contrato de compra em lote.")))),
+              t("Desmarque para contrato de compra em lote."))))),
     ),
     actions: [
-      { label: "Cancelar", variant: "text" },
-      { label: "Vincular", variant: "filled", onClick: async (close) => {
+      { label: t("Cancelar"), variant: "text" },
+      { label: t("Vincular"), variant: "filled", onClick: async (close) => {
         if (!escolhidos.size) {
-          return mostrarErro(new Error("Selecione ao menos um equipamento."));
+          return mostrarErro(new Error(t("Selecione ao menos um equipamento.")));
         }
         try {
           await api.post(`/contratos/${c.id}/ativos`, {
@@ -643,7 +644,7 @@ async function vincularAtivos(c, root, jaVinculados) {
             marcar_como_locado: marcarLocado.checked,
           });
           close();
-          toast(`${escolhidos.size} equipamento(s) vinculado(s)`);
+          toast(plural(escolhidos.size, "{n} equipamento vinculado", "{n} equipamentos vinculados"));
           renderContratos(root);
         } catch (e) { mostrarErro(e); }
       } },
@@ -668,29 +669,27 @@ async function exercerCompra(c, a, root) {
   const data = el("input", { type: "date", value: new Date().toISOString().slice(0, 10) });
 
   dialog({
-    title: "Exercer a compra",
+    title: t("Exercer a compra"),
     body: el("div", {},
       el("div", { class: "recado info" },
-        el("b", {}, `Comprar ${a.patrimonio}.`),
-        " O equipamento sai da locação e passa a ser patrimônio da empresa."),
+        el("b", {}, t("Comprar {patrimonio}.", { patrimonio: a.patrimonio })), " ",
+        t("O equipamento sai da locação e passa a ser patrimônio da empresa.")),
       el("p", { class: "muted", style: "font-size:13px;margin:12px 0" },
-        "A depreciação começa na data da compra — não retroage ao início da "
-        + "locação. E o rateio dos equipamentos que ficam no contrato sobe, "
-        + "porque a mensalidade não muda."),
+        t("A depreciação começa na data da compra — não retroage ao início da locação. E o rateio dos equipamentos que ficam no contrato sobe, porque a mensalidade não muda.")),
       el("div", { class: "grade" },
-        el("div", { class: "field" }, el("label", {}, "Valor pago (R$) *"), valor),
-        el("div", { class: "field" }, el("label", {}, "Data da compra"), data),
+        el("div", { class: "field" }, el("label", {}, t("Valor pago (R$) *")), valor),
+        el("div", { class: "field" }, el("label", {}, t("Data da compra")), data),
       ),
     ),
     actions: [
-      { label: "Cancelar", variant: "text" },
-      { label: "Confirmar compra", variant: "filled", onClick: async (close) => {
+      { label: t("Cancelar"), variant: "text" },
+      { label: t("Confirmar compra"), variant: "filled", onClick: async (close) => {
         try {
           await api.post(`/contratos/${c.id}/ativos/${a.id}/exercer-compra`, {
             valor: valor.value, data: data.value || null,
           });
           close();
-          toast("Compra registrada");
+          toast(t("Compra registrada"));
           renderContratos(root);
         } catch (e) { mostrarErro(e); }
       } },

@@ -7,9 +7,10 @@
  */
 import { el, icon, emptyState } from "../ui.js";
 import { COR_SITUACAO } from "./relatorios_comum.js";
+import { t } from "../idioma.js";
 
-const CONTAS = [["soma", "Soma"], ["media", "Média"], ["menor", "Menor valor"], ["maior", "Maior valor"]];
-const TIPOS = { barras: "Barras", colunas: "Colunas", linha: "Linha", rosca: "Rosca" };
+const CONTAS = [["soma", t("Soma")], ["media", t("Valor médio")], ["menor", t("Menor valor")], ["maior", t("Maior valor")]];
+const TIPOS = { barras: t("Barras"), colunas: t("Colunas"), linha: t("Linha"), rosca: t("Rosca") };
 const PREFERIDOS = ["departamento", "status", "categoria", "tipo", "planta"];
 
 /** Um primeiro resumo que faça sentido para o assunto. */
@@ -29,7 +30,7 @@ export function resumoInicial(campos, agrupar) {
  */
 export function controles(resumo, campos, plural, grafico, aoMudar) {
   const eixos = campos.filter((c) => c.agrupavel && !c.so_filtro)
-    .flatMap((c) => (c.tipo === "data" ? [[`${c.chave}|mes`, `${c.rotulo} (mês)`], [`${c.chave}|ano`, `${c.rotulo} (ano)`]] : [[`${c.chave}|mes`, c.rotulo]]));
+    .flatMap((c) => (c.tipo === "data" ? [[`${c.chave}|mes`, t("{rotulo} (mês)", { rotulo: c.rotulo })], [`${c.chave}|ano`, `${c.rotulo} (ano)`]] : [[`${c.chave}|mes`, c.rotulo]]));
   const ler = (v) => { const [campo, por] = v.split("|"); return { campo, por }; };
   const escrever = (e) => (e ? `${e.campo}|${e.por}` : "");
   const selecao = (rotulo, filhos, valor, mudar) => {
@@ -38,20 +39,20 @@ export function controles(resumo, campos, plural, grafico, aoMudar) {
     s.addEventListener("change", () => { mudar(s.value); aoMudar(); });
     return el("label", { class: "rm-escolher" }, el("span", {}, rotulo), s);
   };
-  const opcoes = (lista) => lista.map(([v, t]) => el("option", { value: v }, t));
+  const opcoes = (lista) => lista.map(([v, rotulo]) => el("option", { value: v }, rotulo));
   const numeros = campos.filter((c) => c.tipo === "numero" && !c.so_filtro);
-  const contas = [el("option", { value: "contar|" }, `Quantidade de ${plural}`), ...CONTAS.map(([op, nome]) => {
+  const contas = [el("option", { value: "contar|" }, t("Quantidade de {plural}", { plural })), ...CONTAS.map(([op, nome]) => {
     const servem = numeros.filter((c) => op !== "soma" || c.somar);
     return servem.length ? el("optgroup", { label: nome }, ...servem.map((c) => el("option", { value: `${op}|${c.chave}` }, `${nome}: ${c.rotulo}`))) : null;
   }).filter(Boolean)];
   return el("div", { class: "rm-controles" },
-    selecao(grafico ? "Comparar por" : "Linhas", opcoes(eixos), escrever(resumo.linhas), (v) => {
+    selecao(grafico ? t("Comparar por") : t("Linhas"), opcoes(eixos), escrever(resumo.linhas), (v) => {
       resumo.linhas = ler(v);
       if (escrever(resumo.colunas) === v) resumo.colunas = null;
     }),
-    grafico ? null : selecao("Colunas", opcoes([["", "Nenhuma"], ...eixos.filter(([v]) => v !== escrever(resumo.linhas))]), escrever(resumo.colunas), (v) => { resumo.colunas = v ? ler(v) : null; }),
-    selecao("Calcular", contas, `${resumo.calcular}|${resumo.campo || ""}`, (v) => { const [op, campo] = v.split("|"); resumo.calcular = op; resumo.campo = campo || null; }),
-    grafico ? null : selecao("Destacar", opcoes([["1", "Maiores valores"], ["", "Nada"]]), resumo.destacar ? "1" : "", (v) => { resumo.destacar = !!v; }));
+    grafico ? null : selecao(t("Colunas"), opcoes([["", t("Nenhuma")], ...eixos.filter(([v]) => v !== escrever(resumo.linhas))]), escrever(resumo.colunas), (v) => { resumo.colunas = v ? ler(v) : null; }),
+    selecao(t("Calcular"), contas, `${resumo.calcular}|${resumo.campo || ""}`, (v) => { const [op, campo] = v.split("|"); resumo.calcular = op; resumo.campo = campo || null; }),
+    grafico ? null : selecao(t("Destacar"), opcoes([["1", t("Maiores valores")], ["", t("Nada")]]), resumo.destacar ? "1" : "", (v) => { resumo.destacar = !!v; }));
 }
 
 /** A tabela cruzada. `aoAbrir(condicoes, nome)` mostra os registros de um número. */
@@ -64,23 +65,23 @@ export function tabelaCruzada(r, resumo, aoMudar, aoAbrir) {
     // "Outros" junta vários valores e não tem um filtro só.
     const abre = c.n !== null && condicoes.every(Boolean);
     return el("td", { class: `num ${classe}`, style: forca ? `--forca:${forca}%` : null },
-      abre ? el("button", { type: "button", class: "rm-numero", title: `Ver os registros de ${nome}`, onclick: () => aoAbrir(condicoes, nome) }, c.t) : c.t);
+      abre ? el("button", { type: "button", class: "rm-numero", title: t("Ver os registros de {nome}", { nome }), onclick: () => aoAbrir(condicoes, nome) }, c.t) : c.t);
   };
   const ordenar = (ordem, texto, classe) => el("th", { class: classe, "aria-sort": resumo.ordem === "nome" ? (classe ? null : "ascending") : classe ? (resumo.ordem === "maior" ? "descending" : "ascending") : null },
-    el("button", { type: "button", class: "rm-th", title: "Clique para ordenar", onclick: () => { resumo.ordem = ordem; aoMudar(); } }, texto,
+    el("button", { type: "button", class: "rm-th", title: t("Clique para ordenar"), onclick: () => { resumo.ordem = ordem; aoMudar(); } }, texto,
       classe && resumo.ordem !== "nome" ? el("span", { class: "rm-ic", html: icon(resumo.ordem === "maior" ? "down" : "up", 13) }) : null));
   return el("div", { class: "table-wrap rm-tabela-caixa rm-cruzada-caixa" }, el("table", { class: "data ativos-tabela rl-tabela rm-tabela rm-cruzada" },
     el("thead", {}, el("tr", {}, ordenar("nome", r.rotulo, ""), ...r.colunas.map((c) => el("th", { class: "num" }, c.nome)),
-      ordenar(resumo.ordem === "maior" ? "menor" : "maior", comColunas ? "Total" : r.medida, "num"))),
+      ordenar(resumo.ordem === "maior" ? "menor" : "maior", comColunas ? t("Total") : r.medida, "num"))),
     el("tbody", {}, ...r.linhas.map((l) => el("tr", {}, el("td", { class: "forte", title: l.nome }, l.nome),
       ...l.celulas.map((c, i) => numero(c, [l.filtro, r.colunas[i].filtro], `${l.nome} · ${r.colunas[i].nome}`, "rm-celula", true)),
       numero(l.total, [l.filtro], l.nome, comColunas ? "forte" : "rm-celula", !comColunas)))),
-    el("tfoot", {}, el("tr", { class: "rm-total" }, el("td", {}, "Total"), ...r.colunas.map((c) => numero(c.total, [c.filtro], c.nome)), el("td", { class: "num" }, r.total_geral.t)))));
+    el("tfoot", {}, el("tr", { class: "rm-total" }, el("td", {}, t("Total")), ...r.colunas.map((c) => numero(c.total, [c.filtro], c.nome)), el("td", { class: "num" }, r.total_geral.t)))));
 }
 
 // --- Gráficos -----------------------------------------------------------------
 
-const cor = (g, p) => (g.situacao && COR_SITUACAO[p.nome]) || null;
+const cor = (g, p) => (g.situacao && COR_SITUACAO[p.nome_pt ?? p.nome]) || null;
 
 /** Do menor ao maior valor, sempre com o zero dentro. */
 function escala(pontos) {
@@ -93,7 +94,7 @@ function escala(pontos) {
 /** Cada ponto vira botão quando dá para abrir os registros dele. */
 function clicavel(p, classe, aoAbrir, ...filhos) {
   const dica = `${p.nome}: ${p.texto}`;
-  return p.filtro ? el("button", { type: "button", class: classe, title: `${dica}. Clique para ver os registros.`, onclick: () => aoAbrir([p.filtro], p.nome) }, ...filhos)
+  return p.filtro ? el("button", { type: "button", class: classe, title: t("{dica}. Clique para ver os registros.", { dica }), onclick: () => aoAbrir([p.filtro], p.nome) }, ...filhos)
     : el("div", { class: classe, title: dica }, ...filhos);
 }
 
@@ -104,8 +105,8 @@ function barras(g, aoAbrir) {
       el("b", { style: `left:${e.zero + (p.valor > 0 ? e.parte(p.valor) : 0)}%` }, p.texto)))));
 }
 
-/** "Setembro de 2026" vira "set/2026" para caber embaixo do gráfico. */
-const mesCurto = (nome) => nome.replace(/^(\p{L}{3})\p{L}* de (\d+)$/u, (_, mes, ano) => `${mes.toLowerCase()}/${ano}`);
+/** "Setembro de 2026" ou "September 2026" vira "set/2026" para caber embaixo do gráfico. */
+const mesCurto = (nome) => nome.replace(/^(\p{L}{3})\p{L}*(?: de)? (\d+)$/u, (_, mes, ano) => `${mes.toLowerCase()}/${ano}`);
 
 /** Com muitos nomes, mostra um sim e outros não; o último sempre aparece. */
 const pular = (pontos, cabem) => Math.max(1, Math.ceil(pontos.length / cabem));
@@ -142,7 +143,7 @@ function rosca(g, aoAbrir) {
   const soma = g.fatias.reduce((s, p) => s + p.valor, 0) || 1;
   const volta = 2 * Math.PI * 40;
   let antes = 0;
-  const cores = g.fatias.map((p, i) => cor(g, p) || (p.nome === "Outros" ? "var(--rm-outros)" : `var(--rm-serie-${i + 1})`));
+  const cores = g.fatias.map((p, i) => cor(g, p) || ((p.nome_pt ?? p.nome) === "Outros" ? "var(--rm-outros)" : `var(--rm-serie-${i + 1})`));
   const arcos = g.fatias.map((p, i) => {
     const parte = (p.valor / soma) * volta;
     // Um fio do fundo separa as fatias vizinhas.
@@ -160,17 +161,17 @@ function rosca(g, aoAbrir) {
 /** O gráfico com a escolha do tipo. Trocar o tipo não consulta de novo. */
 export function desenharGrafico(g, resumo, aoTrocar, aoAbrir) {
   const corpo = el("div", {});
-  const botoes = Object.entries(TIPOS).filter(([t]) => g.tipos.includes(t)).map(([t, nome]) => el("button", { type: "button", "data-tipo": t, onclick: () => {
-    resumo.grafico = g.tipo = t;
+  const botoes = Object.entries(TIPOS).filter(([tipo]) => g.tipos.includes(tipo)).map(([tipo, nome]) => el("button", { type: "button", "data-tipo": tipo, onclick: () => {
+    resumo.grafico = g.tipo = tipo;
     desenhar();
     aoTrocar();
   } }, nome));
   const desenhar = () => {
     botoes.forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.tipo === g.tipo)));
-    corpo.replaceChildren(g.pontos.length ? { barras, colunas, linha, rosca }[g.tipo](g, aoAbrir) : emptyState("graficos", "Nada para mostrar", "Nenhum registro tem os campos deste gráfico preenchidos."));
+    corpo.replaceChildren(g.pontos.length ? { barras, colunas, linha, rosca }[g.tipo](g, aoAbrir) : emptyState("graficos", t("Nada para mostrar"), t("Nenhum registro tem os campos deste gráfico preenchidos.")));
   };
   desenhar();
   return el("div", { class: "rm-grafico" },
-    el("div", { class: "rm-grafico-topo" }, el("h2", {}, g.titulo), el("div", { class: "rm-seg rm-abas", role: "group", "aria-label": "Tipo de gráfico" }, ...botoes)),
+    el("div", { class: "rm-grafico-topo" }, el("h2", {}, g.titulo), el("div", { class: "rm-seg rm-abas", role: "group", "aria-label": t("Tipo de gráfico") }, ...botoes)),
     corpo, g.nota ? el("p", { class: "muted rm-nota" }, g.nota) : null);
 }

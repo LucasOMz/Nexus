@@ -27,6 +27,10 @@ function limpar(data) {
   return (data || []).filter((d) => d && Number(d.valor) > 0);
 }
 
+/** O nome que aparece. `rotulo` é o do servidor, em português: é por ele que o clique encontra a lista. */
+const nomeDe = (d) => d.nome ?? d.rotulo;
+const alvo = (campo, d) => `data-drill="${esc(campo)}" data-rotulo="${esc(d.rotulo)}" data-nome="${esc(nomeDe(d))}"`;
+
 /**
  * Gráfico de rosca (donut) — ideal para "ativos por status".
  * @param {Array<{rotulo:string,valor:number}>} data
@@ -41,8 +45,8 @@ export function donut(data, { size = 190, campo = "" } = {}) {
   const arcos = items
     .map((d, i) => {
       const len = (Number(d.valor) / total) * C;
-      const seg = `<g class="drill" data-drill="${esc(campo)}" data-rotulo="${esc(d.rotulo)}">`
-        + `<title>${esc(d.rotulo)}: ${d.valor} — ${t("clique para ver a lista")}</title>`
+      const seg = `<g class="drill" ${alvo(campo, d)}>`
+        + `<title>${esc(nomeDe(d))}: ${d.valor} — ${t("clique para ver a lista")}</title>`
         + `<circle cx="50" cy="50" r="40" fill="none" stroke="${PALETA[i % PALETA.length]}"
         stroke-width="15" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}"
         stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 50 50)" /></g>`;
@@ -52,8 +56,8 @@ export function donut(data, { size = 190, campo = "" } = {}) {
     .join("");
 
   const legenda = items
-    .map((d, i) => `<span class="drill" data-drill="${esc(campo)}" data-rotulo="${esc(d.rotulo)}">`
-      + `<i style="background:${PALETA[i % PALETA.length]}"></i>${esc(d.rotulo)} · <b>${d.valor}</b></span>`)
+    .map((d, i) => `<span class="drill" ${alvo(campo, d)}>`
+      + `<i style="background:${PALETA[i % PALETA.length]}"></i>${esc(nomeDe(d))} · <b>${d.valor}</b></span>`)
     .join("");
 
   return `
@@ -101,10 +105,10 @@ export function barsH(data, { max, sufixo = "", campo = "" } = {}) {
       const texto = `${d.texto !== undefined ? d.texto : d.valor}${sufixo}`;
       // O título guarda o valor COMPLETO: a barra mostra a versão curta.
       const completo = d.completo !== undefined ? d.completo : texto;
-      return `<g class="drill" data-drill="${esc(campo)}" data-rotulo="${esc(d.rotulo)}">`
-        + `<title>${esc(d.rotulo)}: ${esc(completo)} — ${t("clique para ver a lista")}</title>`
+      return `<g class="drill" ${alvo(campo, d)}>`
+        + `<title>${esc(nomeDe(d))}: ${esc(completo)} — ${t("clique para ver a lista")}</title>`
         + `<rect x="0" y="${y}" width="${largura}" height="28" fill="transparent"/>`
-        + `<text x="0" y="${y + 15}" class="chart-label">${esc(String(d.rotulo).slice(0, 22))}</text>
+        + `<text x="0" y="${y + 15}" class="chart-label">${esc(String(nomeDe(d)).slice(0, 22))}</text>
         <rect x="${xBarra}" y="${y + 4}" width="${LARGURA_BARRA}" height="14" rx="7" fill="var(--md-sys-color-surface-container-high)"/>
         <rect x="${xBarra}" y="${y + 4}" width="${w.toFixed(1)}" height="14" rx="7" fill="${PALETA[i % PALETA.length]}"/>
         <text x="${xValor}" y="${y + 15}" class="chart-value">${esc(texto)}</text></g>`;
@@ -128,12 +132,12 @@ export function barsV(data, { sufixo = "", campo = "" } = {}) {
       const h = ((Number(d.valor) || 0) / maxV) * 80;
       const x = i * largura + largura * 0.22;
       const w = largura * 0.56;
-      return `<g class="drill" data-drill="${esc(campo)}" data-rotulo="${esc(d.rotulo)}">`
-        + `<title>${esc(d.rotulo)}: ${d.valor} — ${t("clique para ver a lista")}</title>`
+      return `<g class="drill" ${alvo(campo, d)}>`
+        + `<title>${esc(nomeDe(d))}: ${d.valor} — ${t("clique para ver a lista")}</title>`
         + `<rect x="${(i * largura).toFixed(1)}" y="0" width="${largura.toFixed(1)}" height="130" fill="transparent"/>`
         + `<rect x="${x.toFixed(1)}" y="${(base - h).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(h, 2).toFixed(1)}" rx="6" fill="${PALETA[i % PALETA.length]}"/>
         <text x="${(x + w / 2).toFixed(1)}" y="${(base - h - 6).toFixed(1)}" text-anchor="middle" class="chart-value">${d.texto !== undefined ? d.texto : d.valor}${sufixo}</text>
-        <text x="${(x + w / 2).toFixed(1)}" y="${base + 16}" text-anchor="middle" class="chart-label">${esc(d.rotulo)}</text></g>`;
+        <text x="${(x + w / 2).toFixed(1)}" y="${base + 16}" text-anchor="middle" class="chart-label">${esc(nomeDe(d))}</text></g>`;
     })
     .join("");
   return `<svg viewBox="0 0 260 132" style="min-width:240px">${barras}</svg>`;

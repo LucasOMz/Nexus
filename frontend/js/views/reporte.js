@@ -12,25 +12,30 @@
 import { api } from "../api.js";
 import { state } from "../state.js";
 import { el, icon, toast, dialog, fmtDate, emptyState, mostrarErro } from "../ui.js";
+import { plural, t, tServidor } from "../idioma.js";
 
-const STATUS_ROTULO = { aberto: "Aberto", em_analise: "Em análise", resolvido: "Resolvido", descartado: "Descartado" };
+const STATUS_ROTULO = { aberto: t("Aberto"), em_analise: t("Em análise"), resolvido: t("Resolvido"), descartado: t("Descartado") };
 // Cor da etiqueta conforme a situação definida pelo administrador.
 const STATUS_CLASSE = { aberto: "aviso", em_analise: "aviso", resolvido: "ok", descartado: "" };
 
 /** Explicação curta de cada situação, para o autor entender o andamento. */
 const STATUS_DICA = {
-  aberto: "Recebido. A equipe de TI ainda não analisou.",
-  em_analise: "A equipe de TI está verificando o problema.",
-  resolvido: "O problema foi corrigido.",
-  descartado: "Não foi considerado um problema (ou não pôde ser reproduzido).",
+  aberto: t("Recebido. A equipe de TI ainda não analisou."),
+  em_analise: t("A equipe de TI está verificando o problema."),
+  resolvido: t("O problema foi corrigido."),
+  descartado: t("Não foi considerado um problema (ou não pôde ser reproduzido)."),
 };
+
+/** " · Aberto: 2 · Resolvido: 1", na ordem que o servidor manda. */
+const porSituacao = (dados) => Object.entries(dados.por_status || {}).filter(([, n]) => n)
+  .map(([k, n]) => ` · ${STATUS_ROTULO[k] || k}: ${n}`).join("");
 
 /** Formulário de envio — visível para todos. */
 function abaFormulario(root) {
-  const titulo = el("input", { placeholder: "Resuma o problema em uma linha", maxlength: "200" });
-  const tela = el("input", { placeholder: "Em qual tela aconteceu? (ex.: Ativos, Leitura)" });
+  const titulo = el("input", { placeholder: t("Resuma o problema em uma linha"), maxlength: "200" });
+  const tela = el("input", { placeholder: t("Em qual tela aconteceu? (ex.: Ativos, Leitura)") });
   const descricao = el("textarea", {
-    placeholder: "Descreva o que você fez, o que esperava e o que aconteceu.",
+    placeholder: t("Descreva o que você fez, o que esperava e o que aconteceu."),
     rows: "6",
   });
   const arquivo = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif" });
@@ -43,12 +48,12 @@ function abaFormulario(root) {
     if (f.size > 8 * 1024 * 1024) {
       arquivo.value = "";
       previa.classList.add("hidden");
-      toast("O print pode ter até 8 MB");
+      toast(t("O print pode ter até 8 MB"));
       return;
     }
     const url = URL.createObjectURL(f);
-    previa.append(el("img", { src: url, alt: "Print do erro" }));
-    previa.append(el("span", { class: "muted" }, `${f.name} — ${(f.size / 1024).toFixed(0)} KB`));
+    previa.append(el("img", { src: url, alt: t("Print do erro") }));
+    previa.append(el("span", { class: "muted" }, t("{name} — {v} KB", { name: f.name, v: (f.size / 1024).toFixed(0) })));
     previa.classList.remove("hidden");
   });
 
@@ -66,15 +71,15 @@ function abaFormulario(root) {
       botao.disabled = true;
       try {
         await api.postForm("/reportes", dados);
-        toast("Reporte enviado. Obrigado por avisar!");
+        toast(t("Reporte enviado. Obrigado por avisar!"));
         root.querySelector("#reporte-corpo").innerHTML = "";
         root.querySelector("#reporte-corpo").append(cartaoEnviado(root));
       } catch (e) {
-        mostrarErro(e, "enviar o reporte");
+        mostrarErro(e, t("enviar o reporte"));
         botao.disabled = false;
       }
     },
-  }, "Enviar reporte");
+  }, t("Enviar reporte"));
 
   const validar = () => {
     botao.disabled = titulo.value.trim().length < 3 || descricao.value.trim().length < 5;
@@ -83,15 +88,14 @@ function abaFormulario(root) {
   descricao.addEventListener("input", validar);
 
   return el("div", { class: "card" },
-    el("h3", { style: "margin:0 0 4px;font-size:16px" }, "Reportar um erro"),
+    el("h3", { style: "margin:0 0 4px;font-size:16px" }, t("Reportar um erro")),
     el("p", { class: "muted", style: "margin:0 0 16px;font-size:13px" },
-      "Encontrou algo errado? Descreva abaixo e, se puder, anexe um print da tela. "
-      + "Isso ajuda muito a identificar o problema."),
-    el("div", { class: "field" }, el("label", {}, "Resumo *"), titulo),
-    el("div", { class: "field" }, el("label", {}, "Tela"), tela),
-    el("div", { class: "field" }, el("label", {}, "Descrição *"), descricao),
-    el("div", { class: "field" }, el("label", {}, "Print da tela (opcional)"), arquivo,
-      el("span", { class: "hint" }, "PNG, JPG, WebP ou GIF. Limite de 8 MB."), previa),
+      t("Encontrou algo errado? Descreva abaixo e, se puder, anexe um print da tela. Isso ajuda muito a identificar o problema.")),
+    el("div", { class: "field" }, el("label", {}, t("Resumo *")), titulo),
+    el("div", { class: "field" }, el("label", {}, t("Tela")), tela),
+    el("div", { class: "field" }, el("label", {}, t("Descrição *")), descricao),
+    el("div", { class: "field" }, el("label", {}, t("Print da tela (opcional)")), arquivo,
+      el("span", { class: "hint" }, t("PNG, JPG, WebP ou GIF. Limite de 8 MB.")), previa),
     el("div", { class: "row", style: "justify-content:flex-end;margin-top:14px" }, botao),
   );
 }
@@ -99,9 +103,9 @@ function abaFormulario(root) {
 function cartaoEnviado(root) {
   return el("div", { class: "card", style: "text-align:center" },
     el("div", { class: "kpi-icon", style: "margin:0 auto 10px", html: icon("check", 32) }),
-    el("h3", { style: "margin:0 0 6px;font-size:17px" }, "Reporte enviado"),
+    el("h3", { style: "margin:0 0 6px;font-size:17px" }, t("Reporte enviado")),
     el("p", { class: "muted", style: "margin:0 auto 16px;max-width:420px" },
-      "Obrigado! O administrador vai receber o seu relato e o print, se você anexou."),
+      t("Obrigado! O administrador vai receber o seu relato e o print, se você anexou.")),
     el("button", {
       class: "btn tonal small",
       onclick: () => {
@@ -109,7 +113,7 @@ function cartaoEnviado(root) {
         corpo.innerHTML = "";
         corpo.append(abaFormulario(root));
       },
-    }, "Enviar outro"),
+    }, t("Enviar outro")),
   );
 }
 
@@ -123,16 +127,14 @@ function abaMeus(root, irParaEnviar) {
     try {
       const dados = await api.get("/reportes/meus");
       resumo.textContent = dados.total
-        ? `${dados.total} reporte(s) enviado(s)`
-          + Object.entries(dados.por_status || {}).filter(([, n]) => n)
-              .map(([k, n]) => ` · ${STATUS_ROTULO[k] || k}: ${n}`).join("")
+        ? plural(dados.total, "{n} reporte enviado", "{n} reportes enviados") + porSituacao(dados)
         : "";
 
       if (!dados.itens.length) {
         caixa.append(el("div", { class: "card", style: "text-align:center" },
           el("p", { class: "muted", style: "margin:0 0 14px" },
-            "Você ainda não enviou nenhum reporte."),
-          el("button", { class: "btn tonal small", onclick: irParaEnviar }, "Reportar um erro"),
+            t("Você ainda não enviou nenhum reporte.")),
+          el("button", { class: "btn tonal small", onclick: irParaEnviar }, t("Reportar um erro")),
         ));
         return;
       }
@@ -143,9 +145,9 @@ function abaMeus(root, irParaEnviar) {
             el("div", {},
               el("strong", {}, r.titulo),
               el("div", { class: "muted", style: "font-size:12.5px" },
-                `${fmtDate(r.criado_em, true)}${r.tela ? ` · tela: ${r.tela}` : ""}`),
+                `${fmtDate(r.criado_em, true)}${r.tela ? ` · ${t("tela: {tela}", { tela: r.tela })}` : ""}`),
             ),
-            el("span", { class: `badge ${STATUS_CLASSE[r.status] || ""}` }, r.status_rotulo),
+            el("span", { class: `badge ${STATUS_CLASSE[r.status] || ""}` }, tServidor(r.status_rotulo)),
           ),
           el("p", { style: "margin:8px 0 0;font-size:13px" }, STATUS_DICA[r.status] || ""),
           el("p", { class: "muted", style: "white-space:pre-wrap;margin:10px 0 0;font-size:13px" },
@@ -155,13 +157,13 @@ function abaMeus(root, irParaEnviar) {
                 el("button", {
                   class: "btn outlined small",
                   onclick: () => abrirPrint(r),
-                  html: icon("image", 16) + " Ver o print que enviei",
+                  html: icon("image", 16) + " " + t("Ver o print que enviei"),
                 }))
             : null,
         ));
       });
     } catch (e) {
-      mostrarErro(e, "carregar os seus reportes");
+      mostrarErro(e, t("carregar os seus reportes"));
     }
   }
 
@@ -169,10 +171,9 @@ function abaMeus(root, irParaEnviar) {
 
   return el("div", {},
     el("div", { class: "card" },
-      el("h3", { style: "margin:0 0 4px;font-size:16px" }, "Meus reports"),
+      el("h3", { style: "margin:0 0 4px;font-size:16px" }, t("Meus reports")),
       el("p", { class: "muted", style: "margin:0 0 6px;font-size:13px" },
-        "Acompanhe aqui a situação de cada problema que você reportou. "
-        + "A situação é atualizada pela equipe de TI."),
+        t("Acompanhe aqui a situação de cada problema que você reportou. A situação é atualizada pela equipe de TI.")),
       resumo,
     ),
     caixa,
@@ -183,7 +184,7 @@ function abaMeus(root, irParaEnviar) {
 function abaRecebidos(root) {
   const caixa = el("div", {});
   const filtro = el("select", { class: "chip" },
-    el("option", { value: "" }, "Todos"),
+    el("option", { value: "" }, t("Todos")),
     ...Object.entries(STATUS_ROTULO).map(([v, l]) => el("option", { value: v }, l)),
   );
   const resumo = el("span", { class: "muted", style: "font-size:13px" });
@@ -192,15 +193,14 @@ function abaRecebidos(root) {
     caixa.innerHTML = "";
     try {
       const dados = await api.get("/reportes", filtro.value ? { status: filtro.value } : {});
-      resumo.textContent = `${dados.total} reporte(s)`
-        + Object.entries(dados.por_status || {}).filter(([, n]) => n).map(([k, n]) => ` · ${STATUS_ROTULO[k] || k}: ${n}`).join("");
+      resumo.textContent = plural(dados.total, "{n} reporte", "{n} reportes") + porSituacao(dados);
       if (!dados.itens.length) {
-        caixa.append(emptyState("check", "Nada por aqui", "Nenhum reporte com esse filtro."));
+        caixa.append(emptyState("check", t("Nada por aqui"), t("Nenhum reporte com esse filtro.")));
         return;
       }
       dados.itens.forEach((r) => caixa.append(linhaReporte(r, carregar)));
     } catch (e) {
-      mostrarErro(e, "carregar os reportes");
+      mostrarErro(e, t("carregar os reportes"));
     }
   }
 
@@ -211,10 +211,10 @@ function abaRecebidos(root) {
     el("div", { class: "card" },
       el("div", { class: "row between", style: "flex-wrap:wrap;gap:10px" },
         el("div", {},
-          el("h3", { style: "margin:0 0 4px;font-size:16px" }, "Reportes recebidos"),
+          el("h3", { style: "margin:0 0 4px;font-size:16px" }, t("Reportes recebidos")),
           resumo,
         ),
-        el("div", { class: "row", style: "gap:8px" }, el("span", { class: "muted", style: "font-size:12.5px" }, "Situação:"), filtro),
+        el("div", { class: "row", style: "gap:8px" }, el("span", { class: "muted", style: "font-size:12.5px" }, t("Situação:")), filtro),
       ),
     ),
     caixa,
@@ -233,31 +233,31 @@ function linhaReporte(r, recarregar) {
           `${r.usuario_nome || "—"}${r.usuario_email ? ` (${r.usuario_email})` : ""}`
           + `${r.planta_sigla ? ` · ${r.planta_sigla}` : ""}`
           + ` · ${fmtDate(r.criado_em, true)}`
-          + `${r.tela ? ` · tela: ${r.tela}` : ""}`),
+          + `${r.tela ? ` · ${t("tela: {tela}", { tela: r.tela })}` : ""}`),
       ),
-      el("span", { class: `badge ${classe}` }, r.status_rotulo),
+      el("span", { class: `badge ${classe}` }, tServidor(r.status_rotulo)),
     ),
     el("p", { style: "white-space:pre-wrap;margin:10px 0 0;font-size:13.5px" }, r.descricao),
     r.observacao_admin
       ? el("p", { class: "muted", style: "margin:10px 0 0;font-size:13px;border-left:3px solid var(--md-sys-color-outline-variant);padding-left:10px" },
-          `Anotação: ${r.observacao_admin}`)
+          t("Anotação: {observacao_admin}", { observacao_admin: r.observacao_admin }))
       : null,
     el("div", { class: "row", style: "gap:8px;margin-top:12px" },
       r.tem_imagem
         ? el("button", {
             class: "btn outlined small",
             onclick: () => abrirPrint(r),
-            html: icon("image", 16) + " Ver print",
+            html: icon("image", 16) + " " + t("Ver print"),
           })
-        : el("span", { class: "muted", style: "font-size:12.5px" }, "Sem print"),
+        : el("span", { class: "muted", style: "font-size:12.5px" }, t("Sem print")),
       el("span", { class: "spacer" }),
-      el("button", { class: "btn text small", onclick: () => anotar(r, recarregar) }, "Anotar"),
+      el("button", { class: "btn text small", onclick: () => anotar(r, recarregar) }, t("Anotar")),
       el("button", {
         class: "btn text small",
         onclick: async () => {
-          if (!confirm(`Excluir o reporte "${r.titulo}"?`)) return;
-          try { await api.del(`/reportes/${r.id}`); toast("Reporte excluído"); recarregar(); }
-          catch (e) { mostrarErro(e, "excluir o reporte"); }
+          if (!confirm(t("Excluir o reporte \"{titulo}\"?", { titulo: r.titulo }))) return;
+          try { await api.del(`/reportes/${r.id}`); toast(t("Reporte excluído")); recarregar(); }
+          catch (e) { mostrarErro(e, t("excluir o reporte")); }
         },
         html: icon("trash", 16),
       }),
@@ -274,7 +274,7 @@ function linhaReporte(r, recarregar) {
  * autorização nesse tipo de requisição.
  */
 async function abrirPrint(r) {
-  const caixa = el("div", { style: "text-align:center" }, el("p", { class: "muted" }, "Carregando o print…"));
+  const caixa = el("div", { style: "text-align:center" }, el("p", { class: "muted" }, t("Carregando o print…")));
   let urlBlob = null;
 
   dialog({
@@ -282,9 +282,9 @@ async function abrirPrint(r) {
     wide: true,
     body: caixa,
     actions: [
-      { label: "Fechar", variant: "text" },
-      { label: "Abrir em nova aba", variant: "outlined", onClick: () => {
-        if (!urlBlob) { toast("O print ainda está carregando"); return; }
+      { label: t("Fechar"), variant: "text" },
+      { label: t("Abrir em nova aba"), variant: "outlined", onClick: () => {
+        if (!urlBlob) { toast(t("O print ainda está carregando")); return; }
         window.open(urlBlob, "_blank");
       } },
     ],
@@ -294,38 +294,38 @@ async function abrirPrint(r) {
     urlBlob = await api.blob(`/reportes/${r.id}/imagem`);
     caixa.innerHTML = "";
     caixa.append(el("img", {
-      src: urlBlob, alt: "Print do erro",
+      src: urlBlob, alt: t("Print do erro"),
       style: "width:100%;border-radius:8px;border:1px solid var(--md-sys-color-outline-variant)",
     }));
   } catch (e) {
     caixa.innerHTML = "";
-    caixa.append(el("p", { class: "text-error" }, `Não foi possível abrir o print: ${e.message}`));
+    caixa.append(el("p", { class: "text-error" }, t("Não foi possível abrir o print: {message}", { message: e.message })));
   }
 }
 
 function anotar(r, recarregar) {
   const situacao = el("select", {},
     ...Object.entries(STATUS_ROTULO).map(([v, l]) => el("option", { value: v, ...(r.status === v ? { selected: "" } : {}) }, l)));
-  const obs = el("textarea", { rows: "3", placeholder: "O que foi feito / o que falta" , value: r.observacao_admin || "" });
+  const obs = el("textarea", { rows: "3", placeholder: t("O que foi feito / o que falta") , value: r.observacao_admin || "" });
 
   dialog({
-    title: `Reporte #${r.id}`,
+    title: t("Reporte #{id}", { id: r.id }),
     body: el("div", {},
-      el("div", { class: "field" }, el("label", {}, "Situação"), situacao),
-      el("div", { class: "field" }, el("label", {}, "Anotação interna"), obs),
+      el("div", { class: "field" }, el("label", {}, t("Situação")), situacao),
+      el("div", { class: "field" }, el("label", {}, t("Anotação interna")), obs),
     ),
     actions: [
-      { label: "Cancelar", variant: "text" },
-      { label: "Salvar", variant: "filled", onClick: async (close) => {
+      { label: t("Cancelar"), variant: "text" },
+      { label: t("Salvar"), variant: "filled", onClick: async (close) => {
         try {
           const dados = new FormData();
           dados.append("status", situacao.value);
           dados.append("observacao_admin", obs.value);
           await api.patchForm(`/reportes/${r.id}`, dados);
           close();
-          toast("Reporte atualizado");
+          toast(t("Reporte atualizado"));
           recarregar();
-        } catch (e) { mostrarErro(e, "salvar o reporte"); }
+        } catch (e) { mostrarErro(e, t("salvar o reporte")); }
       } },
     ],
   });
@@ -337,19 +337,19 @@ export async function renderReporte(root) {
   const disp = await api.get("/reportes/disponivel").catch(() => ({ ativo: false }));
   if (!disp.ativo) {
     root.append(el("div", { class: "card" },
-      el("h1", { class: "page-title", style: "font-size:20px" }, "Reporte de Erro"),
+      el("h1", { class: "page-title", style: "font-size:20px" }, t("Reporte de Erro")),
       el("p", { class: "muted" },
-        "Este canal foi desativado. Se precisar reportar algo, fale com a equipe de TI."),
+        t("Este canal foi desativado. Se precisar reportar algo, fale com a equipe de TI.")),
     ));
     return;
   }
 
   const abas = [
-    { chave: "enviar", rotulo: "Enviar reporte" },
+    { chave: "enviar", rotulo: t("Enviar reporte") },
     // Qualquer usuário acompanha o que ele mesmo reportou.
-    { chave: "meus", rotulo: "Meus reports" },
+    { chave: "meus", rotulo: t("Meus reports") },
   ];
-  if (state.isAdmin) abas.push({ chave: "recebidos", rotulo: "Reportes recebidos" });
+  if (state.isAdmin) abas.push({ chave: "recebidos", rotulo: t("Reportes recebidos") });
 
   const corpo = el("div", { id: "reporte-corpo" });
   const barra = el("div", { class: "row", style: "gap:6px;margin-bottom:14px" });
@@ -374,7 +374,7 @@ export async function renderReporte(root) {
   });
 
   root.append(
-    el("h1", { class: "page-title" }, "Reporte de Erro"),
+    el("h1", { class: "page-title" }, t("Reporte de Erro")),
     barra,
     corpo,
   );

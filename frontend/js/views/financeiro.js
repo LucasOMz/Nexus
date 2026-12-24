@@ -17,23 +17,23 @@ import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, fmtMoney, skeleton, mostrarErro } from "../ui.js";
 import { menuDeAcoes } from "./ativos.js";
-import { LOCALE_NUMEROS } from "../idioma.js";
+import { LOCALE_NUMEROS, plural, t, tServidor } from "../idioma.js";
 
 const DETALHES = [
-  ["resumo", "Resumo do parque"],
-  ["rateio", "Centro de custo"],
-  ["garantias", "Garantias"],
-  ["tco", "Custo total de propriedade"],
-  ["pagina", "Custo por página"],
+  ["resumo", t("Resumo do parque")],
+  ["rateio", t("Centro de custo")],
+  ["garantias", t("Garantias")],
+  ["tco", t("Custo total de propriedade")],
+  ["pagina", t("Custo por página")],
 ];
-const MESES_LONGOS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const MESES_LONGOS = [t("janeiro"), t("fevereiro"), t("março"), t("abril"), t("maio"), t("junho"), t("julho"), t("agosto"), t("setembro"), t("outubro"), t("novembro"), t("dezembro")];
 
 let aba = "painel";
 let periodo = 12;
 const formatoQuantidade = new Intl.NumberFormat(LOCALE_NUMEROS, { maximumFractionDigits: 0 });
 
 export async function renderFinanceiro(root) {
-  ctx.setTitle("Financeiro");
+  ctx.setTitle(t("Financeiro"));
   ctx.setFab(null);
   root.innerHTML = "";
 
@@ -42,9 +42,9 @@ export async function renderFinanceiro(root) {
     const [, rotulo] = DETALHES.find(([chave]) => chave === aba) || [];
     root.append(
       el("button", { type: "button", class: "btn text small fin-voltar", onclick: () => { aba = "painel"; renderFinanceiro(root); },
-        html: icon("chevL", 16) + " Painel financeiro" }),
-      el("h1", { class: "page-title" }, rotulo || "Financeiro"),
-      el("div", { class: "fin-detalhes", role: "navigation", "aria-label": "Detalhes do financeiro" },
+        html: icon("chevL", 16) + " " + t("Painel financeiro") }),
+      el("h1", { class: "page-title" }, rotulo || t("Financeiro")),
+      el("div", { class: "fin-detalhes", role: "navigation", "aria-label": t("Detalhes do financeiro") },
         ...DETALHES.map(([chave, nome]) => el("button", {
           type: "button", class: "fin-detalhe" + (chave === aba ? " atual" : ""), "aria-current": chave === aba ? "page" : null,
           onclick: () => { aba = chave; renderFinanceiro(root); } }, nome))),
@@ -61,20 +61,20 @@ export async function renderFinanceiro(root) {
     return;
   }
 
-  const subtitulo = el("p", { class: "page-sub" }, "Valor do parque, custo mensal e garantias");
-  const seletor = el("select", { class: "fin-periodo", "aria-label": "Período da previsão" },
-    ...[6, 12, 24].map(m => el("option", { value: m, selected: m === periodo ? "selected" : null }, `Próximos ${m} meses`)));
+  const subtitulo = el("p", { class: "page-sub" }, t("Valor do parque, custo mensal e garantias"));
+  const seletor = el("select", { class: "fin-periodo", "aria-label": t("Período da previsão") },
+    ...[6, 12, 24].map(m => el("option", { value: m, selected: m === periodo ? "selected" : null }, t("Próximos {m} meses", { m }))));
   seletor.addEventListener("change", () => { periodo = Number(seletor.value); renderFinanceiro(root); });
   let dados = null;
   const exportar = el("button", { class: "btn outline", type: "button", "aria-haspopup": "menu",
-    html: icon("download", 18) + " Exportar",
+    html: icon("download", 18) + " " + t("Exportar"),
     onclick: ev => menuDeAcoes(ev.currentTarget, [
-      ["Previsão mensal", "grade", () => dados && baixarPrevisao(dados)],
-      ["Custo por contrato", "contract", baixarContratos],
+      [t("Previsão mensal"), "grade", () => dados && baixarPrevisao(dados)],
+      [t("Custo por contrato"), "contract", baixarContratos],
     ]) });
   root.append(
     el("div", { class: "ativos-topo row between wrap" },
-      el("div", {}, el("h1", { class: "page-title" }, "Financeiro"), subtitulo),
+      el("div", {}, el("h1", { class: "page-title" }, t("Financeiro")), subtitulo),
       el("div", { class: "row wrap ativos-topo-acoes" },
         el("label", { class: "fin-periodo-caixa" }, el("span", { html: icon("calendario", 17) }), seletor), exportar)),
     caixa);
@@ -90,17 +90,17 @@ export async function renderFinanceiro(root) {
     return;
   }
   if (!caixa.isConnected) return;
-  const planta = state.plantaAtiva == null ? "todas as plantas"
-    : (plantas.find(p => p.id === state.plantaAtiva)?.sigla || "planta selecionada");
+  const planta = state.plantaAtiva == null ? t("todas as plantas")
+    : (plantas.find(p => p.id === state.plantaAtiva)?.sigla || t("planta selecionada"));
   const inventario = state.dominioNaFrase;
-  subtitulo.textContent = `Valor do parque, custo mensal e garantias · ${inventario} · ${planta}`;
+  subtitulo.textContent = t("Valor do parque, custo mensal e garantias · {inventario} · {planta}", { inventario, planta });
 
   const abrir = chave => { aba = chave; renderFinanceiro(root); };
   caixa.replaceChildren(
     indicadores(dados),
     el("div", { class: "fin-grade" }, grafico(dados), centrosDeCusto(dados, abrir)),
     el("div", { class: "fin-grade" }, maioresTco(dados, abrir), garantias(dados, abrir)),
-    el("div", { class: "fin-rodape" }, el("span", { class: "muted" }, "Mais detalhes:"),
+    el("div", { class: "fin-rodape" }, el("span", { class: "muted" }, t("Mais detalhes:")),
       ...DETALHES.map(([chave, nome]) => el("button", { type: "button", class: "btn text small", onclick: () => abrir(chave) }, nome))),
   );
 }
@@ -120,6 +120,11 @@ function nomeDoMes(iso) {
   return MESES_LONGOS[Number(iso.slice(5, 7)) - 1];
 }
 
+/** "jul", como nos outros gráficos. */
+function mesCurto(iso) {
+  return nomeDoMes(iso).slice(0, 3);
+}
+
 function kpi(rotulo, valor, sub, tom = "") {
   return el("div", { class: "card mon-kpi " + tom },
     el("div", { class: "mon-kpi-rotulo" }, rotulo),
@@ -130,50 +135,49 @@ function kpi(rotulo, valor, sub, tom = "") {
 function indicadores(d) {
   const parque = d.valor_parque;
   const custo = d.custo_mensal;
-  const partes = [["Locação", custo.locacao], ["software", custo.software], ["manutenção", custo.manutencao]]
+  const partes = [[t("Locação"), custo.locacao], [t("Software"), custo.software], [t("Manutenção"), custo.manutencao]]
     .filter(([, v]) => v > 0).map(([nome, v]) => `${nome} ${porcento(v, custo.total)}%`);
   const variacao = d.custo_por_ativo.variacao_6_meses;
   const queda = d.queda;
   return el("div", { class: "mon-kpis" },
-    kpi("Valor do parque hoje", reais(parque.atual),
-      parque.aquisicao ? `Comprado ${reais(parque.aquisicao)} · depreciado ${Math.round(parque.percentual_depreciado)}%`
-        : "Nenhum equipamento comprado"),
-    kpi("Custo mensal", reais(custo.total), partes.length ? partes.join(" · ").replace(/^./, c => c.toUpperCase()) : "Sem locação, assinatura ou manutenção"),
-    kpi("Custo por ativo / mês", d.custo_por_ativo.valor != null ? reais(d.custo_por_ativo.valor) : "—",
-      variacao == null ? `${formatoQuantidade.format(d.custo_por_ativo.ativos)} ativos no parque`
+    kpi(t("Valor do parque hoje"), reais(parque.atual),
+      parque.aquisicao ? t("Comprado {aquisicao} · depreciado {n}%", { aquisicao: reais(parque.aquisicao), n: Math.round(parque.percentual_depreciado) })
+        : t("Nenhum equipamento comprado")),
+    kpi(t("Custo mensal"), reais(custo.total), partes.length ? partes.join(" · ") : t("Sem locação, assinatura ou manutenção")),
+    kpi(t("Custo por ativo / mês"), d.custo_por_ativo.valor != null ? reais(d.custo_por_ativo.valor) : "—",
+      variacao == null ? t("{ativos} ativos no parque", { ativos: formatoQuantidade.format(d.custo_por_ativo.ativos) })
         : [el("span", { class: variacao <= 0 ? "mon-queda" : "ativos-aviso" },
           (variacao > 0 ? "+" : variacao < 0 ? "−" : "") + Math.abs(variacao).toLocaleString(LOCALE_NUMEROS) + "%"),
-          " nos últimos 6 meses"]),
-    kpi(`Próximos ${d.periodo.meses} meses`, reais(d.periodo.total),
-      queda ? [el("b", { class: "ativos-aviso" }, `−${reais(queda.valor)}/mês`), ` a partir de ${nomeDoMes(queda.mes)}`]
-        : "Custo estável no período", queda ? "aviso" : ""),
+          " " + t("nos últimos 6 meses")]),
+    kpi(t("Próximos {meses} meses", { meses: d.periodo.meses }), reais(d.periodo.total),
+      queda ? [el("b", { class: "ativos-aviso" }, t("−{valor}/mês", { valor: reais(queda.valor) })), ` ${t("a partir de {mes}", { mes: nomeDoMes(queda.mes) })}`]
+        : t("Custo estável no período"), queda ? "aviso" : ""),
   );
 }
 
 function grafico(d) {
   const maior = Math.max(...d.previsao.map(p => p.total), 1);
   const anos = [...new Set(d.previsao.map(p => p.mes.slice(0, 4)))];
-  const series = [["locacao", "Locação"], ["software", "Software"], ["manutencao", "Manutenção"]];
+  const series = [["locacao", t("Locação")], ["software", t("Software")], ["manutencao", t("Manutenção")]];
   const queda = d.queda;
   const explicacao = queda
     ? (queda.contratos.length
-      ? `A queda em ${nomeDoMes(queda.mes)} é o fim ${queda.contratos.length === 1 ? "do contrato" : "dos contratos"} `
-        + queda.contratos.map(c => c.numero + (c.fornecedor ? ` (${c.fornecedor})` : "")).join(", ") + ", se não for renovado."
-      : `O custo cai ${reais(queda.valor)}/mês em ${nomeDoMes(queda.mes)}, com o fim de assinaturas de software.`)
-    : "A manutenção prevista é a média dos últimos 12 meses.";
+      ? plural(queda.contratos.length, "A queda em {mes} é o fim do contrato {contratos}, se não for renovado.", "A queda em {mes} é o fim dos contratos {contratos}, se não for renovado.", { mes: nomeDoMes(queda.mes), contratos: queda.contratos.map(c => c.numero + (c.fornecedor ? ` (${c.fornecedor})` : "")).join(", ") })
+      : t("O custo cai {valor}/mês em {mes}, com o fim de assinaturas de software.", { valor: reais(queda.valor), mes: nomeDoMes(queda.mes) }))
+    : t("A manutenção prevista é a média dos últimos 12 meses.");
   return el("div", { class: "card fin-painel" },
     el("div", { class: "fin-painel-topo" },
-      el("h2", { class: "ct-painel-titulo" }, "Custo mensal previsto · " + [anos[0], anos.at(-1)].filter((a, i, l) => l.indexOf(a) === i).join("–")),
+      el("h2", { class: "ct-painel-titulo" }, t("Custo mensal previsto · {v}", { v: [anos[0], anos.at(-1)].filter((a, i, l) => l.indexOf(a) === i).join("–") })),
       el("div", { class: "fin-legenda" }, ...series.map(([chave, nome]) =>
         el("span", {}, el("i", { class: "fin-cor " + chave }), nome)))),
     el("div", { class: "fin-barras", role: "img",
-      "aria-label": "Custo mensal previsto: " + d.previsao.map(p => `${p.rotulo} ${reais(p.total)}`).join(", ") },
+      "aria-label": t("Custo mensal previsto: {previsao}", { previsao: d.previsao.map(p => `${mesCurto(p.mes)} ${reais(p.total)}`).join(", ") }) },
       ...d.previsao.map(p => el("div", { class: "fin-coluna", title: `${nomeDoMes(p.mes)}: ${reais(p.total)}\n`
         + series.map(([chave, nome]) => `${nome}: ${reais(p[chave])}`).join("\n") },
         el("div", { class: "fin-pilha", style: `height:${(p.total / maior) * 100}%` },
           ...series.filter(([chave]) => p[chave] > 0).map(([chave]) =>
             el("span", { class: "fin-cor " + chave, style: `flex:${p[chave]}` }))),
-        el("span", { class: "fin-mes" }, p.rotulo)))),
+        el("span", { class: "fin-mes" }, mesCurto(p.mes))))),
     el("p", { class: "fin-nota" }, el("span", { html: icon("info", 15) }), explicacao));
 }
 
@@ -182,60 +186,60 @@ function centrosDeCusto(d, abrir) {
   const maior = Math.max(...itens.map(i => i.mensal), 1);
   return el("div", { class: "card fin-painel" },
     el("div", { class: "fin-painel-topo" },
-      el("h2", { class: "ct-painel-titulo" }, "Custo por centro de custo"),
-      el("button", { type: "button", class: "fin-link", onclick: () => abrir("rateio") }, "Detalhar")),
+      el("h2", { class: "ct-painel-titulo" }, t("Custo por centro de custo")),
+      el("button", { type: "button", class: "fin-link", onclick: () => abrir("rateio") }, t("Detalhar"))),
     itens.length
       ? el("div", { class: "fin-centros" }, ...itens.map(i => el("div", { class: "fin-centro" },
         el("span", { class: "fin-centro-nome" }, i.departamento),
         el("div", { class: "fin-centro-barra" }, el("span", { style: `width:${(i.mensal / maior) * 100}%` })),
         el("b", {}, reais(i.mensal)))))
-      : el("p", { class: "muted ct-painel-nota" }, "Sem locação ou manutenção por departamento."),
-    el("p", { class: "muted fin-centro-nota" }, "Por mês: locação rateada e média de manutenção."));
+      : el("p", { class: "muted ct-painel-nota" }, t("Sem locação ou manutenção por departamento.")),
+    el("p", { class: "muted fin-centro-nota" }, t("Por mês: locação rateada e média de manutenção.")));
 }
 
 function maioresTco(d, abrir) {
   return el("div", { class: "card fin-painel" },
     el("div", { class: "fin-painel-topo" },
-      el("h2", { class: "ct-painel-titulo" }, "Maior custo total de propriedade"),
-      el("button", { type: "button", class: "fin-link", onclick: () => abrir("tco") }, "Ver todos")),
+      el("h2", { class: "ct-painel-titulo" }, t("Maior custo total de propriedade")),
+      el("button", { type: "button", class: "fin-link", onclick: () => abrir("tco") }, t("Ver todos"))),
     d.tco.length
       ? el("table", { class: "data fin-tabela" },
-        el("thead", {}, el("tr", {}, ...["Ativo", "Aquisição", "Manutenção", "TCO", "Sugestão"].map(t => el("th", {}, t)))),
-        el("tbody", {}, ...d.tco.slice(0, 4).map(t => {
-          const trocar = t.sugestao === "avaliar_troca";
+        el("thead", {}, el("tr", {}, ...[t("Ativo"), t("Aquisição"), t("Manutenção"), "TCO", t("Sugestão")].map(nome => el("th", {}, nome)))),
+        el("tbody", {}, ...d.tco.slice(0, 4).map(linha => {
+          const trocar = linha.sugestao === "avaliar_troca";
           return el("tr", {},
-            el("td", {}, el("b", {}, t.patrimonio || `Ativo #${t.ativo_id}`),
-              el("div", { class: "muted mon-tabela-sub" }, t.equipamento || "—")),
-            el("td", { class: "num" }, t.forma_aquisicao === "locado" && !t.aquisicao ? "Locado" : reais(t.aquisicao)),
-            el("td", { class: "num" + (trocar ? " ativos-aviso" : "") }, reais(t.manutencao)),
-            el("td", { class: "num" }, el("b", {}, reais(t.total))),
-            el("td", {}, el("span", { class: "badge fin-sugestao " + (trocar ? "trocar" : "manter"), title: t.motivo || "" },
-              el("span", { class: "dot" }), trocar ? "Avaliar troca" : "Manter")));
+            el("td", {}, el("b", {}, linha.patrimonio || t("Ativo #{ativo_id}", { ativo_id: linha.ativo_id })),
+              el("div", { class: "muted mon-tabela-sub" }, linha.equipamento || "—")),
+            el("td", { class: "num" }, linha.forma_aquisicao === "locado" && !linha.aquisicao ? t("Locado") : reais(linha.aquisicao)),
+            el("td", { class: "num" + (trocar ? " ativos-aviso" : "") }, reais(linha.manutencao)),
+            el("td", { class: "num" }, el("b", {}, reais(linha.total))),
+            el("td", {}, el("span", { class: "badge fin-sugestao " + (trocar ? "trocar" : "manter"), title: tServidor(linha.motivo || "") },
+              el("span", { class: "dot" }), trocar ? t("Avaliar troca") : t("Manter"))));
         })))
-      : el("p", { class: "muted ct-painel-nota" }, "Sem valores de compra ou manutenção cadastrados."));
+      : el("p", { class: "muted ct-painel-nota" }, t("Sem valores de compra ou manutenção cadastrados.")));
 }
 
 function garantias(d, abrir) {
   const g = d.garantias;
   const total = g.vigentes + g.vencem_90 + g.vencidas;
-  const faixas = [["vigentes", "Vigentes", g.vigentes], ["vencem", "Vencem em 90 dias", g.vencem_90], ["vencidas", "Vencidas", g.vencidas]];
+  const faixas = [["vigentes", t("Vigentes"), g.vigentes], ["vencem", t("Vencem em 90 dias"), g.vencem_90], ["vencidas", t("Vencidas"), g.vencidas]];
   const lote = g.lote;
   return el("div", { class: "card fin-painel" },
     el("div", { class: "fin-painel-topo" },
-      el("h2", { class: "ct-painel-titulo" }, "Garantias"),
-      el("button", { type: "button", class: "fin-link", onclick: () => abrir("garantias") }, "Ver lista")),
+      el("h2", { class: "ct-painel-titulo" }, t("Garantias")),
+      el("button", { type: "button", class: "fin-link", onclick: () => abrir("garantias") }, t("Ver lista"))),
     total
       ? el("div", {},
         el("div", { class: "fin-garantia-barra", role: "img", "aria-label": faixas.map(([, n, v]) => `${n} ${v}`).join(", ") },
           ...faixas.filter(([, , v]) => v > 0).map(([chave, , v]) => el("span", { class: chave, style: `flex:${v}` }))),
         el("div", { class: "fin-legenda fin-garantia-legenda" }, ...faixas.map(([chave, nome, v]) =>
           el("span", {}, el("i", { class: "fin-cor " + chave }), `${nome} ${v}`))))
-      : el("p", { class: "muted ct-painel-nota" }, "Nenhum equipamento com data de garantia."),
+      : el("p", { class: "muted ct-painel-nota" }, t("Nenhum equipamento com data de garantia.")),
     lote ? el("div", { class: "ct-decidir fin-lote" },
       el("span", { class: "ct-decidir-icone aviso", html: icon("shield", 19) }),
       el("div", { class: "ct-decidir-texto" },
-        el("b", {}, `Renovar ${lote.quantidade} ${lote.equipamento} juntos`),
-        el("div", { class: "muted" }, `Todos vencem em ${nomeDoMes(lote.mes)} · negociar em lote`))) : null);
+        el("b", {}, t("Renovar {quantidade} {equipamento} juntos", { quantidade: lote.quantidade, equipamento: lote.equipamento })),
+        el("div", { class: "muted" }, t("Todos vencem em {mes} · negociar em lote", { mes: nomeDoMes(lote.mes) })))) : null);
 }
 
 // ---------------------------------------------------------------------------
@@ -268,26 +272,26 @@ async function telaTco(caixa) {
   const itens = r.items || [];
   caixa.innerHTML = "";
   if (!itens.length) {
-    caixa.append(el("p", { class: "muted" }, "Nenhum ativo com valor ou manutenção cadastrados."));
+    caixa.append(el("p", { class: "muted" }, t("Nenhum ativo com valor ou manutenção cadastrados.")));
     return;
   }
   caixa.append(
     el("p", { class: "muted", style: "margin:0 0 14px" },
-      "Compra + manutenção + consumíveis, do mais caro para o mais barato."
-      + (r.total > itens.length ? ` Mostrando os ${itens.length} primeiros de ${r.total}.` : "")),
+      t("Compra + manutenção + consumíveis, do mais caro para o mais barato.")
+      , r.total > itens.length ? ` ${t("Mostrando os {n} primeiros de {total}.", { n: itens.length, total: r.total })}` : ""),
     el("div", { class: "card ativos-tabela-caixa mon-tabela-caixa" },
       el("table", { class: "data fin-tabela" },
-        el("thead", {}, el("tr", {}, ...["Ativo", "Departamento", "Aquisição", "Manutenção", "Consumíveis", "TCO", "Por mês"]
-          .map(t => el("th", {}, t)))),
-        el("tbody", {}, ...itens.map(t => el("tr", {},
-          el("td", {}, el("b", {}, t.patrimonio || `Ativo #${t.ativo_id}`),
-            el("div", { class: "muted mon-tabela-sub" }, [t.marca, t.modelo].filter(Boolean).join(" ") || "—")),
-          el("td", {}, t.departamento || "—"),
-          el("td", { class: "num" }, dinheiro(t.valor_aquisicao)),
-          el("td", { class: "num" }, dinheiro(t.custo_manutencao)),
-          el("td", { class: "num" }, dinheiro(t.custo_consumiveis)),
-          el("td", { class: "num" }, el("b", {}, dinheiro(t.total))),
-          el("td", { class: "num" }, t.custo_por_mes != null ? dinheiro(t.custo_por_mes) : "—")))))),
+        el("thead", {}, el("tr", {}, ...[t("Ativo"), t("Departamento"), t("Aquisição"), t("Manutenção"), t("Consumíveis"), "TCO", t("Por mês")]
+          .map(nome => el("th", {}, nome)))),
+        el("tbody", {}, ...itens.map(linha => el("tr", {},
+          el("td", {}, el("b", {}, linha.patrimonio || t("Ativo #{ativo_id}", { ativo_id: linha.ativo_id })),
+            el("div", { class: "muted mon-tabela-sub" }, [linha.marca, linha.modelo].filter(Boolean).join(" ") || "—")),
+          el("td", {}, linha.departamento || "—"),
+          el("td", { class: "num" }, dinheiro(linha.valor_aquisicao)),
+          el("td", { class: "num" }, dinheiro(linha.custo_manutencao)),
+          el("td", { class: "num" }, dinheiro(linha.custo_consumiveis)),
+          el("td", { class: "num" }, el("b", {}, dinheiro(linha.total))),
+          el("td", { class: "num" }, linha.custo_por_mes != null ? dinheiro(linha.custo_por_mes) : "—")))))),
   );
 }
 
@@ -320,23 +324,20 @@ async function telaResumo(caixa) {
 
   caixa.append(...[
     el("p", { class: "muted", style: "font-size:12.5px;margin:0 0 12px" },
-      "Comprado e locado têm naturezas diferentes: um é patrimônio que perde "
-      + "valor, o outro é serviço pago todo mês. Por isso os números vêm "
-      + "separados — somá-los daria um valor que não corresponde a nada."),
+      t("Comprado e locado têm naturezas diferentes: um é patrimônio que perde valor, o outro é serviço pago todo mês. Por isso os números vêm separados — somá-los daria um valor que não corresponde a nada.")),
 
     // --- Comprado: patrimônio -------------------------------------------
-    el("h3", { style: "margin:6px 0 10px" }, "Comprado (patrimônio)"),
+    el("h3", { style: "margin:6px 0 10px" }, t("Comprado (patrimônio)")),
     (comp.ativos ?? 0) === 0
       ? el("p", { class: "muted" },
-          "Nenhum equipamento comprado. Todo o parque é locado — não há "
-          + "patrimônio a depreciar.")
+          t("Nenhum equipamento comprado. Todo o parque é locado — não há patrimônio a depreciar."))
       : el("div", { class: "resumo-numeros" },
-          quantidade(comp.ativos, "Ativos"),
-          numero(dinheiro(comp.valor_aquisicao), "Valor de compra"),
-          numero(dinheiro(comp.valor_atual), "Valor hoje", "ok"),
-          numero(dinheiro(comp.valor_depreciado), "Já depreciado", "aviso"),
-          numero(`${comp.percentual_depreciado ?? 0}%`, "Depreciado"),
-          numero(dinheiro(comp.custo_manutencao), "Manutenção"),
+          quantidade(comp.ativos, t("Ativos")),
+          numero(dinheiro(comp.valor_aquisicao), t("Valor de compra")),
+          numero(dinheiro(comp.valor_atual), t("Valor hoje"), "ok"),
+          numero(dinheiro(comp.valor_depreciado), t("Já depreciado"), "aviso"),
+          numero(`${comp.percentual_depreciado ?? 0}%`, t("Depreciado")),
+          numero(dinheiro(comp.custo_manutencao), t("Manutenção")),
           numero(dinheiro(comp.tco), "TCO"),
         ),
 
@@ -345,21 +346,20 @@ async function telaResumo(caixa) {
     // problema onde não há.
     (loc.ativos ?? 0) > 0
       ? el("div", {},
-          el("h3", { style: "margin:26px 0 10px" }, "Locado (serviço)"),
+          el("h3", { style: "margin:26px 0 10px" }, t("Locado (serviço)")),
           el("div", { class: "resumo-numeros" },
-            quantidade(loc.ativos, "Ativos"),
-            numero(dinheiro(loc.custo_mensal), "Custo mensal"),
-            numero(dinheiro(loc.custo_12_meses), "Próximos 12 meses", "aviso"),
-            numero(dinheiro(loc.custo_acumulado), "Pago até hoje"),
-            numero(dinheiro(loc.custo_manutencao), "Manutenção"),
+            quantidade(loc.ativos, t("Ativos")),
+            numero(dinheiro(loc.custo_mensal), t("Custo mensal")),
+            numero(dinheiro(loc.custo_12_meses), t("Próximos 12 meses"), "aviso"),
+            numero(dinheiro(loc.custo_acumulado), t("Pago até hoje")),
+            numero(dinheiro(loc.custo_manutencao), t("Manutenção")),
             numero(dinheiro(loc.tco), "TCO"),
             Number(loc.residual_total) > 0
-              ? numero(dinheiro(loc.residual_total), "Opção de compra")
+              ? numero(dinheiro(loc.residual_total), t("Opção de compra"))
               : null,
           ),
           el("p", { class: "muted", style: "font-size:12.5px;margin-top:10px" },
-            "Equipamento locado não deprecia: ele não é patrimônio da empresa. "
-            + "O custo é o que já foi pago de mensalidade."),
+            t("Equipamento locado não deprecia: ele não é patrimônio da empresa. O custo é o que já foi pago de mensalidade.")),
         )
       : null,
 
@@ -369,12 +369,12 @@ async function telaResumo(caixa) {
     // um "valor do parque" que não corresponde a nada.
     (sw.titulos ?? 0) > 0
       ? el("div", {},
-          el("h3", { style: "margin:26px 0 10px" }, "Software (assinatura)"),
+          el("h3", { style: "margin:26px 0 10px" }, t("Software (assinatura)")),
           el("div", { class: "resumo-numeros" },
-            quantidade(sw.titulos, "Títulos"),
-            quantidade(sw.seats, "Seats"),
-            numero(dinheiro(sw.custo_mensal), "Custo mensal"),
-            numero(dinheiro(sw.custo_anual), "Próximos 12 meses", "aviso"),
+            quantidade(sw.titulos, t("Títulos")),
+            quantidade(sw.seats, t("Seats")),
+            numero(dinheiro(sw.custo_mensal), t("Custo mensal")),
+            numero(dinheiro(sw.custo_anual), t("Próximos 12 meses"), "aviso"),
             (sw.vencendo || []).length > 0
               ? quantidade(sw.vencendo.length, "A vencer (60 dias)", "erro")
               : null,
@@ -387,9 +387,9 @@ async function telaResumo(caixa) {
             ? el("div", { class: "table-wrap", style: "margin-top:12px" },
                 el("table", { class: "tabela-numeros" },
                   el("thead", {}, el("tr", {},
-                    el("th", {}, "Assinatura"),
-                    el("th", { class: "num" }, "Mensal"),
-                    el("th", {}, "Vence"))),
+                    el("th", {}, t("Assinatura")),
+                    el("th", { class: "num" }, t("Mensal")),
+                    el("th", {}, t("Vence")))),
                   el("tbody", {}, ...sw.vencendo.map((v) => el("tr", {},
                     el("td", { class: "col-nome" }, v.nome),
                     el("td", { class: "num" }, dinheiro(v.valor_mensal)),
@@ -397,24 +397,23 @@ async function telaResumo(caixa) {
                     // mais grave e não pode ser lido como "faltam -10".
                     el("td", {}, el("span", { class: `chip ${v.urgente ? "erro" : "aviso"}` },
                       v.dias < 0
-                        ? `vencida há ${Math.abs(v.dias)} dias`
-                        : `${v.dias} dias`)),
+                        ? plural(-v.dias, "vencida há {n} dia", "vencida há {n} dias")
+                        : plural(v.dias, "{n} dia", "{n} dias"))),
                   )))))
             : null)
       : null,
 
     // --- Garantias (só fazem sentido no comprado) ------------------------
-    el("h3", { style: "margin:26px 0 10px" }, "Garantias por situação"),
+    el("h3", { style: "margin:26px 0 10px" }, t("Garantias por situação")),
     el("div", { class: "resumo-numeros" },
-      quantidade(g.vigente, "Vigentes", "ok"),
-      quantidade(g.atencao, "Atenção (90 dias)"),
-      quantidade(g.vencendo, "Vencendo (30 dias)", (g.vencendo ?? 0) > 0 ? "erro" : ""),
-      quantidade(g.vencida, "Vencidas"),
-      quantidade(g.nao_informada, "Sem data"),
+      quantidade(g.vigente, t("Vigentes"), "ok"),
+      quantidade(g.atencao, t("Atenção (90 dias)")),
+      quantidade(g.vencendo, t("Vencendo (30 dias)"), (g.vencendo ?? 0) > 0 ? "erro" : ""),
+      quantidade(g.vencida, t("Vencidas")),
+      quantidade(g.nao_informada, t("Sem data")),
     ),
     el("p", { class: "muted", style: "font-size:12.5px;margin-top:10px" },
-      "A depreciação é linear: 20% ao ano para TI, 10% para impressoras. "
-      + "Só se aplica ao que é comprado."),
+      t("A depreciação é linear: 20% ao ano para TI, 10% para impressoras. Só se aplica ao que é comprado.")),
   ].filter(Boolean));
 }
 
@@ -425,19 +424,19 @@ async function telaGarantias(caixa) {
   const itens = r.itens || [];
   if (!itens.length) {
     caixa.append(el("p", { class: "muted" },
-      "Nenhuma garantia vencendo nos próximos 120 dias. 👍"));
+      t("Nenhuma garantia vencendo nos próximos 120 dias. 👍")));
     return;
   }
 
   caixa.append(
     el("p", { class: "muted", style: "margin:0 0 14px" },
-      `${itens.length} equipamento(s) com garantia vencendo — vale reparar antes de perdê-la.`),
+      plural(itens.length, "{n} equipamento com garantia vencendo — vale reparar antes de perdê-la.", "{n} equipamentos com garantia vencendo — vale reparar antes de perdê-la.")),
     el("div", { class: "cartoes" },
       ...itens.map((g) => el("div", { class: "cartao-contagem" },
         el("div", { class: "row between wrap", style: "gap:10px" },
-          el("b", {}, g.patrimonio || "(sem patrimônio)"),
+          el("b", {}, g.patrimonio || t("(sem patrimônio)")),
           el("span", { class: `chip ${g.situacao === "vencendo" ? "aviso" : "info"}` },
-            `${g.dias_restantes} dia(s)`),
+            plural(g.dias_restantes, "{n} dia", "{n} dias")),
         ),
         el("div", { class: "muted", style: "font-size:12.5px;margin-top:4px" },
           [g.marca, g.modelo].filter(Boolean).join(" "),
@@ -453,7 +452,7 @@ async function telaRateio(caixa) {
   caixa.innerHTML = "";
 
   if (!itens.length) {
-    caixa.append(el("p", { class: "muted" }, "Nenhum ativo cadastrado ainda."));
+    caixa.append(el("p", { class: "muted" }, t("Nenhum ativo cadastrado ainda.")));
     return;
   }
 
@@ -462,14 +461,13 @@ async function telaRateio(caixa) {
     ...itens.map((d) => el("div", { class: "cartao-contagem" },
       el("div", { class: "row between wrap", style: "gap:10px" },
         el("b", { style: "font-size:15px" }, d.departamento),
-        el("span", { class: "chip" }, `${d.ativos} ativo(s)`)),
+        el("span", { class: "chip" }, plural(d.ativos, "{n} ativo", "{n} ativos"))),
       el("div", { class: "progresso" },
         el("div", { class: "progresso-barra",
           style: `width:${Math.round(((d.total || 0) / maior) * 100)}%` })),
       el("div", { class: "muted", style: "font-size:12.5px;margin-top:8px" },
-        `Compra ${dinheiro(d.valor_aquisicao)} · hoje ${dinheiro(d.valor_atual)} `
-        + `· manutenção ${dinheiro(d.custo_manutencao)}`),
-      el("div", { style: "font-weight:600;margin-top:4px" }, `Total ${dinheiro(d.total)}`),
+        t("Compra {valor_aquisicao} · hoje {valor_atual} · manutenção {custo_manutencao}", { valor_aquisicao: dinheiro(d.valor_aquisicao), valor_atual: dinheiro(d.valor_atual), custo_manutencao: dinheiro(d.custo_manutencao) })),
+      el("div", { style: "font-weight:600;margin-top:4px" }, t("Total {total}", { total: dinheiro(d.total) })),
     ))),
   );
 }
@@ -482,36 +480,32 @@ async function telaPagina(caixa) {
   if (!itens.length) {
     caixa.append(el("p", { class: "muted" },
       r.sem_dados
-        ? `${r.sem_dados} impressora(s) sem contador ou consumível registrado — `
-          + "sem esses dados o custo por página não é confiável."
-        : "Nenhuma impressora cadastrada ainda."));
+        ? plural(r.sem_dados, "{n} impressora sem contador ou consumível registrado — sem esses dados o custo por página não é confiável.", "{n} impressoras sem contador ou consumível registrado — sem esses dados o custo por página não é confiável.")
+        : t("Nenhuma impressora cadastrada ainda.")));
     return;
   }
 
   caixa.append(
     el("p", { class: "muted", style: "margin:0 0 14px" },
-      "Da mais cara para a mais barata, por página impressa. "
-      + "O custo do consumível é o REAL — gasto dividido pelas páginas do período."),
+      t("Da mais cara para a mais barata, por página impressa. O custo do consumível é o REAL — gasto dividido pelas páginas do período.")),
     el("div", { class: "cartoes" },
       ...itens.map((p, i) => el("div", { class: "cartao-contagem" },
         el("div", { class: "row between wrap", style: "gap:10px" },
-          el("b", {}, `${i + 1}. ${p.patrimonio || "(sem patrimônio)"}`),
-          el("span", { class: "chip aviso" }, `${dinheiro(p.custo_por_pagina_total)}/pág.`)),
+          el("b", {}, `${i + 1}. ${p.patrimonio || t("(sem patrimônio)")}`),
+          el("span", { class: "chip aviso" }, t("{valor}/pág.", { valor: dinheiro(p.custo_por_pagina_total) }))),
         el("div", { class: "muted", style: "font-size:12.5px;margin-top:6px" },
           [p.marca, p.modelo].filter(Boolean).join(" "),
-          p.paginas_impressas ? ` · ${Number(p.paginas_impressas).toLocaleString(LOCALE_NUMEROS)} páginas` : ""),
+          p.paginas_impressas ? " · " + t("{paginas_impressas} páginas", { paginas_impressas: Number(p.paginas_impressas).toLocaleString(LOCALE_NUMEROS) }) : ""),
         el("div", { class: "muted", style: "font-size:12px;margin-top:6px" },
-          `consumível ${p.custo_por_pagina_consumivel_real != null ? dinheiro(p.custo_por_pagina_consumivel_real) : "—"}`
-          + ` · manutenção ${p.custo_por_pagina_manutencao != null ? dinheiro(p.custo_por_pagina_manutencao) : "—"}`
-          + ` · depreciação ${p.custo_por_pagina_depreciacao != null ? dinheiro(p.custo_por_pagina_depreciacao) : "—"}`),
+          t("consumível {v} · manutenção {v2} · depreciação {v3}", { v: p.custo_por_pagina_consumivel_real != null ? dinheiro(p.custo_por_pagina_consumivel_real) : "—", v2: p.custo_por_pagina_manutencao != null ? dinheiro(p.custo_por_pagina_manutencao) : "—", v3: p.custo_por_pagina_depreciacao != null ? dinheiro(p.custo_por_pagina_depreciacao) : "—" })),
         p.custo_total_estimado
           ? el("div", { style: "margin-top:6px;font-weight:600" },
-              `Gasto estimado no período: ${dinheiro(p.custo_total_estimado)}`)
+              t("Gasto estimado no período: {custo_total_estimado}", { custo_total_estimado: dinheiro(p.custo_total_estimado) }))
           : null,
       ))),
     r.sem_dados
       ? el("p", { class: "muted", style: "margin-top:14px;font-size:12.5px" },
-          `${r.sem_dados} impressora(s) ficaram de fora por falta de contador ou consumível.`)
-      : null,
+          plural(r.sem_dados, "{n} impressora ficou de fora por falta de contador ou consumível.", "{n} impressoras ficaram de fora por falta de contador ou consumível."))
+      : "",
   );
 }

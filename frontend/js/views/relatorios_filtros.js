@@ -8,99 +8,100 @@
 import { api } from "../api.js";
 import { el, icon, toast, dialog, confirmSheet, mostrarErro } from "../ui.js";
 import { fmtNumero, menu } from "./relatorios_comum.js";
+import { t } from "../idioma.js";
 
 const SEM_VALOR = new Set(["vazio", "preenchido", "sim", "nao", "passou"]);
 const PRAZO = new Set(["proximos", "ate_proximos", "ultimos", "ha_mais_de"]);
 const LISTA = new Set(["um_destes", "nenhum_destes"]);
-const JUNTAR = [["todas", "todas"], ["qualquer", "pelo menos uma"], ["nenhuma", "nenhuma"]];
+const JUNTAR = [["todas", t("todas")], ["qualquer", t("pelo menos uma")], ["nenhuma", t("nenhuma")]];
 
 const dias = (n) => ({ n, unidade: "dias" });
 /** Atalhos de cada assunto. Só aparecem os que usam campos que a pessoa vê. */
 const EXEMPLOS = {
   ativos_ti: [
-    ["Garantia vence em 90 dias", { campo: "data_garantia", op: "proximos", valor: dias(90) }], ["Garantia vencida", { campo: "data_garantia", op: "passou" }],
-    ["Comprado há mais de 3 anos", { campo: "data_aquisicao", op: "ha_mais_de", valor: { n: 3, unidade: "anos" } }],
-    ["Memória até 8 GB", { campo: "ram_gb", op: "maximo", valor: "8" }], ["Sem ninguém vinculado", { campo: "com_quem", op: "vazio" }],
-    ["Sem contato do agente há 15 dias", { campo: "inventario_em", op: "ha_mais_de", valor: dias(15) }],
-    ["Tem um programa", { campo: "programa", op: "tem", valor: { nome: "" } }], ["Sala vazia no cadastro", { campo: "sala", op: "vazio" }],
+    [t("Garantia vence em 90 dias"), { campo: "data_garantia", op: "proximos", valor: dias(90) }], [t("Garantia vencida"), { campo: "data_garantia", op: "passou" }],
+    [t("Comprado há mais de 3 anos"), { campo: "data_aquisicao", op: "ha_mais_de", valor: { n: 3, unidade: "anos" } }],
+    [t("Memória até 8 GB"), { campo: "ram_gb", op: "maximo", valor: "8" }], [t("Sem ninguém vinculado"), { campo: "com_quem", op: "vazio" }],
+    [t("Sem contato do agente há 15 dias"), { campo: "inventario_em", op: "ha_mais_de", valor: dias(15) }],
+    [t("Tem um programa"), { campo: "programa", op: "tem", valor: { nome: "" } }], [t("Sala vazia no cadastro"), { campo: "sala", op: "vazio" }],
   ],
   impressoras: [
-    ["Toner até 10%", { campo: "toner_menor", op: "maximo", valor: "10" }], ["Sem resposta na rede", { campo: "comunicacao", op: "um_destes", valor: ["sem_resposta"] }],
-    ["Só coloridas", { campo: "colorida", op: "sim" }], ["Mais de 100 mil páginas", { campo: "contador_paginas", op: "minimo", valor: "100000" }],
-    ["Garantia vence em 90 dias", { campo: "data_garantia", op: "proximos", valor: dias(90) }],
+    [t("Toner até 10%"), { campo: "toner_menor", op: "maximo", valor: "10" }], [t("Sem resposta na rede"), { campo: "comunicacao", op: "um_destes", valor: ["sem_resposta"] }],
+    [t("Só coloridas"), { campo: "colorida", op: "sim" }], [t("Mais de 100 mil páginas"), { campo: "contador_paginas", op: "minimo", valor: "100000" }],
+    [t("Garantia vence em 90 dias"), { campo: "data_garantia", op: "proximos", valor: dias(90) }],
   ],
   programas: [
-    ["Um programa", { campo: "programa", op: "contem", valor: "" }], ["Versão antiga", { campo: "versao", op: "anterior", valor: "" }],
-    ["Proibidos", { campo: "proibido", op: "sim" }], ["Fora do catálogo", { campo: "no_catalogo", op: "nao" }],
+    [t("Um programa"), { campo: "programa", op: "contem", valor: "" }], [t("Versão antiga"), { campo: "versao", op: "anterior", valor: "" }],
+    [t("Proibidos"), { campo: "proibido", op: "sim" }], [t("Fora do catálogo"), { campo: "no_catalogo", op: "nao" }],
   ],
   licencas: [
-    ["Vence em 90 dias", { campo: "validade", op: "proximos", valor: dias(90) }], ["Já venceu", { campo: "validade", op: "passou" }],
-    ["Sem licença livre", { campo: "livres", op: "maximo", valor: "0" }], ["Compradas neste ano", { campo: "comprada_em", op: "periodo", valor: "este_ano" }],
+    [t("Vence em 90 dias"), { campo: "validade", op: "proximos", valor: dias(90) }], [t("Já venceu"), { campo: "validade", op: "passou" }],
+    [t("Sem licença livre"), { campo: "livres", op: "maximo", valor: "0" }], [t("Compradas neste ano"), { campo: "comprada_em", op: "periodo", valor: "este_ano" }],
   ],
   pessoas: [
-    ["Com equipamento emprestado", { campo: "emprestados", op: "minimo", valor: "1" }], ["Devolução atrasada", { campo: "devolucao", op: "passou" }],
-    ["Sem login há 60 dias", { campo: "ultimo_login", op: "ha_mais_de", valor: dias(60) }], ["Sem departamento", { campo: "departamento", op: "vazio" }],
+    [t("Com equipamento emprestado"), { campo: "emprestados", op: "minimo", valor: "1" }], [t("Devolução atrasada"), { campo: "devolucao", op: "passou" }],
+    [t("Sem login há 60 dias"), { campo: "ultimo_login", op: "ha_mais_de", valor: dias(60) }], [t("Sem departamento"), { campo: "departamento", op: "vazio" }],
   ],
   departamentos: [
-    ["Só salas em uso", { campo: "equipamentos", op: "minimo", valor: "1" }], ["Sem nenhum equipamento", { campo: "equipamentos", op: "igual", valor: "0" }],
-    ["Com equipamento parado", { campo: "estoque", op: "minimo", valor: "1" }], ["Sem departamento", { campo: "departamento", op: "vazio" }],
+    [t("Só salas em uso"), { campo: "equipamentos", op: "minimo", valor: "1" }], [t("Sem nenhum equipamento"), { campo: "equipamentos", op: "igual", valor: "0" }],
+    [t("Com equipamento parado"), { campo: "estoque", op: "minimo", valor: "1" }], [t("Sem departamento"), { campo: "departamento", op: "vazio" }],
   ],
   movimentacoes: [
-    ["Deste mês", { campo: "data", op: "periodo", valor: "este_mes" }], ["Só saídas", { campo: "tipo", op: "um_destes", valor: ["saida"] }],
-    ["Só consumíveis", { campo: "consumivel", op: "preenchido" }], ["Entregas a pessoas", { campo: "tipo", op: "um_destes", valor: ["atribuicao"] }],
+    [t("Deste mês"), { campo: "data", op: "periodo", valor: "este_mes" }], [t("Só saídas"), { campo: "tipo", op: "um_destes", valor: ["saida"] }],
+    [t("Só consumíveis"), { campo: "consumivel", op: "preenchido" }], [t("Entregas a pessoas"), { campo: "tipo", op: "um_destes", valor: ["atribuicao"] }],
   ],
   transferencias: [
-    ["Em trânsito", { campo: "status", op: "um_destes", valor: ["em_transito"] }],
-    ["Esperando aprovação", { campo: "status", op: "um_destes", valor: ["aguardando_destino", "aguardando_admin"] }],
-    ["Com avaria", { campo: "com_avaria", op: "sim" }], ["Deste ano", { campo: "solicitada_em", op: "periodo", valor: "este_ano" }],
+    [t("Em trânsito"), { campo: "status", op: "um_destes", valor: ["em_transito"] }],
+    [t("Esperando aprovação"), { campo: "status", op: "um_destes", valor: ["aguardando_destino", "aguardando_admin"] }],
+    [t("Com avaria"), { campo: "com_avaria", op: "sim" }], [t("Deste ano"), { campo: "solicitada_em", op: "periodo", valor: "este_ano" }],
   ],
   emprestimos: [
-    ["Atrasados", { campo: "atrasado", op: "sim" }], ["Com alguém agora", { campo: "status", op: "um_destes", valor: ["retirado"] }],
-    ["Devolução nos próximos 7 dias", { campo: "devolucao_prevista", op: "proximos", valor: dias(7) }], ["Voltou com avaria", { campo: "tem_avaria", op: "sim" }],
+    [t("Atrasados"), { campo: "atrasado", op: "sim" }], [t("Com alguém agora"), { campo: "status", op: "um_destes", valor: ["retirado"] }],
+    [t("Devolução nos próximos 7 dias"), { campo: "devolucao_prevista", op: "proximos", valor: dias(7) }], [t("Voltou com avaria"), { campo: "tem_avaria", op: "sim" }],
   ],
   manutencoes: [
-    ["Em aberto", { campo: "em_aberto", op: "sim" }], ["Abertas neste mês", { campo: "aberta_em", op: "periodo", valor: "este_mes" }],
-    ["Paradas há mais de 15 dias", { campo: "dias", op: "minimo", valor: "15" }], ["Custo acima de R$ 500", { campo: "custo", op: "minimo", valor: "500" }],
-    ["Orçamento pendente", { campo: "orcamento_status", op: "um_destes", valor: ["pendente"] }],
+    [t("Em aberto"), { campo: "em_aberto", op: "sim" }], [t("Abertas neste mês"), { campo: "aberta_em", op: "periodo", valor: "este_mes" }],
+    [t("Paradas há mais de 15 dias"), { campo: "dias", op: "minimo", valor: "15" }], [t("Custo acima de R$ 500"), { campo: "custo", op: "minimo", valor: "500" }],
+    [t("Orçamento pendente"), { campo: "orcamento_status", op: "um_destes", valor: ["pendente"] }],
   ],
   contratos: [
-    ["Vence em 90 dias", { campo: "fim", op: "proximos", valor: dias(90) }], ["Vigentes", { campo: "vigente", op: "sim" }],
-    ["Já venceu", { campo: "fim", op: "passou" }], ["Sem equipamento ligado", { campo: "equipamentos", op: "igual", valor: "0" }],
+    [t("Vence em 90 dias"), { campo: "fim", op: "proximos", valor: dias(90) }], [t("Vigentes"), { campo: "vigente", op: "sim" }],
+    [t("Já venceu"), { campo: "fim", op: "passou" }], [t("Sem equipamento ligado"), { campo: "equipamentos", op: "igual", valor: "0" }],
   ],
   consumiveis: [
-    ["Preciso comprar", { campo: "comprar", op: "minimo", valor: "1" }], ["Abaixo do mínimo", { campo: "status", op: "um_destes", valor: ["zerado", "abaixo"] }],
-    ["Acaba em 30 dias", { campo: "dura", op: "maximo", valor: "30" }], ["Sem saída há 6 meses", { campo: "ultima_saida", op: "ha_mais_de", valor: { n: 6, unidade: "meses" } }],
+    [t("Preciso comprar"), { campo: "comprar", op: "minimo", valor: "1" }], [t("Abaixo do mínimo"), { campo: "status", op: "um_destes", valor: ["zerado", "abaixo"] }],
+    [t("Acaba em 30 dias"), { campo: "dura", op: "maximo", valor: "30" }], [t("Sem saída há 6 meses"), { campo: "ultima_saida", op: "ha_mais_de", valor: { n: 6, unidade: "meses" } }],
   ],
   paginas: [
-    ["Mês passado", { campo: "lido_em", op: "periodo", valor: "mes_passado" }], ["Últimos 90 dias", { campo: "lido_em", op: "ultimos", valor: dias(90) }],
-    ["Este ano", { campo: "lido_em", op: "periodo", valor: "este_ano" }], ["Só coloridas", { campo: "colorida", op: "sim" }],
+    [t("Mês passado"), { campo: "lido_em", op: "periodo", valor: "mes_passado" }], [t("Últimos 90 dias"), { campo: "lido_em", op: "ultimos", valor: dias(90) }],
+    [t("Este ano"), { campo: "lido_em", op: "periodo", valor: "este_ano" }], [t("Só coloridas"), { campo: "colorida", op: "sim" }],
   ],
   contagens: [
-    ["Com equipamento faltando", { campo: "faltam", op: "minimo", valor: "1" }], ["Com algo fora do lugar", { campo: "fora_do_lugar", op: "minimo", valor: "1" }],
-    ["Em andamento", { campo: "status", op: "um_destes", valor: ["aberta", "em_contagem"] }], ["Deste ano", { campo: "aberta_em", op: "periodo", valor: "este_ano" }],
+    [t("Com equipamento faltando"), { campo: "faltam", op: "minimo", valor: "1" }], [t("Com algo fora do lugar"), { campo: "fora_do_lugar", op: "minimo", valor: "1" }],
+    [t("Em andamento"), { campo: "status", op: "um_destes", valor: ["aberta", "em_contagem"] }], [t("Deste ano"), { campo: "aberta_em", op: "periodo", valor: "este_ano" }],
   ],
   descarte: [
-    ["Emitidos neste ano", { campo: "emitido_em", op: "periodo", valor: "este_ano" }], ["Dados do disco não informados", { campo: "tratamento", op: "vazio" }],
-    ["Vendas", { campo: "motivo", op: "um_destes", valor: ["venda"] }], ["Lotes em rascunho", { campo: "status", op: "um_destes", valor: ["rascunho"] }],
+    [t("Emitidos neste ano"), { campo: "emitido_em", op: "periodo", valor: "este_ano" }], [t("Dados do disco não informados"), { campo: "tratamento", op: "vazio" }],
+    [t("Vendas"), { campo: "motivo", op: "um_destes", valor: ["venda"] }], [t("Lotes em rascunho"), { campo: "status", op: "um_destes", valor: ["rascunho"] }],
   ],
   atividades: [
-    ["Atrasadas", { campo: "status", op: "um_destes", valor: ["atrasada"] }], ["Vence nos próximos 7 dias", { campo: "prazo", op: "proximos", valor: dias(7) }],
-    ["Sem responsável", { campo: "responsaveis", op: "vazio" }], ["Concluídas neste mês", { campo: "concluida_em", op: "periodo", valor: "este_mes" }],
+    [t("Atrasadas"), { campo: "status", op: "um_destes", valor: ["atrasada"] }], [t("Vence nos próximos 7 dias"), { campo: "prazo", op: "proximos", valor: dias(7) }],
+    [t("Sem responsável"), { campo: "responsaveis", op: "vazio" }], [t("Concluídas neste mês"), { campo: "concluida_em", op: "periodo", valor: "este_mes" }],
   ],
   termos: [
-    ["Falta assinar", { campo: "status", op: "nenhum_destes", valor: ["assinado", "substituido"] }], ["Assinados neste mês", { campo: "assinado_em", op: "periodo", valor: "este_mes" }],
-    ["Link vencido", { campo: "status", op: "um_destes", valor: ["expirado", "codigo_expirado"] }], ["Nunca enviado", { campo: "status", op: "um_destes", valor: ["nao_enviado"] }],
+    [t("Falta assinar"), { campo: "status", op: "nenhum_destes", valor: ["assinado", "substituido"] }], [t("Assinados neste mês"), { campo: "assinado_em", op: "periodo", valor: "este_mes" }],
+    [t("Link vencido"), { campo: "status", op: "um_destes", valor: ["expirado", "codigo_expirado"] }], [t("Nunca enviado"), { campo: "status", op: "um_destes", valor: ["nao_enviado"] }],
   ],
   agentes: [
-    ["Sem contato há 15 dias", { campo: "visto_em", op: "ha_mais_de", valor: dias(15) }], ["Versão antiga", { campo: "versao", op: "anterior", valor: "" }],
-    ["Esperando aprovação", { campo: "status", op: "um_destes", valor: ["pendente"] }], ["Fora do domínio", { campo: "no_dominio", op: "nao" }],
+    [t("Sem contato há 15 dias"), { campo: "visto_em", op: "ha_mais_de", valor: dias(15) }], [t("Versão antiga"), { campo: "versao", op: "anterior", valor: "" }],
+    [t("Esperando aprovação"), { campo: "status", op: "um_destes", valor: ["pendente"] }], [t("Fora do domínio"), { campo: "no_dominio", op: "nao" }],
   ],
   chamados: [
-    ["Deste mês", { campo: "registrado_em", op: "periodo", valor: "este_mes" }], ["Parado há mais de 15 dias", { campo: "atualizado_em", op: "ha_mais_de", valor: dias(15) }],
+    [t("Deste mês"), { campo: "registrado_em", op: "periodo", valor: "este_mes" }], [t("Parado há mais de 15 dias"), { campo: "atualizado_em", op: "ha_mais_de", valor: dias(15) }],
   ],
   auditoria: [
-    ["Hoje", { campo: "quando", op: "periodo", valor: "hoje" }], ["Últimos 30 dias", { campo: "quando", op: "ultimos", valor: dias(30) }],
-    ["Só exclusões", { campo: "acao", op: "comeca", valor: "Excluiu" }], ["Uma pessoa", { campo: "quem", op: "um_destes", valor: [] }],
+    [t("Hoje"), { campo: "quando", op: "periodo", valor: "hoje" }], [t("Últimos 30 dias"), { campo: "quando", op: "ultimos", valor: dias(30) }],
+    [t("Só exclusões"), { campo: "acao", op: "comeca", valor: "Excluiu" }], [t("Uma pessoa"), { campo: "quem", op: "um_destes", valor: [] }],
   ],
 };
 
@@ -131,7 +132,7 @@ const paraEnviar = (g) => ({ juntar: g.juntar, itens: g.itens.map((i) => (eGrupo
 /** Escolhe valores que existem no sistema, marcando em vez de digitar. */
 function seletorDeValores(assunto, campo, escolhidos, aoMudar, foco) {
   const marcas = el("div", { class: "rm-marcas" });
-  const busca = el("input", { class: "field", type: "search", placeholder: "Escolher…", "aria-label": `Buscar em ${campo.rotulo}`, autocomplete: "off" });
+  const busca = el("input", { class: "field", type: "search", placeholder: t("Escolher…"), "aria-label": t("Buscar em {rotulo}", { rotulo: campo.rotulo }), autocomplete: "off" });
   const lista = el("div", { class: "rm-valores" });
   lista.hidden = true;
   let pedido = 0;
@@ -142,7 +143,7 @@ function seletorDeValores(assunto, campo, escolhidos, aoMudar, foco) {
     aoMudar();
   };
   const desenhar = () => marcas.replaceChildren(...escolhidos.map((v) => el("span", { class: "rm-marca" }, v,
-    el("button", { type: "button", "aria-label": `Tirar ${v}`, html: icon("close", 13), onclick: () => { mudar(v); if (!lista.hidden) procurar(); } }))));
+    el("button", { type: "button", "aria-label": t("Tirar {v}", { v }), html: icon("close", 13), onclick: () => { mudar(v); if (!lista.hidden) procurar(); } }))));
   async function procurar() {
     const meu = ++pedido;
     lista.hidden = false;
@@ -154,7 +155,7 @@ function seletorDeValores(assunto, campo, escolhidos, aoMudar, foco) {
         c.checked = escolhidos.includes(v);
         c.addEventListener("change", () => mudar(v));
         return el("label", { class: "rl-pop-opcao" }, c, v);
-      }) : [el("p", { class: "muted" }, busca.value.trim() ? "Nada com esse nome." : "Ninguém preencheu este campo ainda.")]));
+      }) : [el("p", { class: "muted" }, busca.value.trim() ? t("Nada com esse nome.") : t("Ninguém preencheu este campo ainda."))]));
     } catch (e) { if (meu === pedido) lista.replaceChildren(el("p", { class: "text-error" }, e.message)); }
   }
   let espera;
@@ -205,13 +206,13 @@ export function abrirFiltros({ cat, assunto, calculados = [], filtro, novo = fal
     clearTimeout(espera);
     const meu = ++pedido;
     const prontas = limpar(raiz);
-    if (condicoesDe(prontas).some(incompleta)) { contagem.className = "rm-contagem"; contagem.textContent = "Preencha a condição para ver o total"; return; }
+    if (condicoesDe(prontas).some(incompleta)) { contagem.className = "rm-contagem"; contagem.textContent = t("Preencha a condição para ver o total"); return; }
     espera = setTimeout(async () => {
       try {
         const r = await api.request("POST", "/relatorios/montador/contar", { body: { assunto: assunto.chave, filtro: paraEnviar(prontas), calculados }, enfileirar: false });
         if (meu !== pedido) return;
         contagem.className = "rm-contagem";
-        contagem.replaceChildren(el("b", {}, fmtNumero(r.total)), ` de ${fmtNumero(r.de)} ${assunto.plural}`);
+        contagem.replaceChildren(el("b", {}, fmtNumero(r.total)), ` ${t("de {total} {itens}", { total: fmtNumero(r.de), itens: assunto.plural })}`);
       } catch (e) {
         if (meu !== pedido) return;
         contagem.className = "rm-contagem text-error";
@@ -230,7 +231,7 @@ export function abrirFiltros({ cat, assunto, calculados = [], filtro, novo = fal
   function seletorDeCampo(c) {
     const grupos = new Map();
     for (const f of assunto.campos) grupos.set(f.grupo, [...(grupos.get(f.grupo) || []), f]);
-    const s = el("select", { class: "field", "aria-label": "Campo", onchange: () => {
+    const s = el("select", { class: "field", "aria-label": t("Campo"), onchange: () => {
       Object.assign(c, condicao(s.value));
       focar = c;
       desenhar();
@@ -265,40 +266,40 @@ export function abrirFiltros({ cat, assunto, calculados = [], filtro, novo = fal
       const id = `rm-prog-${Math.random().toString(36).slice(2)}`;
       const sugestoes = el("datalist", { id });
       let atraso;
-      const nome = entrada("text", c.valor.nome, "Nome do programa", (v) => {
+      const nome = entrada("text", c.valor.nome, t("Nome do programa"), (v) => {
         c.valor.nome = v;
         clearTimeout(atraso);
         atraso = setTimeout(() => api.get("/relatorios/montador/valores", { assunto: assunto.chave, campo: campo.chave, busca: v })
           .then((vs) => sugestoes.replaceChildren(...vs.map((x) => el("option", { value: x })))).catch(() => {}), 250);
-      }, { placeholder: "Nome do programa", list: id, maxlength: "180" });
+      }, { placeholder: t("Nome do programa"), list: id, maxlength: "180" });
       if (foco) setTimeout(() => nome.focus(), 0);
       return el("div", { class: "rm-par" }, nome, sugestoes, c.op === "tem_anterior" || c.op === "tem_minima"
-        ? entrada("text", c.valor.versao, "Versão", (v) => { c.valor.versao = v; }, { placeholder: "Versão", class: "field rm-curto", maxlength: "40" }) : null);
+        ? entrada("text", c.valor.versao, t("Versão"), (v) => { c.valor.versao = v; }, { placeholder: t("Versão"), class: "field rm-curto", maxlength: "40" }) : null);
     }
     if (PRAZO.has(c.op)) {
-      return el("div", { class: "rm-par" }, entrada("number", c.valor.n, "Quantidade", (v) => { c.valor.n = v; }, { class: "field rm-curto", min: "0", max: "3650" }),
-        selecao([["dias", "dias"], ["meses", "meses"], ["anos", "anos"]], c.valor.unidade, "Unidade", (v) => { c.valor.unidade = v; contar(); }));
+      return el("div", { class: "rm-par" }, entrada("number", c.valor.n, t("Quantidade"), (v) => { c.valor.n = v; }, { class: "field rm-curto", min: "0", max: "3650" }),
+        selecao([["dias", t("dias")], ["meses", t("meses")], ["anos", t("anos")]], c.valor.unidade, t("Unidade"), (v) => { c.valor.unidade = v; contar(); }));
     }
-    if (c.op === "periodo") return selecao(cat.periodos.map((p) => [p.valor, p.rotulo]), c.valor, "Período", (v) => { c.valor = v; contar(); });
+    if (c.op === "periodo") return selecao(cat.periodos.map((p) => [p.valor, p.rotulo]), c.valor, t("Período"), (v) => { c.valor = v; contar(); });
     const tipo = campo.tipo === "data" ? "date" : "text";
     const extras = campo.tipo === "numero" ? { inputmode: "decimal" } : { maxlength: "200" };
     const unidade = campo.unidade ? el("span", { class: "rm-unidade" }, campo.unidade) : null;
     if (c.op === "entre") {
-      return el("div", { class: "rm-par" }, entrada(tipo, c.valor[0], "De", (v) => { c.valor[0] = v; }, extras), el("span", { class: "muted" }, "e"),
-        entrada(tipo, c.valor[1], "Até", (v) => { c.valor[1] = v; }, extras), unidade);
+      return el("div", { class: "rm-par" }, entrada(tipo, c.valor[0], t("De"), (v) => { c.valor[0] = v; }, extras), el("span", { class: "muted" }, t("e")),
+        entrada(tipo, c.valor[1], t("Até"), (v) => { c.valor[1] = v; }, extras), unidade);
     }
-    const unico = entrada(tipo, c.valor, "Valor", (v) => { c.valor = v; }, extras);
+    const unico = entrada(tipo, c.valor, t("Valor"), (v) => { c.valor = v; }, extras);
     if (foco) setTimeout(() => unico.focus(), 0);
     return el("div", { class: "rm-par" }, unico, unidade);
   }
 
   function linha(c, dono) {
     const campo = campos.get(c.campo);
-    const tirar = el("button", { type: "button", class: "iconbtn rm-tirar", "aria-label": "Tirar condição", title: "Tirar", html: icon("close", 17),
+    const tirar = el("button", { type: "button", class: "iconbtn rm-tirar", "aria-label": t("Tirar condição"), title: t("Tirar"), html: icon("close", 17),
       onclick: () => { dono.itens.splice(dono.itens.indexOf(c), 1); desenhar(); } });
-    if (!campo) return el("div", { class: "rm-cond rm-erro" }, el("span", {}, "Este filtro usa um campo que você não vê ou que não existe mais."), tirar);
+    if (!campo) return el("div", { class: "rm-cond rm-erro" }, el("span", {}, t("Este filtro usa um campo que você não vê ou que não existe mais.")), tirar);
     return el("div", { class: `rm-cond${c.falta ? " rm-falta" : ""}` }, seletorDeCampo(c),
-      selecao(operadores(campo).map((o) => [o.valor, o.rotulo]), c.op, "Comparação", (v) => {
+      selecao(operadores(campo).map((o) => [o.valor, o.rotulo]), c.op, t("Comparação"), (v) => {
         c.valor = valorInicial(v, c.valor);
         c.op = v;
         focar = c;
@@ -312,24 +313,24 @@ export function abrirFiltros({ cat, assunto, calculados = [], filtro, novo = fal
 
   function subgrupo(g, dono) {
     return el("div", { class: "rm-sub" },
-      el("div", { class: "rm-juntar" }, "E ", selecao(JUNTAR, g.juntar, "Como juntar o grupo", (v) => { g.juntar = v; contar(); }), " destas:",
-        el("button", { type: "button", class: "iconbtn rm-tirar", "aria-label": "Tirar grupo", title: "Tirar grupo", html: icon("close", 17),
+      el("div", { class: "rm-juntar" }, `${t("E")} `, selecao(JUNTAR, g.juntar, t("Como juntar o grupo"), (v) => { g.juntar = v; contar(); }), ` ${t("destas:")}`,
+        el("button", { type: "button", class: "iconbtn rm-tirar", "aria-label": t("Tirar grupo"), title: t("Tirar grupo"), html: icon("close", 17),
           onclick: () => { dono.itens.splice(dono.itens.indexOf(g), 1); desenhar(); } })),
-      ...g.itens.map((i) => (eGrupo(i) ? subgrupo(i, g) : linha(i, g))), botaoCondicao(g, "Condição neste grupo"));
+      ...g.itens.map((i) => (eGrupo(i) ? subgrupo(i, g) : linha(i, g))), botaoCondicao(g, t("Condição neste grupo")));
   }
 
   function desenhar() {
     const exemplos = (EXEMPLOS[assunto.chave] || []).filter(([, c]) => campos.has(c.campo));
     corpo.replaceChildren(
-      el("div", { class: "rm-juntar" }, `Mostrar ${assunto.plural} que atendem a `,
-        selecao(JUNTAR, raiz.juntar, "Como juntar as condições", (v) => { raiz.juntar = v; contar(); }), " das condições:"),
+      el("div", { class: "rm-juntar" }, `${t("Mostrar {itens} que atendem a", { itens: assunto.plural })} `,
+        selecao(JUNTAR, raiz.juntar, t("Como juntar as condições"), (v) => { raiz.juntar = v; contar(); }), ` ${t("das condições:")}`),
       el("div", { class: "rm-grupo" },
-        raiz.itens.length ? null : el("p", { class: "muted rm-nenhum" }, "Nenhum filtro ainda. Comece por um exemplo abaixo ou adicione uma condição."),
+        raiz.itens.length ? null : el("p", { class: "muted rm-nenhum" }, t("Nenhum filtro ainda. Comece por um exemplo abaixo ou adicione uma condição.")),
         ...raiz.itens.map((i) => (eGrupo(i) ? subgrupo(i, raiz) : linha(i, raiz))),
-        el("div", { class: "rm-mais" }, botaoCondicao(raiz, "Condição"),
-          el("button", { type: "button", class: "btn text small", html: `${icon("plus", 15)} Grupo “ou”`,
+        el("div", { class: "rm-mais" }, botaoCondicao(raiz, t("Condição")),
+          el("button", { type: "button", class: "btn text small", html: `${icon("plus", 15)} ${t("Grupo “ou”")}`,
             onclick: () => { raiz.itens.push({ juntar: "qualquer", itens: [condicao()] }); desenhar(); } }))),
-      exemplos.length ? el("div", { class: "rm-exemplos" }, el("h3", { class: "rl-secao" }, "Exemplos prontos"),
+      exemplos.length ? el("div", { class: "rm-exemplos" }, el("h3", { class: "rl-secao" }, t("Exemplos prontos")),
         el("div", { class: "rm-fila" }, ...exemplos.map(([texto, c]) => el("button", { type: "button", class: "rl-chip", onclick: () => {
           const nova = structuredClone(c);
           // A condição em branco, aberta junto com a janela, travaria a contagem.
@@ -349,7 +350,7 @@ export function abrirFiltros({ cat, assunto, calculados = [], filtro, novo = fal
     for (const c of condicoes) c.falta = incompleta(c);
     if (condicoes.some((c) => c.falta)) {
       desenhar();
-      toast("Preencha ou tire a condição marcada em vermelho");
+      toast(t("Preencha ou tire a condição marcada em vermelho"));
       return null;
     }
     return paraEnviar(limpo);
@@ -359,13 +360,13 @@ export function abrirFiltros({ cat, assunto, calculados = [], filtro, novo = fal
   function desenharSalvos() {
     const meus = cat.filtros.filter((f) => f.assunto === assunto.chave);
     salvos.hidden = !meus.length;
-    salvos.replaceChildren(el("h3", { class: "rl-secao" }, "Meus filtros"), el("div", { class: "rm-fila" }, ...meus.map((f) => el("span", { class: "rm-salvo" },
-      el("button", { type: "button", class: "rm-salvo-usar", title: f.meu ? "Usar este filtro" : `Usar o filtro de ${f.dono}`, onclick: () => {
+    salvos.replaceChildren(el("h3", { class: "rl-secao" }, t("Meus filtros")), el("div", { class: "rm-fila" }, ...meus.map((f) => el("span", { class: "rm-salvo" },
+      el("button", { type: "button", class: "rm-salvo-usar", title: f.meu ? t("Usar este filtro") : t("Usar o filtro de {dono}", { dono: f.dono }), onclick: () => {
         raiz = structuredClone(f.filtro);
         desenhar();
-      } }, f.padrao ? el("span", { class: "rm-ic rm-estrela", title: "Filtro padrão", html: icon("star", 14) }) : null, f.nome,
-      f.compartilhado ? el("span", { class: "muted" }, f.meu ? "equipe" : f.dono) : null),
-      el("button", { type: "button", class: "rm-salvo-menu", "aria-label": `Opções de ${f.nome}`, html: icon("dotsV", 15), onclick: (e) => opcoesDoSalvo(e.currentTarget, f) })))));
+      } }, f.padrao ? el("span", { class: "rm-ic rm-estrela", title: t("Filtro padrão"), html: icon("star", 14) }) : null, f.nome,
+      f.compartilhado ? el("span", { class: "muted" }, f.meu ? t("equipe") : f.dono) : null),
+      el("button", { type: "button", class: "rm-salvo-menu", "aria-label": t("Opções de {nome}", { nome: f.nome }), html: icon("dotsV", 15), onclick: (e) => opcoesDoSalvo(e.currentTarget, f) })))));
   }
 
   async function mudarSalvo(f, dados, aviso) {
@@ -376,53 +377,53 @@ export function abrirFiltros({ cat, assunto, calculados = [], filtro, novo = fal
       toast(aviso);
       desenharSalvos();
       aoMudarSalvos();
-    } catch (e) { mostrarErro(e, "mudar o filtro"); }
+    } catch (e) { mostrarErro(e, t("mudar o filtro")); }
   }
 
   function opcoesDoSalvo(ancora, f) {
     menu(ancora, f.meu ? [
-      f.padrao ? ["Deixar de ser o padrão", "star", () => mudarSalvo(f, { padrao: false }, "Filtro padrão desligado")]
-        : ["Usar como padrão", "star", () => mudarSalvo(f, { padrao: true }, `“${f.nome}” já vem aplicado em relatórios novos de ${assunto.rotulo}`)],
-      ["Gravar as condições de agora", "refresh", () => { const p = pronto(); if (p) mudarSalvo(f, { filtro: p }, "Filtro atualizado"); }],
-      f.compartilhado ? ["Deixar só para mim", "cadeado", () => mudarSalvo(f, { compartilhado: false }, "Agora só você vê este filtro")]
-        : ["Compartilhar com a equipe", "cadastros", () => mudarSalvo(f, { compartilhado: true }, "Filtro compartilhado")],
-      ["Excluir", "trash", () => excluirSalvo(f)],
-    ] : [["Salvar uma cópia para mim", "star", () => salvarFiltro(f.filtro, f.nome)]]);
+      f.padrao ? [t("Deixar de ser o padrão"), "star", () => mudarSalvo(f, { padrao: false }, t("Filtro padrão desligado"))]
+        : [t("Usar como padrão"), "star", () => mudarSalvo(f, { padrao: true }, t("“{nome}” já vem aplicado em relatórios novos de {rotulo}", { nome: f.nome, rotulo: assunto.rotulo }))],
+      [t("Gravar as condições de agora"), "refresh", () => { const p = pronto(); if (p) mudarSalvo(f, { filtro: p }, t("Filtro atualizado")); }],
+      f.compartilhado ? [t("Deixar só para mim"), "cadeado", () => mudarSalvo(f, { compartilhado: false }, t("Agora só você vê este filtro"))]
+        : [t("Compartilhar com a equipe"), "cadastros", () => mudarSalvo(f, { compartilhado: true }, t("Filtro compartilhado"))],
+      [t("Excluir"), "trash", () => excluirSalvo(f)],
+    ] : [[t("Salvar uma cópia para mim"), "star", () => salvarFiltro(f.filtro, f.nome)]]);
   }
 
   async function excluirSalvo(f) {
-    if (!await confirmSheet("Excluir filtro", `Excluir o filtro “${f.nome}”? Os relatórios que já usam estas condições continuam iguais.`, { confirmLabel: "Excluir" })) return;
+    if (!await confirmSheet(t("Excluir filtro"), t("Excluir o filtro “{nome}”? Os relatórios que já usam estas condições continuam iguais.", { nome: f.nome }), { confirmLabel: t("Excluir") })) return;
     try {
       await api.del(`/relatorios/montador/filtros/${f.id}`);
       cat.filtros.splice(cat.filtros.indexOf(f), 1);
       desenharSalvos();
       aoMudarSalvos();
-      toast("Filtro excluído");
-    } catch (e) { mostrarErro(e, "excluir o filtro"); }
+      toast(t("Filtro excluído"));
+    } catch (e) { mostrarErro(e, t("excluir o filtro")); }
   }
 
   function salvarFiltro(dados, sugestao = "") {
     if (!dados) return;
-    if (!dados.itens.length) { toast("Adicione ao menos uma condição antes de salvar"); return; }
-    const nome = el("input", { type: "text", maxlength: "120", value: sugestao, placeholder: "Ex.: Notebooks sem garantia" });
+    if (!dados.itens.length) { toast(t("Adicione ao menos uma condição antes de salvar")); return; }
+    const nome = el("input", { type: "text", maxlength: "120", value: sugestao, placeholder: t("Ex.: Notebooks sem garantia") });
     const padrao = el("input", { type: "checkbox" });
     const equipe = el("input", { type: "checkbox" });
     dialog({
-      title: "Salvar filtro",
-      body: el("div", {}, el("div", { class: "field" }, el("label", {}, "Nome"), nome),
-        el("label", { class: "rl-pop-opcao" }, padrao, `Já aplicar em todo relatório novo de ${assunto.rotulo}`),
-        el("label", { class: "rl-pop-opcao" }, equipe, "Compartilhar com a equipe")),
-      actions: [{ label: "Cancelar", variant: "text" }, { label: "Salvar", variant: "filled", onClick: async (close) => {
-        if (!nome.value.trim()) { toast("Dê um nome ao filtro"); nome.focus(); return; }
+      title: t("Salvar filtro"),
+      body: el("div", {}, el("div", { class: "field" }, el("label", {}, t("Nome")), nome),
+        el("label", { class: "rl-pop-opcao" }, padrao, t("Já aplicar em todo relatório novo de {rotulo}", { rotulo: assunto.rotulo })),
+        el("label", { class: "rl-pop-opcao" }, equipe, t("Compartilhar com a equipe"))),
+      actions: [{ label: t("Cancelar"), variant: "text" }, { label: t("Salvar"), variant: "filled", onClick: async (close) => {
+        if (!nome.value.trim()) { toast(t("Dê um nome ao filtro")); nome.focus(); return; }
         try {
           const f = await api.post("/relatorios/montador/filtros", { nome: nome.value.trim(), assunto: assunto.chave, filtro: dados, padrao: padrao.checked, compartilhado: equipe.checked });
           if (f.padrao) for (const x of cat.filtros) if (x.assunto === f.assunto && x.meu) x.padrao = false;
           cat.filtros.push(f);
           close();
-          toast("Filtro salvo em Meus filtros");
+          toast(t("Filtro salvo em Meus filtros"));
           desenharSalvos();
           aoMudarSalvos();
-        } catch (e) { mostrarErro(e, "salvar o filtro"); }
+        } catch (e) { mostrarErro(e, t("salvar o filtro")); }
       } }],
     });
     nome.focus();
@@ -430,15 +431,15 @@ export function abrirFiltros({ cat, assunto, calculados = [], filtro, novo = fal
 
   if (novo) raiz.itens.push(condicao());
   const janela = dialog({
-    title: "Filtros", wide: true, fixa: true,
-    body: el("div", {}, el("p", { class: "muted rm-dica" }, "Qualquer campo do assunto pode virar filtro."), salvos, corpo),
+    title: t("Filtros"), wide: true, fixa: true,
+    body: el("div", {}, el("p", { class: "muted rm-dica" }, t("Qualquer campo do assunto pode virar filtro.")), salvos, corpo),
     actions: [
       { elemento: el("div", { class: "rm-pe-esq" },
-        el("button", { type: "button", class: "btn text", onclick: () => { raiz = vazio(); desenhar(); } }, "Limpar tudo"),
-        el("button", { type: "button", class: "btn text", html: `${icon("star", 16)} Salvar filtro`, onclick: () => salvarFiltro(pronto()) })) },
+        el("button", { type: "button", class: "btn text", onclick: () => { raiz = vazio(); desenhar(); } }, t("Limpar tudo")),
+        el("button", { type: "button", class: "btn text", html: `${icon("star", 16)} ${t("Salvar filtro")}`, onclick: () => salvarFiltro(pronto()) })) },
       { elemento: contagem },
-      { label: "Cancelar", variant: "outline" },
-      { label: "Aplicar filtros", variant: "filled", onClick: (close) => {
+      { label: t("Cancelar"), variant: "outline" },
+      { label: t("Aplicar filtros"), variant: "filled", onClick: (close) => {
         const p = pronto();
         if (!p) return;
         close();

@@ -33,7 +33,10 @@ const PRONTAS = ["frontend/app.js", "frontend/js/ui.js", "frontend/js/state.js",
     "views/ativo_detalhes", "views/ativo_acoes_agente", "views/ativos_delegados", "views/coleta_agente_lote", "views/importar_ativos",
     "views/impressao", "views/scanner", "views/monitor_impressoras", "views/avisos_email",
     "mapa_planta", "views/emprestimos", "views/movimentacoes", "views/manutencoes", "views/produtos", "views/contagens", "views/contagem_leitura",
-    "views/mapa", "views/mapa_salas", "views/calendario", "views/avisos"].map((tela) => `frontend/js/${tela}.js`)];
+    "views/mapa", "views/mapa_salas", "views/calendario", "views/avisos",
+    "views/kanban", "views/kanban_views", "views/contratos", "views/descarte", "views/reporte", "views/software", "views/financeiro", "views/painel_gestor",
+    "views/relatorios", "views/relatorios_calculado", "views/relatorios_comum", "views/relatorios_filtros", "views/relatorios_inicio",
+    "views/relatorios_montador", "views/relatorios_resumo", "views/relatorios_idioma"].map((tela) => `frontend/js/${tela}.js`)];
 
 /** O que fica em português de propósito: arquivo exportado, palavras da busca e nomes que o servidor usa. */
 const EM_PORTUGUES = {
@@ -44,7 +47,26 @@ const EM_PORTUGUES = {
   "frontend/js/views/inventario.js": ["Sem departamento"],
   "frontend/js/views/mapa_salas.js": ["Outros equipamentos", "ões"],
   "frontend/js/views/contagem_leitura.js": ["Contagem da planta", "Contagem · "],
+  "frontend/js/views/painel_gestor.js": ["Sem departamento"],
+  // O certificado é um documento da empresa.
+  "frontend/js/views/descarte.js": ["foram entregues a", "para destinação conforme a Política Nacional de Resíduos Sólidos (Lei 12.305/2010).", " para destinação conforme a Política Nacional de Resíduos Sólidos (Lei 12.305/2010).",
+    ", com nota fiscal de saída.", "foram devolvidos ao fornecedor ", "foram baixados por perda, roubo ou furto, com o registro da ocorrência.",
+    "Baixa patrimonial e destinação ambientalmente adequada", "Certificamos que", "do patrimônio da empresa,", "o equipamento abaixo foi retirado",
+    "equipamentos abaixo foram retirados", "tiveram seus dados apagados de forma irrecuperável ou o meio de armazenamento destruído, e ", "Patrimônio", "Equipamento",
+    "Nº de série", "Tratamento dos dados", "Responsável de TI", "Registro", "Empresa recicladora", "Autenticidade:", "PRÉVIA", "Certificado"],
+  // Os valores do servidor, em português, escolhem a cor.
+  "frontend/js/views/relatorios_comum.js": ["Em trânsito", "Retirado", "Enviando", "Enviado", "Assinando", "Estoque", "Aprovada", "Concluída", "Recebida",
+    "Transferida sem aprovação", "Vistoriado", "Emitido", "Assinado", "Aprovado", "Manutenção", "Aberta", "Aguardando destino", "Aguardando administrador",
+    "Devolvido", "Atenção", "Finalizada", "Rascunho", "Aguardando o computador", "Pendente", "Suspenso", "Emprestado", "Reservado", "Cancelada", "Cancelado",
+    "Não iniciada", "Não enviado", "Substituído", "Descartado", "Atrasada", "Recusada", "Zerado", "Abaixo do mínimo", "Código vencido", "Link vencido",
+    "Falha no envio", "Revogado", "Recusado"],
+  "frontend/js/views/relatorios_filtros.js": ["Excluiu"],
+  "frontend/js/views/relatorios_idioma.js": ["Baixa", "Relatório de", "Sem"],
+  "frontend/js/views/relatorios_resumo.js": ["Outros"],
+  // Nome do arquivo baixado.
+  "frontend/js/views/relatorios.js": ["inventário", "ativos_por_usuário", "movimentações", "manutenções", "consumíveis_abaixo_do_mínimo"],
   // CSV exportado.
+  "frontend/js/views/financeiro.js": ["Mês", "Locação", "Software", "Manutenção", "Total"],
   "frontend/js/views/movimentacoes.js": ["Empréstimo entre plantas", "Transferência definitiva do ativo", "Outro motivo", "Malote", "Correios",
     "Transportadora", "Motorista da empresa", "Em mãos", "Patrimônio", "Modelo", "Origem", "Destino", "Motivo", "Situação", "Solicitada em",
     "Solicitada por", "Transporte", "Nota", "Enviada em", "Recebida em", "Conferida por QR", "Avaria", "Lote", "não"],
@@ -55,7 +77,7 @@ const EM_PORTUGUES = {
 
 /** Parece texto para a pessoa ler: começa com maiúscula ou tem acento, e não é código. */
 const PARECE_TEXTO = /^\s*[A-ZÀ-Ú][a-zà-ú]{2,}|[à-úÀ-Ú]|[a-zà-ú]{2,} [a-zà-ú]{2,} [a-zà-ú]{2,}/;
-const NAO_E_TEXTO = [/^Nexus$/, /^Ctrl /, /^(btn|login-card|row|busca-caixa|ativos-topo) /, /^;border|^justify-content/, /^[A-Z][a-z]+([A-Z][a-z]+)+$/, /^[×≈]$/, /^(Escape|Enter|Tab|Control|Backspace)/, /^Arrow/, /^Content-Type$/, /^Mac\|/, /^[\w-]+(\/|\.)[\w.-]+/, /^Falha ao montar/, /^Tradução indisponível/,
+const NAO_E_TEXTO = [/^Nexus$/, /^Ctrl /, /^(btn|kb-btn|login-card|row|busca-caixa|ativos-topo|ativos-topo-acoes) /, /^[a-z-]+:\d/, /^;border|^justify-content/, /^[A-Z][a-z]+([A-Z][a-z]+)+$/, /^[×≈]$/, /^(Escape|Enter|Tab|Control|Backspace)/, /^Arrow/, /^Content-Type$/, /^Mac\|/, /^[\w-]+(\/|\.)[\w.-]+/, /^Falha ao montar/, /^Tradução indisponível/,
   /^(Bearer|Authorization|GET|POST)/, /^Method Not/, /^M\d/, /^<(circle|path|rect|svg|line|poly|ellipse)/];
 
 function arquivos(pasta, extensao) {
@@ -103,6 +125,7 @@ for (const arquivo of arquivos("frontend", ".js")) {
 const python = arquivos("app", ".py").map((a) => readFileSync(join(RAIZ, a), "utf8")).join("\n").replace(/"\s*\n\s*f?"/g, "");
 // f"{n} dia{'s' if n != 1 else ''}" vale pelas duas formas.
 const servidor = python + python.replace(/\{'s' if [^}]*\}/g, "s") + python.replace(/\{'s' if [^}]*\}/g, "");
+const servidorMinusculo = servidor.toLowerCase();
 
 const problemas = [];
 const valores = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join();
@@ -117,7 +140,8 @@ for (const idioma of IDIOMAS) {
   }
   for (const [texto, traducao] of Object.entries(frases)) {
     if (valores(texto) !== valores(traducao)) problemas.push(`${idioma}: os {valores} não batem em ${JSON.stringify(texto)}`);
-    if (!texto.split(/\{\w+\}/).every((trecho) => servidor.includes(trecho.trim()))) problemas.push(`${idioma}: o servidor não manda mais ${JSON.stringify(texto)}`);
+    // O servidor põe a maiúscula sozinho em alguns nomes ("suspensa" vira "Suspensa").
+    if (!texto.split(/\{\w+\}/).every((trecho) => servidorMinusculo.includes(trecho.trim().toLowerCase()))) problemas.push(`${idioma}: o servidor não manda mais ${JSON.stringify(texto)}`);
   }
   for (const [texto, traducao] of Object.entries(textos)) {
     if (valores(texto) !== valores(traducao)) problemas.push(`${idioma}: os {valores} não batem em ${JSON.stringify(texto)}`);
