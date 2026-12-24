@@ -1,7 +1,8 @@
 import { api } from "../api.js";
 import { dialog, el, icon, skeleton } from "../ui.js";
+import { LOCALE_NUMEROS } from "../idioma.js";
 
-const numeros = new Intl.NumberFormat("pt-BR");
+const numeros = new Intl.NumberFormat(LOCALE_NUMEROS);
 const regras = {
   auditoria: ["Logs de auditoria", "Preserva o histórico de ações. A limpeza desvincula o usuário e oculta o IP."],
   movimentacoes: ["Movimentações de patrimônio", "Preserva o histórico de entradas, saídas e transferências."],

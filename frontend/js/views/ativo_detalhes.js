@@ -20,6 +20,7 @@
  */
 import { api } from "../api.js";
 import { el, dialog, skeleton, emptyState, toast } from "../ui.js";
+import { LOCALE } from "../idioma.js";
 
 /** Formata uma data como "há 3 dias", que é o que importa aqui. */
 function desde(iso) {
@@ -37,7 +38,7 @@ function desde(iso) {
 function dataHora(iso) {
   if (!iso) return "—";
   try {
-    return new Date(iso).toLocaleString("pt-BR");
+    return new Date(iso).toLocaleString(LOCALE);
   } catch {
     return String(iso);
   }
@@ -105,7 +106,7 @@ export function abrirSoftwares(ativo) {
     }
 
     const quando = dados.coletado_em
-      ? new Date(dados.coletado_em).toLocaleString("pt-BR")
+      ? new Date(dados.coletado_em).toLocaleString(LOCALE)
       : null;
 
     const campoBusca = el("input", {

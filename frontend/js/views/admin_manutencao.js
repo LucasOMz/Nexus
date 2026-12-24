@@ -25,6 +25,7 @@
  */
 import { api } from "../api.js";
 import { el, toast, skeleton, emptyState, mostrarErro } from "../ui.js";
+import { LOCALE } from "../idioma.js";
 
 const INTERVALO_MS = 15000;
 
@@ -107,7 +108,7 @@ export async function renderManutencao(root) {
           ativa ? "Ligado" : "Desligado")),
       ativa && estado.desde
         ? el("p", { class: "muted", style: "font-size:12.5px;margin:10px 0 0" },
-            `Ligado desde ${new Date(estado.desde).toLocaleString("pt-BR")}`
+            `Ligado desde ${new Date(estado.desde).toLocaleString(LOCALE)}`
             + (estado.por_nome ? ` por ${estado.por_nome}` : "") + ".")
         : null,
       el("div", { style: "margin-top:12px" }, campo),

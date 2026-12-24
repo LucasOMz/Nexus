@@ -13,6 +13,7 @@
  * @module versao_servidor
  */
 import { APP_VERSION } from "./version.js";
+import { t } from "./idioma.js";
 
 /** Busca a versão do servidor e avisa se estiver diferente do frontend. */
 export async function conferirVersaoDoServidor() {
@@ -29,11 +30,10 @@ export async function conferirVersaoDoServidor() {
   const aviso = document.createElement("div");
   aviso.className = "aviso-servidor";
   aviso.innerHTML = `
-    <strong>Servidor desatualizado</strong>
-    <span>O navegador está na versão ${APP_VERSION}, mas o servidor roda a ${versaoServidor}.
-    Recursos novos podem falhar (erros como “Method Not Allowed”).</span>
-    <span class="aviso-servidor-dica">Pare o servidor e rode o <code>run.bat</code> novamente.</span>
-    <button type="button" title="Fechar" aria-label="Fechar">&times;</button>`;
+    <strong>${t("Servidor desatualizado")}</strong>
+    <span>${t("O navegador está na versão {navegador}, mas o servidor roda a {servidor}. Recursos novos podem falhar (erros como “Method Not Allowed”).", { navegador: APP_VERSION, servidor: versaoServidor })}</span>
+    <span class="aviso-servidor-dica">${t("Reinicie o servidor para concluir a atualização.")}</span>
+    <button type="button" title="${t("Fechar")}" aria-label="${t("Fechar")}">&times;</button>`;
   aviso.querySelector("button").addEventListener("click", () => aviso.remove());
   document.body.append(aviso);
 }

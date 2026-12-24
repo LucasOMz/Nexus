@@ -1,5 +1,5 @@
 /**
- * Painel "Todos os módulos", aberto pela barra lateral no computador.
+ * Painel t("Todos os módulos"), aberto pela barra lateral no computador.
  *
  * A barra mostra só os atalhos. Este painel mostra o resto, separado por
  * assunto, e a estrela fixa ou solta um módulo sem sair daqui.
@@ -7,18 +7,19 @@
  * @module painel_modulos
  */
 import { el, icon } from "./ui.js";
+import { t } from "./idioma.js";
 
 const GRUPOS = [
-  ["Inventário", ["ativos", "produtos", "movimentacoes", "contagens", "scanner", "mapa"]],
-  ["Dia a dia", ["manutencoes", "emprestimos", "monitor", "impressao", "calendario", "kanban"]],
-  ["Gestão", ["relatorios", "financeiro", "contratos", "software", "descarte"]],
-  ["Sistema", ["cadastros", "avisos", "seguranca", "reporte", "admin"]],
+  [t("Inventário"), ["ativos", "produtos", "movimentacoes", "contagens", "scanner", "mapa"]],
+  [t("Dia a dia"), ["manutencoes", "emprestimos", "monitor", "impressao", "calendario", "kanban"]],
+  [t("Gestão"), ["relatorios", "financeiro", "contratos", "software", "descarte"]],
+  [t("Sistema"), ["cadastros", "avisos", "seguranca", "reporte", "admin"]],
 ];
 
-/** Separa os módulos por assunto. Um módulo novo, sem grupo, cai em "Outros". */
+/** Separa os módulos por assunto. Um módulo novo, sem grupo, cai em t("Outros"). */
 export function agrupar(permitidos) {
   const agrupados = new Set(GRUPOS.flatMap(([, chaves]) => chaves));
-  return [...GRUPOS, ["Outros", permitidos.filter(chave => !agrupados.has(chave))]]
+  return [...GRUPOS, [t("Outros"), permitidos.filter(chave => !agrupados.has(chave))]]
     .map(([nome, chaves]) => [nome, chaves.filter(chave => permitidos.includes(chave))])
     .filter(([, chaves]) => chaves.length);
 }
@@ -47,8 +48,8 @@ export function abrirPainelModulos({ modulos, permitidos, atual, atalhos, aoAbri
       el("span", { html: icon(icone, 20) }), el("span", {}, rotulo)),
       // A Administração tem lugar fixo no rodapé da barra.
       chave === "admin" ? null : el("button", { type: "button", class: "barra-estrela" + (fixado ? " marcado" : ""),
-        "data-fixar": chave, "aria-pressed": String(fixado), "aria-label": `Fixar ${rotulo} na barra lateral`,
-        title: fixado ? "Remover da barra lateral" : "Fixar na barra lateral", html: icon("star", 17),
+        "data-fixar": chave, "aria-pressed": String(fixado), "aria-label": t("Fixar {modulo} na barra lateral", { modulo: rotulo }),
+        title: fixado ? t("Remover da barra lateral") : t("Fixar na barra lateral"), html: icon("star", 17),
         onclick: () => fixar(chave) }));
   }
 
@@ -76,9 +77,9 @@ export function abrirPainelModulos({ modulos, permitidos, atual, atalhos, aoAbri
   });
   painel.append(
     el("header", { class: "barra-painel-topo" },
-      el("div", {}, el("h2", { id: "barra-painel-titulo" }, "Todos os módulos"),
-        el("p", {}, "Clique para abrir. Use a estrela para fixar na barra.")),
-      el("button", { class: "iconbtn", type: "button", title: "Fechar", "aria-label": "Fechar", onclick: fechar, html: icon("close") })),
+      el("div", {}, el("h2", { id: "barra-painel-titulo" }, t("Todos os módulos")),
+        el("p", {}, t("Clique para abrir. Use a estrela para fixar na barra."))),
+      el("button", { class: "iconbtn", type: "button", title: t("Fechar"), "aria-label": t("Fechar"), onclick: fechar, html: icon("close") })),
     grupos);
   pintar();
   document.body.append(painel);

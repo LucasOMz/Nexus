@@ -17,6 +17,7 @@ import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtDate, mostrarErro } from "../ui.js";
 import { menuDeAcoes } from "./ativos.js";
 import { blocoAvisos, carregarAvisos, editarAvisos } from "./avisos_email.js";
+import { LOCALE } from "../idioma.js";
 
 const ROTULO = {
   reservado: "Reservado", retirado: "Em uso", devolvido: "Aguardando vistoria",
@@ -53,7 +54,7 @@ const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 function rotuloSemana(inicio) {
   const a = local(inicio), b = somar(a, 6);
-  const mes = (d) => d.toLocaleDateString("pt-BR", { month: "long" });
+  const mes = (d) => d.toLocaleDateString(LOCALE, { month: "long" });
   if (a.getMonth() === b.getMonth()) return `${a.getDate()} – ${b.getDate()} de ${mes(b)}`;
   return `${a.getDate()} de ${mes(a).slice(0, 3)} – ${b.getDate()} de ${mes(b).slice(0, 3)}`;
 }
@@ -63,7 +64,7 @@ function quandoVolta(item, hoje) {
   const d = diasEntre(hoje, item.devolucao_prevista);
   if (d === 0) return "devolve hoje";
   if (d === 1) return "devolve amanhã";
-  const dia = local(item.devolucao_prevista).toLocaleDateString("pt-BR", d > -7 && d < 7 ? { weekday: "long" } : { day: "2-digit", month: "2-digit" });
+  const dia = local(item.devolucao_prevista).toLocaleDateString(LOCALE, d > -7 && d < 7 ? { weekday: "long" } : { day: "2-digit", month: "2-digit" });
   return d < 0 ? `devia voltar ${dia.replace("-feira", "")}` : `devolve ${dia.replace("-feira", "")}`;
 }
 
@@ -136,7 +137,7 @@ function indicadores(dados) {
   const r = dados.resumo;
   const tipos = Object.entries(r.por_categoria).sort((a, b) => b[1] - a[1]).map(([nome, n]) => `${n} ${nome}`);
   const primeiro = dados.atrasados[0];
-  const hora = r.lembrete_em ? new Date(r.lembrete_em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" }) : null;
+  const hora = r.lembrete_em ? new Date(r.lembrete_em).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }) : null;
   return el("div", { class: "mon-kpis" },
     kpi("Com alguém agora", String(r.com_alguem),
       r.com_alguem ? tipos.slice(0, 3).join(" · ") : (r.reservados ? `${plural(r.reservados, "reserva marcada", "reservas marcadas")}` : "Todos os equipamentos na TI")),
@@ -204,7 +205,7 @@ function agenda(dados) {
     ...dias.map((d, i) => {
       const data = local(d);
       return el("div", { class: "emp-dia" + (i === colHoje ? " hoje" : ""), style: `grid-column:${i + 2}` },
-        `${data.toLocaleDateString("pt-BR", { weekday: "short" }).replace(".", "")} ${data.getDate()}`);
+        `${data.toLocaleDateString(LOCALE, { weekday: "short" }).replace(".", "")} ${data.getDate()}`);
     }));
 
   const linhas = dados.equipamentos.map((eq) => {
@@ -217,7 +218,7 @@ function agenda(dados) {
       });
       if (celula.tagName === "BUTTON") {
         celula.type = "button";
-        celula.title = `Reservar ${eq.patrimonio || eq.nome} a partir de ${local(d).toLocaleDateString("pt-BR")}`;
+        celula.title = `Reservar ${eq.patrimonio || eq.nome} a partir de ${local(d).toLocaleDateString(LOCALE)}`;
         celula.setAttribute("aria-label", celula.title);
         celula.addEventListener("click", () => abrirReserva({ ativo: { id: eq.ativo_id, patrimonio: eq.patrimonio, nome: eq.nome }, dia: d }));
       }
@@ -246,7 +247,7 @@ function faixa(f, dias, linha) {
     type: "button",
     class: `emp-faixa ${tom}` + (f.inicio < dias[0] ? " corta-ini" : "") + (f.fim > dias[6] ? " corta-fim" : "") + (arrasta ? " arrasta" : ""),
     style: `grid-column:${ini + 2} / ${fim + 3}`,
-    title: `${f.patrimonio} · ${f.pessoa} · ${local(f.inicio).toLocaleDateString("pt-BR")} a ${local(f.fim).toLocaleDateString("pt-BR")}`,
+    title: `${f.patrimonio} · ${f.pessoa} · ${local(f.inicio).toLocaleDateString(LOCALE)} a ${local(f.fim).toLocaleDateString(LOCALE)}`,
   }, rotuloFaixa(f));
 
   if (!arrasta) {
@@ -280,7 +281,7 @@ function faixa(f, dias, linha) {
     if (ret < dias[0] && ret < iso(new Date())) { toast("A reserva não pode começar no passado"); return; }
     try {
       await api.post(`/emprestimos/${f.id}/datas`, { retirada_prevista: paraApi(ret), devolucao_prevista: paraApi(dev) });
-      toast(`Reserva remarcada para ${local(ret).toLocaleDateString("pt-BR")}`);
+      toast(`Reserva remarcada para ${local(ret).toLocaleDateString(LOCALE)}`);
       recarregar();
     } catch (e) { mostrarErro(e, "remarcar a reserva"); }
   };
@@ -480,7 +481,7 @@ function mudarDatas(i) {
         try {
           await api.post(`/emprestimos/${i.id}/datas`, corpo);
           close();
-          toast(reservado ? "Reserva remarcada" : `Prazo estendido até ${local(devolucao.value).toLocaleDateString("pt-BR")}`);
+          toast(reservado ? "Reserva remarcada" : `Prazo estendido até ${local(devolucao.value).toLocaleDateString(LOCALE)}`);
           recarregar();
         } catch (e) { mostrarErro(e); }
       } },

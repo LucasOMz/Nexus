@@ -7,11 +7,12 @@ import { dialog, el, icon, mostrarErro, skeleton, STATUS_LABEL as statusAtivo, t
 import { abrirDetalhes } from "./ativo_detalhes.js";
 import { renderMapaSalas, seletorVisao } from "./mapa_salas.js";
 import { abrirMonitoramentoImpressora, barraSuprimento, comunicacaoImpressora, consultarSituacaoImpressora } from "./monitor_impressoras.js";
+import { LOCALE_NUMEROS } from "../idioma.js";
 
 const tipoAtivo = { ti: "TI", impressora: "Impressora" };
 const passoLista = 60;
 const formatar = (valor, casas = 1) =>
-  Number(valor).toLocaleString("pt-BR", { maximumFractionDigits: casas });
+  Number(valor).toLocaleString(LOCALE_NUMEROS, { maximumFractionDigits: casas });
 // O mapa por salas é a entrada; a planta detalhada (paredes e posições) fica
 // a um clique. O perfil de consulta (gestor da área) também entra por ele: o
 // servidor mostra só os departamentos da pessoa. Pedir um ativo (?ativo=ID)

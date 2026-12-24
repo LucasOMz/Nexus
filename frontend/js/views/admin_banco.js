@@ -10,6 +10,7 @@
  */
 import { api } from "../api.js";
 import { el, icon, mostrarErro } from "../ui.js";
+import { LOCALE_NUMEROS } from "../idioma.js";
 
 /** Uma linha "rótulo → valor" do painel. */
 function linha(rotulo, valor, extra = {}) {
@@ -99,8 +100,8 @@ export async function renderBanco(root) {
   if ((d.contagens || []).length) {
     const total = d.contagens.reduce((s, c) => s + c.linhas, 0);
     root.append(cartao("Conteúdo do banco",
-      ...d.contagens.map((c) => linha(c.tabela, c.linhas.toLocaleString("pt-BR"))),
-      linha(el("b", {}, "Total das principais"), el("b", {}, total.toLocaleString("pt-BR"))),
+      ...d.contagens.map((c) => linha(c.tabela, c.linhas.toLocaleString(LOCALE_NUMEROS))),
+      linha(el("b", {}, "Total das principais"), el("b", {}, total.toLocaleString(LOCALE_NUMEROS))),
     ));
   }
 

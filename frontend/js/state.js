@@ -3,6 +3,7 @@
  * O inventário selecionado é refletido em `data-dominio` (cores) e na URL.
  * @module state
  */
+import { t } from "./idioma.js";
 
 const LS = {
   access: "gp_access",
@@ -32,8 +33,8 @@ function identificarSessao(token) {
 }
 
 const ROTULO_INVENTARIO = {
-  ti: "Inventário de TI",
-  impressora: "Inventário de Impressoras",
+  ti: t("Inventário de TI"),
+  impressora: t("Inventário de Impressoras"),
 };
 
 export const state = {
@@ -132,10 +133,10 @@ export const state = {
     this.applyDominio();
   },
 
-  setTheme(t, salvar = true) {
-    this.theme = t;
-    localStorage.setItem(LS.theme, t);
-    document.documentElement.setAttribute("data-theme", t);
+  setTheme(tema, salvar = true) {
+    this.theme = tema;
+    localStorage.setItem(LS.theme, tema);
+    document.documentElement.setAttribute("data-theme", tema);
     // A preferência vai para a CONTA, não só para este navegador: trocar de
     // computador não deveria obrigar a reconfigurar a tela.
     //
@@ -143,7 +144,7 @@ export const state = {
     // senão cada entrada regravaria o que já estava gravado.
     if (salvar && this.access) {
       import("./api.js")
-        .then(({ api }) => api.put("/auth/preferencias", { tema: t }))
+        .then(({ api }) => api.put("/auth/preferencias", { tema }))
         .catch(() => { /* preferência é conforto: falhar aqui não trava nada */ });
     }
   },
@@ -297,7 +298,7 @@ export const state = {
   get isAuditor() { return this.user?.papel === "auditor"; },
   get dominioLabel() { return ROTULO_INVENTARIO[this.dominio] || this.dominio; },
   /** Para o meio de uma frase: "inventário de TI" (a sigla continua maiúscula). */
-  get dominioNaFrase() { return this.dominioLabel.charAt(0).toLowerCase() + this.dominioLabel.slice(1); },
+  get dominioNaFrase() { return /^\p{Lu}{2}/u.test(this.dominioLabel) ? this.dominioLabel : this.dominioLabel.charAt(0).toLowerCase() + this.dominioLabel.slice(1); },
 
   /** Módulos que este usuário pode acessar. */
   modulosPermitidos() {

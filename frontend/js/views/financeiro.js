@@ -17,6 +17,7 @@ import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, fmtMoney, skeleton, mostrarErro } from "../ui.js";
 import { menuDeAcoes } from "./ativos.js";
+import { LOCALE_NUMEROS } from "../idioma.js";
 
 const DETALHES = [
   ["resumo", "Resumo do parque"],
@@ -29,7 +30,7 @@ const MESES_LONGOS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho"
 
 let aba = "painel";
 let periodo = 12;
-const formatoQuantidade = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
+const formatoQuantidade = new Intl.NumberFormat(LOCALE_NUMEROS, { maximumFractionDigits: 0 });
 
 export async function renderFinanceiro(root) {
   ctx.setTitle("Financeiro");
@@ -108,7 +109,7 @@ export async function renderFinanceiro(root) {
 // Painel
 // ---------------------------------------------------------------------------
 function reais(valor) {
-  return Number(valor || 0).toLocaleString("pt-BR", { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
+  return Number(valor || 0).toLocaleString(LOCALE_NUMEROS, { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 }
 
 function porcento(parte, total) {
@@ -141,7 +142,7 @@ function indicadores(d) {
     kpi("Custo por ativo / mês", d.custo_por_ativo.valor != null ? reais(d.custo_por_ativo.valor) : "—",
       variacao == null ? `${formatoQuantidade.format(d.custo_por_ativo.ativos)} ativos no parque`
         : [el("span", { class: variacao <= 0 ? "mon-queda" : "ativos-aviso" },
-          (variacao > 0 ? "+" : variacao < 0 ? "−" : "") + Math.abs(variacao).toLocaleString("pt-BR") + "%"),
+          (variacao > 0 ? "+" : variacao < 0 ? "−" : "") + Math.abs(variacao).toLocaleString(LOCALE_NUMEROS) + "%"),
           " nos últimos 6 meses"]),
     kpi(`Próximos ${d.periodo.meses} meses`, reais(d.periodo.total),
       queda ? [el("b", { class: "ativos-aviso" }, `−${reais(queda.valor)}/mês`), ` a partir de ${nomeDoMes(queda.mes)}`]
@@ -498,7 +499,7 @@ async function telaPagina(caixa) {
           el("span", { class: "chip aviso" }, `${dinheiro(p.custo_por_pagina_total)}/pág.`)),
         el("div", { class: "muted", style: "font-size:12.5px;margin-top:6px" },
           [p.marca, p.modelo].filter(Boolean).join(" "),
-          p.paginas_impressas ? ` · ${Number(p.paginas_impressas).toLocaleString("pt-BR")} páginas` : ""),
+          p.paginas_impressas ? ` · ${Number(p.paginas_impressas).toLocaleString(LOCALE_NUMEROS)} páginas` : ""),
         el("div", { class: "muted", style: "font-size:12px;margin-top:6px" },
           `consumível ${p.custo_por_pagina_consumivel_real != null ? dinheiro(p.custo_por_pagina_consumivel_real) : "—"}`
           + ` · manutenção ${p.custo_por_pagina_manutencao != null ? dinheiro(p.custo_por_pagina_manutencao) : "—"}`

@@ -24,6 +24,7 @@ import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, skeleton, emptyState, mostrarErro, dialog } from "../ui.js";
 import { grade, calendario, graficos, linhaDoTempo } from "./kanban_views.js";
+import { LOCALE } from "../idioma.js";
 
 let dados = [];
 let busca = "";
@@ -74,7 +75,7 @@ function guardarConcluidasAbertas(conjunto) {
 
 function fmtPrazo(iso) {
   if (!iso) return "";
-  return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+  return new Date(iso).toLocaleDateString(LOCALE, { day: "2-digit", month: "short" });
 }
 
 function dias(iso) {
@@ -753,7 +754,7 @@ function tomEtiqueta(nome) {
 function textoPrazo(iso, concluida) {
   const d = dias(iso);
   if (concluida || d > 1 || d < -1) {
-    return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+    return new Date(iso).toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit" });
   }
   return d === 0 ? "hoje" : d === 1 ? "amanhã" : "ontem";
 }
@@ -830,7 +831,7 @@ function cartao(root, a) {
   const icones = [];
   if (a.prazo) {
     const classe = a.concluida ? "" : d < 0 ? " atrasado" : d === 0 ? " hoje" : "";
-    icones.push(el("span", { class: "kb-selo" + classe, title: `Prazo: ${new Date(a.prazo).toLocaleDateString("pt-BR")}` },
+    icones.push(el("span", { class: "kb-selo" + classe, title: `Prazo: ${new Date(a.prazo).toLocaleDateString(LOCALE)}` },
       el("span", { html: icon("calendario", 14) }),
       el("span", {}, textoPrazo(a.prazo, a.concluida))));
   }

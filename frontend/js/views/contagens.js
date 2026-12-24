@@ -17,6 +17,7 @@ import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtDate, f
 import { loadLookups, optionsOf } from "../lookups.js";
 import { abrirLeitura } from "./contagem_leitura.js";
 import { abrirNovoAtivo } from "./ativos.js";
+import { LOCALE, LOCALE_NUMEROS } from "../idioma.js";
 
 let aba = "abertas";
 let busca = "";
@@ -119,10 +120,10 @@ function indicador(rotulo, valor, sub, tom = "") {
 function indicadores(root) {
   const k = quadro.kpis;
   const ac = k.acuracidade;
-  const pct = (v) => `${v.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
+  const pct = (v) => `${v.toLocaleString(LOCALE_NUMEROS, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
   const delta = ac.delta == null ? null
     : el("span", {}, el("b", { class: ac.delta >= 0 ? "cf-sobe" : "cf-desce" },
-      `${ac.delta >= 0 ? "+" : "−"}${Math.abs(ac.delta).toLocaleString("pt-BR")} pt`), " no trimestre");
+      `${ac.delta >= 0 ? "+" : "−"}${Math.abs(ac.delta).toLocaleString(LOCALE_NUMEROS)} pt`), " no trimestre");
   const andamento = k.andamento.por_planta.map((p) => p.nome ? `${p.quantidade} em ${p.nome}` : `${p.quantidade} sem planta`)
     .join(" · ") || "nenhuma em leitura";
   const primeira = k.aprovacao.primeira;
@@ -177,7 +178,7 @@ function desenharLista(root, lista) {
 function quando(l) {
   const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
   const dia = (iso) => { const d = new Date(iso); d.setHours(0, 0, 0, 0); return Math.round((hoje - d) / 86400000); };
-  const hora = (iso) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const hora = (iso) => new Date(iso).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
   const relativo = (iso, verbo) => {
     const horas = (Date.now() - new Date(iso)) / 3600000;
     if (horas < 1) return `${verbo} agora há pouco`;

@@ -2,9 +2,10 @@ import { api } from "./api.js";
 import { avisoSoftwareAusente, baixarCsv, rotuloSoftware } from "./chat_ia_csv.js";
 import { state } from "./state.js";
 import { el, icon } from "./ui.js";
+import { LOCALE, LOCALE_NUMEROS } from "./idioma.js";
 
-const numero = new Intl.NumberFormat("pt-BR");
-const dataConversa = new Intl.DateTimeFormat("pt-BR", { dateStyle: "short", timeStyle: "short" });
+const numero = new Intl.NumberFormat(LOCALE_NUMEROS);
+const dataConversa = new Intl.DateTimeFormat(LOCALE, { dateStyle: "short", timeStyle: "short" });
 const atributosTecnicos = {
   ram_gb: ["RAM", " GB"],
   armazenamento_gb: ["Armazenamento", " GB"],

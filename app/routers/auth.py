@@ -46,7 +46,13 @@ from app.core.segredos_instalacao import SENHAS_ADMIN_PADRAO_ANTIGAS
 from app.database import get_db
 from app.models.core import ConfiguracaoSistema, Usuario
 from app.models.enums import PapelUsuario
-from app.schemas.auth import ConfirmacaoLoginMFA, PoliticaSessao, RefreshRequest, Token, TrocaSenhaIn
+from app.schemas.auth import (
+    ConfirmacaoLoginMFA,
+    PoliticaSessao,
+    RefreshRequest,
+    Token,
+    TrocaSenhaIn,
+)
 from app.schemas.common import UsuarioOut
 from app.services import sessoes
 from app.services.audit_service import audit
@@ -346,6 +352,8 @@ PALETAS_VALIDAS = {"nexus", "azul", "roxo", "ambar", "classico"}
 FUNDOS_VALIDOS = {"verde", "neutro", "azul", "areia"}
 # Estilo das superfícies, independente das cores.
 ESTILOS_VALIDOS = {"padrao", "vidro"}
+# Idioma da interface — os mesmos valores de `frontend/js/idioma.js`.
+IDIOMAS_VALIDOS = {"pt", "en", "es"}
 
 
 class PreferenciasUpdate(BaseModel):
@@ -368,6 +376,8 @@ class PreferenciasUpdate(BaseModel):
     fundo: str | None = None
     # Superfícies sólidas ou translúcidas.
     estilo: str | None = None
+    # Só a interface: cadastros, e-mails e arquivos não mudam.
+    idioma: str | None = None
 
 
 def _limpar_lista(itens: list[str] | None) -> list[str]:
@@ -507,6 +517,14 @@ def salvar_preferencias(
             )
         user.estilo = estilo
 
+    if body.idioma is not None:
+        idioma = str(body.idioma).strip().lower()
+        if idioma not in IDIOMAS_VALIDOS:
+            raise HTTPException(
+                400, f"Idioma desconhecido. Use um destes: {', '.join(sorted(IDIOMAS_VALIDOS))}."
+            )
+        user.idioma = idioma
+
     db.commit()
     return {
         "barra_favoritos": json.loads(user.barra_favoritos) if user.barra_favoritos else [],
@@ -516,6 +534,7 @@ def salvar_preferencias(
         "paleta": user.paleta,
         "fundo": user.fundo,
         "estilo": user.estilo,
+        "idioma": user.idioma,
         "mensagem": "Preferências salvas",
     }
 

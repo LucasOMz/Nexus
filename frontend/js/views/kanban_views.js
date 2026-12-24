@@ -19,6 +19,7 @@
  * @module views/kanban_views
  */
 import { el, icon } from "../ui.js";
+import { LOCALE } from "../idioma.js";
 
 // ---------------------------------------------------------------------------
 // Utilidades
@@ -37,12 +38,12 @@ function achatado(dados) {
 
 function fmtData(iso) {
   if (!iso) return "";
-  return new Date(iso).toLocaleDateString("pt-BR");
+  return new Date(iso).toLocaleDateString(LOCALE);
 }
 
 function fmtCurta(iso) {
   if (!iso) return "";
-  return new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short" });
+  return new Date(iso).toLocaleDateString(LOCALE, { day: "2-digit", month: "short" });
 }
 
 function dias(iso) {

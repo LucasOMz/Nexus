@@ -15,6 +15,7 @@ import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtDate, f
 import { loadLookups, optionsOf } from "../lookups.js";
 import { seletorDeAtivo } from "../seletor_ativo.js";
 import { menuDeAcoes } from "./ativos.js";
+import { LOCALE, LOCALE_NUMEROS } from "../idioma.js";
 
 const STATUS_LABEL = { aberta: "Aberta", em_andamento: "Em andamento", concluida: "Concluída", cancelada: "Cancelada" };
 
@@ -24,7 +25,7 @@ let buscaAtual = "";
 let selecionada = null;
 
 const normalizar = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-const moeda = (n, casas = 0) => Number(n || 0).toLocaleString("pt-BR",
+const moeda = (n, casas = 0) => Number(n || 0).toLocaleString(LOCALE_NUMEROS,
   { style: "currency", currency: "BRL", minimumFractionDigits: casas, maximumFractionDigits: casas });
 
 /**
@@ -410,7 +411,7 @@ function kpi(rotulo, valor, sub, tom = "") {
 
 function indicadores(dados) {
   const r = dados.resumo;
-  const dias = (n) => n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+  const dias = (n) => n.toLocaleString(LOCALE_NUMEROS, { maximumFractionDigits: 1 });
   let tempo = "Nenhuma concluída em 90 dias";
   if (r.tempo_medio_dias != null) {
     tempo = r.tempo_medio_anterior == null ? "nos últimos 90 dias" : [
@@ -480,8 +481,8 @@ function etapas(m) {
 function garantiaTexto(m) {
   if (!m.garantia_fim) return ["Sem garantia cadastrada", "muted"];
   const d = new Date(m.garantia_fim + "T12:00");
-  if (m.garantia_vigente) return [`Até ${d.toLocaleDateString("pt-BR")}`, "ativos-ok"];
-  return [`Vencida em ${d.toLocaleDateString("pt-BR", { month: "2-digit", year: "numeric" })}`, ""];
+  if (m.garantia_vigente) return [`Até ${d.toLocaleDateString(LOCALE)}`, "ativos-ok"];
+  return [`Vencida em ${d.toLocaleDateString(LOCALE, { month: "2-digit", year: "numeric" })}`, ""];
 }
 
 function painelDaOrdem(m, dados, lookups) {
@@ -536,7 +537,7 @@ function aindaNaGarantia(dados, lookups) {
       el("span", { class: "ct-decidir-icone ok", html: icon("shield", 19) }),
       el("div", { class: "ct-decidir-texto" },
         el("b", {}, `${i.patrimonio || i.numero_serie} · ${(i.descricao || "sem descrição").toLowerCase()}`),
-        el("div", { class: "muted" }, `Garantia até ${new Date(i.garantia_fim + "T12:00").toLocaleDateString("pt-BR")} · acione o fabricante`),
+        el("div", { class: "muted" }, `Garantia até ${new Date(i.garantia_fim + "T12:00").toLocaleDateString(LOCALE)} · acione o fabricante`),
         state.canWrite ? el("div", { class: "ct-decidir-acoes" },
           el("button", { type: "button", class: "btn outline small", onclick: async () => {
             try {

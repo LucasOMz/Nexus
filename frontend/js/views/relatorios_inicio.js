@@ -6,6 +6,7 @@ import { api } from "../api.js";
 import { el, icon, toast, dialog, confirmSheet, mostrarErro } from "../ui.js";
 import { editarAgenda, irPara, menu, semAcento } from "./relatorios_comum.js";
 import { esquecerRascunho } from "./relatorios_montador.js";
+import { LOCALE } from "../idioma.js";
 
 /** `prontos`: [{chave, titulo, icone}]. `cat` junta o catálogo antigo e o do montador. */
 export function renderInicio(root, cat, prontos) {
@@ -67,7 +68,7 @@ export function renderInicio(root, cat, prontos) {
   }
 
   const agendados = () => [...cat.relatorios, ...cat.salvos].filter((r) => r.agenda && r.meu !== false).sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-  const quando = (iso) => new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+  const quando = (iso) => new Date(iso).toLocaleString(LOCALE, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
   /** Os envios que a própria pessoa agendou e os que esperam o SMTP. */
   function verAgendamentos() {

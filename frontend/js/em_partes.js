@@ -7,6 +7,7 @@
  * @module em_partes
  */
 import { el } from "./ui.js";
+import { LOCALE_NUMEROS, t } from "./idioma.js";
 
 export const POR_PARTE = 60;
 
@@ -28,7 +29,7 @@ export function criarPartes(redesenhar) {
       if (faltam <= 0) return null;
       return el("div", { class: "lista-mais" }, el("button", { type: "button", class: "btn outline",
         onclick: () => { limite += POR_PARTE; redesenhar(); } },
-      `Mostrar mais (${faltam.toLocaleString("pt-BR")})`));
+      t("Mostrar mais ({quantos})", { quantos: faltam.toLocaleString(LOCALE_NUMEROS) })));
     },
   };
 }

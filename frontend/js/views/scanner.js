@@ -23,6 +23,7 @@ import { openForm as openFormManutencao } from "./manutencoes.js";
 import { loadLookups, optionsOf } from "../lookups.js";
 import { mensagemErro } from "../erros.js";
 import { abrirNovoAtivo, abrirNovoAtivoComQR, abrirTransferencia } from "./ativos.js";
+import { LOCALE } from "../idioma.js";
 
 // O estado fica no módulo: sobrevive a redesenhos e à troca de modo.
 let modo = "consultar";
@@ -331,7 +332,7 @@ function haQuantoTempo(iso) {
 function garantiaTexto(data) {
   if (!data) return ["sem garantia cadastrada", "muted"];
   const d = new Date(data + "T12:00");
-  return d >= new Date() ? [`até ${d.toLocaleDateString("pt-BR")}`, ""] : [`vencida em ${d.toLocaleDateString("pt-BR")}`, "ativos-aviso"];
+  return d >= new Date() ? [`até ${d.toLocaleDateString(LOCALE)}`, ""] : [`vencida em ${d.toLocaleDateString(LOCALE)}`, "ativos-aviso"];
 }
 
 async function processar(codigo) {

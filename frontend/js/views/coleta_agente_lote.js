@@ -1,8 +1,9 @@
 import { api } from "../api.js";
 import { el, fmtDate, icon } from "../ui.js";
+import { LOCALE_NUMEROS } from "../idioma.js";
 
 const rota = "/acoes-agente/lotes";
-const totalPt = new Intl.NumberFormat("pt-BR");
+const totalPt = new Intl.NumberFormat(LOCALE_NUMEROS);
 const MOTIVOS = {
   falhou: "O agente não conseguiu enviar o inventário.",
   cancelada: "Vínculo ou acesso alterado.",
