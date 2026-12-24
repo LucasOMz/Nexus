@@ -1,11 +1,12 @@
 import { el, icon } from "./ui.js";
+import { t } from "./idioma.js";
 
 export function criarPlantaConsulta(selecionar, signal) {
-  const imagem = el("img", { alt: "Planta baixa da unidade", draggable: "false", hidden: "" });
+  const imagem = el("img", { alt: t("Planta baixa da unidade"), draggable: "false", hidden: "" });
   const paredes = el("div", { "aria-hidden": "true" });
   const marcadores = el("div");
   const conteudo = el("div", { class: "mapa-planta-conteudo" }, imagem, paredes, marcadores);
-  const elemento = el("div", { class: "mapa-planta-consulta", role: "region", tabindex: "0", "aria-label": "Planta dos equipamentos" }, conteudo);
+  const elemento = el("div", { class: "mapa-planta-consulta", role: "region", tabindex: "0", "aria-label": t("Planta dos equipamentos") }, conteudo);
   const pinos = new Map();
   let limites, plantaAnterior, paredesAnteriores, x = 0, z = 0, zoom = 1, base = 1, gesto;
 

@@ -62,7 +62,8 @@ function montarFrase([modelo, traducao]) {
   const regra = partes.map((parte, i) => {
     if (i % 2 === 0) return parte.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
     nomes.push(parte);
-    return "([^]+?)";
+    // Um valor nunca atravessa o " · ": cada pedaço da frase é traduzido por si.
+    return "((?:(?! · )[^])+?)";
   }).join("");
   return { nomes, traducao, regra: new RegExp(`^${regra}$`), fixo: partes.filter((_, i) => i % 2 === 0).join("").length };
 }

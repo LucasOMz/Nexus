@@ -6,6 +6,7 @@ import { RoomEnvironment } from '../addons/RoomEnvironment.js';
 import { Emitter, clamp, deg2rad, easeInOutCubic, fmt, nextFrame, roundTo } from './util.js';
 import { EQUIPMENT_TYPES, categoryOf, getType, statusOf } from './catalog.js';
 import { buildModel, createSelectionRing } from './models.js';
+import { t } from '../../js/idioma.js';
 
 const ACCENT = '#22d3ee';
 const DAYLIGHT_BACKGROUND = 0xe8f0eb;
@@ -298,7 +299,7 @@ export class Viewer extends Emitter {
             plan.dataUrl,
             (tex) => resolve(tex),
             undefined,
-            () => reject(new Error('Falha ao carregar a imagem da planta.')),
+            () => reject(new Error(t("Falha ao carregar a imagem da planta."))),
           );
         });
         if (token !== this.planToken) {
@@ -317,7 +318,7 @@ export class Viewer extends Emitter {
     } catch (err) {
       if (this._disposed || token !== this.planToken) return;
       console.error('[Mapa3D] planta', err);
-      this.emit('error', { message: 'Não foi possível carregar a imagem da planta.' });
+      this.emit('error', { message: t("Não foi possível carregar a imagem da planta.") });
       this._buildPlaceholder();
     }
   }
@@ -436,7 +437,7 @@ export class Viewer extends Emitter {
     ctx.fillStyle = '#255b50';
     ctx.font = '600 64px "Segoe UI", system-ui, sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('Importe sua planta baixa', 512, 116);
+    ctx.fillText(t("Importe sua planta baixa"), 512, 116);
     ctx.fillStyle = '#46635a';
     ctx.font = '400 36px "Segoe UI", system-ui, sans-serif';
     ctx.fillText('PDF ou imagem · depois posicione os equipamentos', 512, 178);
@@ -1317,7 +1318,7 @@ export class Viewer extends Emitter {
       sector: '',
     };
     if (Math.max(Math.abs(position.x), Math.abs(position.z)) > 500) {
-      this.emit('error', { message: 'Escolha um ponto dentro dos limites do mapa.' });
+      this.emit('error', { message: t("Escolha um ponto dentro dos limites do mapa.") });
       return;
     }
     const item = this.placementId
@@ -1494,7 +1495,7 @@ export class Viewer extends Emitter {
     if (!this.wallDraft) this.wallDraft = { points: [] };
     const pt = [this._snap(p.x), this._snap(p.z)];
     if (this.wallDraft.points.length >= 120 || pt.some(n => Math.abs(n) > 500)) {
-      this.emit('error', { message: 'Finalize a parede antes de adicionar novos pontos.' });
+      this.emit('error', { message: t("Finalize a parede antes de adicionar novos pontos.") });
       return;
     }
     const last = this.wallDraft.points[this.wallDraft.points.length - 1];
@@ -1761,7 +1762,7 @@ export class Viewer extends Emitter {
         if (cancelado || foraDoMapa) {
           rec.group.position.x = rec.item.x;
           rec.group.position.z = rec.item.z;
-          if (!cancelado) this.emit('error', { message: 'Escolha um ponto dentro dos limites do mapa.' });
+          if (!cancelado) this.emit('error', { message: t("Escolha um ponto dentro dos limites do mapa.") });
         } else {
           this.store.updateEquipment(rec.item.id, { x, z }, { coalesceKey: `move:${rec.item.id}` });
         }

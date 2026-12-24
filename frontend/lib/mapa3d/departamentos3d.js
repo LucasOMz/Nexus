@@ -8,6 +8,7 @@ import * as THREE from '../three.module.js';
 import { OrbitControls } from '../addons/OrbitControls.js';
 import { RoomEnvironment } from '../addons/RoomEnvironment.js';
 import { buildModel, material as M } from './models.js';
+import { plural, t, tServidor } from '../../js/idioma.js';
 
 const PALETA = ['#4f86e8', '#1f9d6a', '#e09a2f', '#8f63d2', '#e0626b', '#1aa9c2', '#cf6a9b', '#6f9a35', '#c4733a', '#5468c4'];
 const PAREDE = 1.1;
@@ -20,7 +21,7 @@ const CHAO = new Set(['rack', 'server', 'switch', 'router', 'firewall', 'nobreak
 // Equipamentos de rede pequenos ficam sobre um móvel baixo.
 const SOBRE_MOVEL = new Set(['switch', 'router', 'firewall']);
 const ESTACAO = new Set(['desktop', 'notebook']);
-const ROTULO = { ap: 'Access point', camera: 'Câmera', projector: 'Projetor' };
+const ROTULO = { ap: 'Access point', camera: t("Câmera"), projector: t("Projetor") };
 
 const prototipos = new Map();
 function modelo(tipo) {
@@ -229,9 +230,9 @@ export function criarVistaDepartamentos({ aoSelecionarSala, aoSelecionarAtivo })
     const nome = document.createElement('b');
     nome.append(textoSeguro(s.nome));
     const linha = document.createElement('small');
-    const partes = [`${s.ativos} ${s.ativos === 1 ? 'ativo' : 'ativos'}`];
-    if (s.pessoas) partes.push(`${s.pessoas} ${s.pessoas === 1 ? 'pessoa' : 'pessoas'}`);
-    if (s.impressoras) partes.push(`${s.impressoras} ${s.impressoras === 1 ? 'impressora' : 'impressoras'}`);
+    const partes = [plural(s.ativos, "{n} ativo", "{n} ativos")];
+    if (s.pessoas) partes.push(plural(s.pessoas, "{n} pessoa", "{n} pessoas"));
+    if (s.impressoras) partes.push(plural(s.impressoras, "{n} impressora", "{n} impressoras"));
     linha.append(textoSeguro(partes.join(' · ')));
     div.append(nome, linha);
     div.addEventListener('click', () => aoSelecionarSala?.(s.id));
@@ -278,7 +279,7 @@ export function criarVistaDepartamentos({ aoSelecionarSala, aoSelecionarAtivo })
       const m = modelo(tipo);
       m.position.y = alturaBase;
       g.add(m);
-      registrar(g, p.ativo_id, s.id, [p.patrimonio, p.rotulo || (tipo === 'printer' ? 'Impressora' : 'Rede'), p.modelo].filter(Boolean).join(' · '));
+      registrar(g, p.ativo_id, s.id, [p.patrimonio, tServidor(p.rotulo) || (tipo === 'printer' ? t("Impressora") : t("Rede")), p.modelo].filter(Boolean).join(' · '));
       grupo.add(g);
     });
 
@@ -335,14 +336,14 @@ export function criarVistaDepartamentos({ aoSelecionarSala, aoSelecionarAtivo })
       cadeira.position.set(0, 0, 0.45);
       cadeira.rotation.y = Math.PI + (n % 3 - 1) * 0.18;
       g.add(cadeira);
-      registrar(g, i.id, s.id, [i.patrimonio, i.quem || i.tipo_rotulo, [i.marca, i.modelo].filter(Boolean).join(' ')].filter(Boolean).join(' · '));
+      registrar(g, i.id, s.id, [i.patrimonio, i.quem || tServidor(i.tipo_rotulo), [i.marca, i.modelo].filter(Boolean).join(' ')].filter(Boolean).join(' · '));
       grupo.add(g);
     });
     const restantes = estacoes.length - visiveis.length;
     if (restantes > 0) {
       const div = document.createElement('span');
       div.className = 'map3d-mais';
-      div.textContent = `+${restantes} ${restantes === 1 ? 'estação' : 'estações'}`;
+      div.textContent = plural(restantes, "+{n} estação", "+{n} estações");
       rotulos.append(div);
       etiquetas.push({ div, pos: new THREE.Vector3(r.x + r.w - 1.2, 0.4, r.y + r.h - 0.6), sala: s.id });
     }

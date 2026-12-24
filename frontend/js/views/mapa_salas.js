@@ -14,7 +14,7 @@ import { ctx } from "../context.js";
 import { state } from "../state.js";
 import { confirmSheet, dialog, el, emptyState, icon, mostrarErro, toast } from "../ui.js";
 import { abrirMonitoramentoImpressora } from "./monitor_impressoras.js";
-import { LOCALE } from "../idioma.js";
+import { IDIOMA, LOCALE, plural, t, tServidor } from "../idioma.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const ESCALA = 14;                    // pixels por metro antes do zoom
@@ -68,12 +68,11 @@ function svg(tag, attrs = {}, ...filhos) {
   return n;
 }
 
-const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 function haDias(iso) {
   if (!iso) return "";
   const dias = Math.floor((Date.now() - new Date(iso)) / 86400000);
-  return dias < 1 ? "hoje" : dias === 1 ? "ontem" : `há ${dias} dias`;
+  return dias < 1 ? t("hoje") : dias === 1 ? t("ontem") : plural(dias, "há {n} dia", "há {n} dias");
 }
 
 function hora(iso) {
@@ -93,7 +92,7 @@ function encaixar(salas) {
   const livres = salas.filter((s) => !temRet(s)).sort((a, b) => b.ativos - a.ativos || a.nome.localeCompare(b.nome, "pt-BR"));
   const areas = livres.map((s) => 34 + 8 * Math.min(s.ativos, 40));
   const largura = Math.max(30, ...fixas.map((s) => s.ret.x + s.ret.w),
-    Math.round(Math.sqrt(areas.reduce((t, a) => t + a, 0)) * 1.3));
+    Math.round(Math.sqrt(areas.reduce((termo, a) => termo + a, 0)) * 1.3));
   let y = fixas.length ? Math.max(...fixas.map((s) => s.ret.y + s.ret.h)) + 2 : 0;
   let x = 0;
   let linha = 0;
@@ -133,7 +132,7 @@ function girarRet(r, b, passos) {
 // Tela
 // ---------------------------------------------------------------------------
 export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada }) {
-  ctx.setTitle("Mapa 3D");
+  ctx.setTitle(t("Mapa 3D"));
   ctx.setFab(null);
   const ciclo = new AbortController();
   const { signal } = ciclo;
@@ -157,7 +156,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
   // "Ver no mapa" (ficha do ativo): #/mapa?ativo=ID.
   let pedidoAtivo = Number(new URLSearchParams(location.hash.split("?")[1] || "").get("ativo")) || null;
   const unidade = plantas.find((p) => p.id === Number(planta));
-  const nomePlanta = unidade?.nome || unidade?.sigla || `Planta ${planta}`;
+  const nomePlanta = unidade?.nome || unidade?.sigla || t("Planta {planta}", { planta });
 
   async function carregar() {
     try {
@@ -171,7 +170,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     } catch (e) {
       if (signal.aborted) return;
       if (e.status === 403) { abrirDetalhada(); return; }
-      root.replaceChildren(el("div", { class: "card" }, emptyState("cube3d", "Não foi possível abrir o mapa", e.message)));
+      root.replaceChildren(el("div", { class: "card" }, emptyState("cube3d", t("Não foi possível abrir o mapa"), e.message)));
       return;
     }
     if (signal.aborted) return;
@@ -214,35 +213,35 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
   async function explicarAusencia(id) {
     const a = await api.get(`/ativos/${id}`).catch(() => null);
     if (signal.aborted) return;
-    if (!a) { toast("Ativo não encontrado ou fora do seu acesso."); return; }
+    if (!a) { toast(t("Ativo não encontrado ou fora do seu acesso.")); return; }
     const nome = a.patrimonio || `#${id}`;
-    if (a.status === "descartado") toast(`${nome} foi descartado: ativos descartados saem do mapa.`);
-    else if (a.planta_id && a.planta_id !== Number(planta)) toast(`${nome} é de outra planta: troque a planta no topo.`);
-    else if (!a.departamento_id && !a.localizacao_id) toast(`${nome} não tem departamento nem local: sem isso ele não entra em nenhuma sala.`);
-    else toast(`${nome} não está em nenhuma sala do mapa.`);
+    if (a.status === "descartado") toast(t("{nome} foi descartado: ativos descartados saem do mapa.", { nome }));
+    else if (a.planta_id && a.planta_id !== Number(planta)) toast(t("{nome} é de outra planta: troque a planta no topo.", { nome }));
+    else if (!a.departamento_id && !a.localizacao_id) toast(t("{nome} não tem departamento nem local: sem isso ele não entra em nenhuma sala.", { nome }));
+    else toast(t("{nome} não está em nenhuma sala do mapa.", { nome }));
   }
 
   function caixaBusca() {
-    const entrada = el("input", { type: "search", placeholder: "Encontrar ativo: patrimônio, usuário, hostname…",
-      "aria-label": "Encontrar ativo no mapa", autocomplete: "off" });
+    const entrada = el("input", { type: "search", placeholder: t("Encontrar ativo: patrimônio, usuário, hostname…"),
+      "aria-label": t("Encontrar ativo no mapa"), autocomplete: "off" });
     const lista = el("div", { class: "map-busca-lista", role: "listbox", hidden: "" });
     const mostrar = () => {
       const termos = normalizar(entrada.value).split(/\s+/).filter(Boolean);
       if (!termos.length) { lista.hidden = true; return; }
       const achados = todosItens().filter(({ item, sala }) => {
         const texto = normalizar([item.patrimonio, item.hostname, item.quem, item.marca, item.modelo, item.numero_serie,
-          item.tipo_rotulo, item.categoria, sala.nome].join(" "));
-        return termos.every((t) => texto.includes(t));
+          item.tipo_rotulo, tServidor(item.tipo_rotulo), item.categoria, sala.nome].join(" "));
+        return termos.every((termo) => texto.includes(termo));
       }).slice(0, 8);
       lista.replaceChildren(...(achados.length ? achados.map(({ item, sala }) => el("button", { type: "button", role: "option",
         class: "map-busca-item", onmousedown: (e) => e.preventDefault(),
         onclick: () => { entrada.value = ""; lista.hidden = true; localizar(item.id); } },
       el("span", { class: "map-linha-icone", html: icon(iconeTipo(item.tipo), 17) }),
       el("span", { class: "map-linha-texto" },
-        el("b", {}, item.patrimonio || item.hostname || `Ativo #${item.id}`),
-        el("span", { class: "muted" }, [item.tipo_rotulo, item.quem, `${sala.nome} · ${nomeAndar(sala.andar || SEM_ANDAR)}`]
+        el("b", {}, item.patrimonio || item.hostname || t("Ativo #{id}", { id: item.id })),
+        el("span", { class: "muted" }, [tServidor(item.tipo_rotulo), item.quem, `${sala.nome} · ${nomeAndar(sala.andar || SEM_ANDAR)}`]
           .filter(Boolean).join(" · ")))))
-        : [el("p", { class: "muted map-busca-vazio" }, "Nada encontrado nas salas desta planta.")]));
+        : [el("p", { class: "muted map-busca-vazio" }, t("Nada encontrado nas salas desta planta."))]));
       lista.hidden = false;
     };
     entrada.addEventListener("input", mostrar);
@@ -264,19 +263,19 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
       localStorage.setItem(chaveAndar, andar);
       selecionada = sala.id;
       vista = null;
-      toast(`${sala.nome} agora está em ${destino || "Sem andar"}`);
+      toast(t("{nome} agora está em {destino}", { nome: sala.nome, destino: destino || t("Sem andar") }));
       await carregar();
-    } catch (e) { mostrarErro(e, "mudar a sala de andar"); }
+    } catch (e) { mostrarErro(e, t("mudar a sala de andar")); }
   }
 
   function pedirNovoAndar(aoEscolher) {
-    const campo = el("input", { maxlength: "40", placeholder: "Ex.: Térreo, 1º andar, Mezanino", required: true });
+    const campo = el("input", { maxlength: "40", placeholder: t("Ex.: Térreo, 1º andar, Mezanino"), required: true });
     dialog({
-      title: "Novo andar",
-      body: el("div", { class: "field" }, el("label", {}, "Nome do andar"), campo),
+      title: t("Novo andar"),
+      body: el("div", { class: "field" }, el("label", {}, t("Nome do andar")), campo),
       actions: [
-        { label: "Cancelar", variant: "text" },
-        { label: "Mover para este andar", variant: "filled", onClick: (fechar) => {
+        { label: t("Cancelar"), variant: "text" },
+        { label: t("Mover para este andar"), variant: "filled", onClick: (fechar) => {
           const nome = campo.value.trim();
           if (!nome) { campo.focus(); return; }
           fechar();
@@ -301,55 +300,54 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     };
     const montar = () => lista.replaceChildren(...dados.andares.map((nome) => {
       const qtd = dados.salas.filter((s) => s.andar === nome).length;
-      const campo = el("input", { value: nome, maxlength: "40", "aria-label": `Nome do andar ${nome}` });
-      const salvar = el("button", { type: "button", class: "btn outline small", disabled: "" }, "Renomear");
+      const campo = el("input", { value: nome, maxlength: "40", "aria-label": t("Nome do andar {nome}", { nome }) });
+      const salvar = el("button", { type: "button", class: "btn outline small", disabled: "" }, t("Renomear"));
       campo.addEventListener("input", () => { salvar.disabled = !campo.value.trim() || campo.value.trim() === nome; });
       campo.addEventListener("keydown", (e) => { if (e.key === "Enter" && !salvar.disabled) salvar.click(); });
       salvar.addEventListener("click", async () => {
         const para = campo.value.trim();
         const junta = dados.andares.includes(para);
-        if (junta && !await confirmSheet("Juntar andares?",
-          `Já existe o andar “${para}”. As salas de “${nome}” vão para ele e os dois viram um só.`, { confirmLabel: "Juntar", danger: false })) return;
+        if (junta && !await confirmSheet(t("Juntar andares?"),
+          t("Já existe o andar “{para}”. As salas de “{nome}” vão para ele e os dois viram um só.", { para, nome }), { confirmLabel: t("Juntar"), danger: false })) return;
         salvar.disabled = true;
         try {
           await api.post(`/mapas/${planta}/andares/renomear`, { de: nome, para });
           if (localStorage.getItem(chaveAndar) === nome) localStorage.setItem(chaveAndar, para);
-          toast(junta ? `“${nome}” foi juntado a “${para}”` : `Andar renomeado para “${para}”`);
+          toast(junta ? t("“{nome}” foi juntado a “{para}”", { nome, para }) : t("Andar renomeado para “{para}”", { para }));
           await recarregar();
-        } catch (e) { mostrarErro(e, "renomear o andar"); salvar.disabled = false; }
+        } catch (e) { mostrarErro(e, t("renomear o andar")); salvar.disabled = false; }
       });
-      const excluir = el("button", { type: "button", class: "btn text small perigo", title: `Excluir ${nome}`,
-        "aria-label": `Excluir o andar ${nome}`, html: icon("trash", 17) });
+      const excluir = el("button", { type: "button", class: "btn text small perigo", title: t("Excluir {nome}", { nome }),
+        "aria-label": t("Excluir o andar {nome}", { nome }), html: icon("trash", 17) });
       excluir.addEventListener("click", async () => {
-        if (!await confirmSheet(`Excluir “${nome}”?`,
-          `${plural(qtd, "sala vai", "salas vão")} para “Sem andar” e se encaixa${qtd === 1 ? "" : "m"} sozinha${qtd === 1 ? "" : "s"} lá. `
-          + "Nenhum departamento ou ativo é apagado.", { confirmLabel: "Excluir andar" })) return;
+        if (!await confirmSheet(t("Excluir “{nome}”?", { nome }),
+          `${plural(qtd, "{n} sala vai para “Sem andar” e se encaixa sozinha lá.", "{n} salas vão para “Sem andar” e se encaixam sozinhas lá.")} ${t("Nenhum departamento ou ativo é apagado.")}`, { confirmLabel: t("Excluir andar") })) return;
         try {
           await api.post(`/mapas/${planta}/andares/excluir`, { nome });
-          toast(`Andar “${nome}” excluído`);
+          toast(t("Andar “{nome}” excluído", { nome }));
           await recarregar();
-        } catch (e) { mostrarErro(e, "excluir o andar"); }
+        } catch (e) { mostrarErro(e, t("excluir o andar")); }
       });
       return el("div", { class: "map-andar-item" },
-        el("div", { class: "map-andar-campo" }, campo, el("span", { class: "muted" }, plural(qtd, "sala", "salas"))),
+        el("div", { class: "map-andar-campo" }, campo, el("span", { class: "muted" }, plural(qtd, "{n} sala", "{n} salas"))),
         salvar, excluir);
     }));
     montar();
     janela = dialog({
-      title: "Andares",
+      title: t("Andares"),
       body: el("div", {}, el("p", { class: "muted", style: "margin-top:0" },
-        "Um andar existe enquanto alguma sala estiver nele. Para criar um, mude uma sala de andar e escolha “Novo andar…”."), lista),
-      actions: [{ label: "Fechar", variant: "filled" }],
+        t("Um andar existe enquanto alguma sala estiver nele. Para criar um, mude uma sala de andar e escolha “Novo andar…”.")), lista),
+      actions: [{ label: t("Fechar"), variant: "filled" }],
     });
   }
 
   /** Seletor de andar: lista os existentes, "Sem andar" e "Novo andar…". */
   function seletorAndar(atual, aoEscolher) {
     const andares = [...new Set([...dados.andares, ...(rascunho ? Object.values(rascunho).map((x) => x.andar).filter(Boolean) : [])])];
-    const sel = el("select", { "aria-label": "Andar da sala" },
-      el("option", { value: "" }, dados.andares.length ? "Sem andar" : "Andar único"),
+    const sel = el("select", { "aria-label": t("Andar da sala") },
+      el("option", { value: "" }, dados.andares.length ? t("Sem andar") : t("Andar único")),
       ...andares.map((a) => el("option", { value: a }, a)),
-      el("option", { value: "__novo" }, "Novo andar…"));
+      el("option", { value: "__novo" }, t("Novo andar…")));
     sel.value = atual || "";
     sel.addEventListener("change", () => {
       if (sel.value === "__novo") {
@@ -366,7 +364,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     return lista;
   }
 
-  const nomeAndar = (a) => a === SEM_ANDAR ? (dados.andares.length ? "Sem andar" : "Andar único") : a;
+  const nomeAndar = (a) => a === SEM_ANDAR ? (dados.andares.length ? t("Sem andar") : t("Andar único")) : a;
 
   function salasDoAndar() {
     const doAndar = dados.salas
@@ -381,7 +379,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     const seletorPlanta = state.acessaTodasPlantas && plantas.length > 1
       ? el("label", { class: "map-planta" }, el("span", { html: icon("building", 17) }),
         (() => {
-          const sel = el("select", { "aria-label": "Planta", onchange: () => {
+          const sel = el("select", { "aria-label": t("Planta"), onchange: () => {
             state.plantaAtiva = Number(sel.value);
             const global = document.querySelector(".seletor-planta");
             if (global) global.value = sel.value;
@@ -392,32 +390,32 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
         })())
       : el("span", { class: "map-planta" }, el("span", { html: icon("building", 17) }), nomePlanta);
     const segmentos = !editando ? seletorDepartamento() : andares.length > 1
-      ? el("div", { class: "lt-modos", role: "tablist", "aria-label": "Andar" }, ...andares.map((a) =>
+      ? el("div", { class: "lt-modos", role: "tablist", "aria-label": t("Andar") }, ...andares.map((a) =>
         el("button", { type: "button", role: "tab", class: a === andar ? "ativo" : "", "aria-selected": String(a === andar),
           onclick: () => { andar = a; localStorage.setItem(chaveAndar, a); selecionada = null; vista = null; desenhar(); } },
         nomeAndar(a), el("span", { class: "map-andar-qtd" }, String(dados.salas.filter((s) => (s.andar || SEM_ANDAR) === a).length)))))
       : null;
     const acoes = el("div", { class: "map-topo-acoes" }, editando ? null : caixaBusca(), seletorPlanta, segmentos,
       editando ? null : seletorVisao("departamentos", abrirDetalhada),
-      dados.editar && !editando ? el("button", { type: "button", class: "btn outline", html: icon("edit", 17) + " Editar planta",
+      dados.editar && !editando ? el("button", { type: "button", class: "btn outline", html: icon("edit", 17) + " " + t("Editar planta"),
         onclick: iniciarEdicao }) : null,
       dados.editar && !editando && dados.andares.length ? el("button", { type: "button", class: "btn outline",
-        html: icon("plantas", 17) + " Andares", title: "Renomear ou excluir andares", onclick: gerenciarAndares }) : null,
-      dados.editar && !editando ? el("button", { type: "button", class: "btn filled", html: icon("plus", 17) + " Nova sala",
-        title: "Cada sala é um departamento da planta", onclick: novaSala }) : null,
-      editando ? el("button", { type: "button", class: "btn text", onclick: cancelarEdicao }, "Cancelar") : null,
-      editando ? el("button", { type: "button", class: "btn filled", html: icon("check", 17) + " Salvar planta", onclick: salvarEdicao }) : null);
+        html: icon("plantas", 17) + " " + t("Andares"), title: t("Renomear ou excluir andares"), onclick: gerenciarAndares }) : null,
+      dados.editar && !editando ? el("button", { type: "button", class: "btn filled", html: icon("plus", 17) + " " + t("Nova sala"),
+        title: t("Cada sala é um departamento da planta"), onclick: novaSala }) : null,
+      editando ? el("button", { type: "button", class: "btn text", onclick: cancelarEdicao }, t("Cancelar")) : null,
+      editando ? el("button", { type: "button", class: "btn filled", html: icon("check", 17) + " " + t("Salvar planta"), onclick: salvarEdicao }) : null);
     const atual = !editando && dados.salas.find((s) => s.id === selecionada);
     const sub = (atual
-      ? [atual.gestor ? `Gestor da área: ${atual.gestor}` : "Parque do departamento", nomePlanta,
+      ? [atual.gestor ? t("Gestor da área: {gestor}", { gestor: atual.gestor }) : t("Parque do departamento"), nomePlanta,
         dados.andares.length ? nomeAndar(atual.andar || SEM_ANDAR) : null]
-      : [dados.escopo ? `Parque de ${dados.escopo.join(", ")}` : "Onde está cada equipamento", nomePlanta,
+      : [dados.escopo ? t("Parque de {escopo}", { escopo: dados.escopo.join(", ") }) : t("Onde está cada equipamento"), nomePlanta,
         listaAndares().length > 1 || dados.andares.length ? nomeAndar(andar) : null])
       .filter(Boolean).join(" · ");
     return el("div", { class: "ativos-topo row between wrap" },
-      el("div", {}, el("h1", { class: "page-title" }, editando ? "Editar planta" : atual ? atual.nome : "Mapa 3D"),
+      el("div", {}, el("h1", { class: "page-title" }, editando ? t("Editar planta") : atual ? atual.nome : t("Mapa 3D")),
         el("p", { class: "page-sub" }, editando
-          ? "Arraste as salas para a posição real · puxe o canto para redimensionar · troque o andar no painel ao lado" : sub)),
+          ? t("Arraste as salas para a posição real · puxe o canto para redimensionar · troque o andar no painel ao lado") : sub)),
       acoes);
   }
 
@@ -427,7 +425,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
    */
   function seletorDepartamento() {
     const salas = [...dados.salas].sort((a, b) => a.nome.localeCompare(b.nome, "pt-BR"));
-    const opcao = (s) => el("option", { value: s.id }, `${s.nome} · ${plural(s.ativos, "ativo", "ativos")}`);
+    const opcao = (s) => el("option", { value: s.id }, `${s.nome} · ${plural(s.ativos, "{n} ativo", "{n} ativos")}`);
     if (salas.length === 1) {
       return el("span", { class: "map-planta map-depto" }, el("span", { html: icon("porta", 17) }), salas[0].nome);
     }
@@ -438,9 +436,9 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
         return doAndar.length ? el("optgroup", { label: nomeAndar(a) }, ...doAndar.map(opcao)) : null;
       })
       : salas.map(opcao);
-    const sel = el("select", { "aria-label": "Departamento", onchange: () => escolherDepartamento(Number(sel.value)) }, ...grupos);
+    const sel = el("select", { "aria-label": t("Departamento"), onchange: () => escolherDepartamento(Number(sel.value)) }, ...grupos);
     sel.value = String(selecionada);
-    return el("label", { class: "map-planta map-depto", title: "Departamento" }, el("span", { html: icon("porta", 17) }), sel);
+    return el("label", { class: "map-planta map-depto", title: t("Departamento") }, el("span", { html: icon("porta", 17) }), sel);
   }
 
   function escolherDepartamento(id) {
@@ -469,9 +467,8 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
   function desenhar() {
     if (signal.aborted || !root.isConnected) return;
     if (!dados.salas.length) {
-      root.replaceChildren(cabecalho(), el("div", { class: "card" }, emptyState("porta", "Nenhuma sala ainda",
-        "Cada departamento da planta é uma sala do mapa. Crie a primeira em “Nova sala” — ou cadastre os departamentos "
-        + "em Administração — e os ativos do departamento aparecem nela.")));
+      root.replaceChildren(cabecalho(), el("div", { class: "card" }, emptyState("porta", t("Nenhuma sala ainda"),
+        t("Cada departamento da planta é uma sala do mapa. Crie a primeira em “Nova sala” — ou cadastre os departamentos em Administração — e os ativos do departamento aparecem nela."))));
       return;
     }
     const salas = editando ? salasDoAndar() : [departamentoAtual()];
@@ -507,15 +504,15 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
       focar = null;
       vista3d.mostrar({ salas, selecionada, destaque, camadas: { ...camadas }, focar: alvo,
         chaveDados: `${versaoDados}|${selecionada}` });
-      const controles = el("div", { class: "map-zoom", role: "group", "aria-label": "Navegação" },
-        el("button", { type: "button", title: "Aproximar", "aria-label": "Aproximar", html: icon("plus", 18), onclick: () => vista3d.zoom(0.75) }),
-        el("button", { type: "button", title: "Afastar", "aria-label": "Afastar", html: icon("menos", 18), onclick: () => vista3d.zoom(1.33) }),
-        el("button", { type: "button", title: "Girar 90°", "aria-label": "Girar 90°", html: icon("girar", 18), onclick: () => vista3d.girar() }),
-        el("button", { type: "button", title: "Enquadrar", "aria-label": "Enquadrar o departamento", html: icon("foco", 18), onclick: () => vista3d.enquadrar() }));
+      const controles = el("div", { class: "map-zoom", role: "group", "aria-label": t("Navegação") },
+        el("button", { type: "button", title: t("Aproximar"), "aria-label": t("Aproximar"), html: icon("plus", 18), onclick: () => vista3d.zoom(0.75) }),
+        el("button", { type: "button", title: t("Afastar"), "aria-label": t("Afastar"), html: icon("menos", 18), onclick: () => vista3d.zoom(1.33) }),
+        el("button", { type: "button", title: t("Girar 90°"), "aria-label": t("Girar 90°"), html: icon("girar", 18), onclick: () => vista3d.girar() }),
+        el("button", { type: "button", title: t("Enquadrar"), "aria-label": t("Enquadrar o departamento"), html: icon("foco", 18), onclick: () => vista3d.enquadrar() }));
       const legenda = el("div", { class: "map-legenda" },
-        el("span", { class: "map-chave ok" }, "Impressora ok"), el("span", { class: "map-chave toner" }, "Toner baixo"),
-        el("span", { class: "map-chave sem_resposta" }, "Sem resposta"), el("span", { class: "map-chave wifi" }, "Cobertura Wi-Fi"),
-        el("span", { class: "map-chave dica" }, "Arraste para girar · role para aproximar"));
+        el("span", { class: "map-chave ok" }, t("Impressora ok")), el("span", { class: "map-chave toner" }, t("Toner baixo")),
+        el("span", { class: "map-chave sem_resposta" }, t("Sem resposta")), el("span", { class: "map-chave wifi" }, t("Cobertura Wi-Fi")),
+        el("span", { class: "map-chave dica" }, t("Arraste para girar · role para aproximar")));
       palco.replaceChildren(vista3d.el, chipsCamadas(), controles, legenda);
       return;
     }
@@ -546,7 +543,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     }
 
     const desenho = svg("svg", { class: `map-svg${editando ? " editando" : ""}`, role: "img",
-      "aria-label": `Planta de ${nomeAndar(andar)}`, viewBox: `${vista.x} ${vista.y} ${vista.w} ${vista.h}` });
+      "aria-label": t("Planta de {andar}", { andar: nomeAndar(andar) }), viewBox: `${vista.x} ${vista.y} ${vista.w} ${vista.h}` });
     const plano = svg("g", { transform: matriz });
     const espessura = svg("g", { transform: `translate(0 ${editando ? 0 : 9}) ${matriz}` },
       svg("rect", { x: 0, y: 0, width: bw, height: bh, rx: 0.6, class: "map-laje-sombra" }));
@@ -563,14 +560,14 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
       const tom = editando ? "" : camadas.alertas && s.alerta ? ` alerta-${s.alerta}` : "";
       const achada = !editando && destaque && (s.itens || []).some((i) => i.id === destaque) ? " encontrada" : "";
       const g = svg("g", { class: `map-sala${s.id === selecionada ? " selecionada" : ""}${tom}${achada}`, "data-id": s.id, tabindex: "0",
-        role: "button", "aria-label": `${s.nome}: ${plural(s.ativos, "ativo", "ativos")}` },
+        role: "button", "aria-label": `${s.nome}: ${plural(s.ativos, "{n} ativo", "{n} ativos")}` },
       svg("title", {}, s.nome),
       svg("rect", { x: r.x + 0.15, y: r.y + 0.15, width: Math.max(r.w - 0.3, 0.5), height: Math.max(r.h - 0.3, 0.5), rx: 0.35 }));
       const maxChars = Math.max(4, Math.floor(r.w / 0.62));
       const nome = s.nome.length > maxChars ? s.nome.slice(0, maxChars - 1) + "…" : s.nome;
       g.append(svg("text", { x: r.x + 0.9, y: r.y + 1.9, class: "map-sala-nome" }, document.createTextNode(nome)));
       if ((camadas.ativos || editando) && r.h > 3) {
-        const partes = [plural(s.ativos, "ativo", "ativos"), s.impressoras ? plural(s.impressoras, "impressora", "impressoras") : null].filter(Boolean).join(" · ");
+        const partes = [plural(s.ativos, "{n} ativo", "{n} ativos"), s.impressoras ? plural(s.impressoras, "{n} impressora", "{n} impressoras") : null].filter(Boolean).join(" · ");
         g.append(svg("text", { x: r.x + 0.9, y: r.y + 3.1, class: "map-sala-sub" }, document.createTextNode(partes)));
       }
       if (editando) g.append(svg("rect", { x: r.x + r.w - 1.1, y: r.y + r.h - 1.1, width: 0.9, height: 0.9, rx: 0.2, class: "map-alca" }));
@@ -600,25 +597,25 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     else ligarArraste(desenho);
 
     const chips = chipsCamadas();
-    const controles = el("div", { class: "map-zoom", role: "group", "aria-label": "Navegação" },
-      el("button", { type: "button", title: "Aproximar", "aria-label": "Aproximar", html: icon("plus", 18), onclick: () => zoom(1 / 1.25) }),
-      el("button", { type: "button", title: "Afastar", "aria-label": "Afastar", html: icon("menos", 18), onclick: () => zoom(1.25) }),
-      editando ? null : el("button", { type: "button", title: "Girar 90°", "aria-label": "Girar 90°", html: icon("girar", 18),
+    const controles = el("div", { class: "map-zoom", role: "group", "aria-label": t("Navegação") },
+      el("button", { type: "button", title: t("Aproximar"), "aria-label": t("Aproximar"), html: icon("plus", 18), onclick: () => zoom(1 / 1.25) }),
+      el("button", { type: "button", title: t("Afastar"), "aria-label": t("Afastar"), html: icon("menos", 18), onclick: () => zoom(1.25) }),
+      editando ? null : el("button", { type: "button", title: t("Girar 90°"), "aria-label": t("Girar 90°"), html: icon("girar", 18),
         onclick: () => { rotacao = (rotacao + 1) % 4; vista = null; desenhar(); } }),
-      el("button", { type: "button", title: "Enquadrar", "aria-label": "Enquadrar o andar", html: icon("foco", 18),
+      el("button", { type: "button", title: t("Enquadrar"), "aria-label": t("Enquadrar o andar"), html: icon("foco", 18),
         onclick: () => { vista = null; desenhar(); } }));
     const legenda = editando ? null : el("div", { class: "map-legenda" },
-      el("span", { class: "map-chave ok" }, "Impressora ok"), el("span", { class: "map-chave toner" }, "Toner baixo"),
-      el("span", { class: "map-chave sem_resposta" }, "Sem resposta"), el("span", { class: "map-chave rede" }, "Rede"),
-      el("span", { class: "map-chave wifi" }, "Wi-Fi"), el("span", { class: "map-chave seguranca" }, "Segurança"),
-      el("span", { class: "map-chave estacao" }, "Estação"));
+      el("span", { class: "map-chave ok" }, t("Impressora ok")), el("span", { class: "map-chave toner" }, t("Toner baixo")),
+      el("span", { class: "map-chave sem_resposta" }, t("Sem resposta")), el("span", { class: "map-chave rede" }, t("Rede")),
+      el("span", { class: "map-chave wifi" }, t("Wi-Fi")), el("span", { class: "map-chave seguranca" }, t("Segurança")),
+      el("span", { class: "map-chave estacao" }, t("Estação")));
     palco.replaceChildren(...[desenho, editando ? null : chips, controles, legenda].filter(Boolean));
   }
 
   function chipsCamadas() {
-    return el("div", { class: "map-camadas", role: "group", "aria-label": "Camadas" }, ...[
-      ["ativos", "Ativos por sala"], ["estacoes", "Estações de trabalho"], ["impressoras", "Impressoras"],
-      ["rede", "Rede e infraestrutura"], ["alertas", "Alertas"],
+    return el("div", { class: "map-camadas", role: "group", "aria-label": t("Camadas") }, ...[
+      ["ativos", t("Ativos por sala")], ["estacoes", t("Estações de trabalho")], ["impressoras", t("Impressoras")],
+      ["rede", t("Rede e infraestrutura")], ["alertas", t("Alertas")],
     ].map(([chave, rotulo]) => el("button", { type: "button", role: "switch", class: "map-camada", "aria-checked": String(camadas[chave]),
       onclick: () => { camadas[chave] = !camadas[chave]; localStorage.setItem(CHAVE_CAMADAS, JSON.stringify(camadas)); desenhar(); } },
     el("span", { class: "map-camada-check", html: camadas[chave] ? icon("check", 14) : "" }), rotulo)));
@@ -677,34 +674,34 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     const salas = Object.entries(rascunho).map(([id, r]) => ({ id: Number(id), andar: r.andar || null, ...arredondar(r.geo) }));
     try {
       await api.put(`/mapas/${planta}/salas`, { salas });
-      toast("Planta salva");
+      toast(t("Planta salva"));
       editando = false;
       rascunho = null;
       vista = null;
       await carregar();
-    } catch (e) { mostrarErro(e, "salvar a planta"); }
+    } catch (e) { mostrarErro(e, t("salvar a planta")); }
   }
 
   /** Nova sala = novo departamento da planta; o mapa cria a sala dele ao recarregar. */
   function novaSala() {
-    const nome = el("input", { maxlength: "120", placeholder: "Ex.: Financeiro", required: true });
-    const sigla = el("input", { maxlength: "20", placeholder: "Ex.: FIN" });
+    const nome = el("input", { maxlength: "120", placeholder: t("Ex.: Financeiro"), required: true });
+    const sigla = el("input", { maxlength: "20", placeholder: t("Ex.: FIN") });
     const andares = dados.andares;
-    const andarSala = el("input", { maxlength: "40", placeholder: "Ex.: Térreo, 1º andar", list: "map-andares",
+    const andarSala = el("input", { maxlength: "40", placeholder: t("Ex.: Térreo, 1º andar"), list: "map-andares",
       value: andar && andar !== SEM_ANDAR ? andar : "" });
     dialog({
-      title: "Nova sala",
+      title: t("Nova sala"),
       body: el("div", {},
         el("p", { class: "muted", style: "margin:0 0 12px" },
-          `A sala é um departamento de ${nomePlanta}: os ativos ligados a ele aparecem dentro dela.`),
-        el("div", { class: "field" }, el("label", {}, "Departamento"), nome),
-        el("div", { class: "field" }, el("label", {}, "Sigla (opcional)"), sigla),
-        el("div", { class: "field" }, el("label", {}, "Andar"), andarSala,
+          t("A sala é um departamento de {nomePlanta}: os ativos ligados a ele aparecem dentro dela.", { nomePlanta })),
+        el("div", { class: "field" }, el("label", {}, t("Departamento")), nome),
+        el("div", { class: "field" }, el("label", {}, t("Sigla (opcional)")), sigla),
+        el("div", { class: "field" }, el("label", {}, t("Andar")), andarSala,
           el("datalist", { id: "map-andares" }, ...andares.map((a) => el("option", { value: a })))),
       ),
       actions: [
-        { label: "Cancelar", variant: "text" },
-        { label: "Criar sala", variant: "filled", onClick: async (fechar) => {
+        { label: t("Cancelar"), variant: "text" },
+        { label: t("Criar sala"), variant: "filled", onClick: async (fechar) => {
           const texto = nome.value.trim();
           if (!texto) { nome.focus(); return; }
           try {
@@ -719,9 +716,9 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
             }
             selecionada = sala?.id ?? null;
             fechar();
-            toast(`Sala ${texto} criada`);
+            toast(t("Sala {texto} criada", { texto }));
             await carregar();
-          } catch (e) { mostrarErro(e, "criar a sala"); }
+          } catch (e) { mostrarErro(e, t("criar a sala")); }
         } },
       ],
     });
@@ -787,8 +784,8 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     atualizarPainelEdicao = () => {
       const s = dados.salas.find((x) => x.id === selecionada);
       if (!s) {
-        caixa.replaceChildren(el("h2", { class: "ct-painel-titulo" }, "Editar planta"),
-          el("p", { class: "muted" }, "Selecione uma sala para mudar o andar ou o tamanho."));
+        caixa.replaceChildren(el("h2", { class: "ct-painel-titulo" }, t("Editar planta")),
+          el("p", { class: "muted" }, t("Selecione uma sala para mudar o andar ou o tamanho.")));
         return;
       }
       const r = rascunho[s.id];
@@ -798,26 +795,26 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
         r.andar = destino;
         andar = destino || SEM_ANDAR;
         normalizarNovoAndar(s.id);
-        toast(`${s.nome} foi para ${destino || "Sem andar"} · salve a planta para gravar`);
+        toast(t("{nome} foi para {destino} · salve a planta para gravar", { nome: s.nome, destino: destino || t("Sem andar") }));
         vista = null;
         desenhar();
       });
       const largura = el("input", { type: "number", min: "2", max: "200", step: "0.5", value: r.geo.largura });
       const altura = el("input", { type: "number", min: "2", max: "200", step: "0.5", value: r.geo.altura });
       caixa.replaceChildren(
-        el("span", { class: "muted map-sala-andar" }, "Sala selecionada"),
+        el("span", { class: "muted map-sala-andar" }, t("Sala selecionada")),
         el("h2", { class: "map-sala-nome-h" }, s.nome),
-        el("div", { class: "field" }, el("label", {}, "Andar"), sel),
+        el("div", { class: "field" }, el("label", {}, t("Andar")), sel),
         el("div", { class: "map-medidas" },
-          el("div", { class: "field" }, el("label", {}, "Largura (m)"), largura),
-          el("div", { class: "field" }, el("label", {}, "Profundidade (m)"), altura)),
+          el("div", { class: "field" }, el("label", {}, t("Largura (m)")), largura),
+          el("div", { class: "field" }, el("label", {}, t("Profundidade (m)")), altura)),
         el("button", { type: "button", class: "btn outline", onclick: () => {
           r.geo.largura = Math.max(2, Number(largura.value) || r.geo.largura);
           r.geo.altura = Math.max(2, Number(altura.value) || r.geo.altura);
           vista = null;
           desenhar();
-        } }, "Aplicar tamanho"),
-        el("p", { class: "ct-painel-nota" }, "Tudo é gravado ao clicar em Salvar planta."));
+        } }, t("Aplicar tamanho")),
+        el("p", { class: "ct-painel-nota" }, t("Tudo é gravado ao clicar em Salvar planta.")));
     };
     atualizarPainelEdicao();
     return caixa;
@@ -834,22 +831,22 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
 
   // --- Painéis --------------------------------------------------------------
   function rotuloPonto(p) {
-    if (p.tipo === "rede") return "rede";
-    if (p.situacao === "sem_resposta") return "sem resposta";
-    if (p.situacao === "toner") return p.alerta || "toner baixo";
-    return "online";
+    if (p.tipo === "rede") return t("rede");
+    if (p.situacao === "sem_resposta") return t("sem resposta");
+    if (p.situacao === "toner") return tServidor(p.alerta) || t("toner baixo");
+    return t("online");
   }
 
   function painelSala(salas) {
     const s = salas.find((x) => x.id === selecionada);
-    if (!s) return el("section", { class: "card ct-painel" }, el("p", { class: "muted" }, "Nenhuma sala neste andar."));
+    if (!s) return el("section", { class: "card ct-painel" }, el("p", { class: "muted" }, t("Nenhuma sala neste andar.")));
     const linhas = [];
     for (const p of s.pontos.filter((x) => x.tipo === "impressora")) {
       const sup = p.suprimento ? ` · ${(p.suprimento.descricao || "toner").toLowerCase()} ${p.suprimento.percentual}%` : "";
-      const estado = { online: "Online", sem_resposta: "Sem resposta", falha_na_consulta: "Sem resposta", aguardando: "Aguardando leitura",
-        sem_endereco: "Sem IP cadastrado", indisponivel: "Monitor indisponível" }[p.comunicacao] || p.comunicacao;
-      const selo = p.situacao === "toner" ? el("span", { class: "map-selo toner" }, "Toner")
-        : p.situacao === "sem_resposta" ? el("span", { class: "map-selo sem_resposta" }, "Offline") : null;
+      const estado = { online: t("Online"), sem_resposta: t("Sem resposta"), falha_na_consulta: t("Sem resposta"), aguardando: t("Aguardando leitura"),
+        sem_endereco: t("Sem IP cadastrado"), indisponivel: t("Monitor indisponível") }[p.comunicacao] || p.comunicacao;
+      const selo = p.situacao === "toner" ? el("span", { class: "map-selo toner" }, t("Toner"))
+        : p.situacao === "sem_resposta" ? el("span", { class: "map-selo sem_resposta" }, t("Offline")) : null;
       linhas.push(el("button", { type: "button", class: "map-linha", onclick: () => abrirImpressora(p) },
         el("span", { class: `map-linha-icone ${p.situacao}`, html: icon("print", 19) }),
         el("span", { class: "map-linha-texto" }, el("b", {}, [p.patrimonio, p.marca].filter(Boolean).join(" · ")),
@@ -859,12 +856,12 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     for (const p of s.pontos.filter((x) => x.tipo === "rede")) {
       linhas.push(el("button", { type: "button", class: "map-linha", onclick: () => { location.hash = `#/ativos?busca=${encodeURIComponent(p.patrimonio || "")}&destaque=${p.ativo_id}`; } },
         el("span", { class: `map-linha-icone rede${p.ativo_id === destaque ? " destaque" : ""}`, html: icon(iconeTipo(p.modelo3d), 19) }),
-        el("span", { class: "map-linha-texto" }, el("b", {}, [p.patrimonio || "Equipamento de rede", p.rotulo].filter(Boolean).join(" · ")),
-          el("span", { class: "muted" }, [p.marca, p.modelo].filter(Boolean).join(" ") || "Rede")),
+        el("span", { class: "map-linha-texto" }, el("b", {}, [p.patrimonio || t("Equipamento de rede"), tServidor(p.rotulo)].filter(Boolean).join(" · ")),
+          el("span", { class: "muted" }, [p.marca, p.modelo].filter(Boolean).join(" ") || t("Rede"))),
         el("span", { class: "map-chevron", html: icon("chevR", 16) })));
     }
     for (const g of s.grupos) {
-      const nome = g.nome.toLowerCase();
+      const nome = tServidor(g.nome).toLowerCase();
       const itens = (s.itens || []).filter((i) => (i.categoria || "Outros equipamentos") === g.nome
         && !s.pontos.some((p) => p.ativo_id === i.id));
       const detalhe = el("div", { class: "map-itens", hidden: "" }, ...itens.map(linhaItem));
@@ -887,7 +884,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
 
     const divergencias = s.conferencia?.fora_do_lugar.length || 0;
     const linhaAndar = dados.editar
-      ? el("div", { class: "map-andar-linha" }, el("label", {}, el("span", { html: icon("plantas", 16) }), "Andar"),
+      ? el("div", { class: "map-andar-linha" }, el("label", {}, el("span", { html: icon("plantas", 16) }), t("Andar")),
         seletorAndar(s.andar, (destino) => moverDeAndar(s, destino)))
       : null;
     return el("section", { class: "card ct-painel map-sala-painel" },
@@ -895,14 +892,14 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
       el("div", { class: "lt-lista-topo" },
         el("div", {}, el("span", { class: "muted map-sala-andar" }, nomeAndar(andar)),
           el("h2", { class: "map-sala-nome-h" }, s.nome),
-          s.gestor ? el("span", { class: "muted map-gestor" }, `Gestor da área: ${s.gestor}`) : null),
-        el("button", { type: "button", class: "btn outline small", onclick: () => { location.hash = `#/ativos?local=${s.id}`; } }, "Abrir na lista")),
+          s.gestor ? el("span", { class: "muted map-gestor" }, t("Gestor da área: {gestor}", { gestor: s.gestor })) : null),
+        el("button", { type: "button", class: "btn outline small", onclick: () => { location.hash = `#/ativos?local=${s.id}`; } }, t("Abrir na lista"))),
       el("div", { class: "map-numeros" },
-        el("div", {}, el("b", {}, String(s.ativos)), el("span", {}, s.ativos === 1 ? "ativo" : "ativos")),
-        el("div", {}, el("b", {}, String(s.pessoas)), el("span", {}, s.pessoas === 1 ? "pessoa" : "pessoas")),
-        el("div", { class: divergencias ? "aviso" : "" }, el("b", {}, String(divergencias)), el("span", {}, divergencias === 1 ? "divergência" : "divergências"))),
+        el("div", {}, el("b", {}, String(s.ativos)), el("span", {}, s.ativos === 1 ? t("ativo") : t("ativos"))),
+        el("div", {}, el("b", {}, String(s.pessoas)), el("span", {}, s.pessoas === 1 ? t("pessoa") : t("pessoas"))),
+        el("div", { class: divergencias ? "aviso" : "" }, el("b", {}, String(divergencias)), el("span", {}, divergencias === 1 ? t("divergência") : t("divergências")))),
       linhaAndar,
-      el("h3", { class: "map-secao" }, "Nesta sala"),
+      el("h3", { class: "map-secao" }, t("Nesta sala")),
       ...linhas);
   }
 
@@ -911,19 +908,19 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
       onclick: () => { location.hash = `#/ativos?id=${i.id}`; } },
     el("span", { class: "map-item-ic", html: icon(iconeTipo(i.tipo), 15) }),
     el("b", {}, i.patrimonio || i.hostname || `#${i.id}`),
-    el("span", { class: "muted" }, [i.quem, [i.marca, i.modelo].filter(Boolean).join(" ")].filter(Boolean).join(" · ") || i.tipo_rotulo));
+    el("span", { class: "muted" }, [i.quem, [i.marca, i.modelo].filter(Boolean).join(" ")].filter(Boolean).join(" · ") || tServidor(i.tipo_rotulo)));
   }
 
   function cartaoEncontrado({ id, patrimonio, hostname, tipo, tipo_rotulo, quem, marca, modelo }, s) {
     return el("div", { class: "map-encontrado" },
       el("span", { class: "map-linha-icone ok", html: icon(iconeTipo(tipo), 19) }),
       el("div", { class: "map-linha-texto" },
-        el("span", { class: "muted" }, `Encontrado em ${s.nome} · ${nomeAndar(s.andar || SEM_ANDAR)}`),
-        el("b", {}, [patrimonio || hostname || `Ativo #${id}`, tipo_rotulo].filter(Boolean).join(" · ")),
+        el("span", { class: "muted" }, t("Encontrado em {nome} · {nomeAndar}", { nome: s.nome, nomeAndar: nomeAndar(s.andar || SEM_ANDAR) })),
+        el("b", {}, [patrimonio || hostname || t("Ativo #{id}", { id }), tServidor(tipo_rotulo)].filter(Boolean).join(" · ")),
         el("span", { class: "muted" }, [quem, [marca, modelo].filter(Boolean).join(" ")].filter(Boolean).join(" · "))),
       el("div", { class: "map-encontrado-acoes" },
-        el("button", { type: "button", class: "btn outline small", onclick: () => { location.hash = `#/ativos?id=${id}`; } }, "Abrir ficha"),
-        el("button", { type: "button", class: "btn text small", "aria-label": "Limpar destaque",
+        el("button", { type: "button", class: "btn outline small", onclick: () => { location.hash = `#/ativos?id=${id}`; } }, t("Abrir ficha")),
+        el("button", { type: "button", class: "btn text small", "aria-label": t("Limpar destaque"),
           onclick: () => { destaque = null; desenhar(); }, html: icon("close", 16) })));
   }
 
@@ -940,7 +937,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     for (const s of salas) {
       const r = ret(s);
       const infra = s.pontos.filter((p) => p.tipo === "rede" && camadas.rede)
-        .map((p) => ({ id: p.ativo_id, tipo: p.modelo3d, titulo: `${p.patrimonio || ""} · ${p.rotulo || "Rede"}` }));
+        .map((p) => ({ id: p.ativo_id, tipo: p.modelo3d, titulo: `${p.patrimonio || ""} · ${tServidor(p.rotulo) || t("Rede")}` }));
       const impressoras = s.pontos.filter((p) => p.tipo === "impressora" && camadas.impressoras)
         .map((p) => ({ id: p.ativo_id, tipo: "printer", situacao: p.situacao, titulo: `${p.patrimonio || ""} · ${rotuloPonto(p)}` }));
       const estacoes = camadas.estacoes ? (s.itens || []).filter((i) => i.tipo === "desktop" || i.tipo === "notebook")
@@ -998,36 +995,36 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     if (!c) {
       return el("div", { class: "map-linha" },
         el("span", { class: "map-linha-icone", html: icon("contagens", 19) }),
-        el("span", { class: "map-linha-texto" }, el("b", {}, "Sala ainda não conferida"),
-          el("span", { class: "muted" }, "Leia os equipamentos da sala para comparar com o cadastro")),
-        state.podeModulo("contagens") ? el("button", { type: "button", class: "btn outline small", onclick: () => { location.hash = "#/scanner"; } }, "Conferir") : null);
+        el("span", { class: "map-linha-texto" }, el("b", {}, t("Sala ainda não conferida")),
+          el("span", { class: "muted" }, t("Leia os equipamentos da sala para comparar com o cadastro"))),
+        state.podeModulo("contagens") ? el("button", { type: "button", class: "btn outline small", onclick: () => { location.hash = "#/scanner"; } }, t("Conferir")) : null);
     }
     const n = c.fora_do_lugar.length;
     if (!n) {
       return el("div", { class: "map-linha" },
         el("span", { class: "map-linha-icone ok", html: icon("check", 19) }),
-        el("span", { class: "map-linha-texto" }, el("b", {}, "Tudo no lugar"),
-          el("span", { class: "muted" }, `Última contagem ${haDias(c.em)}`)));
+        el("span", { class: "map-linha-texto" }, el("b", {}, t("Tudo no lugar")),
+          el("span", { class: "muted" }, t("Última contagem {em}", { em: haDias(c.em) }))));
     }
     return el("div", { class: "map-linha" },
       el("span", { class: "map-linha-icone toner", html: icon("mapPin", 19) }),
       el("span", { class: "map-linha-texto" },
-        el("b", {}, n === 1 ? "1 lido aqui, cadastrado em outra sala" : `${n} lidos aqui, cadastrados em outra sala`),
-        el("span", { class: "muted" }, `${c.fora_do_lugar.map((a) => a.patrimonio).slice(0, 3).join(", ")}${n > 3 ? "…" : ""} · última contagem ${haDias(c.em)}`)),
-      dados.editar ? el("button", { type: "button", class: "btn filled small", onclick: () => corrigir(s) }, "Corrigir") : null);
+        el("b", {}, plural(n, "{n} lido aqui, cadastrado em outra sala", "{n} lidos aqui, cadastrados em outra sala")),
+        el("span", { class: "muted" }, `${c.fora_do_lugar.map((a) => a.patrimonio).slice(0, 3).join(", ")}${n > 3 ? "…" : ""} · ${t("última contagem {quando}", { quando: haDias(c.em) })}`)),
+      dados.editar ? el("button", { type: "button", class: "btn filled small", onclick: () => corrigir(s) }, t("Corrigir")) : null);
   }
 
   async function corrigir(s) {
     const n = s.conferencia.fora_do_lugar.length;
-    const ok = await confirmSheet("Corrigir o local",
-      `${n === 1 ? "O equipamento lido" : `Os ${n} equipamentos lidos`} em ${s.nome} na última contagem passa${n === 1 ? "" : "m"} a constar nesta sala.`,
-      { confirmLabel: "Corrigir", danger: false });
+    const ok = await confirmSheet(t("Corrigir o local"),
+      plural(n, "O equipamento lido em {sala} na última contagem passa a constar nesta sala.", "Os {n} equipamentos lidos em {sala} na última contagem passam a constar nesta sala.", { sala: s.nome }),
+      { confirmLabel: t("Corrigir"), danger: false });
     if (!ok) return;
     try {
       const r = await api.post(`/mapas/${planta}/salas/${s.id}/corrigir`, {});
-      toast(r.corrigidos ? `${plural(r.corrigidos, "ativo corrigido", "ativos corrigidos")} para ${r.sala}` : "Nada a corrigir: já estava tudo no lugar");
+      toast(r.corrigidos ? plural(r.corrigidos, "{n} ativo corrigido para {sala}", "{n} ativos corrigidos para {sala}", { sala: r.sala }) : t("Nada a corrigir: já estava tudo no lugar"));
       await carregar();
-    } catch (e) { mostrarErro(e, "corrigir o local"); }
+    } catch (e) { mostrarErro(e, t("corrigir o local")); }
   }
 
   function abrirImpressora(p) {
@@ -1043,29 +1040,31 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
     el("span", { class: `map-linha-icone ${a.tipo}`, html: icon(a.tipo === "sem_resposta" ? "semSinal" : "print", 19) }),
     el("span", { class: "map-linha-texto" }, el("b", {}, a.patrimonio),
       el("span", { class: "muted" }, a.tipo === "sem_resposta"
-        ? (a.desde ? `Sem resposta desde ${hora(a.desde)}` : "Sem resposta")
-        : a.texto || "Toner baixo"))));
+        ? (a.desde ? t("Sem resposta desde {desde}", { desde: hora(a.desde) }) : t("Sem resposta"))
+        : tServidor(a.texto) || t("Toner baixo")))));
     return el("section", { class: "card ct-painel" },
-      el("h2", { class: "ct-painel-titulo" }, "Alertas do departamento"),
-      ...(itens.length ? itens : [el("p", { class: "muted map-vazio" }, "Nenhuma impressora com problema neste departamento.")]),
-      dados.sem_sala ? el("p", { class: "ct-painel-nota" }, `${plural(dados.sem_sala, "ativo", "ativos")} desta planta sem sala cadastrada não aparece${dados.sem_sala === 1 ? "" : "m"} no mapa.`) : null);
+      el("h2", { class: "ct-painel-titulo" }, t("Alertas do departamento")),
+      ...(itens.length ? itens : [el("p", { class: "muted map-vazio" }, t("Nenhuma impressora com problema neste departamento."))]),
+      dados.sem_sala ? el("p", { class: "ct-painel-nota" }, plural(dados.sem_sala, "{n} ativo desta planta sem sala cadastrada não aparece no mapa.", "{n} ativos desta planta sem sala cadastrada não aparecem no mapa.")) : null);
   }
 
-  root.replaceChildren(el("div", { class: "card" }, el("p", { class: "muted", style: "margin:0" }, "Carregando o mapa…")));
+  root.replaceChildren(el("div", { class: "card" }, el("p", { class: "muted", style: "margin:0" }, t("Carregando o mapa…"))));
   await carregar();
 }
 
 /** Alterna entre a visão geral (planta baixa) e a visão por departamento. */
 export function seletorVisao(atual, trocar) {
-  return el("div", { class: "lt-modos map-visoes", role: "tablist", "aria-label": "Visão do mapa" }, ...[
-    ["geral", "Visão geral", "grade", "Planta baixa da unidade, com paredes e a posição de cada equipamento"],
-    ["departamentos", "Por departamento", "porta", "Cada departamento em 3D, com os computadores e equipamentos dele"],
+  return el("div", { class: "lt-modos map-visoes", role: "tablist", "aria-label": t("Visão do mapa") }, ...[
+    ["geral", t("Visão geral"), "grade", t("Planta baixa da unidade, com paredes e a posição de cada equipamento")],
+    ["departamentos", t("Por departamento"), "porta", t("Cada departamento em 3D, com os computadores e equipamentos dele")],
   ].map(([id, rotulo, ic, titulo]) => el("button", { type: "button", role: "tab", class: id === atual ? "ativo" : "",
     "aria-selected": String(id === atual), title: titulo, html: `${icon(ic, 16)} ${rotulo}`,
     onclick: () => { if (id !== atual) trocar(id); } })));
 }
 
 function pluralizar(nome) {
+  if (IDIOMA === "en") return nome.endsWith("s") ? nome : nome + "s";
+  if (IDIOMA === "es") return nome.endsWith("s") ? nome : nome + (/[lrndzj]$/.test(nome) ? "es" : "s");
   if (/(r|s|z)$/.test(nome)) return nome.endsWith("s") ? nome : nome + "es";
   if (/l$/.test(nome)) return nome.slice(0, -1) + "is";
   if (/ão$/.test(nome)) return nome.slice(0, -2) + "ões";

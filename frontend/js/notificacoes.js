@@ -8,7 +8,7 @@
  */
 import { api } from "./api.js";
 import { el, icon, alinharAoBotao } from "./ui.js";
-import { t } from "./idioma.js";
+import { t, tServidor } from "./idioma.js";
 
 // Reconsulta de tempos em tempos: o sino precisa estar certo mesmo com a
 // página aberta o dia inteiro.
@@ -81,9 +81,9 @@ function abrirPainel(dados, fechar) {
       const linha = el("button", { type: "button", class: `notif-item ${CORES[n.nivel] || "info"}${lido ? " lido" : ""}` },
         el("span", { class: "notif-ponto" }),
         el("span", { class: "notif-texto" },
-          el("strong", {}, n.titulo),
-          el("span", { class: "notif-detalhe" }, n.detalhe || ""),
-          n.aviso_id && n.acao ? el("span", { class: "notif-acao" }, n.acao) : null,
+          el("strong", {}, tServidor(n.titulo)),
+          el("span", { class: "notif-detalhe" }, tServidor(n.detalhe || "")),
+          n.aviso_id && n.acao ? el("span", { class: "notif-acao" }, tServidor(n.acao)) : null,
         ),
       );
       linha.addEventListener("click", () => irPara(n, fechar));

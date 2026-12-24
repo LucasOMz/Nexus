@@ -17,11 +17,11 @@ import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtDate, mostrarErro } from "../ui.js";
 import { menuDeAcoes } from "./ativos.js";
 import { blocoAvisos, carregarAvisos, editarAvisos } from "./avisos_email.js";
-import { LOCALE } from "../idioma.js";
+import { LOCALE, plural, t, tServidor } from "../idioma.js";
 
 const ROTULO = {
-  reservado: "Reservado", retirado: "Em uso", devolvido: "Aguardando vistoria",
-  vistoriado: "Concluído", cancelado: "Cancelado",
+  reservado: t("Reservado"), retirado: t("Em uso"), devolvido: t("Aguardando vistoria"),
+  vistoriado: t("Concluído"), cancelado: t("Cancelado"),
 };
 const TOM = { reservado: "reservado", retirado: "retirado", devolvido: "devolvido", vistoriado: "ok", cancelado: "" };
 const DIA = 86400000;
@@ -50,22 +50,21 @@ const local = (s) => new Date(String(s).slice(0, 10) + "T12:00");
 const somar = (d, dias) => new Date(d.getTime() + dias * DIA);
 const diasEntre = (a, b) => Math.round((local(b) - local(a)) / DIA);
 const paraApi = (s) => (s ? `${s}T12:00:00Z` : null);
-const plural = (n, um, varios) => `${n} ${n === 1 ? um : varios}`;
 
 function rotuloSemana(inicio) {
   const a = local(inicio), b = somar(a, 6);
   const mes = (d) => d.toLocaleDateString(LOCALE, { month: "long" });
-  if (a.getMonth() === b.getMonth()) return `${a.getDate()} – ${b.getDate()} de ${mes(b)}`;
-  return `${a.getDate()} de ${mes(a).slice(0, 3)} – ${b.getDate()} de ${mes(b).slice(0, 3)}`;
+  if (a.getMonth() === b.getMonth()) return `${a.getDate()} – ${t("{dia} de {mes}", { dia: b.getDate(), mes: mes(b) })}`;
+  return [a, b].map((d) => t("{dia} de {mes}", { dia: d.getDate(), mes: mes(d).slice(0, 3) })).join(" – ");
 }
 
 function quandoVolta(item, hoje) {
-  if (!item.devolucao_prevista) return "sem prazo";
+  if (!item.devolucao_prevista) return t("sem prazo");
   const d = diasEntre(hoje, item.devolucao_prevista);
-  if (d === 0) return "devolve hoje";
-  if (d === 1) return "devolve amanhã";
+  if (d === 0) return t("devolve hoje");
+  if (d === 1) return t("devolve amanhã");
   const dia = local(item.devolucao_prevista).toLocaleDateString(LOCALE, d > -7 && d < 7 ? { weekday: "long" } : { day: "2-digit", month: "2-digit" });
-  return d < 0 ? `devia voltar ${dia.replace("-feira", "")}` : `devolve ${dia.replace("-feira", "")}`;
+  return d < 0 ? t("devia voltar {dia}", { dia: dia.replace("-feira", "") }) : t("devolve {dia}", { dia: dia.replace("-feira", "") });
 }
 
 /** Redesenha depois de uma ação, sem perder o ponto da página onde se estava. */
@@ -83,18 +82,18 @@ async function recarregar() {
 // =========================================================================
 export async function renderEmprestimos(root) {
   raiz = root;
-  ctx.setTitle("Empréstimos");
+  ctx.setTitle(t("Empréstimos"));
   ctx.setFab(null);
 
   const corpo = el("div", {}, skeleton(4));
   root.replaceChildren(
     el("div", { class: "ativos-topo row between wrap" },
-      el("div", {}, el("h1", { class: "page-title" }, "Empréstimos"),
-        el("p", { class: "page-sub" }, "Equipamentos de reserva · retirada, devolução e vistoria")),
+      el("div", {}, el("h1", { class: "page-title" }, t("Empréstimos")),
+        el("p", { class: "page-sub" }, t("Equipamentos de reserva · retirada, devolução e vistoria"))),
       el("div", { class: "row wrap ativos-topo-acoes" },
-        el("button", { class: "btn outline", type: "button", onclick: verChecklist, html: icon("contagens", 18) + " Checklist" }),
+        el("button", { class: "btn outline", type: "button", onclick: verChecklist, html: icon("contagens", 18) + " " + t("Checklist") }),
         state.canWrite ? el("button", { class: "btn filled", type: "button", onclick: () => abrirReserva(),
-          html: icon("add", 18) + " Novo empréstimo" }) : null)),
+          html: icon("add", 18) + " " + t("Novo empréstimo") }) : null)),
     corpo,
   );
 
@@ -110,8 +109,8 @@ export async function renderEmprestimos(root) {
   }
   if (!corpo.isConnected) return;
   if (!dados.equipamentos.length) {
-    corpo.replaceChildren(emptyState("loan", "Nenhum equipamento de reserva ainda",
-      "Registre o primeiro empréstimo: o equipamento entra na agenda e a retirada, a devolução e a vistoria ficam acompanhadas aqui."));
+    corpo.replaceChildren(emptyState("loan", t("Nenhum equipamento de reserva ainda"),
+      t("Registre o primeiro empréstimo: o equipamento entra na agenda e a retirada, a devolução e a vistoria ficam acompanhadas aqui.")));
     return;
   }
 
@@ -139,21 +138,21 @@ function indicadores(dados) {
   const primeiro = dados.atrasados[0];
   const hora = r.lembrete_em ? new Date(r.lembrete_em).toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" }) : null;
   return el("div", { class: "mon-kpis" },
-    kpi("Com alguém agora", String(r.com_alguem),
-      r.com_alguem ? tipos.slice(0, 3).join(" · ") : (r.reservados ? `${plural(r.reservados, "reserva marcada", "reservas marcadas")}` : "Todos os equipamentos na TI")),
-    kpi("Atrasados", String(r.atrasados),
-      primeiro ? `${primeiro.patrimonio} · ${plural(primeiro.dias_atraso, "dia", "dias")} · ${primeiro.pessoa}` : "Nenhuma devolução atrasada",
+    kpi(t("Com alguém agora"), String(r.com_alguem),
+      r.com_alguem ? tipos.slice(0, 3).join(" · ") : (r.reservados ? plural(r.reservados, "{n} reserva marcada", "{n} reservas marcadas") : t("Todos os equipamentos na TI"))),
+    kpi(t("Atrasados"), String(r.atrasados),
+      primeiro ? `${primeiro.patrimonio} · ${plural(primeiro.dias_atraso, "{n} dia", "{n} dias")} · ${primeiro.pessoa}` : t("Nenhuma devolução atrasada"),
       r.atrasados ? "erro" : ""),
-    kpi("Devolvem hoje", String(r.devolvem_hoje),
-      !r.devolvem_hoje ? "Nenhuma devolução para hoje" : hora ? `lembrete enviado às ${hora}` : "lembrete automático por e-mail"),
-    kpi("Disponíveis para retirar", String(r.disponiveis), `de ${plural(r.total_reserva, "equipamento de reserva", "equipamentos de reserva")}`),
+    kpi(t("Devolvem hoje"), String(r.devolvem_hoje),
+      !r.devolvem_hoje ? t("Nenhuma devolução para hoje") : hora ? t("lembrete enviado às {hora}", { hora }) : t("lembrete automático por e-mail")),
+    kpi(t("Disponíveis para retirar"), String(r.disponiveis), plural(r.total_reserva, "de {n} equipamento de reserva", "de {n} equipamentos de reserva")),
   );
 }
 
 // --- abas e conteúdo principal ------------------------------------------
 function desenharPrincipal(principal, dados) {
-  const abas = el("div", { class: "ativos-abas mon-abas", role: "tablist", "aria-label": "Visão dos empréstimos" },
-    ...[["agenda", "Agenda", null], ["lista", "Lista", dados.abertos.length], ["historico", "Histórico", null]].map(([chave, rotulo, qtd]) =>
+  const abas = el("div", { class: "ativos-abas mon-abas", role: "tablist", "aria-label": t("Visão dos empréstimos") },
+    ...[["agenda", t("Agenda"), null], ["lista", t("Lista"), dados.abertos.length], ["historico", t("Histórico"), null]].map(([chave, rotulo, qtd]) =>
       el("button", { type: "button", role: "tab", class: "ativos-aba" + (abaAtual === chave ? " ativa" : ""),
         "aria-selected": String(abaAtual === chave), onclick: () => { abaAtual = chave; desenharPrincipal(principal, dados); } },
       rotulo, qtd != null ? el("span", { class: "ativos-aba-qtd" }, String(qtd)) : null)));
@@ -165,23 +164,23 @@ function desenharPrincipal(principal, dados) {
     const ehEsta = dados.semana.inicio <= dados.semana.hoje && dados.semana.hoje <= dados.semana.fim;
     direita = el("div", { class: "mon-barra-direita emp-semana" },
       el("div", { class: "emp-semana-nav" },
-        el("button", { type: "button", class: "icon-btn", "aria-label": "Semana anterior", onclick: () => mudar(-7), html: icon("chevL", 18) }),
+        el("button", { type: "button", class: "icon-btn", "aria-label": t("Semana anterior"), onclick: () => mudar(-7), html: icon("chevL", 18) }),
         el("span", {}, rotuloSemana(dados.semana.inicio)),
-        el("button", { type: "button", class: "icon-btn", "aria-label": "Próxima semana", onclick: () => mudar(7), html: icon("chevR", 18) })),
-      el("button", { type: "button", class: "btn outline small", disabled: ehEsta, onclick: () => { semanaAtual = null; recarregar(); } }, "Hoje"));
+        el("button", { type: "button", class: "icon-btn", "aria-label": t("Próxima semana"), onclick: () => mudar(7), html: icon("chevR", 18) })),
+      el("button", { type: "button", class: "btn outline small", disabled: ehEsta, onclick: () => { semanaAtual = null; recarregar(); } }, t("Hoje")));
     conteudo.append(agenda(dados));
   } else {
-    const campo = el("input", { type: "search", placeholder: "Equipamento ou pessoa", "aria-label": "Buscar empréstimo", value: buscaAtual });
+    const campo = el("input", { type: "search", placeholder: t("Equipamento ou pessoa"), "aria-label": t("Buscar empréstimo"), value: buscaAtual });
     direita = el("div", { class: "mon-barra-direita" },
       el("label", { class: "ativos-busca mon-busca" }, el("span", { html: icon("search", 18) }), campo));
     if (abaAtual === "lista") {
       const pintar = () => conteudo.replaceChildren(listaAbertos(dados));
-      let t = null;
-      campo.addEventListener("input", () => { buscaAtual = campo.value; clearTimeout(t); t = setTimeout(pintar, 150); });
+      let espera = null;
+      campo.addEventListener("input", () => { buscaAtual = campo.value; clearTimeout(espera); espera = setTimeout(pintar, 150); });
       pintar();
     } else {
-      let t = null;
-      campo.addEventListener("input", () => { buscaAtual = campo.value; clearTimeout(t); t = setTimeout(() => historico(conteudo), 320); });
+      let espera = null;
+      campo.addEventListener("input", () => { buscaAtual = campo.value; clearTimeout(espera); espera = setTimeout(() => historico(conteudo), 320); });
       historico(conteudo);
     }
   }
@@ -190,8 +189,8 @@ function desenharPrincipal(principal, dados) {
 
 // --- agenda --------------------------------------------------------------
 function rotuloFaixa(f) {
-  if (f.atrasado) return `Atrasado ${plural(f.dias_atraso, "dia", "dias")} · ${f.pessoa}`;
-  if (f.situacao === "devolvido") return `${f.pessoa} · devolvido`;
+  if (f.atrasado) return `${plural(f.dias_atraso, "Atrasado {n} dia", "Atrasado {n} dias")} · ${f.pessoa}`;
+  if (f.situacao === "devolvido") return `${f.pessoa} · ${t("devolvido")}`;
   return f.finalidade ? `${f.pessoa} · ${f.finalidade}` : f.pessoa;
 }
 
@@ -201,7 +200,7 @@ function agenda(dados) {
   const colHoje = dias.indexOf(hoje);
 
   const cabeca = el("div", { class: "emp-linha emp-cabeca" },
-    el("div", { class: "emp-nome" }, "Equipamento"),
+    el("div", { class: "emp-nome" }, t("Equipamento")),
     ...dias.map((d, i) => {
       const data = local(d);
       return el("div", { class: "emp-dia" + (i === colHoje ? " hoje" : ""), style: `grid-column:${i + 2}` },
@@ -218,7 +217,7 @@ function agenda(dados) {
       });
       if (celula.tagName === "BUTTON") {
         celula.type = "button";
-        celula.title = `Reservar ${eq.patrimonio || eq.nome} a partir de ${local(d).toLocaleDateString(LOCALE)}`;
+        celula.title = t("Reservar {patrimonio} a partir de {d}", { patrimonio: eq.patrimonio || eq.nome, d: local(d).toLocaleDateString(LOCALE) });
         celula.setAttribute("aria-label", celula.title);
         celula.addEventListener("click", () => abrirReserva({ ativo: { id: eq.ativo_id, patrimonio: eq.patrimonio, nome: eq.nome }, dia: d }));
       }
@@ -231,11 +230,11 @@ function agenda(dados) {
   return el("div", { class: "card emp-agenda" },
     el("div", { class: "emp-grade" }, cabeca, ...linhas),
     el("div", { class: "emp-legenda" },
-      el("span", { class: "emp-chave retirado" }, "Retirado"),
-      el("span", { class: "emp-chave reservado" }, "Reservado"),
-      el("span", { class: "emp-chave atrasado" }, "Atrasado"),
-      el("span", { class: "emp-chave devolvido" }, "Devolvido"),
-      state.canWrite ? el("span", { class: "muted emp-legenda-dica" }, "Arraste para remarcar uma reserva · clique num dia livre para reservar") : null));
+      el("span", { class: "emp-chave retirado" }, t("Retirado")),
+      el("span", { class: "emp-chave reservado" }, t("Reservado")),
+      el("span", { class: "emp-chave atrasado" }, t("Atrasado")),
+      el("span", { class: "emp-chave devolvido" }, t("Devolvido")),
+      state.canWrite ? el("span", { class: "muted emp-legenda-dica" }, t("Arraste para remarcar uma reserva · clique num dia livre para reservar")) : null));
 }
 
 function faixa(f, dias, linha) {
@@ -247,7 +246,7 @@ function faixa(f, dias, linha) {
     type: "button",
     class: `emp-faixa ${tom}` + (f.inicio < dias[0] ? " corta-ini" : "") + (f.fim > dias[6] ? " corta-fim" : "") + (arrasta ? " arrasta" : ""),
     style: `grid-column:${ini + 2} / ${fim + 3}`,
-    title: `${f.patrimonio} · ${f.pessoa} · ${local(f.inicio).toLocaleDateString(LOCALE)} a ${local(f.fim).toLocaleDateString(LOCALE)}`,
+    title: t("{patrimonio} · {pessoa} · {inicio} a {fim}", { patrimonio: f.patrimonio, pessoa: f.pessoa, inicio: local(f.inicio).toLocaleDateString(LOCALE), fim: local(f.fim).toLocaleDateString(LOCALE) }),
   }, rotuloFaixa(f));
 
   if (!arrasta) {
@@ -278,12 +277,12 @@ function faixa(f, dias, linha) {
     if (!delta) return;
     const ret = iso(somar(local(f.retirada_prevista || f.inicio), delta));
     const dev = iso(somar(local(f.devolucao_prevista || f.fim), delta));
-    if (ret < dias[0] && ret < iso(new Date())) { toast("A reserva não pode começar no passado"); return; }
+    if (ret < dias[0] && ret < iso(new Date())) { toast(t("A reserva não pode começar no passado")); return; }
     try {
       await api.post(`/emprestimos/${f.id}/datas`, { retirada_prevista: paraApi(ret), devolucao_prevista: paraApi(dev) });
-      toast(`Reserva remarcada para ${local(ret).toLocaleDateString(LOCALE)}`);
+      toast(t("Reserva remarcada para {ret}", { ret: local(ret).toLocaleDateString(LOCALE) }));
       recarregar();
-    } catch (e) { mostrarErro(e, "remarcar a reserva"); }
+    } catch (e) { mostrarErro(e, t("remarcar a reserva")); }
   };
   b.addEventListener("pointerup", (ev) => soltar(ev, false));
   b.addEventListener("pointercancel", (ev) => soltar(ev, true));
@@ -292,21 +291,21 @@ function faixa(f, dias, linha) {
 }
 
 // --- lista dos abertos ---------------------------------------------------
-const normalizar = (t) => String(t || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
+const normalizar = (espera) => String(espera || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().trim();
 
 function seloSituacao(item) {
-  if (item.atrasado) return el("span", { class: "emp-selo atrasado" }, `Atrasado ${plural(item.dias_atraso, "dia", "dias")}`);
+  if (item.atrasado) return el("span", { class: "emp-selo atrasado" }, plural(item.dias_atraso, "Atrasado {n} dia", "Atrasado {n} dias"));
   return el("span", { class: "emp-selo " + (TOM[item.situacao] || "") }, ROTULO[item.situacao] || item.situacao);
 }
 
 function listaAbertos(dados) {
   const termo = normalizar(buscaAtual);
   const itens = dados.abertos.filter((i) => !termo || normalizar(`${i.patrimonio} ${i.modelo} ${i.pessoa} ${i.finalidade}`).includes(termo));
-  if (!itens.length) return el("p", { class: "muted", style: "padding:24px 4px" }, termo ? "Nenhum empréstimo com essa busca." : "Nenhum empréstimo em aberto.");
+  if (!itens.length) return el("p", { class: "muted", style: "padding:24px 4px" }, termo ? t("Nenhum empréstimo com essa busca.") : t("Nenhum empréstimo em aberto."));
   const hoje = dados.semana.hoje;
   return el("div", { class: "card ativos-tabela-caixa mon-tabela-caixa" },
     el("table", { class: "data ativos-tabela emp-tabela" },
-      el("thead", {}, el("tr", {}, ...["Equipamento", "Com quem", "Situação", "Saída", "Devolução", ""].map((c) => el("th", {}, c)))),
+      el("thead", {}, el("tr", {}, ...[t("Equipamento"), t("Com quem"), t("Situação"), t("Saída"), t("Devolução"), ""].map((c) => el("th", {}, c)))),
       el("tbody", {}, ...itens.map((i) => el("tr", { tabindex: 0, onclick: (ev) => { if (!ev.target.closest(".emp-mais")) abrirDetalhe(i); },
         onkeydown: (ev) => { if (ev.key === "Enter") abrirDetalhe(i); } },
         el("td", {}, el("b", {}, i.patrimonio || "—"), el("div", { class: "muted mon-tabela-sub" }, i.modelo || i.categoria || "—")),
@@ -314,20 +313,20 @@ function listaAbertos(dados) {
         el("td", {}, seloSituacao(i)),
         el("td", { class: "emp-col-data" }, fmtDate(i.retirado_em || i.retirada_prevista || i.inicio + "T12:00")),
         el("td", { class: "emp-col-data" + (i.atrasado ? " ativos-erro" : "") },
-          i.situacao === "devolvido" ? "devolvido" : i.devolucao_prevista ? fmtDate(i.devolucao_prevista) : "sem prazo",
+          i.situacao === "devolvido" ? t("devolvido") : i.devolucao_prevista ? fmtDate(i.devolucao_prevista) : t("sem prazo"),
           i.situacao === "retirado" && i.devolucao_prevista ? el("div", { class: "muted mon-tabela-sub" }, quandoVolta(i, hoje)) : null),
-        el("td", { class: "emp-col-acao" }, state.canWrite ? el("button", { type: "button", class: "icon-btn emp-mais", "aria-label": "Ações",
+        el("td", { class: "emp-col-acao" }, state.canWrite ? el("button", { type: "button", class: "icon-btn emp-mais", "aria-label": t("Ações"),
           html: icon("dotsV", 18), onclick: (ev) => menuDeAcoes(ev.currentTarget, acoesDe(i)) }) : null))))));
 }
 
 function acoesDe(i) {
   const lista = [];
-  if (i.situacao === "reservado") lista.push(["Registrar retirada", "loan", () => retirar(i)], ["Remarcar", "calendario", () => mudarDatas(i)]);
-  if (i.situacao === "retirado") lista.push(["Receber e vistoriar", "check", () => receber(i)], ["Estender prazo", "calendario", () => mudarDatas(i)],
-    ["Cobrar devolução", "enviar", () => cobrar(i)]);
-  if (i.situacao === "devolvido") lista.push(["Vistoriar", "check", () => vistoriar(i)]);
-  lista.push(["Ver detalhes", "info", () => abrirDetalhe(i)]);
-  if (i.situacao === "reservado") lista.push(["Cancelar reserva", "close", () => cancelar(i), true]);
+  if (i.situacao === "reservado") lista.push([t("Registrar retirada"), "loan", () => retirar(i)], [t("Remarcar"), "calendario", () => mudarDatas(i)]);
+  if (i.situacao === "retirado") lista.push([t("Receber e vistoriar"), "check", () => receber(i)], [t("Estender prazo"), "calendario", () => mudarDatas(i)],
+    [t("Cobrar devolução"), "enviar", () => cobrar(i)]);
+  if (i.situacao === "devolvido") lista.push([t("Vistoriar"), "check", () => vistoriar(i)]);
+  lista.push([t("Ver detalhes"), "info", () => abrirDetalhe(i)]);
+  if (i.situacao === "reservado") lista.push([t("Cancelar reserva"), "close", () => cancelar(i), true]);
   return lista;
 }
 
@@ -340,24 +339,24 @@ async function historico(caixa, pagina = 1, anteriores = []) {
   } catch (e) { caixa.replaceChildren(el("p", { class: "text-error" }, e.message)); return; }
   const itens = [...anteriores, ...r.items];
   if (!itens.length) {
-    caixa.replaceChildren(el("p", { class: "muted", style: "padding:24px 4px" }, buscaAtual ? "Nada no histórico com essa busca." : "Nenhum empréstimo encerrado ainda."));
+    caixa.replaceChildren(el("p", { class: "muted", style: "padding:24px 4px" }, buscaAtual ? t("Nada no histórico com essa busca.") : t("Nenhum empréstimo encerrado ainda.")));
     return;
   }
-  const periodo = (i) => i.situacao === "cancelado" ? "não saiu"
+  const periodo = (i) => i.situacao === "cancelado" ? t("não saiu")
     : `${fmtDate(i.retirado_em)} → ${fmtDate(i.devolvido_em)}`;
   caixa.replaceChildren(
     el("div", { class: "card ativos-tabela-caixa mon-tabela-caixa" },
       el("table", { class: "data ativos-tabela emp-tabela" },
-        el("thead", {}, el("tr", {}, ...["Equipamento", "Com quem", "Período", "Resultado"].map((c) => el("th", {}, c)))),
+        el("thead", {}, el("tr", {}, ...[t("Equipamento"), t("Com quem"), t("Período"), t("Resultado")].map((c) => el("th", {}, c)))),
         el("tbody", {}, ...itens.map((i) => el("tr", {},
           el("td", {}, el("b", {}, i.ativo_patrimonio || `#${i.ativo_id}`), i.finalidade ? el("div", { class: "muted mon-tabela-sub" }, i.finalidade) : null),
           el("td", {}, i.retirado_por || "—"),
           el("td", { class: "emp-col-data" }, periodo(i)),
-          el("td", {}, i.situacao === "cancelado" ? el("span", { class: "emp-selo" }, "Cancelado")
-            : i.tem_avaria ? el("span", { class: "emp-selo atrasado" }, "Voltou com avaria") : el("span", { class: "emp-selo ok" }, "Voltou sem avaria"))))))),
+          el("td", {}, i.situacao === "cancelado" ? el("span", { class: "emp-selo" }, t("Cancelado"))
+            : i.tem_avaria ? el("span", { class: "emp-selo atrasado" }, t("Voltou com avaria")) : el("span", { class: "emp-selo ok" }, t("Voltou sem avaria")))))))),
     itens.length < r.total
       ? el("div", { class: "row", style: "justify-content:center;margin-top:12px" },
-        el("button", { type: "button", class: "btn outline", onclick: () => historico(caixa, pagina + 1, itens) }, `Carregar mais (${r.total - itens.length})`))
+        el("button", { type: "button", class: "btn outline", onclick: () => historico(caixa, pagina + 1, itens) }, t("Carregar mais ({v})", { v: r.total - itens.length })))
       : "",
   );
 }
@@ -367,19 +366,19 @@ function painelAtrasados(dados) {
   const itens = dados.atrasados;
   const hoje = dados.semana.hoje;
   return el("section", { class: "card ct-painel" },
-    el("h2", { class: "ct-painel-titulo" }, itens.length > 1 ? `Atrasados (${itens.length})` : "Atrasado"),
+    el("h2", { class: "ct-painel-titulo" }, itens.length > 1 ? t("Atrasados ({n})", { n: itens.length }) : t("Atrasado")),
     ...(itens.length ? itens.slice(0, 4).map((i) => el("div", { class: "ct-decidir" },
       el("span", { class: "ct-decidir-icone erro", html: icon("historico", 19) }),
       el("div", { class: "ct-decidir-texto" },
         el("button", { type: "button", class: "ct-decidir-nome", onclick: () => abrirDetalhe(i) }, `${i.patrimonio}${i.modelo ? " · " + i.modelo : ""}`),
         el("div", { class: "muted" }, `${i.pessoa} · ${quandoVolta(i, hoje)}`),
-        i.ultima_cobranca_em ? el("div", { class: "muted emp-cobrado" }, `cobrado em ${fmtDate(i.ultima_cobranca_em, true)}`) : null,
+        i.ultima_cobranca_em ? el("div", { class: "muted emp-cobrado" }, t("cobrado em {ultima_cobranca_em}", { ultima_cobranca_em: fmtDate(i.ultima_cobranca_em, true) })) : null,
         state.canWrite ? el("div", { class: "ct-decidir-acoes" },
-          el("button", { type: "button", class: "btn filled small", onclick: () => cobrar(i), html: icon("enviar", 16) + " Cobrar" }),
-          el("button", { type: "button", class: "btn outline small", onclick: () => mudarDatas(i) }, "Estender"),
-          el("button", { type: "button", class: "btn outline small", onclick: () => receber(i) }, "Receber")) : null)))
-      : [el("p", { class: "ativos-ok emp-vazio" }, "Nenhuma devolução atrasada.")]),
-    itens.length > 4 ? el("p", { class: "muted ct-painel-nota" }, `E mais ${itens.length - 4} na aba Lista.`) : null);
+          el("button", { type: "button", class: "btn filled small", onclick: () => cobrar(i), html: icon("enviar", 16) + " " + t("Cobrar") }),
+          el("button", { type: "button", class: "btn outline small", onclick: () => mudarDatas(i) }, t("Estender")),
+          el("button", { type: "button", class: "btn outline small", onclick: () => receber(i) }, t("Receber"))) : null)))
+      : [el("p", { class: "ativos-ok emp-vazio" }, t("Nenhuma devolução atrasada."))]),
+    itens.length > 4 ? el("p", { class: "muted ct-painel-nota" }, t("E mais {v} na aba Lista.", { v: itens.length - 4 })) : null);
 }
 
 function painelHoje(dados, checklist) {
@@ -388,18 +387,18 @@ function painelHoje(dados, checklist) {
   const itens = [...dados.devolvem_hoje, ...paraVistoriar];
   const nomes = checklist.map((c) => c.rotulo.toLowerCase());
   return el("section", { class: "card ct-painel" },
-    el("h2", { class: "ct-painel-titulo" }, "Devolução de hoje"),
+    el("h2", { class: "ct-painel-titulo" }, t("Devolução de hoje")),
     ...(itens.length ? itens.slice(0, 5).map((i) => el("div", { class: "ct-decidir emp-hoje" },
       el("span", { class: "ct-decidir-icone ok", html: icon(i.situacao === "devolvido" ? "check" : "ativos", 19) }),
       el("div", { class: "ct-decidir-texto" },
         el("button", { type: "button", class: "ct-decidir-nome", onclick: () => abrirDetalhe(i) }, `${i.patrimonio}${i.modelo ? " · " + i.modelo : ""}`),
-        el("div", { class: "muted" }, `${i.pessoa} · ${i.situacao === "devolvido" ? "já devolveu, falta vistoriar" : quandoVolta(i, hoje)}`)),
+        el("div", { class: "muted" }, `${i.pessoa} · ${i.situacao === "devolvido" ? t("já devolveu, falta vistoriar") : quandoVolta(i, hoje)}`)),
       state.canWrite ? el("button", { type: "button", class: "btn outline small emp-hoje-acao",
-        onclick: () => (i.situacao === "devolvido" ? vistoriar(i) : receber(i)) }, "Vistoriar") : null))
-      : [el("p", { class: "muted emp-vazio" }, "Nada para receber hoje.")]),
+        onclick: () => (i.situacao === "devolvido" ? vistoriar(i) : receber(i)) }, t("Vistoriar")) : null))
+      : [el("p", { class: "muted emp-vazio" }, t("Nada para receber hoje."))]),
     el("p", { class: "muted ct-painel-nota emp-nota", html: icon("contagens", 16) },
-      nomes.length ? `A vistoria usa o checklist: ${nomes.slice(0, 4).join(", ")}${nomes.length > 4 ? "…" : "."}`
-        : "Sem checklist de devolução: cadastre os itens em Administração."));
+      nomes.length ? t("A vistoria usa o checklist: {nomes}", { nomes: nomes.slice(0, 4).join(", ") + (nomes.length > 4 ? "…" : ".") })
+        : t("Sem checklist de devolução: cadastre os itens em Administração.")));
 }
 
 // --- detalhe -------------------------------------------------------------
@@ -408,28 +407,28 @@ async function abrirDetalhe(item) {
   try { e = await api.get(`/emprestimos/${item.id}`); } catch (err) { mostrarErro(err); return; }
   const linha = (rotulo, valor) => valor ? el("div", { class: "emp-det-linha" }, el("span", { class: "muted" }, rotulo), el("span", {}, valor)) : null;
   const alerta = e.alerta || {};
-  const passos = state.canWrite ? acoesDe({ ...item, situacao: e.situacao }).filter(([r]) => r !== "Ver detalhes") : [];
+  const passos = state.canWrite ? acoesDe({ ...item, situacao: e.situacao }).filter(([r]) => r !== t("Ver detalhes")) : [];
   const d = dialog({
     title: `${item.patrimonio || e.ativo_patrimonio}${item.modelo ? " · " + item.modelo : ""}`,
     body: el("div", {},
       el("div", { class: "row", style: "gap:8px;margin-bottom:12px" }, seloSituacao({ ...item, situacao: e.situacao })),
-      linha(e.situacao === "reservado" ? "Para" : "Com", e.retirado_por),
-      linha("Finalidade", e.finalidade),
-      linha("Reservado em", fmtDate(e.reservado_em, true)),
-      linha(e.retirado_em ? "Retirado em" : "Retirada prevista", e.retirado_em ? fmtDate(e.retirado_em, true) : e.retirada_prevista ? fmtDate(e.retirada_prevista) : "assim que reservado"),
-      linha("Devolução prevista", e.devolucao_prevista ? fmtDate(e.devolucao_prevista) : "sem prazo"),
-      linha("Devolvido em", e.devolvido_em ? fmtDate(e.devolvido_em, true) : null),
-      item.ultima_cobranca_em ? linha("Última cobrança", fmtDate(item.ultima_cobranca_em, true)) : null,
-      alerta.nivel > 0 ? el("div", { class: `recado ${alerta.nivel >= 3 ? "erro" : "info"}`, style: "margin-top:12px" }, alerta.mensagem) : null,
-      e.tem_avaria ? el("div", { class: "recado erro", style: "margin-top:8px" }, "Avaria registrada na devolução.") : null,
-      e.pendencias?.length ? el("p", { class: "muted", style: "margin:12px 0 0;font-size:.85rem" }, `Pendente: ${e.pendencias.join(" · ")}`) : null),
+      linha(e.situacao === "reservado" ? t("Para") : t("Com"), e.retirado_por),
+      linha(t("Finalidade"), e.finalidade),
+      linha(t("Reservado em"), fmtDate(e.reservado_em, true)),
+      linha(e.retirado_em ? t("Retirado em") : t("Retirada prevista"), e.retirado_em ? fmtDate(e.retirado_em, true) : e.retirada_prevista ? fmtDate(e.retirada_prevista) : t("assim que reservado")),
+      linha(t("Devolução prevista"), e.devolucao_prevista ? fmtDate(e.devolucao_prevista) : t("sem prazo")),
+      linha(t("Devolvido em"), e.devolvido_em ? fmtDate(e.devolvido_em, true) : null),
+      item.ultima_cobranca_em ? linha(t("Última cobrança"), fmtDate(item.ultima_cobranca_em, true)) : null,
+      alerta.nivel > 0 ? el("div", { class: `recado ${alerta.nivel >= 3 ? "erro" : "info"}`, style: "margin-top:12px" }, tServidor(alerta.mensagem)) : null,
+      e.tem_avaria ? el("div", { class: "recado erro", style: "margin-top:8px" }, t("Avaria registrada na devolução.")) : null,
+      e.pendencias?.length ? el("p", { class: "muted", style: "margin:12px 0 0;font-size:.85rem" }, t("Pendente: {pendencias}", { pendencias: e.pendencias.map(tServidor).join(" · ") })) : null),
     actions: [
       ...passos.map(([rotulo, , acao, perigo], n) => ({
         label: rotulo, variant: perigo ? "text" : n === 0 ? "filled" : "outline", onClick: (close) => { close(); acao(); },
       })),
       state.canWrite && ["reservado", "retirado"].includes(e.situacao)
-        ? { label: "Avisos por e-mail", variant: "text", onClick: (close) => { close(); editarAvisos("emprestimo", item.id, `Avisos por e-mail — ${item.patrimonio || e.ativo_patrimonio}`); } } : null,
-      { label: "Fechar", variant: "text" },
+        ? { label: t("Avisos por e-mail"), variant: "text", onClick: (close) => { close(); editarAvisos("emprestimo", item.id, t("Avisos por e-mail — {patrimonio}", { patrimonio: item.patrimonio || e.ativo_patrimonio })); } } : null,
+      { label: t("Fechar"), variant: "text" },
     ].filter(Boolean),
   });
   return d;
@@ -439,16 +438,16 @@ async function abrirDetalhe(item) {
 async function cobrar(i) {
   try {
     const r = await api.post(`/emprestimos/${i.id}/cobrar`, {});
-    toast(`Cobrança enviada para ${r.para}`);
+    toast(t("Cobrança enviada para {para}", { para: r.para }));
     recarregar();
-  } catch (e) { mostrarErro(e, "enviar a cobrança"); }
+  } catch (e) { mostrarErro(e, t("enviar a cobrança")); }
 }
 
 async function cancelar(i) {
-  if (!(await confirmSheet("Cancelar reserva", `Descartar a reserva de ${i.patrimonio} para ${i.pessoa}?`, { confirmLabel: "Cancelar reserva", danger: true }))) return;
+  if (!(await confirmSheet(t("Cancelar reserva"), t("Descartar a reserva de {patrimonio} para {pessoa}?", { patrimonio: i.patrimonio, pessoa: i.pessoa }), { confirmLabel: t("Cancelar reserva"), danger: true }))) return;
   try {
     await api.post(`/emprestimos/${i.id}/cancelar`, {});
-    toast("Reserva cancelada");
+    toast(t("Reserva cancelada"));
     recarregar();
   } catch (e) { mostrarErro(e); }
 }
@@ -462,26 +461,28 @@ function mudarDatas(i) {
   const retirada = el("input", { type: "date", min: hoje, value: (i.retirada_prevista ? String(i.retirada_prevista).slice(0, 10) : i.inicio) || hoje });
   const devolucao = el("input", { type: "date", min: hoje, value: reservado ? (prevista || "") : sugestao });
   const atalhos = reservado ? null : el("div", { class: "row wrap", style: "gap:6px;margin-top:8px" },
-    ...[[3, "+3 dias"], [7, "+1 semana"], [14, "+2 semanas"]].map(([n, r]) => el("button", { type: "button", class: "chip",
+    ...[[3, t("+3 dias")], [7, t("+1 semana")], [14, t("+2 semanas")]].map(([n, r]) => el("button", { type: "button", class: "chip",
       onclick: () => { devolucao.value = iso(somar(local(prevista && prevista > hoje ? prevista : hoje), n)); } }, r)));
   dialog({
-    title: reservado ? `Remarcar reserva — ${i.patrimonio}` : `Estender prazo — ${i.patrimonio}`,
+    title: reservado ? t("Remarcar reserva — {patrimonio}", { patrimonio: i.patrimonio }) : t("Estender prazo — {patrimonio}", { patrimonio: i.patrimonio }),
     body: el("div", {},
       el("p", { class: "muted", style: "margin-top:0" }, reservado
-        ? `Reserva de ${i.pessoa}. As datas não podem cruzar com outro empréstimo do equipamento.`
-        : `${i.pessoa} está com o equipamento${prevista ? ` desde ${fmtDate(i.retirado_em)}; o prazo era ${fmtDate(prevista + "T12:00")}` : ""}.`),
-      reservado ? el("div", { class: "field" }, el("label", {}, "Retirada"), retirada) : null,
-      el("div", { class: "field" }, el("label", {}, reservado ? "Devolução prevista" : "Novo prazo de devolução"), devolucao, atalhos)),
+        ? t("Reserva de {pessoa}. As datas não podem cruzar com outro empréstimo do equipamento.", { pessoa: i.pessoa })
+        : prevista
+        ? t("{pessoa} está com o equipamento desde {retirado}; o prazo era {prazo}.", { pessoa: i.pessoa, retirado: fmtDate(i.retirado_em), prazo: fmtDate(prevista + "T12:00") })
+        : t("{pessoa} está com o equipamento.", { pessoa: i.pessoa })),
+      reservado ? el("div", { class: "field" }, el("label", {}, t("Retirada")), retirada) : null,
+      el("div", { class: "field" }, el("label", {}, reservado ? t("Devolução prevista") : t("Novo prazo de devolução")), devolucao, atalhos)),
     actions: [
-      { label: "Cancelar", variant: "text" },
-      { label: reservado ? "Remarcar" : "Estender", variant: "filled", onClick: async (close) => {
-        if (!devolucao.value && !reservado) { mostrarErro(new Error("Escolha o novo prazo.")); return; }
+      { label: t("Cancelar"), variant: "text" },
+      { label: reservado ? t("Remarcar") : t("Estender"), variant: "filled", onClick: async (close) => {
+        if (!devolucao.value && !reservado) { mostrarErro(new Error(t("Escolha o novo prazo."))); return; }
         const corpo = { devolucao_prevista: paraApi(devolucao.value) };
         if (reservado) corpo.retirada_prevista = paraApi(retirada.value);
         try {
           await api.post(`/emprestimos/${i.id}/datas`, corpo);
           close();
-          toast(reservado ? "Reserva remarcada" : `Prazo estendido até ${local(devolucao.value).toLocaleDateString(LOCALE)}`);
+          toast(reservado ? t("Reserva remarcada") : t("Prazo estendido até {value}", { value: local(devolucao.value).toLocaleDateString(LOCALE) }));
           recarregar();
         } catch (e) { mostrarErro(e); }
       } },
@@ -509,7 +510,7 @@ async function conferir(i, momento) {
   let itens;
   try { itens = await carregarChecklist(momento); } catch (e) { mostrarErro(e); return null; }
   if (!itens.length) {
-    mostrarErro(new Error("Nenhum item de checklist cadastrado. Cadastre em Administração antes de conferir."));
+    mostrarErro(new Error(t("Nenhum item de checklist cadastrado. Cadastre em Administração antes de conferir.")));
     return null;
   }
   const entrega = momento === "entrega";
@@ -524,26 +525,26 @@ async function conferir(i, momento) {
         c.ajuda ? el("span", { class: "opcao-dica" }, c.ajuda) : null));
   });
   const termo = el("input", { type: "checkbox" });
-  const obs = el("textarea", { rows: 2, placeholder: entrega ? "Ex.: com capa e mouse" : "Ex.: tela com risco no canto" });
+  const obs = el("textarea", { rows: 2, placeholder: entrega ? t("Ex.: com capa e mouse") : t("Ex.: tela com risco no canto") });
 
   return new Promise((resolver) => {
     let feito = null;
     const d = dialog({
-      title: entrega ? `Retirada — ${i.patrimonio}` : `Devolução — ${i.patrimonio}`,
+      title: entrega ? t("Retirada — {patrimonio}", { patrimonio: i.patrimonio }) : t("Devolução — {patrimonio}", { patrimonio: i.patrimonio }),
       wide: true,
       body: el("div", {},
         el("p", { class: "muted", style: "margin:0 0 12px" }, entrega
-          ? `Entregando para ${i.pessoa}. Confira o estado do equipamento: é esta conferência que permite cobrar depois.`
-          : `Recebendo de ${i.pessoa}. Desmarque o que voltou com problema: o que estava bom na entrega e voltou pior conta como avaria.`),
+          ? t("Entregando para {pessoa}. Confira o estado do equipamento: é esta conferência que permite cobrar depois.", { pessoa: i.pessoa })
+          : t("Recebendo de {pessoa}. Desmarque o que voltou com problema: o que estava bom na entrega e voltou pior conta como avaria.", { pessoa: i.pessoa })),
         ...linhas,
-        el("div", { class: "field", style: "margin-top:10px" }, el("label", {}, "Observações"), obs),
+        el("div", { class: "field", style: "margin-top:10px" }, el("label", {}, t("Observações")), obs),
         entrega ? el("label", { class: "opcao", style: "margin-top:12px" }, termo,
           el("span", { class: "opcao-texto" },
-            el("span", { class: "opcao-titulo" }, "Termo de responsabilidade assinado"),
-            el("span", { class: "opcao-dica" }, "Ao marcar, o sistema registra o termo com data e assinatura digital."))) : null),
+            el("span", { class: "opcao-titulo" }, t("Termo de responsabilidade assinado")),
+            el("span", { class: "opcao-dica" }, t("Ao marcar, o sistema registra o termo com data e assinatura digital.")))) : null),
       actions: [
-        { label: "Cancelar", variant: "text" },
-        { label: entrega ? "Registrar retirada" : "Registrar devolução", variant: "filled", onClick: async (close) => {
+        { label: t("Cancelar"), variant: "text" },
+        { label: entrega ? t("Registrar retirada") : t("Registrar devolução"), variant: "filled", onClick: async (close) => {
           const corpo = {
             itens: itens.map((c) => ({ rotulo: c.rotulo, ok: marcados[c.rotulo].checked })),
             observacoes: obs.value.trim() || null,
@@ -552,8 +553,8 @@ async function conferir(i, momento) {
           try {
             const r = await api.post(`/emprestimos/${i.id}/${entrega ? "retirar" : "devolver"}`, corpo);
             feito = r;
-            if (r.laudo?.avarias?.length) toast(`${plural(r.laudo.avarias.length, "avaria registrada", "avarias registradas")}`);
-            else toast(entrega ? "Retirada registrada" : "Devolução registrada");
+            if (r.laudo?.avarias?.length) toast(plural(r.laudo.avarias.length, "{n} avaria registrada", "{n} avarias registradas"));
+            else toast(entrega ? t("Retirada registrada") : t("Devolução registrada"));
             close();
           } catch (e) { mostrarErro(e); }
         } },
@@ -571,22 +572,22 @@ function vistoriar(i) {
   const cb = el("input", { type: "checkbox" });
   cb.checked = !!i.tem_avaria;
   dialog({
-    title: `Vistoria — ${i.patrimonio}`,
+    title: t("Vistoria — {patrimonio}", { patrimonio: i.patrimonio }),
     body: el("div", {},
-      el("p", { class: "muted", style: "margin:0 0 12px" }, "Concluir o ciclo deste empréstimo? O equipamento volta a ficar disponível para reserva."),
+      el("p", { class: "muted", style: "margin:0 0 12px" }, t("Concluir o ciclo deste empréstimo? O equipamento volta a ficar disponível para reserva.")),
       i.tem_avaria
         ? el("label", { class: "opcao" }, cb,
           el("span", { class: "opcao-texto" },
-            el("span", { class: "opcao-titulo" }, "Abrir manutenção"),
-            el("span", { class: "opcao-dica" }, "A devolução apontou avaria. Cria a ordem de serviço com a descrição já preenchida.")))
-        : el("div", { class: "recado info" }, "Nenhuma avaria na devolução — nada a consertar.")),
+            el("span", { class: "opcao-titulo" }, t("Abrir manutenção")),
+            el("span", { class: "opcao-dica" }, t("A devolução apontou avaria. Cria a ordem de serviço com a descrição já preenchida."))))
+        : el("div", { class: "recado info" }, t("Nenhuma avaria na devolução — nada a consertar."))),
     actions: [
-      { label: "Depois", variant: "text" },
-      { label: "Concluir vistoria", variant: "filled", onClick: async (close) => {
+      { label: t("Depois"), variant: "text" },
+      { label: t("Concluir vistoria"), variant: "filled", onClick: async (close) => {
         try {
           const r = await api.post(`/emprestimos/${i.id}/vistoriar`, { abrir_manutencao: !!i.tem_avaria && cb.checked });
           close();
-          toast(r.manutencao_id ? "Concluído — manutenção aberta" : "Empréstimo concluído");
+          toast(r.manutencao_id ? t("Concluído — manutenção aberta") : t("Empréstimo concluído"));
           recarregar();
         } catch (e) { mostrarErro(e); }
       } },
@@ -600,15 +601,15 @@ async function verChecklist() {
   const bloco = (titulo, itens) => el("div", { class: "emp-check-bloco" },
     el("h3", {}, titulo),
     itens.length ? el("ol", {}, ...itens.map((c) => el("li", {}, c.rotulo, c.ajuda ? el("div", { class: "muted" }, c.ajuda) : null)))
-      : el("p", { class: "muted" }, "Nenhum item."));
+      : el("p", { class: "muted" }, t("Nenhum item.")));
   dialog({
-    title: "Checklist de empréstimo",
+    title: t("Checklist de empréstimo"),
     body: el("div", {},
-      el("p", { class: "muted", style: "margin-top:0" }, "O que se confere com a pessoa na retirada e na devolução. Comparar as duas é o que revela a avaria."),
-      el("div", { class: "emp-check" }, bloco("Na retirada", entrega), bloco("Na devolução", devolucao))),
+      el("p", { class: "muted", style: "margin-top:0" }, t("O que se confere com a pessoa na retirada e na devolução. Comparar as duas é o que revela a avaria.")),
+      el("div", { class: "emp-check" }, bloco(t("Na retirada"), entrega), bloco(t("Na devolução"), devolucao))),
     actions: [
-      { label: "Fechar", variant: "text" },
-      state.isAdmin ? { label: "Editar itens", variant: "filled", onClick: (close) => { close(); location.hash = "#/admin?aba=checklist"; } } : null,
+      { label: t("Fechar"), variant: "text" },
+      state.isAdmin ? { label: t("Editar itens"), variant: "filled", onClick: (close) => { close(); location.hash = "#/admin?aba=checklist"; } } : null,
     ].filter(Boolean),
   });
 }
@@ -620,24 +621,24 @@ async function verChecklist() {
  */
 async function abrirReserva(preset = {}) {
   let avisos;
-  try { avisos = blocoAvisos("emprestimo", await carregarAvisos("emprestimo")); } catch (e) { mostrarErro(e, "abrir o empréstimo"); return; }
+  try { avisos = blocoAvisos("emprestimo", await carregarAvisos("emprestimo")); } catch (e) { mostrarErro(e, t("abrir o empréstimo")); return; }
   const hoje = iso(new Date());
   // --- equipamento ---------------------------------------------------------
   // A busca do servidor cobre patrimônio, nº de série, modelo, marca, hostname e IP.
-  const busca = el("input", { placeholder: "Patrimônio, nº de série, hostname ou IP" });
+  const busca = el("input", { placeholder: t("Patrimônio, nº de série, hostname ou IP") });
   const resultados = el("div", { class: "busca-ativos" });
   const escolhido = el("div", { class: "ativo-escolhido oculto" });
 
   // --- pessoa ----------------------------------------------------------------
   // Procura nos usuários (nome ou e-mail); sem achar, vale o nome digitado —
   // nem todo mundo que leva um equipamento tem conta no sistema.
-  const buscaPessoa = el("input", { placeholder: "Nome ou e-mail — ou digite um nome livre" });
+  const buscaPessoa = el("input", { placeholder: t("Nome ou e-mail — ou digite um nome livre") });
   const listaPessoas = el("div", { class: "busca-ativos" });
   const pessoaEscolhida = el("div", { class: "ativo-escolhido oculto" });
 
   const inicio = el("input", { type: "date", min: hoje, value: preset.dia && preset.dia > hoje ? preset.dia : hoje });
   const fim = el("input", { type: "date", min: hoje });
-  const finalidade = el("input", { maxlength: 200, placeholder: "Ex.: visita a cliente, treinamento, viagem" });
+  const finalidade = el("input", { maxlength: 200, placeholder: t("Ex.: visita a cliente, treinamento, viagem") });
   inicio.addEventListener("change", () => { fim.min = inicio.value || hoje; if (fim.value && fim.value < inicio.value) fim.value = inicio.value; });
 
   let ativo = null;
@@ -654,7 +655,7 @@ async function abrirReserva(preset = {}) {
       el("span", { class: "chip" }, a.patrimonio || a.numero_serie || `#${a.id}`),
       el("span", { class: "muted", style: "font-size:12.5px;margin-left:8px" }, detalhe || ""),
       preset.ativo ? "" : el("button", { type: "button", class: "btn text small", style: "margin-left:auto",
-        onclick: () => { ativo = null; escolhido.classList.add("oculto"); busca.classList.remove("oculto"); busca.focus(); } }, "Trocar"));
+        onclick: () => { ativo = null; escolhido.classList.add("oculto"); busca.classList.remove("oculto"); busca.focus(); } }, t("Trocar")));
     busca.classList.add("oculto");
   }
   if (preset.ativo) mostrarAtivo(preset.ativo, "", preset.ativo.nome);
@@ -670,7 +671,7 @@ async function abrirReserva(preset = {}) {
         if (meu !== seq) return;
         resultados.innerHTML = "";
         resultados.classList.add("aberto");
-        if (!r.items?.length) { resultados.append(el("div", { class: "busca-vazia" }, "Nenhum ativo encontrado.")); return; }
+        if (!r.items?.length) { resultados.append(el("div", { class: "busca-vazia" }, t("Nenhum ativo encontrado."))); return; }
         for (const a of r.items) {
           const host = a.ti?.hostname || a.hostname || "";
           const modelo = [a.marca, a.modelo].filter(Boolean).join(" ");
@@ -682,7 +683,7 @@ async function abrirReserva(preset = {}) {
               resultados.classList.remove("aberto");
               mostrarAtivo(a, host, [a.numero_serie, host, modelo].filter(Boolean).join(" · "));
             },
-          }, el("b", {}, a.patrimonio || a.numero_serie || "(sem identificação)"),
+          }, el("b", {}, a.patrimonio || a.numero_serie || t("(sem identificação)")),
           host ? el("span", { class: "busca-host" }, host) : null,
           el("span", { class: "busca-modelo" }, modelo)));
         }
@@ -700,7 +701,7 @@ async function abrirReserva(preset = {}) {
     listaPessoas.innerHTML = "";
     listaPessoas.classList.add("aberto");
     if (!achados.length) {
-      listaPessoas.append(el("div", { class: "busca-vazia" }, "Nenhum usuário com esse nome. O texto digitado será usado como está."));
+      listaPessoas.append(el("div", { class: "busca-vazia" }, t("Nenhum usuário com esse nome. O texto digitado será usado como está.")));
       return;
     }
     for (const u of achados) {
@@ -720,25 +721,24 @@ async function abrirReserva(preset = {}) {
   });
 
   dialog({
-    title: "Novo empréstimo",
+    title: t("Novo empréstimo"),
     wide: true,
     body: el("div", {},
-      el("div", { class: "field" }, el("label", {}, "Equipamento"), busca, escolhido, resultados),
-      el("div", { class: "field" }, el("label", {}, "Para quem"), buscaPessoa, pessoaEscolhida, listaPessoas),
+      el("div", { class: "field" }, el("label", {}, t("Equipamento")), busca, escolhido, resultados),
+      el("div", { class: "field" }, el("label", {}, t("Para quem")), buscaPessoa, pessoaEscolhida, listaPessoas),
       el("div", { class: "emp-datas" },
-        el("div", { class: "field" }, el("label", {}, "Retirada"), inicio),
-        el("div", { class: "field" }, el("label", {}, "Devolução prevista"), fim)),
-      el("div", { class: "field" }, el("label", {}, "Finalidade"), finalidade),
+        el("div", { class: "field" }, el("label", {}, t("Retirada")), inicio),
+        el("div", { class: "field" }, el("label", {}, t("Devolução prevista")), fim)),
+      el("div", { class: "field" }, el("label", {}, t("Finalidade")), finalidade),
       el("p", { class: "dica" },
-        "A retirada é registrada depois, com o termo e a conferência. Com data futura, dá para reservar um equipamento "
-        + "que ainda está com outra pessoa, desde que as datas não se cruzem."),
+        t("A retirada é registrada depois, com o termo e a conferência. Com data futura, dá para reservar um equipamento que ainda está com outra pessoa, desde que as datas não se cruzem.")),
       avisos.elemento),
     actions: [
-      { label: "Cancelar", variant: "text" },
-      { label: "Reservar", variant: "filled", onClick: async (close) => {
-        if (!ativo) { mostrarErro(new Error("Escolha o equipamento na lista.")); return; }
+      { label: t("Cancelar"), variant: "text" },
+      { label: t("Reservar"), variant: "filled", onClick: async (close) => {
+        if (!ativo) { mostrarErro(new Error(t("Escolha o equipamento na lista."))); return; }
         const nomeLivre = buscaPessoa.value.trim();
-        if (!pessoa && !nomeLivre) { mostrarErro(new Error("Informe para quem é o empréstimo.")); return; }
+        if (!pessoa && !nomeLivre) { mostrarErro(new Error(t("Informe para quem é o empréstimo."))); return; }
         const avisar = await avisos.ler();
         if (!avisar) return;
         try {
@@ -753,7 +753,7 @@ async function abrirReserva(preset = {}) {
             devolucao_prevista: paraApi(fim.value),
           });
           close();
-          toast("Empréstimo reservado");
+          toast(t("Empréstimo reservado"));
           recarregar();
         } catch (e) { mostrarErro(e); }
       } },
