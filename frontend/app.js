@@ -799,7 +799,20 @@ function mostrarTelaQuebrada(path, erro) {
 // ---------------------------------------------------------------------------
 // Bootstrap
 // ---------------------------------------------------------------------------
-function boot() {
+let atalhoDeBuscaLigado = false;
+
+/**
+ * Segue do login para o sistema na mesma página. Recarregar aqui deixava a
+ * tela em branco enquanto todos os arquivos eram buscados de novo.
+ * A tela de login fica visível até a próxima estar pronta.
+ */
+ctx.entrar = (rota) => {
+  history.replaceState(null, "", "#/" + rota);
+  return boot();
+};
+
+/** Monta a tela de entrada. A promessa termina quando a primeira tela aparece. */
+async function boot() {
   state.applyTheme();
   state.applyPaleta();
   state.applyFundo();
@@ -809,7 +822,10 @@ function boot() {
   //
   // Os módulos vão por parâmetro: a busca os usa para oferecer "Ir para …",
   // e importá-los aqui de dentro do `busca.js` criaria dependência circular.
-  ligarAtalhoDeBusca(MODULOS);
+  if (!atalhoDeBuscaLigado) {
+    ligarAtalhoDeBusca(MODULOS);
+    atalhoDeBuscaLigado = true;
+  }
 
   // Registro do service worker é feito em registrarServiceWorker() no final.
 
@@ -870,8 +886,10 @@ function boot() {
   for (const rota of ["home", ...Object.keys(MODULOS)]) router.add(rota, renderRoute);
   router.onChange = () => {};
 
+  if (navigator.onLine) replayOfflineQueue();
+
   // Atualiza permissões a partir do servidor (podem ter mudado).
-  api.get("/auth/me").then(async (me) => {
+  await api.get("/auth/me").then(async (me) => {
     if (state.isAuthed) state.setUser(me);
     if (state.isAuthed && !state.isAdmin) {
       const acesso = await api.get("/acessos/me");
@@ -890,8 +908,6 @@ function boot() {
     router.start();
     mostrarConviteDoTour();
   });
-
-  if (navigator.onLine) replayOfflineQueue();
 }
 
 // ---------------------------------------------------------------------------

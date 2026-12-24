@@ -22,6 +22,7 @@ import { state } from "../state.js";
 import { api } from "../api.js";
 import { el, icon, toast, mostrarErro } from "../ui.js";
 import { erroDeResposta } from "../erros.js";
+import { ctx } from "../context.js";
 
 const CHAVE_MANTER = "nexus.manterConectado";
 
@@ -254,23 +255,14 @@ export function renderLogin(root, avisoInicial) {
 
       if (data.acao_requerida === "trocar_senha") { mostrarTrocaSenha(); return; }
       credenciais.senha = "";
-      if (data.acao_requerida === "cadastrar_mfa") { irParaCadastroDoMfa(); return; }
-      entrarNoSistema();
+      if (data.acao_requerida === "cadastrar_mfa") { await ctx.entrar("seguranca"); return; }
+      await ctx.entrar("selecao");
     } catch (err) {
       mostrarErro(err);
       return false;
     }
   }
 
-  function irParaCadastroDoMfa() {
-    location.hash = "#/seguranca";
-    location.reload();
-  }
-
-  function entrarNoSistema() {
-    location.hash = "#/selecao";
-    location.reload();
-  }
 
   // Mostra a etapa já com o que a instalação oferece (AD, MFA); sem
   // resposta em 1,5 s, segue com o padrão.
