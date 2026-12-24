@@ -8,12 +8,13 @@ depreciação é derivada — guardá-la só criaria dado velho para manter.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from collections.abc import Sequence
 from datetime import date, timedelta
 
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
-from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy import Row, func
+from sqlalchemy.orm import Session, lazyload
 
 from app.core.deps import require_module
 from app.core.inventarios import TODOS
@@ -73,16 +74,25 @@ def _custos_de_consumivel(db: Session, planta_id: int | None) -> dict[int, float
     return {aid: float(total or 0) for aid, total in q.all() if aid is not None}
 
 
-def _ativos(db: Session, planta_id: int | None, dominio: str | None = None) -> list[Ativo]:
+# O que as contas do parque usam. Montar a ficha inteira de cada ativo custava
+# várias vezes mais que a própria consulta.
+CAMPOS_DO_PARQUE = (
+    Ativo.id, Ativo.patrimonio, Ativo.modelo, Ativo.marca, Ativo.dominio, Ativo.status, Ativo.valor,
+    Ativo.data_aquisicao, Ativo.data_garantia, Ativo.departamento_id, Ativo.forma_aquisicao,
+    Ativo.contrato_id, Ativo.valor_residual, Ativo.created_at,
+)
+
+
+def _ativos(db: Session, planta_id: int | None, dominio: str | None = None) -> list[Row]:
     q = db.query(Ativo).filter(Ativo.deleted_at.is_(None))
     q = aplicar_filtro(q, Ativo, planta_id)
     if dominio:
         q = q.filter(Ativo.dominio == dominio)
-    return q.all()
+    return q.with_entities(*CAMPOS_DO_PARQUE).all()
 
 
-def _montar(db: Session, ativos: list[Ativo]) -> list[dict]:
-    """Converte os ativos no formato que o serviço financeiro entende."""
+def _montar(db: Session, ativos: Sequence[Ativo | Row]) -> list[dict]:
+    """Converte os ativos (ou só os `CAMPOS_DO_PARQUE`) no formato que o serviço financeiro entende."""
     manut = _custos_de_manutencao(db, None)
     consum = _custos_de_consumivel(db, None)
     deps = {d.id: (d.sigla or d.nome) for d in db.query(Departamento).all()}
@@ -92,7 +102,9 @@ def _montar(db: Session, ativos: list[Ativo]) -> list[dict]:
     # notebooks por um valor único. O custo por ativo é o rateio.
     contratos = {
         c.id: c
-        for c in db.query(Contrato).filter(Contrato.deleted_at.is_(None)).all()
+        # Só as colunas: o contrato inteiro traria junto todos os equipamentos dele.
+        for c in db.query(Contrato.id, Contrato.numero, Contrato.inicio, Contrato.fim, Contrato.valor_mensal)
+        .filter(Contrato.deleted_at.is_(None)).all()
     }
     # Quantos ativos vivos cada contrato cobre — o divisor do rateio. Contado
     # de uma vez para todos os contratos: contar por ativo faria uma consulta
@@ -590,7 +602,7 @@ def contratos_csv(
     from sqlalchemy import func as _func
 
     contratos = aplicar_filtro(
-        db.query(Contrato).filter(Contrato.deleted_at.is_(None)), Contrato, planta_id
+        db.query(Contrato).options(lazyload(Contrato.ativos)).filter(Contrato.deleted_at.is_(None)), Contrato, planta_id
     ).order_by(Contrato.numero).all()
 
     # Contagem por contrato numa consulta só — dentro do laço seria N+1.

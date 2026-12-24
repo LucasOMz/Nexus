@@ -66,10 +66,10 @@ class VisaoGestor:
     def _valor_parque(self) -> dict | None:
         if not self.p.financeiro:
             return None
-        from app.routers.financeiro import _montar
+        from app.routers.financeiro import CAMPOS_DO_PARQUE, _montar
 
-        ativos = self.db.scalars(select(Ativo).where(Ativo.id.in_(self.ids_ativos))).all()
-        r = financeiro.resumo_do_parque(_montar(self.db, list(ativos)))
+        ativos = self.db.execute(select(*CAMPOS_DO_PARQUE).where(Ativo.id.in_(self.ids_ativos))).all()
+        r = financeiro.resumo_do_parque(_montar(self.db, ativos))
         comprado, locado = r["comprado"], r["locado"]
         return {"valor_aquisicao": comprado["valor_aquisicao"], "valor_atual": comprado["valor_atual"],
                 "locado_mensal": locado["custo_mensal"], "locados": locado["ativos"], "comprados": comprado["ativos"]}
@@ -210,7 +210,7 @@ class VisaoGestor:
                               "detalhe": " · ".join(partes), "acao": "Ver", "destino": "produtos"})
 
         if self._pode("descarte") and self._pode("ativos"):
-            parados = db.scalars(select(Ativo).where(
+            parados = db.execute(select(Ativo.valor, Ativo.data_aquisicao, Ativo.dominio, Ativo.status).where(
                 Ativo.id.in_(self.ids_ativos), Ativo.status.in_((StatusAtivo.ESTOQUE, StatusAtivo.MANUTENCAO)),
                 Ativo.forma_aquisicao.is_distinct_from("locado"))).all()
             candidatos = [a for a in parados if financeiro.depreciacao(
@@ -229,12 +229,12 @@ class VisaoGestor:
         db = self.db
 
         if self._pode("ativos"):
-            vencidas = db.scalars(select(Ativo).where(
+            vencidas = db.scalar(select(func.count()).select_from(Ativo).where(
                 Ativo.id.in_(self.ids_ativos), Ativo.status == StatusAtivo.EM_USO,
-                Ativo.data_garantia.is_not(None), Ativo.data_garantia < self.p.hoje)).all()
+                Ativo.data_garantia.is_not(None), Ativo.data_garantia < self.p.hoje))
             if vencidas:
                 itens.append({"tipo": "garantia", "icone": "shield", "tom": "erro",
-                              "titulo": f"{len(vencidas)} em uso com garantia vencida",
+                              "titulo": f"{vencidas} em uso com garantia vencida",
                               "detalhe": "um defeito vira custo de manutenção", "destino": "ativos",
                               "filtro": {"garantia": "vencida_em_uso"}})
 
@@ -284,10 +284,12 @@ class VisaoGestor:
             if contratos:
                 tipos = Counter()
                 mensal = 0.0
+                tipo_de = dict(db.execute(select(Contrato.id, Contrato.tipo).where(
+                    Contrato.id.in_([c["contrato_id"] for c in contratos]))).all())
                 for c in contratos:
-                    obj = db.get(Contrato, c["contrato_id"])
+                    tipo = tipo_de.get(c["contrato_id"])
                     tipos[{"locacao": "locação", "comodato": "comodato", "compra": "compra"}.get(
-                        getattr(obj.tipo, "value", obj.tipo), "contrato")] += 1
+                        getattr(tipo, "value", tipo), "contrato")] += 1
                     mensal += float(c.get("valor_mensal") or 0)
                 partes = [tipos.most_common(1)[0][0]]
                 if self.p.financeiro and mensal:
