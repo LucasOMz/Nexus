@@ -166,6 +166,7 @@ class AtivoOut(AtivoBase, DatasComFuso):
     # Sigla da planta — aparece na coluna "Planta" da tela de Ativos.
     planta_id: int | None = None
     planta_sigla: str | None = None
+    contrato_numero: str | None = None
     # Nome de rede, venha de TI ou de impressora. Vem da propriedade
     # `Ativo.hostname`, que resolve qual das duas fichas está preenchida.
     #

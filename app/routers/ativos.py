@@ -80,7 +80,7 @@ def _ativo_visivel(ativo: Ativo, user: Usuario):
     if not _fora_da_planta_base(user):
         return ativo
     return AtivoOut.model_validate(ativo).model_copy(update=dict.fromkeys((
-        "valor", "valor_residual", "nota_fiscal", "contrato_id", "ultimo_usuario", "ultimo_usuario_em",
+        "valor", "valor_residual", "nota_fiscal", "contrato_id", "contrato_numero", "ultimo_usuario", "ultimo_usuario_em",
         "emprestado_para_id", "emprestado_para_nome", "numero_chamado", "qr_payload", "ti", "impressora",
     )))
 
@@ -328,7 +328,7 @@ def list_ativos(
         q = q.order_by(Ativo.id.desc())
 
     # Eager load evita N+1 ao serializar extensões.
-    q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora))
+    q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.contrato))
     result = paginate(q, page, size)
     _marcar_termos_assinados(db, result["items"])
     result["items"] = [_ativo_visivel(ativo, user) for ativo in result["items"]]
