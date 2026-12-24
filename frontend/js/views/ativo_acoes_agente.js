@@ -1,23 +1,24 @@
 import { api } from "../api.js";
 import { el, fmtDate, icon } from "../ui.js";
+import { plural, t, tServidor } from "../idioma.js";
 
 const ACOES = [
-  ["coletar", "Solicitar nova coleta", "Nova coleta", "refresh"],
-  ["testar_comunicacao", "Testar comunicação com o Nexus", "Testar conexão", "integracoes"],
-  ["status_servico", "Consultar status do serviço", "Status do serviço", "server"],
+  ["coletar", t("Solicitar nova coleta"), t("Nova coleta"), "refresh"],
+  ["testar_comunicacao", t("Testar comunicação com o Nexus"), t("Testar conexão"), "integracoes"],
+  ["status_servico", t("Consultar status do serviço"), t("Status do serviço"), "server"],
 ];
 const ESTADOS = {
-  aguardando: "Aguardando agente", entregue: "Aguardando resultado", concluida: "Concluída",
-  falhou: "Falhou", expirada: "Expirada", cancelada: "Cancelada",
+  aguardando: t("Aguardando agente"), entregue: t("Aguardando resultado"), concluida: t("Concluída"),
+  falhou: t("Falhou"), expirada: t("Expirada"), cancelada: t("Cancelada"),
 };
 const TONS = { aguardando: "aviso", entregue: "aviso", concluida: "ok", falhou: "erro" };
 const RESULTADOS = {
-  coleta_enviada: "Inventário enviado ao Nexus.",
-  falha_coleta: "O agente não conseguiu enviar o inventário.",
-  comunicacao_ok: "O agente respondeu ao Nexus.",
-  servico_em_execucao: "O serviço NexusAgente estava em execução.",
-  falha_status: "O agente não conseguiu confirmar o status do serviço.",
-  acesso_ou_vinculo_alterado: "A permissão ou o vínculo mudou antes da entrega.",
+  coleta_enviada: t("Inventário enviado ao Nexus."),
+  falha_coleta: t("O agente não conseguiu enviar o inventário."),
+  comunicacao_ok: t("O agente respondeu ao Nexus."),
+  servico_em_execucao: t("O serviço NexusAgente estava em execução."),
+  falha_status: t("O agente não conseguiu confirmar o status do serviço."),
+  acesso_ou_vinculo_alterado: t("A permissão ou o vínculo mudou antes da entrega."),
 };
 const pendente = item => ["aguardando", "entregue"].includes(item.estado);
 
@@ -26,7 +27,7 @@ export function botaoAcoesAgente(ativoId, patrimonio) {
   const botao = el("button", {
     class: "btn outline small ativo-acoes-abrir", type: "button", hidden: true,
     "aria-haspopup": "dialog", onclick: () => abrirAcoesAgente(rota, patrimonio, botao),
-    html: icon("integracoes", 17) + " Ações remotas",
+    html: icon("integracoes", 17) + " " + t("Ações remotas"),
   });
   api.get(rota).then(dados => { if (botao.isConnected) botao.hidden = !dados.vinculado; }).catch(() => {});
   return botao;
@@ -35,12 +36,12 @@ export function botaoAcoesAgente(ativoId, patrimonio) {
 function abrirAcoesAgente(rota, patrimonio, origem) {
   const painel = el("dialog", { class: "dialog ativo-acoes-agente", "aria-labelledby": "ativo-acoes-titulo" });
   const resumoFila = el("span", { class: "chip aviso", role: "status", hidden: true });
-  const fechar = el("button", { class: "iconbtn", type: "button", title: "Fechar", "aria-label": "Fechar",
+  const fechar = el("button", { class: "iconbtn", type: "button", title: t("Fechar"), "aria-label": t("Fechar"),
     autofocus: true, onclick: () => painel.close(), html: icon("close", 20) });
   const contato = el("p", { class: "muted" });
   const recado = el("p", { class: "muted", role: "status", hidden: true });
   const lista = el("ul", { class: "ativo-acoes-historico" });
-  const vazio = el("p", { class: "muted" }, "Carregando histórico…");
+  const vazio = el("p", { class: "muted" }, t("Carregando histórico…"));
   let itens = [];
   let anteriores = [];
   let cursor = null;
@@ -53,19 +54,19 @@ function abrirAcoesAgente(rota, patrimonio, origem) {
     class: "btn tonal small", type: "button", disabled: true, onclick: () => solicitar(tipo), title: rotulo,
     "aria-label": rotulo, html: icon(icone, 16) + " " + curto,
   })]);
-  const atualizar = el("button", { class: "iconbtn", type: "button", title: "Atualizar histórico",
-    "aria-label": "Atualizar histórico", onclick: carregar, html: icon("refresh", 19) });
+  const atualizar = el("button", { class: "iconbtn", type: "button", title: t("Atualizar histórico"),
+    "aria-label": t("Atualizar histórico"), onclick: carregar, html: icon("refresh", 19) });
   const mais = el("button", { class: "btn text", type: "button", hidden: true, onclick: carregarAnteriores },
-    "Ver ações anteriores");
+    t("Ver ações anteriores"));
   painel.append(
     el("div", { class: "row between ativo-acoes-topo" },
-      el("div", {}, el("h2", { id: "ativo-acoes-titulo" }, "Ações remotas"),
+      el("div", {}, el("h2", { id: "ativo-acoes-titulo" }, t("Ações remotas")),
         el("p", { class: "muted" }, patrimonio)), fechar),
     el("div", { class: "row between wrap ativo-acoes-contato" }, contato, resumoFila),
     el("div", { class: "row wrap ativo-acoes-botoes" }, ...botoes.map(([, botao]) => botao)),
     recado,
     el("div", { class: "row between ativo-acoes-historico-topo" },
-      el("h3", { class: "section-title" }, "Histórico"), atualizar),
+      el("h3", { class: "section-title" }, t("Histórico")), atualizar),
     vazio, lista, mais,
   );
 
@@ -96,22 +97,22 @@ function abrirAcoesAgente(rota, patrimonio, origem) {
       vinculado = dados.vinculado;
       origem.hidden = !vinculado;
       if (vinculado) {
-        const data = dados.ultimo_contato ? fmtDate(dados.ultimo_contato, true) : "sem registro";
-        contato.textContent = "Último contato do agente: " + data
-          + (dados.recebe_acoes ? "" : ". Aguardando contato de um agente compatível.");
+        const data = dados.ultimo_contato ? fmtDate(dados.ultimo_contato, true) : t("sem registro");
+        contato.textContent = [t("Último contato do agente: {data}", { data }),
+          dados.recebe_acoes ? "" : t("Aguardando contato de um agente compatível.")].filter(Boolean).join(". ");
       } else {
-        contato.textContent = "Agente sem vínculo ativo.";
+        contato.textContent = t("Agente sem vínculo ativo.");
       }
       itens = dados.historico;
-      vazio.textContent = "Nenhuma solicitação registrada.";
+      vazio.textContent = t("Nenhuma solicitação registrada.");
       atualizarResumoFila();
       if (!anteriores.length) cursor = dados.proximo;
       atualizarBotoes();
       desenharHistorico();
     } catch (e) {
       if (atual === revisao && painel.isConnected) {
-        if (!vinculado) vazio.textContent = "Histórico indisponível.";
-        informar(e.message);
+        if (!vinculado) vazio.textContent = t("Histórico indisponível.");
+        informar(tServidor(e.message));
       }
     } finally {
       if (atual === revisao && painel.isConnected && vinculado && itens.some(pendente)) {
@@ -122,7 +123,7 @@ function abrirAcoesAgente(rota, patrimonio, origem) {
 
   function atualizarResumoFila() {
     const total = itens.filter(pendente).length;
-    const texto = total === 1 ? "1 pendente" : `${total} pendentes`;
+    const texto = plural(total, "{n} pendente", "{n} pendentes");
     resumoFila.hidden = total === 0;
     if (resumoFila.textContent !== texto) resumoFila.textContent = texto;
   }
@@ -136,7 +137,7 @@ function abrirAcoesAgente(rota, patrimonio, origem) {
       cursor = dados.proximo;
       desenharHistorico();
     } catch (e) {
-      informar(e.message);
+      informar(tServidor(e.message));
     } finally {
       mais.disabled = false;
     }
@@ -173,7 +174,7 @@ function abrirAcoesAgente(rota, patrimonio, origem) {
       atualizarResumoFila();
       desenharHistorico();
     } catch (e) {
-      informar(e.message);
+      informar(tServidor(e.message));
     } finally {
       solicitando = false;
       await carregar();

@@ -37,7 +37,7 @@ import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, emptyState, skeleton, fmtDate, mostrarErro } from "../ui.js";
-import { LOCALE, LOCALE_NUMEROS } from "../idioma.js";
+import { LOCALE, LOCALE_NUMEROS, plural, t, tServidor } from "../idioma.js";
 
 // Intervalo de atualização da tela com a última leitura persistida.
 const INTERVALO_MS = 15000;
@@ -53,7 +53,7 @@ let abaAtual = "todas";
 let buscaAtual = "";
 
 export async function renderMonitor(root) {
-  ctx.setTitle("Monitor de impressoras");
+  ctx.setTitle(t("Monitor de impressoras"));
   ctx.setFab(null);
   root.innerHTML = "";
 
@@ -64,14 +64,14 @@ export async function renderMonitor(root) {
   const caixa = el("div", {}, skeleton(4));
   root.append(
     el("div", { class: "ativos-topo row between wrap" },
-      el("div", {}, el("h1", { class: "page-title" }, "Monitor de impressoras"),
-        el("p", { class: "page-sub", id: "mon-sub" }, "Carregando…")),
+      el("div", {}, el("h1", { class: "page-title" }, t("Monitor de impressoras")),
+        el("p", { class: "page-sub", id: "mon-sub" }, t("Carregando…"))),
       el("div", { class: "row wrap ativos-topo-acoes" },
         state.isAdmin ? el("button", { class: "btn outline", type: "button",
-          onclick: () => configurarAlertas(caixa), html: icon("settings", 18) + " Configurar" }) : null,
+          onclick: () => configurarAlertas(caixa), html: icon("settings", 18) + " " + t("Configurar") }) : null,
         state.canWrite
           ? el("button", { class: "btn filled", id: "mon-coletar", type: "button",
-              onclick: () => coletarTodas(caixa), html: icon("refresh", 18) + " Coletar agora" })
+              onclick: () => coletarTodas(caixa), html: icon("refresh", 18) + " " + t("Coletar agora") })
           : null,
       ),
     ),
@@ -92,16 +92,16 @@ async function configurarAlertas(caixa) {
   const rota = "/monitor/impressoras/configuracao-coleta";
   let plantas;
   try { plantas = await api.get("/plantas/opcoes"); }
-  catch (e) { mostrarErro(e, "carregar as plantas"); return; }
+  catch (e) { mostrarErro(e, t("carregar as plantas")); return; }
   if (!caixa.isConnected) return;
 
-  const escopo = el("select", { id: "mon-escopo" }, el("option", { value: 0 }, "Padrão geral"),
+  const escopo = el("select", { id: "mon-escopo" }, el("option", { value: 0 }, t("Padrão geral")),
     ...plantas.map(p => el("option", { value: p.id }, p.nome)));
   const campos = el("div");
   const janela = dialog({
-    title: "Configuração do monitor", wide: true,
-    body: el("div", {}, el("div", { class: "field" }, el("label", { for: "mon-escopo" }, "Aplicar em"), escopo), campos),
-    actions: [{ label: "Fechar" }],
+    title: t("Configuração do monitor"), wide: true,
+    body: el("div", {}, el("div", { class: "field" }, el("label", { for: "mon-escopo" }, t("Aplicar em")), escopo), campos),
+    actions: [{ label: t("Fechar") }],
   });
   escopo.addEventListener("change", carregarPolitica);
   await carregarPolitica();
@@ -136,28 +136,27 @@ async function configurarAlertas(caixa) {
       inputs[chave] = campo;
       grupo.append(el("div", { class: "field" }, el("label", { for: campo.id }, rotulo), campo));
     }
-    caixaOpcao("coleta_ativa", "Coletar automaticamente");
-    numero("intervalo_minutos", "Intervalo por impressora (minutos)", 1, 1440);
-    if (!id) numero("maximo_servidor", "Coletas simultâneas no servidor", 1, 16);
-    numero("simultaneas", "Coletas simultâneas por planta", 1, 16);
-    numero("timeout_segundos", "Tempo de espera SNMP (segundos)", 1, 10);
-    numero("retentativas", "Retentativas SNMP por consulta", 0, 2);
-    numero("recuo_maximo", "Multiplicador máximo do intervalo após falhas", 1, 32);
-    numero("percentual", "Limite do alerta (%)", 0, 100);
-    caixaOpcao("alertar_pecas", "Alertar por vida útil baixa de peças");
-    numero("amostra_horas", "Intervalo entre amostras do histórico (horas, 0 desliga amostras)", 0, 168);
-    numero("retencao_dias", "Retenção do histórico (dias)", 1, 3650);
-    grupo.append(el("p", { class: "muted" }, "Quem recebe por e-mail fica na ficha de cada impressora, em Avisos por e-mail. "
-      + "Falhas seguidas espaçam novas tentativas. O limite do servidor vale para todas as plantas."));
+    caixaOpcao("coleta_ativa", t("Coletar automaticamente"));
+    numero("intervalo_minutos", t("Intervalo por impressora (minutos)"), 1, 1440);
+    if (!id) numero("maximo_servidor", t("Coletas simultâneas no servidor"), 1, 16);
+    numero("simultaneas", t("Coletas simultâneas por planta"), 1, 16);
+    numero("timeout_segundos", t("Tempo de espera SNMP (segundos)"), 1, 10);
+    numero("retentativas", t("Retentativas SNMP por consulta"), 0, 2);
+    numero("recuo_maximo", t("Multiplicador máximo do intervalo após falhas"), 1, 32);
+    numero("percentual", t("Limite do alerta (%)"), 0, 100);
+    caixaOpcao("alertar_pecas", t("Alertar por vida útil baixa de peças"));
+    numero("amostra_horas", t("Intervalo entre amostras do histórico (horas, 0 desliga amostras)"), 0, 168);
+    numero("retencao_dias", t("Retenção do histórico (dias)"), 1, 3650);
+    grupo.append(el("p", { class: "muted" }, t("Quem recebe por e-mail fica na ficha de cada impressora, em Avisos por e-mail. Falhas seguidas espaçam novas tentativas. O limite do servidor vale para todas as plantas.")));
     function sincronizarCampos() {
       grupo.disabled = id !== 0 && herdar.checked;
-      origem.textContent = !id ? "Política padrão do servidor"
-        : herdar.checked ? "Configuração herdada do padrão geral" : "Configuração própria desta planta";
+      origem.textContent = !id ? t("Política padrão do servidor")
+        : herdar.checked ? t("Configuração herdada do padrão geral") : t("Configuração própria desta planta");
     }
     herdar.addEventListener("change", sincronizarCampos);
     sincronizarCampos();
-    const salvar = el("button", { type: "submit", class: "btn filled" }, "Salvar configuração");
-    if (id) form.append(el("label", { class: "row", style: "gap:8px" }, herdar, "Herdar padrão geral"));
+    const salvar = el("button", { type: "submit", class: "btn filled" }, t("Salvar configuração"));
+    if (id) form.append(el("label", { class: "row", style: "gap:8px" }, herdar, t("Herdar padrão geral")));
     form.append(origem, grupo, salvar);
     form.addEventListener("submit", async evento => {
       evento.preventDefault();
@@ -169,9 +168,9 @@ async function configurarAlertas(caixa) {
       try {
         const resposta = await api.put(destino, { herdar: herdar.checked, politica: valores });
         if (janela.overlay.isConnected) montar(resposta, id, destino);
-        toast("Configuração do monitor salva");
+        toast(t("Configuração do monitor salva"));
         await atualizarAposAcao(caixa);
-      } catch (e) { mostrarErro(e, "salvar a configuração do monitor"); }
+      } catch (e) { mostrarErro(e, t("salvar a configuração do monitor")); }
       finally { salvar.disabled = escopo.disabled = false; }
     });
     campos.replaceChildren(form);
@@ -218,26 +217,24 @@ async function carregar(caixa, signal) {
 
   if (!d.snmp_disponivel) {
     caixa.append(el("div", { class: "recado erro", style: "margin-bottom:16px" },
-      el("b", {}, "A leitura por SNMP não está disponível neste servidor."),
+      el("b", {}, t("A leitura por SNMP não está disponível neste servidor.")),
       el("div", { style: "margin-top:6px" },
-        "Falta a biblioteca pysnmp. Enquanto isso, o contador só pode ser "
-        + "informado à mão e os níveis de tonner não são lidos.")));
+        t("Falta a biblioteca pysnmp. Enquanto isso, o contador só pode ser informado à mão e os níveis de toner não são lidos."))));
   }
 
   const monitor = { dados: d, leituras: null, signal, desenhar: () => {} };
   caixa._monitor = monitor;
   if (!d.itens?.length) {
     escreverSubtitulo(monitor);
-    caixa.append(emptyState("print", "Nenhuma impressora",
-      "Cadastre impressoras no inventário de impressoras para monitorá-las. "
-      + "Se elas existem noutra unidade, troque a unidade no topo da tela."));
+    caixa.append(emptyState("print", t("Nenhuma impressora"),
+      t("Cadastre impressoras no inventário de impressoras para monitorá-las. Se elas existem noutra unidade, troque a unidade no topo da tela.")));
     return;
   }
 
   const indicadores = el("div", { class: "mon-kpis" });
-  const abas = el("div", { class: "ativos-abas mon-abas", role: "tablist", "aria-label": "Situação das impressoras" });
-  const campoBusca = el("input", { type: "search", placeholder: "Nome, IP ou local", "aria-label": "Buscar impressora", value: buscaAtual });
-  const botoesVisao = [["cards", "cartoes", "Cards"], ["lista", "lista", "Lista"]].map(([valor, icone, rotulo]) =>
+  const abas = el("div", { class: "ativos-abas mon-abas", role: "tablist", "aria-label": t("Situação das impressoras") });
+  const campoBusca = el("input", { type: "search", placeholder: t("Nome, IP ou local"), "aria-label": t("Buscar impressora"), value: buscaAtual });
+  const botoesVisao = [["cards", "cartoes", t("Cards")], ["lista", "lista", t("Lista")]].map(([valor, icone, rotulo]) =>
     [valor, el("button", { type: "button", class: "mon-visao-botao", "data-visao": valor,
       onclick: () => { localStorage.setItem(CHAVE_VISAO, valor); desenhar(); },
       html: icon(icone, 16) + " " + rotulo })]);
@@ -247,7 +244,7 @@ async function carregar(caixa, signal) {
     el("div", { class: "mon-barra" }, abas,
       el("div", { class: "mon-barra-direita" },
         el("label", { class: "ativos-busca mon-busca" }, el("span", { html: icon("search", 18) }), campoBusca),
-        el("div", { class: "mon-visao", role: "group", "aria-label": "Forma de exibição" }, ...botoesVisao.map(([, b]) => b)))),
+        el("div", { class: "mon-visao", role: "group", "aria-label": t("Forma de exibição") }, ...botoesVisao.map(([, b]) => b)))),
     resultado,
   );
   campoBusca.addEventListener("input", () => { buscaAtual = campoBusca.value; desenharResultado(); });
@@ -271,9 +268,9 @@ async function carregar(caixa, signal) {
       sem_resposta: impressoras.filter(i => i.chave === "sem_resposta").length,
       sem_ip: impressoras.filter(i => i.chave === "sem_ip").length,
     };
-    const opcoes = [["todas", "Todas"], ["alerta", "Com alerta"], ["sem_resposta", "Sem resposta"]];
+    const opcoes = [["todas", t("Todas")], ["alerta", t("Com alerta")], ["sem_resposta", t("Sem resposta")]];
     // Sem IP só aparece quando existe: num parque todo cadastrado é ruído.
-    if (contagem.sem_ip || abaAtual === "sem_ip") opcoes.push(["sem_ip", "Sem IP"]);
+    if (contagem.sem_ip || abaAtual === "sem_ip") opcoes.push(["sem_ip", t("Sem IP")]);
     if (!opcoes.some(([chave]) => chave === abaAtual)) abaAtual = "todas";
     abas.replaceChildren(...opcoes.map(([chave, rotulo]) => el("button", {
       type: "button", role: "tab", class: "ativos-aba" + (abaAtual === chave ? " ativa" : ""),
@@ -291,7 +288,7 @@ async function carregar(caixa, signal) {
     const focado = document.activeElement?.closest?.("[data-impressora]")?.dataset.impressora;
     if (!visiveis.length) {
       resultado.replaceChildren(el("p", { class: "muted mon-vazio", role: "status" },
-        "Nenhuma impressora corresponde aos filtros."));
+        t("Nenhuma impressora corresponde aos filtros.")));
       return;
     }
     const abrir = i => abrirMonitoramentoImpressora(i.p.ativo_id, i.p.patrimonio || i.p.endereco, signal);
@@ -315,12 +312,12 @@ function normalizarBusca(valor) {
 /** O que a tela precisa saber de uma impressora, juntando cadastro e última leitura. */
 function situacao(p, leitura) {
   const comunicacao = leitura?.comunicacao;
-  const [chave, rotulo, tom] = !p.com_snmp ? ["sem_ip", "Sem IP", "neutro"]
-    : leitura?.fila ? ["fila", leitura.fila === "coletando" ? "Coletando" : "Na fila", "info"]
-    : comunicacao === "online" ? ["online", "Online", "ok"]
-    : comunicacao === "sem_resposta" ? ["sem_resposta", "Sem resposta", "erro"]
-    : ["indisponivel", "falha_na_consulta"].includes(comunicacao) ? ["falha", "Falha SNMP", "aviso"]
-    : ["aguardando", leitura ? "Aguardando" : "Lendo…", "neutro"];
+  const [chave, rotulo, tom] = !p.com_snmp ? ["sem_ip", t("Sem IP"), "neutro"]
+    : leitura?.fila ? ["fila", leitura.fila === "coletando" ? t("Coletando") : t("Na fila"), "info"]
+    : comunicacao === "online" ? ["online", t("Online"), "ok"]
+    : comunicacao === "sem_resposta" ? ["sem_resposta", t("Sem resposta"), "erro"]
+    : ["indisponivel", "falha_na_consulta"].includes(comunicacao) ? ["falha", t("Falha SNMP"), "aviso"]
+    : ["aguardando", leitura ? t("Aguardando") : t("Lendo…"), "neutro"];
   const local = [p.planta, p.local || p.departamento].filter(Boolean).join(" · ");
   return {
     p, leitura, chave, rotulo, tom, local,
@@ -334,14 +331,14 @@ function escreverSubtitulo(monitor) {
   const sub = document.getElementById("mon-sub");
   if (!sub) return;
   const d = monitor.dados;
-  const partes = [`${d.total ?? 0} impressora${d.total === 1 ? "" : "s"}`];
+  const partes = [plural(d.total ?? 0, "{n} impressora", "{n} impressoras")];
   const intervalos = d.coleta?.intervalos || [];
-  if (!d.coleta?.ativa) partes.push("coleta automática desligada");
-  else if (intervalos.length === 1) partes.push(`coleta automática a cada ${intervalos[0]} min`);
-  else if (intervalos.length) partes.push(`coleta automática a cada ${intervalos[0]} a ${intervalos.at(-1)} min`);
+  if (!d.coleta?.ativa) partes.push(t("coleta automática desligada"));
+  else if (intervalos.length === 1) partes.push(t("coleta automática a cada {n} min", { n: intervalos[0] }));
+  else if (intervalos.length) partes.push(t("coleta automática a cada {intervalos} a {intervalos2} min", { intervalos: intervalos[0], intervalos2: intervalos.at(-1) }));
   const ultima = Object.values(monitor.leituras || {}).map(l => l?.verificado_em).filter(Boolean)
     .map(v => new Date(v)).sort((a, b) => b - a)[0];
-  if (ultima) partes.push("última " + haQuanto(ultima));
+  if (ultima) partes.push(t("última {quando}", { quando: haQuanto(ultima) }));
   sub.textContent = partes.join(" · ");
 }
 
@@ -355,27 +352,27 @@ function desenharIndicadores(caixa, impressoras, d, lido) {
   const emAtencao = comAlerta.length - criticas;
 
   const cartoes = [
-    indicador("Online", lido ? [String(online), el("span", { class: "mon-kpi-total" }, " / " + impressoras.length)] : "—",
-      [semResposta + " sem resposta", semIp ? ` · ${semIp} sem IP` : ""].join("")),
-    indicador("Suprimentos em alerta", lido ? String(comAlerta.length) : "—",
-      !comAlerta.length ? "Nenhum suprimento abaixo do limite"
-        : [criticas ? el("span", { class: "ativos-erro" }, criticas === 1 ? "1 crítico" : `${criticas} críticos`) : null,
+    indicador(t("Online"), lido ? [String(online), el("span", { class: "mon-kpi-total" }, " / " + impressoras.length)] : "—",
+      [t("{n} sem resposta", { n: semResposta }), semIp ? ` · ${t("{n} sem IP", { n: semIp })}` : ""].join("")),
+    indicador(t("Suprimentos em alerta"), lido ? String(comAlerta.length) : "—",
+      !comAlerta.length ? t("Nenhum suprimento abaixo do limite")
+        : [criticas ? el("span", { class: "ativos-erro" }, plural(criticas, "{n} crítico", "{n} críticos")) : null,
           criticas && emAtencao ? " · " : "",
-          emAtencao ? (limites.length === 1 ? `${emAtencao} abaixo de ${limites[0]}%` : `${emAtencao} em atenção`) : ""],
+          emAtencao ? (limites.length === 1 ? t("{emAtencao} abaixo de {limites}%", { emAtencao, limites: limites[0] }) : t("{emAtencao} em atenção", { emAtencao })) : ""],
       comAlerta.length ? "aviso" : ""),
-    indicador("Páginas no mês", inteiro(d.paginas_mes || 0),
-      d.variacao_mes == null ? "Sem leitura do mês anterior para comparar"
+    indicador(t("Páginas no mês"), inteiro(d.paginas_mes || 0),
+      d.variacao_mes == null ? t("Sem leitura do mês anterior para comparar")
         : [el("span", { class: d.variacao_mes <= 0 ? "mon-queda" : "ativos-aviso" },
           (d.variacao_mes > 0 ? "+" : d.variacao_mes < 0 ? "−" : "") + Math.abs(d.variacao_mes).toLocaleString(LOCALE_NUMEROS) + "%"),
-          " que no mesmo período do mês passado"]),
+          " " + t("que no mesmo período do mês passado")]),
   ];
   // Custo é dado do financeiro: quem não tem o módulo não vê o cartão.
   if (state.podeModulo("financeiro")) {
     const custo = d.custo_pagina_locadas;
-    cartoes.push(indicador("Custo por página",
+    cartoes.push(indicador(t("Custo por página"),
       custo ? custo.valor.toLocaleString(LOCALE_NUMEROS, { style: "currency", currency: "BRL", minimumFractionDigits: 3, maximumFractionDigits: 3 }) : "—",
-      custo ? `Média ${custo.impressoras === 1 ? "da impressora locada" : `das ${custo.impressoras} impressoras locadas`} · 30 dias`
-        : "Sem locadas com contrato e contador lido"));
+      custo ? plural(custo.impressoras, "Média da impressora locada", "Média das {n} impressoras locadas") + " · " + t("30 dias")
+        : t("Sem locadas com contrato e contador lido")));
   }
   caixa.classList.toggle("tres", cartoes.length === 3);
   caixa.replaceChildren(...cartoes);
@@ -424,19 +421,19 @@ function linhaToner(s) {
 function aviso(i) {
   if (i.chave === "sem_resposta") {
     const desde = i.leitura?.ultimo_sucesso_em;
-    return ["erro", desde ? "Não responde desde " + horaOuData(desde) : "Não respondeu a nenhuma coleta"];
+    return ["erro", desde ? t("Não responde desde {desde}", { desde: horaOuData(desde) }) : t("Não respondeu a nenhuma coleta")];
   }
   const [alerta, ...outros] = i.alertas;
   if (!alerta) return null;
   const letra = LETRA_COR[corDoSuprimento(normalizarBusca(alerta.descricao || ""))];
-  const nome = alerta.categoria === "toner" && letra ? "Toner " + NOMES_COR[letra]
-    : alerta.categoria === "tinta" && letra ? "Tinta " + NOMES_COR[letra] : alerta.descricao;
-  let texto = alerta.categoria === "residuos" ? alerta.mensagem.replace(/\.$/, "")
-    : alerta.percentual != null ? `${nome} em ${alerta.percentual}%` : alerta.mensagem;
+  const nome = alerta.categoria === "toner" && letra ? t("Toner {cor}", { cor: t(NOMES_COR[letra]) })
+    : alerta.categoria === "tinta" && letra ? t("Tinta {cor}", { cor: t(NOMES_COR[letra]) }) : alerta.descricao;
+  let texto = alerta.categoria === "residuos" ? tServidor(alerta.mensagem).replace(/\.$/, "")
+    : alerta.percentual != null ? t("{nome} em {pct}%", { nome, pct: alerta.percentual }) : tServidor(alerta.mensagem);
   const est = alerta.estimativa;
-  if (est?.aplicavel) texto += est.dias_restantes < 1 ? " · acaba hoje" : ` · troca em ~${est.dias_restantes} dia${est.dias_restantes === 1 ? "" : "s"}`;
-  if (outros.length) texto += ` · +${outros.length} alerta${outros.length === 1 ? "" : "s"}`;
-  return [alerta.gravidade === "alta" ? "erro" : "aviso", texto];
+  if (est?.aplicavel) texto += est.dias_restantes < 1 ? " · " + t("acaba hoje") : " · " + plural(est.dias_restantes, "troca em ~{n} dia", "troca em ~{n} dias");
+  if (outros.length) texto += " · " + plural(outros.length, "+{n} alerta", "+{n} alertas");
+  return [alerta.gravidade === "alta" ? "erro" : "aviso", texto.charAt(0).toUpperCase() + texto.slice(1)];
 }
 
 function contadorAtual(p) {
@@ -459,7 +456,7 @@ function badge(i) {
 
 function abrirComTeclado(abrir) {
   return ev => {
-    if (ev.target !== ev.currentTarget || !["Enter", " "].includes(ev.key)) return;
+    if (ev.target !== ev.currentTarget || ![t("Enter"), " "].includes(ev.key)) return;
     ev.preventDefault();
     abrir();
   };
@@ -472,26 +469,26 @@ function cartao(i, abrir) {
   const abrirEste = () => abrir(i);
   return el("article", {
     class: "card mon-card" + (i.chave === "sem_resposta" ? " off" : ""), tabindex: 0, role: "button",
-    "data-impressora": p.ativo_id, "aria-label": `${p.patrimonio || "Impressora"} · ${i.rotulo}. Abrir detalhes`,
+    "data-impressora": p.ativo_id, "aria-label": t("{patrimonio} · {rotulo}. Abrir detalhes", { patrimonio: p.patrimonio || t("Impressora"), rotulo: i.rotulo }),
     onclick: abrirEste, onkeydown: abrirComTeclado(abrirEste),
   },
     el("div", { class: "mon-card-topo" },
       el("span", { class: "mon-card-icone", html: icon("printerMonitor", 20) }),
       el("div", { class: "mon-card-nome" },
-        el("b", {}, p.patrimonio || `Ativo #${p.ativo_id}`),
-        el("span", {}, [p.marca, p.modelo].filter(Boolean).join(" ") || "Sem modelo")),
+        el("b", {}, p.patrimonio || t("Ativo #{ativo_id}", { ativo_id: p.ativo_id })),
+        el("span", {}, [p.marca, p.modelo].filter(Boolean).join(" ") || t("Sem modelo"))),
       badge(i)),
     el("div", { class: "mon-card-local" }, el("span", { html: icon("mapPin", 15) }),
-      i.local || (p.endereco ? p.endereco : "Sem local cadastrado")),
+      i.local || (p.endereco ? p.endereco : t("Sem local cadastrado"))),
     el("div", { class: "mon-toners" },
       ...(lista.length ? lista.map(linhaToner) : [el("span", { class: "muted mon-sem-nivel" },
-        !p.com_snmp ? "Sem IP ou hostname — não há como ler os níveis."
-          : !i.leitura ? "Lendo níveis…"
-          : i.leitura.verificado_em ? "A impressora não informou os níveis." : "Aguardando primeira coleta.")])),
+        !p.com_snmp ? t("Sem IP ou hostname — não há como ler os níveis.")
+          : !i.leitura ? t("Lendo níveis…")
+          : i.leitura.verificado_em ? t("A impressora não informou os níveis.") : t("Aguardando primeira coleta."))])),
     el("div", { class: "mon-card-rodape" },
-      el("div", {}, el("span", {}, "Contador"), el("b", {}, contadorAtual(p))),
-      el("div", {}, el("span", {}, "Últimos 30 dias"), el("b", {}, trintaDias(p))),
-      el("div", {}, el("span", {}, "Lido"), el("b", {}, lidoEm(i)))),
+      el("div", {}, el("span", {}, t("Contador")), el("b", {}, contadorAtual(p))),
+      el("div", {}, el("span", {}, t("Últimos 30 dias")), el("b", {}, trintaDias(p))),
+      el("div", {}, el("span", {}, t("Lido")), el("b", {}, lidoEm(i)))),
     recado ? el("div", { class: "mon-aviso " + recado[0] }, el("span", { html: icon("reporte", 16) }), recado[1]) : null,
   );
 }
@@ -499,14 +496,14 @@ function cartao(i, abrir) {
 function tabela(impressoras, abrir) {
   return el("div", { class: "card ativos-tabela-caixa mon-tabela-caixa" },
     el("table", { class: "data ativos-tabela mon-tabela" },
-      el("thead", {}, el("tr", {}, ...["Impressora", "Local", "Situação", "Suprimentos", "Contador", "30 dias", "Lido"]
-        .map(t => el("th", {}, t)))),
+      el("thead", {}, el("tr", {}, ...[t("Impressora"), t("Local"), t("Situação"), t("Suprimentos"), t("Contador"), t("30 dias"), t("Lido")]
+        .map(cabecalho => el("th", {}, cabecalho)))),
       el("tbody", {}, ...impressoras.map(i => {
         const recado = aviso(i);
         const abrirEste = () => abrir(i);
         return el("tr", { tabindex: 0, "data-impressora": i.p.ativo_id, onclick: abrirEste, onkeydown: abrirComTeclado(abrirEste) },
-          el("td", {}, el("b", {}, i.p.patrimonio || `Ativo #${i.p.ativo_id}`),
-            el("div", { class: "muted mon-tabela-sub" }, [i.p.marca, i.p.modelo].filter(Boolean).join(" ") || "Sem modelo")),
+          el("td", {}, el("b", {}, i.p.patrimonio || t("Ativo #{ativo_id}", { ativo_id: i.p.ativo_id })),
+            el("div", { class: "muted mon-tabela-sub" }, [i.p.marca, i.p.modelo].filter(Boolean).join(" ") || t("Sem modelo"))),
           el("td", {}, i.local || "—"),
           el("td", {}, badge(i), recado ? el("div", { class: "mon-tabela-aviso ativos-" + recado[0] }, recado[1]) : null),
           el("td", {}, el("div", { class: "mon-tabela-toners" }, ...toners(i.leitura).map(s =>
@@ -520,12 +517,12 @@ function tabela(impressoras, abrir) {
 
 function haQuanto(data) {
   const minutos = Math.max(0, Math.round((Date.now() - data.getTime()) / 60000));
-  if (minutos < 1) return "agora há pouco";
-  if (minutos < 60) return `há ${minutos} min`;
+  if (minutos < 1) return t("agora há pouco");
+  if (minutos < 60) return t("há {n} min", { n: minutos });
   const horas = Math.round(minutos / 60);
-  if (horas < 24) return `há ${horas} h`;
+  if (horas < 24) return t("há {n} h", { n: horas });
   const dias = Math.round(horas / 24);
-  return `há ${dias} dia${dias === 1 ? "" : "s"}`;
+  return plural(dias, "há {n} dia", "há {n} dias");
 }
 
 function horaOuData(valor) {
@@ -554,7 +551,7 @@ async function relerSuprimentos(caixa) {
     monitor.desenhar();
   } catch (e) {
     const sub = document.getElementById("mon-sub");
-    if (sub?.isConnected && !monitor.leituras) sub.textContent = "Leituras indisponíveis: " + e.message;
+    if (sub?.isConnected && !monitor.leituras) sub.textContent = t("Leituras indisponíveis: {motivo}", { motivo: tServidor(e.message) });
   } finally {
     delete caixa.dataset.lendo;
     if (caixa.dataset.relerAoTerminar) {
@@ -583,8 +580,8 @@ function separarSuprimentos(itens) {
 function grupoPecas(pecas, linhas, avisos = null) {
   const alertas = pecas.filter(s => ["atencao", "critico", "vazio"].includes(s.situacao)).length;
   return el("details", { class: "mon-pecas" },
-    el("summary", {}, "Peças", el("span", { class: "muted mon-pecas-contagem" }, String(pecas.length)),
-      alertas ? el("span", { class: "mon-sup-pct aviso" }, alertas === 1 ? "1 alerta" : `${alertas} alertas`) : null),
+    el("summary", {}, t("Peças"), el("span", { class: "muted mon-pecas-contagem" }, String(pecas.length)),
+      alertas ? el("span", { class: "mon-sup-pct aviso" }, plural(alertas, "{n} alerta", "{n} alertas")) : null),
     el("div", { class: "mon-pecas-corpo" }, avisos,
       el("div", { class: "mon-suprimentos" }, ...linhas)));
 }
@@ -608,9 +605,9 @@ export function barraSuprimento(s) {
   return el("div", { class: "mon-sup", style: cor ? `--monitor-toner: ${coresToner[cor]}` : null },
     el("div", { class: "mon-sup-topo" },
       el("span", { class: "mon-sup-nome", title: [s.descricao, s.observado_em ? fmtDate(s.observado_em, true) : ""].filter(Boolean).join(" · ") },
-        s.descricao || `Suprimento ${s.indice}`),
+        s.descricao || t("Suprimento {indice}", { indice: s.indice })),
       el("span", { class: `mon-sup-pct ${tom}` },
-        pct != null ? `${Math.round(pct)}%${s.categoria === "residuos" ? " livre" : ""}` : "—")),
+        pct != null ? `${Math.round(pct)}%${s.categoria === "residuos" ? " " + t("livre") : ""}` : "—")),
     el("div", { class: "progresso mon-sup-barra" },
       pct != null
         ? el("div", { class: `progresso-barra ${tom}`, style: `width:${Math.max(0, Math.min(100, pct))}%` })
@@ -628,15 +625,15 @@ export function consultarSituacaoImpressora(ativoId) {
 export function abrirMonitoramentoImpressora(ativoId, nome, signal, leituraInicial = null) {
   if (signal?.aborted) return;
   const focoAnterior = document.activeElement;
-  const titulo = `Monitoramento · ${nome || `Ativo #${ativoId}`}`;
+  const titulo = t("Monitoramento") + " · " + (nome || t("Ativo #{ativoId}", { ativoId }));
   const status = el("p", { class: "muted", role: "status" });
   const dados = el("div");
-  const atualizar = el("button", { class: "btn tonal", type: "button", onclick: pedirColeta }, "Coletar agora");
+  const atualizar = el("button", { class: "btn tonal", type: "button", onclick: pedirColeta }, t("Coletar agora"));
   const janela = dialog({
     title: titulo,
     wide: true,
     body: el("div", {}, status, dados),
-    actions: [...(state.canWrite && state.podeModulo("monitor") ? [{ elemento: atualizar }] : []), { label: "Fechar", onClick: fechar }],
+    actions: [...(state.canWrite && state.podeModulo("monitor") ? [{ elemento: atualizar }] : []), { label: t("Fechar"), onClick: fechar }],
   });
   janela.dlg.setAttribute("role", "dialog");
   janela.dlg.setAttribute("aria-label", titulo);
@@ -679,7 +676,7 @@ export function abrirMonitoramentoImpressora(ativoId, nome, signal, leituraInici
     if (document.hidden) return;
     consultando = true;
     atualizar.disabled = true;
-    if (!dados.childElementCount) status.textContent = "Carregando leitura…";
+    if (!dados.childElementCount) status.textContent = t("Carregando leitura…");
     let proximoIntervalo = INTERVALO_MS;
     try {
       const pedido = leituraInicial || consultarSituacaoImpressora(ativoId);
@@ -688,12 +685,12 @@ export function abrirMonitoramentoImpressora(ativoId, nome, signal, leituraInici
       if (!janela.overlay.isConnected) return;
       const [tom, mensagem] = comunicacaoImpressora[leitura.comunicacao] || comunicacaoImpressora.falha_na_consulta;
       status.replaceChildren(el("span", { class: `chip ${tom}` }, mensagem),
-        leitura.ultimo_sucesso_em ? " · Último sucesso " + fmtDate(leitura.ultimo_sucesso_em, true) : "",
-        leitura.verificado_em ? " · Última tentativa " + fmtDate(leitura.verificado_em, true) : "",
-        leitura.proxima_coleta_em ? " · Próxima prevista " + fmtDate(leitura.proxima_coleta_em, true) : "",
-        leitura.fila ? " · Coleta solicitada" : "",
-        leitura.leitura_desatualizada ? " · Níveis desatualizados" : "",
-        leitura.coleta_ativa ? " · A cada " + leitura.intervalo_minutos + " min (política " + leitura.politica_origem + ")" : " · Coleta automática desativada");
+        leitura.ultimo_sucesso_em ? " · " + t("Último sucesso {ultimo_sucesso_em}", { ultimo_sucesso_em: fmtDate(leitura.ultimo_sucesso_em, true) }) : "",
+        leitura.verificado_em ? " · " + t("Última tentativa {verificado_em}", { verificado_em: fmtDate(leitura.verificado_em, true) }) : "",
+        leitura.proxima_coleta_em ? " · " + t("Próxima prevista {proxima_coleta_em}", { proxima_coleta_em: fmtDate(leitura.proxima_coleta_em, true) }) : "",
+        leitura.fila ? " · " + t("Coleta solicitada") : "",
+        leitura.leitura_desatualizada ? " · " + t("Níveis desatualizados") : "",
+        leitura.coleta_ativa ? " · " + t("A cada {n} min (política {origem})", { n: leitura.intervalo_minutos, origem: tServidor(leitura.politica_origem) }) : " · " + t("Coleta automática desativada"));
       const chave = JSON.stringify(leitura);
       if (chave !== ultimaLeitura) {
         ultimaLeitura = chave;
@@ -721,27 +718,27 @@ export function abrirMonitoramentoImpressora(ativoId, nome, signal, leituraInici
 }
 
 function mostrarHistorico(corpo, historico) {
-  const rotulos = { comunicacao: "Comunicação", alerta_aberto: "Alerta aberto",
-    alerta_resolvido: "Alerta resolvido", aumento_detectado: "Aumento de nível detectado", amostra: "Amostra periódica" };
+  const rotulos = { comunicacao: t("Comunicação"), alerta_aberto: t("Alerta aberto"),
+    alerta_resolvido: t("Alerta resolvido"), aumento_detectado: t("Aumento de nível detectado"), amostra: t("Amostra periódica") };
   const linhas = historico.map(({ momento, tipo, dados }) => {
     const resumo = tipo === "amostra"
-      ? dados.suprimentos.map(s => (s.descricao || "Item") + " " + (s.percentual == null ? "—" : s.percentual + "%")).join(" · ")
+      ? dados.suprimentos.map(s => (s.descricao || t("Item")) + " " + (s.percentual == null ? "—" : s.percentual + "%")).join(" · ")
       : tipo === "comunicacao"
         ? comunicacaoImpressora[dados.para]?.[1]
-        : [dados.descricao, dados.mensagem, dados.percentual_atual != null ? "Agora " + dados.percentual_atual + "%" : "",
+        : [dados.descricao, tServidor(dados.mensagem), dados.percentual_atual != null ? t("Agora {percentual_atual}%", { percentual_atual: dados.percentual_atual }) : "",
           tipo === "aumento_detectado" ? dados.de + "% → " + dados.para + "%" : ""].filter(Boolean).join(" · ");
     return [fmtDate(momento, true) + " · " + rotulos[tipo], resumo];
   });
-  if (linhas.length) corpo.append(secao("Histórico de leituras · últimas 50 entradas", linhas));
+  if (linhas.length) corpo.append(secao(t("Histórico de leituras · últimas 50 entradas"), linhas));
 }
 
 export const comunicacaoImpressora = {
-  aguardando: ["info", "Aguardando primeira coleta"],
-  online: ["ok", "Online · respondeu por SNMP"],
-  sem_resposta: ["aviso", "Sem resposta por SNMP"],
-  sem_endereco: ["info", "Sem IP ou hostname cadastrado"],
-  indisponivel: ["aviso", "SNMP indisponível no servidor"],
-  falha_na_consulta: ["aviso", "Falha ao consultar por SNMP"],
+  aguardando: ["info", t("Aguardando primeira coleta")],
+  online: ["ok", t("Online · respondeu por SNMP")],
+  sem_resposta: ["aviso", t("Sem resposta por SNMP")],
+  sem_endereco: ["info", t("Sem IP ou hostname cadastrado")],
+  indisponivel: ["aviso", t("SNMP indisponível no servidor")],
+  falha_na_consulta: ["aviso", t("Falha ao consultar por SNMP")],
 };
 
 function mostrarMonitoramento(corpo, p) {
@@ -749,42 +746,42 @@ function mostrarMonitoramento(corpo, p) {
   const alertasSuprimentos = [];
   const alertasPecas = [];
   for (const alerta of p.alertas) {
-    (alerta.categoria === "peca" ? alertasPecas : alertasSuprimentos).push([alerta.descricao, alerta.mensagem]);
+    (alerta.categoria === "peca" ? alertasPecas : alertasSuprimentos).push([alerta.descricao, tServidor(alerta.mensagem)]);
   }
   const linha = s => el("div", {}, barraSuprimento(s), s.estimativa?.aplicavel
-    ? el("small", { class: "muted" }, `≈ ${s.estimativa.dias_restantes} dia(s) a ${inteiro(s.estimativa.paginas_por_dia)} págs/dia`)
+    ? el("small", { class: "muted" }, "≈ " + plural(s.estimativa.dias_restantes, "{n} dia a {paginas} págs/dia", "{n} dias a {paginas} págs/dia", { paginas: inteiro(s.estimativa.paginas_por_dia) }))
     : null);
   corpo.append(el("div", { class: "mon-secao" },
-    el("h3", { class: "mon-secao-titulo" }, "Suprimentos"),
-    alertasSuprimentos.length ? secao("Alertas de suprimentos", alertasSuprimentos) : null,
+    el("h3", { class: "mon-secao-titulo" }, t("Suprimentos")),
+    alertasSuprimentos.length ? secao(t("Alertas de suprimentos"), alertasSuprimentos) : null,
     suprimentos.length ? el("div", { class: "mon-suprimentos" }, ...suprimentos.map(linha))
       : el("p", { class: "muted" }, p.comunicacao === "online"
-        ? "A impressora não informou os níveis de suprimentos."
-        : "Níveis indisponíveis nesta consulta."),
+        ? t("A impressora não informou os níveis de suprimentos.")
+        : t("Níveis indisponíveis nesta consulta.")),
     pecas.length || alertasPecas.length ? grupoPecas(pecas, pecas.map(linha),
-      alertasPecas.length ? secao("Alertas de peças", alertasPecas) : null) : null));
+      alertasPecas.length ? secao(t("Alertas de peças"), alertasPecas) : null) : null));
 
   // --- 1. Identificação --------------------------------------------------
-  corpo.append(secao("Identificação", [
-    ["Patrimônio", p.patrimonio || "—"],
-    ["Endereço", p.endereco || "não cadastrado"],
-    ["Marca / modelo", [p.marca, p.modelo].filter(Boolean).join(" ") || "—"],
-    ["Tipo de impressão", p.tipo_impressao || "—"],
+  corpo.append(secao(t("Identificação"), [
+    [t("Patrimônio"), p.patrimonio || "—"],
+    [t("Endereço"), p.endereco || t("não cadastrado")],
+    [t("Marca / modelo"), [p.marca, p.modelo].filter(Boolean).join(" ") || "—"],
+    [t("Tipo de impressão"), p.tipo_impressao ? t(({ laser: t("Laser"), jato: t("Jato de tinta"), termica: t("Térmica"), matricial: t("Matricial"), plotter: t("Plotter") })[p.tipo_impressao] || p.tipo_impressao) : "—"],
   ]));
 
   // --- 2. Contador -------------------------------------------------------
   const consumo = p.consumo_desde_a_anterior;
-  corpo.append(secao("Contador de páginas", [
-    ["Cadastro", p.contador_cadastro != null ? inteiro(p.contador_cadastro) : "—"],
-    ["Última leitura", p.ultima_leitura != null ? inteiro(p.ultima_leitura) : "nunca lido"],
-    ["Lido em", p.ultima_leitura_em ? fmtDate(p.ultima_leitura_em, true) : "—"],
-    ["Consumo desde a anterior",
+  corpo.append(secao(t("Contador de páginas"), [
+    [t("Cadastro"), p.contador_cadastro != null ? inteiro(p.contador_cadastro) : "—"],
+    [t("Última leitura"), p.ultima_leitura != null ? inteiro(p.ultima_leitura) : t("nunca lido")],
+    [t("Lido em"), p.ultima_leitura_em ? fmtDate(p.ultima_leitura_em, true) : "—"],
+    [t("Consumo desde a anterior"),
       consumo != null && consumo > 0
-        ? `+${inteiro(consumo)}${p.dias_entre_leituras ? ` em ${p.dias_entre_leituras} dia(s)` : ""}`
+        ? `+${inteiro(consumo)}${p.dias_entre_leituras ? " " + plural(p.dias_entre_leituras, "em {n} dia", "em {n} dias") : ""}`
         : "—"],
-    ["Média por dia",
+    [t("Média por dia"),
       consumo > 0 && p.dias_entre_leituras
-        ? `${inteiro(Math.round(consumo / p.dias_entre_leituras))} páginas`
+        ? t("{n} páginas", { n: inteiro(Math.round(consumo / p.dias_entre_leituras)) })
         : "—"],
   ]));
 
@@ -811,7 +808,7 @@ async function coletarTodas(caixa) {
   if (b) b.disabled = true;
   try {
     const r = await api.post("/monitor/impressoras/fila", { contador: true });
-    toast(r.solicitadas + " solicitada(s) · " + r.sem_endereco + " sem endereço");
+    toast(plural(r.solicitadas, "{n} solicitada", "{n} solicitadas") + " · " + t("{n} sem endereço", { n: r.sem_endereco }));
     await atualizarAposAcao(caixa);
   } catch (e) {
     mostrarErro(e);

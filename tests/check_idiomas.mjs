@@ -28,11 +28,23 @@ const IDIOMAS = ["en", "es"];
 
 /** Telas inteiras já traduzidas. Cada parte da tradução acrescenta as suas. */
 const PRONTAS = ["frontend/app.js", "frontend/js/ui.js", "frontend/js/state.js", "frontend/js/em_partes.js", "frontend/js/painel_modulos.js",
-  "frontend/js/notificacoes.js", "frontend/js/versao_servidor.js", "frontend/js/barra_lateral.js", "frontend/js/views/login.js"];
+  "frontend/js/notificacoes.js", "frontend/js/versao_servidor.js", "frontend/js/barra_lateral.js", "frontend/js/views/login.js",
+  ...["seletor_ativo", "lookups", "label", "termos_entrega_ativo", "charts", "views/inventario", "views/busca", "views/ativos", "views/ativo_ficha",
+    "views/ativo_detalhes", "views/ativo_acoes_agente", "views/ativos_delegados", "views/coleta_agente_lote", "views/importar_ativos",
+    "views/impressao", "views/scanner", "views/monitor_impressoras", "views/avisos_email"].map((tela) => `frontend/js/${tela}.js`)];
+
+/** O que fica em português de propósito: arquivo exportado, palavras da busca e nomes que o servidor usa. */
+const EM_PORTUGUES = {
+  "frontend/js/views/scanner.js": ["Encontrado", "De outro local", "Fora do inventário", "Situação", "Patrimônio", "Nº de série / código lido", "Modelo",
+    "Com quem", "Cadastrado em", "Lido em", "Faltando"],
+  "frontend/js/views/busca.js": ["Ativos", "cadastrar criar equipamento incluir", "chamado conserto reparo defeito os", "scanner leitura camera conferir",
+    "grafico situacao estoque uso dashboard", "enviar mover planta filial", "notificacoes alertas sino"],
+  "frontend/js/views/inventario.js": ["Sem departamento"],
+};
 
 /** Parece texto para a pessoa ler: começa com maiúscula ou tem acento, e não é código. */
 const PARECE_TEXTO = /^\s*[A-ZÀ-Ú][a-zà-ú]{2,}|[à-úÀ-Ú]|[a-zà-ú]{2,} [a-zà-ú]{2,} [a-zà-ú]{2,}/;
-const NAO_E_TEXTO = [/^Nexus$/, /^Ctrl /, /^(btn|login-card) /, /^(Escape|Enter|Tab|Control|Backspace)/, /^Arrow/, /^Content-Type$/, /^Mac\|/, /^[\w-]+(\/|\.)[\w.-]+/, /^Falha ao montar/, /^Tradução indisponível/,
+const NAO_E_TEXTO = [/^Nexus$/, /^Ctrl /, /^(btn|login-card|row|busca-caixa|ativos-topo) /, /^;border/, /^[A-Z][a-z]+([A-Z][a-z]+)+$/, /^[×≈]$/, /^(Escape|Enter|Tab|Control|Backspace)/, /^Arrow/, /^Content-Type$/, /^Mac\|/, /^[\w-]+(\/|\.)[\w.-]+/, /^Falha ao montar/, /^Tradução indisponível/,
   /^(Bearer|Authorization|GET|POST)/, /^Method Not/, /^M\d/, /^<(circle|path|rect|svg|line|poly|ellipse)/];
 
 function arquivos(pasta, extensao) {
@@ -52,16 +64,19 @@ for (const arquivo of arquivos("frontend", ".js")) {
   codigo += fonte;
   const arvore = acorn.parse(fonte, { ecmaVersion: "latest", sourceType: "module", locations: true });
   const pronta = PRONTAS.includes(arquivo);
+  const temPlural = /import \{[^}]*\bplural\b[^}]*\} from "[./]*idioma\.js"/.test(fonte); // há telas com uma função própria de mesmo nome
   const conferir = (no, texto, pais) => {
     const pai = pais.at(-2);
     const chamada = pais.findLast((p) => p.type === "CallExpression");
     const nome = chamada?.callee.name || chamada?.callee.property?.name;
-    if (pai?.type === "CallExpression" && pai.callee.name === "t" && pai.arguments[0] === no) { diretos.add(texto); usados.set(texto, `${arquivo}:${no.loc.start.line}`); return; }
+    if (pai?.type === "CallExpression" && ((pai.callee.name === "t" && pai.arguments[0] === no)
+      || (temPlural && pai.callee.name === "plural" && pai.arguments.slice(1, 3).includes(no)))) { diretos.add(texto); usados.set(texto, `${arquivo}:${no.loc.start.line}`); return; }
     // Botões de diálogo e mensagens passam pelo `t()` dentro do próprio componente.
-    const traduzSozinho = (pai?.type === "Property" && pai.key.name === "label")
+    const traduzSozinho = (pai?.type === "Property" && pai.key.name === "label" && nome !== "optionsOf")
       || (pai?.type === "AssignmentPattern" && pai.left.name === "confirmLabel")
       || (["toast", "mostrarErro"].includes(nome) && chamada.arguments.includes(no));
     if (traduzSozinho && texto) { usados.set(texto, `${arquivo}:${no.loc.start.line}`); return; }
+    if (EM_PORTUGUES[arquivo]?.includes(texto)) return;
     if (!pronta || !PARECE_TEXTO.test(texto) || NAO_E_TEXTO.some((r) => r.test(texto))) return;
     if (pai?.type === "ImportDeclaration" || (pai?.type === "Property" && pai.key === no)) return;
     if (chamada?.callee.object?.name === "console") return;
@@ -74,18 +89,24 @@ for (const arquivo of arquivos("frontend", ".js")) {
 }
 
 // Mensagens do servidor também são traduzidas. O Python junta textos vizinhos.
-const servidor = arquivos("app", ".py").map((a) => readFileSync(join(RAIZ, a), "utf8")).join("\n").replace(/"\s*\n\s*f?"/g, "");
+const python = arquivos("app", ".py").map((a) => readFileSync(join(RAIZ, a), "utf8")).join("\n").replace(/"\s*\n\s*f?"/g, "");
+// f"{n} dia{'s' if n != 1 else ''}" vale pelas duas formas.
+const servidor = python + python.replace(/\{'s' if [^}]*\}/g, "s") + python.replace(/\{'s' if [^}]*\}/g, "");
 
 const problemas = [];
 const valores = (s) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort().join();
 const falta = new Set();
 for (const idioma of IDIOMAS) {
-  const { default: textos } = await import(pathToFileURL(join(RAIZ, `frontend/js/idiomas/${idioma}.js`)));
+  const { default: textos, servidor: frases } = await import(pathToFileURL(join(RAIZ, `frontend/js/idiomas/${idioma}.js`)));
   for (const [texto, onde] of usados) {
     const obrigatorio = diretos.has(texto) || PRONTAS.includes(onde.split(":")[0]);
     if (!obrigatorio || Object.hasOwn(textos, texto)) continue;
     falta.add(texto);
     problemas.push(`${idioma}: falta ${JSON.stringify(texto)} (${onde})`);
+  }
+  for (const [texto, traducao] of Object.entries(frases)) {
+    if (valores(texto) !== valores(traducao)) problemas.push(`${idioma}: os {valores} não batem em ${JSON.stringify(texto)}`);
+    if (!texto.split(/\{\w+\}/).every((trecho) => servidor.includes(trecho.trim()))) problemas.push(`${idioma}: o servidor não manda mais ${JSON.stringify(texto)}`);
   }
   for (const [texto, traducao] of Object.entries(textos)) {
     if (valores(texto) !== valores(traducao)) problemas.push(`${idioma}: os {valores} não batem em ${JSON.stringify(texto)}`);

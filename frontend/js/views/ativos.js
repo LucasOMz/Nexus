@@ -8,7 +8,7 @@ import { fotoProtegida } from "../fotos.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { abrirTermoEntrega } from "../termos_entrega_ativo.js";
-import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtMoney, fmtDate, statusBadge, mostrarErro } from "../ui.js";
+import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtMoney, fmtDate, statusBadge, mostrarErro, STATUS_LABEL } from "../ui.js";
 import { renderFichaAtivo } from "./ativo_ficha.js";
 import { abrirColetaAgenteLote } from "./coleta_agente_lote.js";
 import { loadLookups, optionsOf } from "../lookups.js";
@@ -17,7 +17,7 @@ import { importarAtivos } from "./importar_ativos.js";
 import { precisaListaDelegada, renderAtivosDelegados } from "./ativos_delegados.js";
 import { openForm as abrirManutencao } from "./manutencoes.js";
 import { blocoAvisos, carregarAvisos } from "./avisos_email.js";
-import { LOCALE, LOCALE_NUMEROS } from "../idioma.js";
+import { LOCALE, LOCALE_NUMEROS, plural, t, tServidor } from "../idioma.js";
 
 // Itens por página. 25 é o padrão; 50 ajuda quando a lista é longa.
 const TAMANHOS_PAGINA = [25, 50];
@@ -72,52 +72,52 @@ function extFields(dominio, ativo) {
   if (dominio === "ti") {
     return `
       <div class="form-section">
-        <h4>Especificações de TI</h4>
+        <h4>${t("Especificações de TI")}</h4>
         <div class="form-grid">
-          <div class="field"><label>Hostname</label><input name="hostname" value="${esc(ti.hostname)}"></div>
-          <div class="field"><label>MAC Address</label><input name="mac_address" value="${esc(ti.mac_address)}" placeholder="AA:BB:CC:DD:EE:FF"></div>
-          <div class="field"><label>IP</label><input name="ip" value="${esc(ti.ip)}"></div>
-          <div class="field"><label>Sistema Operacional</label><input name="so" value="${esc(ti.so)}"></div>
-          <div class="field"><label>CPU</label><input name="cpu" value="${esc(ti.cpu)}"></div>
-          <div class="field"><label>Domínio AD</label><input name="dominio_ad" value="${esc(ti.dominio_ad)}"></div>
-          <div class="field"><label>RAM (GB)</label><input type="number" name="ram_gb" value="${ti.ram_gb ?? ""}"></div>
-          <div class="field"><label>Armazenamento (GB)</label><input type="number" name="armazenamento_gb" value="${ti.armazenamento_gb ?? ""}"></div>
+          <div class="field"><label>${t("Hostname")}</label><input name="hostname" value="${esc(ti.hostname)}"></div>
+          <div class="field"><label>${t("MAC Address")}</label><input name="mac_address" value="${esc(ti.mac_address)}" placeholder="AA:BB:CC:DD:EE:FF"></div>
+          <div class="field"><label>${t("IP")}</label><input name="ip" value="${esc(ti.ip)}"></div>
+          <div class="field"><label>${t("Sistema Operacional")}</label><input name="so" value="${esc(ti.so)}"></div>
+          <div class="field"><label>${t("CPU")}</label><input name="cpu" value="${esc(ti.cpu)}"></div>
+          <div class="field"><label>${t("Domínio AD")}</label><input name="dominio_ad" value="${esc(ti.dominio_ad)}"></div>
+          <div class="field"><label>${t("RAM (GB)")}</label><input type="number" name="ram_gb" value="${ti.ram_gb ?? ""}"></div>
+          <div class="field"><label>${t("Armazenamento (GB)")}</label><input type="number" name="armazenamento_gb" value="${ti.armazenamento_gb ?? ""}"></div>
         </div>
       </div>`;
   }
   return `
     <div class="form-section">
-      <h4>Especificações da Impressora</h4>
+      <h4>${t("Especificações da Impressora")}</h4>
       <div class="form-grid">
-        <div class="field"><label>IP</label><input name="ip" value="${esc(imp.ip)}"></div>
-        <div class="field"><label>Hostname</label><input name="hostname" value="${esc(imp.hostname)}"></div>
-        <div class="field"><label>Driver</label><input name="driver" value="${esc(imp.driver)}"></div>
-        <div class="field"><label>Tipo de impressão</label>
-          <select name="tipo_impressao">${["laser","jato","termica","matricial","plotter"].map((t) => `<option ${imp.tipo_impressao === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>
-        <div class="field"><label>Conectividade</label>
-          <select name="conectividade">${["usb","rede","wifi","paralela","serial"].map((t) => `<option ${imp.conectividade === t ? "selected" : ""}>${t}</option>`).join("")}</select></div>
-        <div class="field"><label>Colorida</label>
-          <select name="colorida"><option value="false">Não</option><option value="true" ${imp.colorida ? "selected" : ""}>Sim</option></select></div>
-        <div class="field"><label>Contador de páginas</label><input type="number" name="contador_paginas" value="${imp.contador_paginas ?? 0}"></div>
+        <div class="field"><label>${t("IP")}</label><input name="ip" value="${esc(imp.ip)}"></div>
+        <div class="field"><label>${t("Hostname")}</label><input name="hostname" value="${esc(imp.hostname)}"></div>
+        <div class="field"><label>${t("Driver")}</label><input name="driver" value="${esc(imp.driver)}"></div>
+        <div class="field"><label>${t("Tipo de impressão")}</label>
+          <select name="tipo_impressao">${["laser","jato","termica","matricial","plotter"].map((v) => `<option value="${v}" ${imp.tipo_impressao === v ? "selected" : ""}>${TIPO_IMPRESSAO[v]}</option>`).join("")}</select></div>
+        <div class="field"><label>${t("Conectividade")}</label>
+          <select name="conectividade">${["usb","rede","wifi","paralela","serial"].map((v) => `<option value="${v}" ${imp.conectividade === v ? "selected" : ""}>${CONEXAO[v]}</option>`).join("")}</select></div>
+        <div class="field"><label>${t("Colorida")}</label>
+          <select name="colorida"><option value="false">${t("Não")}</option><option value="true" ${imp.colorida ? "selected" : ""}>${t("Sim")}</option></select></div>
+        <div class="field"><label>${t("Contador de páginas")}</label><input type="number" name="contador_paginas" value="${imp.contador_paginas ?? 0}"></div>
       </div>
     </div>`;
 }
 
 function commonFields(ativo, lookups, fotos) {
   const a = ativo || {};
-  const opcoesFoto = ['<option value="">Sem foto</option>']
+  const opcoesFoto = [`<option value="">${t("Sem foto")}</option>`]
     .concat((fotos || []).map((f) => `<option value="${f.id}" ${a.foto_id === f.id ? "selected" : ""}>${esc(f.nome)}</option>`))
     .join("");
   return `
     <div class="form-grid">
-      <div class="field"><label>Nº de Série *</label><input name="numero_serie" required value="${esc(a.numero_serie)}"></div>
-      <div class="field"><label>Patrimônio</label><input name="patrimonio" value="${esc(a.patrimonio)}"></div>
-      <div class="field"><label>Modelo</label><input name="modelo" value="${esc(a.modelo)}"></div>
-      <div class="field"><label>Marca</label><input name="marca" value="${esc(a.marca)}"></div>
-      <div class="field"><label>Categoria</label><select name="categoria_id">${optionsOf(lookups.categorias)}</select></div>
-      <div class="field"><label>Localização</label><select name="localizacao_id">${optionsOf(lookups.localizacoes)}</select></div>
-      <div class="field"><label>Departamento</label><select name="departamento_id">${optionsOf(lookups.departamentos)}</select></div>
-      <div class="field"><label>Status</label>
+      <div class="field"><label>${t("Nº de Série *")}</label><input name="numero_serie" required value="${esc(a.numero_serie)}"></div>
+      <div class="field"><label>${t("Patrimônio")}</label><input name="patrimonio" value="${esc(a.patrimonio)}"></div>
+      <div class="field"><label>${t("Modelo")}</label><input name="modelo" value="${esc(a.modelo)}"></div>
+      <div class="field"><label>${t("Marca")}</label><input name="marca" value="${esc(a.marca)}"></div>
+      <div class="field"><label>${t("Categoria")}</label><select name="categoria_id">${optionsOf(lookups.categorias)}</select></div>
+      <div class="field"><label>${t("Localização")}</label><select name="localizacao_id">${optionsOf(lookups.localizacoes)}</select></div>
+      <div class="field"><label>${t("Departamento")}</label><select name="departamento_id">${optionsOf(lookups.departamentos)}</select></div>
+      <div class="field"><label>${t("Status")}</label>
         <!--
           Sem "emprestado" na lista, de propósito.
 
@@ -130,38 +130,38 @@ function commonFields(ativo, lookups, fotos) {
           O caminho correto é a tela de Empréstimos (ou a troca rápida de
           status, que já redireciona para lá).
         -->
-        <select name="status">${["estoque","reservado","em_uso","manutencao","descartado"].map((s) => `<option ${a.status === s ? "selected" : ""}>${s}</option>`).join("")}</select></div>
-      <div class="field"><label>Aquisição</label>
+        <select name="status">${["estoque","reservado","em_uso","manutencao","descartado"].map((s) => `<option value="${s}" ${a.status === s ? "selected" : ""}>${STATUS_LABEL[s]}</option>`).join("")}</select></div>
+      <div class="field"><label>${t("Aquisição")}</label>
         <select name="forma_aquisicao">
           <!-- Vazio é o padrão. "Não informado" e "comprado" são coisas
                diferentes: preencher por conta própria faz o financeiro
                contar como patrimônio próprio algo sem origem conhecida. -->
-          <option value="" ${!a.forma_aquisicao ? "selected" : ""}>— Não informado —</option>
-          <option value="comprado" ${a.forma_aquisicao === "comprado" ? "selected" : ""}>Comprado</option>
-          <option value="locado" ${a.forma_aquisicao === "locado" ? "selected" : ""}>Locado</option>
+          <option value="" ${!a.forma_aquisicao ? "selected" : ""}>${t("— Não informado —")}</option>
+          <option value="comprado" ${a.forma_aquisicao === "comprado" ? "selected" : ""}>${t("Comprado")}</option>
+          <option value="locado" ${a.forma_aquisicao === "locado" ? "selected" : ""}>${t("Locado")}</option>
         </select>
-        <span class="hint">Locado não deprecia: o custo é a mensalidade do contrato.</span>
+        <span class="hint">${t("Locado não deprecia: o custo é a mensalidade do contrato.")}</span>
       </div>
-      <div class="field"><label>Data de aquisição</label>
+      <div class="field"><label>${t("Data de aquisição")}</label>
         <input type="date" name="data_aquisicao" value="${esc(a.data_aquisicao)}">
-        <span class="hint">É a partir daqui que a depreciação conta.</span>
+        <span class="hint">${t("É a partir daqui que a depreciação conta.")}</span>
       </div>
-      <div class="field"><label>Garantia</label><input type="date" name="data_garantia" value="${esc(a.data_garantia)}"></div>
-      <div class="field"><label>Nota fiscal</label><input name="nota_fiscal" maxlength="60" placeholder="Ex.: 55.120" value="${esc(a.nota_fiscal)}">
-        <span class="hint">O PDF ou XML da nota vai em Anexos, na ficha do ativo.</span>
+      <div class="field"><label>${t("Garantia")}</label><input type="date" name="data_garantia" value="${esc(a.data_garantia)}"></div>
+      <div class="field"><label>${t("Nota fiscal")}</label><input name="nota_fiscal" maxlength="60" placeholder="${t("Ex.: 55.120")}" value="${esc(a.nota_fiscal)}">
+        <span class="hint">${t("O PDF ou XML da nota vai em Anexos, na ficha do ativo.")}</span>
       </div>
-      <div class="field"><label>Valor (R$)</label><input type="number" step="0.01" name="valor" value="${a.valor ?? ""}">
-        <span class="hint">Preço de compra. Em locado, deixe vazio.</span>
+      <div class="field"><label>${t("Valor (R$)")}</label><input type="number" step="0.01" name="valor" value="${a.valor ?? ""}">
+        <span class="hint">${t("Preço de compra. Em locado, deixe vazio.")}</span>
       </div>
-      <div class="field"><label>Opção de compra (R$)</label>
+      <div class="field"><label>${t("Opção de compra (R$)")}</label>
         <input type="number" step="0.01" name="valor_residual" value="${a.valor_residual ?? ""}">
-        <span class="hint">Preço do buyout ao fim da locação.</span>
+        <span class="hint">${t("Preço do buyout ao fim da locação.")}</span>
       </div>
-      <div class="field span-2"><label>Foto do ativo (Banco de Fotos)</label>
+      <div class="field span-2"><label>${t("Foto do ativo (Banco de Fotos)")}</label>
         <select name="foto_id">${opcoesFoto}</select>
-        <span class="hint">As fotos são cadastradas em Administração → Banco de Fotos.</span>
+        <span class="hint">${t("As fotos são cadastradas em Administração → Banco de Fotos.")}</span>
       </div>
-      <div class="field span-2"><label>Observações</label><textarea name="observacoes">${esc(a.observacoes)}</textarea></div>
+      <div class="field span-2"><label>${t("Observações")}</label><textarea name="observacoes">${esc(a.observacoes)}</textarea></div>
     </div>`;
 }
 
@@ -181,8 +181,8 @@ function camposExtras(form, campos, valores) {
         ...(c.opcoes || []).map((o) => el("option", { value: o, selected: o === valor || null }, o)));
     } else if (c.tipo === "sim_nao") {
       entrada = el("select", { name: nome }, el("option", { value: "" }, "—"),
-        el("option", { value: "true", selected: valor === true || null }, "Sim"),
-        el("option", { value: "false", selected: valor === false || null }, "Não"));
+        el("option", { value: "true", selected: valor === true || null }, t("Sim")),
+        el("option", { value: "false", selected: valor === false || null }, t("Não")));
     } else {
       entrada = el("input", { name: nome, type: c.tipo === "numero" ? "number" : c.tipo === "data" ? "date" : "text",
         step: c.tipo === "numero" ? "any" : null, maxlength: c.tipo === "texto" ? 500 : null, value: valor ?? "" });
@@ -190,7 +190,7 @@ function camposExtras(form, campos, valores) {
     return el("div", { class: "field", "data-categoria": c.categoria_id ?? "" },
       el("label", {}, c.nome + (c.obrigatorio ? " *" : "")), entrada);
   });
-  const bloco = el("div", { class: "form-grid ativo-extras" }, el("div", { class: "span-2 ativo-extras-titulo" }, "Campos da empresa"), ...linhas);
+  const bloco = el("div", { class: "form-grid ativo-extras" }, el("div", { class: "span-2 ativo-extras-titulo" }, t("Campos da empresa")), ...linhas);
   const categoria = form.querySelector('[name="categoria_id"]');
   const filtrar = () => {
     let visiveis = 0;
@@ -214,7 +214,7 @@ function lerCamposExtras(form, campos) {
     if (!entrada || entrada.closest(".field").hidden) continue;
     const v = entrada.value.trim();
     if (!v) {
-      if (c.obrigatorio) { toast(`Preencha o campo "${c.nome}"`); entrada.focus(); return null; }
+      if (c.obrigatorio) { toast(t("Preencha o campo \"{nome}\"", { nome: c.nome })); entrada.focus(); return null; }
       continue;
     }
     saida[c.id] = c.tipo === "sim_nao" ? v === "true" : c.tipo === "numero" ? Number(v) : v;
@@ -292,16 +292,16 @@ export async function openForm(ativo, lookups, opcoes = {}) {
   const aviso = qrPayload ? el("div", {
     class: "card",
     style: "margin:0 0 16px;background:var(--md-sys-color-secondary-container);color:var(--md-sys-color-on-secondary-container)",
-  }, el("div", { style: "font-weight:700;margin-bottom:4px" }, `Etiqueta em branco: ${opcoes.codigo || ""}`),
-     el("div", { style: "font-size:13px" }, "Ao salvar, esta etiqueta fica vinculada ao equipamento. Depois disso a leitura abre o ativo normalmente.")) : null;
+  }, el("div", { style: "font-weight:700;margin-bottom:4px" }, t("Etiqueta em branco: {codigo}", { codigo: opcoes.codigo })),
+     el("div", { style: "font-size:13px" }, t("Ao salvar, esta etiqueta fica vinculada ao equipamento. Depois disso a leitura abre o ativo normalmente."))) : null;
 
   dialog({
-    title: isEdit ? "Editar ativo" : (qrPayload ? "Cadastrar equipamento" : "Novo ativo"),
+    title: isEdit ? t("Editar ativo") : (qrPayload ? t("Cadastrar equipamento") : t("Novo ativo")),
     body: el("div", {}, aviso, form),
     wide: true,
     actions: [
-      { label: "Cancelar", variant: "text" },
-      { label: "Salvar", variant: "filled", onClick: async (close) => {
+      { label: t("Cancelar"), variant: "text" },
+      { label: t("Salvar"), variant: "filled", onClick: async (close) => {
         const dados = collectForm(form);
 
         // A validação é feita AQUI, e não pelo `required` do HTML.
@@ -312,7 +312,7 @@ export async function openForm(ativo, lookups, opcoes = {}) {
         // pedido ia com `numero_serie: ""` e voltava um 422 dizendo "Input
         // should be a valid string" — mensagem que não aponta o campo.
         if (!dados.numero_serie || !String(dados.numero_serie).trim()) {
-          toast("Informe o número de série — é ele que identifica o ativo");
+          toast(t("Informe o número de série — é ele que identifica o ativo"));
           return false;
         }
 
@@ -326,10 +326,10 @@ export async function openForm(ativo, lookups, opcoes = {}) {
         try {
           const salvo = isEdit ? await api.put(`/ativos/${ativo.id}`, payload) : await api.post("/ativos", payload);
           close();
-          toast(isEdit ? "Ativo atualizado" : (qrPayload ? "Equipamento cadastrado" : "Ativo criado"));
+          toast(isEdit ? t("Ativo atualizado") : (qrPayload ? t("Equipamento cadastrado") : t("Ativo criado")));
           opcoes.onSaved?.(salvo);
           if (!opcoes.semAtualizar) refreshView();
-        } catch (e) { mostrarErro(e, isEdit ? "salvar as alterações do ativo" : "cadastrar o ativo"); }
+        } catch (e) { mostrarErro(e, isEdit ? t("salvar as alterações do ativo") : t("cadastrar o ativo")); }
       } },
     ],
   });
@@ -387,41 +387,40 @@ export async function acaoQR(ativo) {
     const corpo = layout
       ? el("div", {},
           el("p", { class: "muted", style: "margin:0 0 10px;font-size:13px" },
-            `Etiqueta padrão — ${layout.largura_mm} × ${layout.altura_mm} mm a ${layout.dpi} dpi:`),
+            t("Etiqueta padrão — {largura_mm} × {altura_mm} mm a {dpi} dpi:", { largura_mm: layout.largura_mm, altura_mm: layout.altura_mm, dpi: layout.dpi })),
           el("div", { class: "label-preview", html: renderLabelSVG(layout) }),
           renderAvisos(layout) ? el("div", { html: renderAvisos(layout) }) : null,
           el("details", { style: "margin-top:12px" },
-            el("summary", { class: "muted", style: "font-size:12.5px" }, "Ver só o QR Code"),
+            el("summary", { class: "muted", style: "font-size:12.5px" }, t("Ver só o QR Code")),
             el("div", { class: "qr-preview", style: "margin-top:10px" },
-              el("img", { src: qr.qr_data_url, alt: "QR" }),
+              el("img", { src: qr.qr_data_url, alt: t("QR") }),
               el("p", { class: "mono", style: "text-align:center;font-size:12px;word-break:break-all" }, qr.qr_payload),
             ),
           ),
         )
       : el("div", {},
           el("div", { class: "qr-preview" },
-            el("img", { src: qr.qr_data_url, alt: "QR" }),
+            el("img", { src: qr.qr_data_url, alt: t("QR") }),
             el("p", { class: "mono", style: "text-align:center;word-break:break-all" }, qr.qr_payload),
           ),
           el("p", { class: "muted", style: "font-size:12.5px;margin:12px 0 0" },
-            "Nenhuma etiqueta padrão cadastrada — mostrando apenas o QR Code. "
-            + "Crie um template em Administração → Etiquetas para ver a etiqueta montada aqui."),
+            t("Nenhuma etiqueta padrão cadastrada — mostrando apenas o QR Code. Crie um template em Administração → Etiquetas para ver a etiqueta montada aqui.")),
         );
 
     dialog({
-      title: `QR Code — ${ativo.patrimonio}`,
+      title: t("QR Code — {patrimonio}", { patrimonio: ativo.patrimonio }),
       body: corpo,
       wide: Boolean(layout),
       actions: [
-        { label: "Fechar", variant: "text" },
-        { label: "Baixar PDF", variant: "outlined", onClick: async (close) => {
-          try { await baixarEtiquetasPdf([ativo]); close(); toast("PDF gerado"); }
-          catch (e) { mostrarErro(e, "gerar o PDF da etiqueta"); }
+        { label: t("Fechar"), variant: "text" },
+        { label: t("Baixar PDF"), variant: "outlined", onClick: async (close) => {
+          try { await baixarEtiquetasPdf([ativo]); close(); toast(t("PDF gerado")); }
+          catch (e) { mostrarErro(e, t("gerar o PDF da etiqueta")); }
         } },
-        { label: "Imprimir", variant: "filled", onClick: (close) => { close(); escolherDispositivo([ativo]); } },
+        { label: t("Imprimir"), variant: "filled", onClick: (close) => { close(); escolherDispositivo([ativo]); } },
       ],
     });
-  } catch (e) { mostrarErro(e, "gerar o QR Code"); }
+  } catch (e) { mostrarErro(e, t("gerar o QR Code")); }
 }
 
 /** Baixa o PDF das etiquetas dos ativos indicados (impressão manual). */
@@ -444,15 +443,14 @@ export async function escolherDispositivo(ativos) {
   // impressora, inclusive de escritório).
   if (!dispositivos.length) {
     dialog({
-      title: "Nenhum dispositivo de impressão",
+      title: t("Nenhum dispositivo de impressão"),
       body: el("p", { class: "muted" },
-        "Cadastre o destino em Administração → Impressão (fila compartilhada \\\\servidor\\impressora, agente ou CUPS). "
-        + "Enquanto isso, você pode baixar o PDF da etiqueta para imprimir em qualquer impressora."),
+        t("Cadastre o destino em Administração → Impressão (fila compartilhada \\\\servidor\\impressora, agente ou CUPS). Enquanto isso, você pode baixar o PDF da etiqueta para imprimir em qualquer impressora.")),
       actions: [
-        { label: "Fechar", variant: "text" },
-        { label: "Baixar PDF", variant: "filled", onClick: async (close) => {
-          try { await baixarEtiquetasPdf(ativos); close(); toast("PDF gerado"); }
-          catch (e) { mostrarErro(e, "gerar o PDF das etiquetas"); }
+        { label: t("Fechar"), variant: "text" },
+        { label: t("Baixar PDF"), variant: "filled", onClick: async (close) => {
+          try { await baixarEtiquetasPdf(ativos); close(); toast(t("PDF gerado")); }
+          catch (e) { mostrarErro(e, t("gerar o PDF das etiquetas")); }
         } },
       ],
     });
@@ -460,30 +458,30 @@ export async function escolherDispositivo(ativos) {
   }
 
   const padrao = dispositivos.find((d) => d.padrao);
-  const sel = el("select", {}, ...dispositivos.map((d) => el("option", { value: d.id, ...(padrao && d.id === padrao.id ? { selected: "" } : {}) }, `${d.nome}${d.padrao ? " (padrão)" : ""}`)));
+  const sel = el("select", {}, ...dispositivos.map((d) => el("option", { value: d.id, ...(padrao && d.id === padrao.id ? { selected: "" } : {}) }, `${d.nome}${d.padrao ? " " + t("(padrão)") : ""}`)));
   const partes = el("input", { type: "number", min: 1, max: 10, value: 1 });
   // Só ZPL/TSPL aqui: PDF não é comando de impressora — para isso existe o
   // botão "Baixar PDF".
   const formato = el("select", {}, ...["zpl", "tspl"].map((f) => el("option", { value: f }, f.toUpperCase())));
 
   dialog({
-    title: `Imprimir ${ativos.length} etiqueta(s)`,
+    title: plural(ativos.length, "Imprimir {n} etiqueta", "Imprimir {n} etiquetas"),
     body: el("div", {},
-      el("div", { class: "field" }, el("label", {}, "Dispositivo de impressão"), sel),
+      el("div", { class: "field" }, el("label", {}, t("Dispositivo de impressão")), sel),
       el("div", { class: "form-grid" },
-        el("div", { class: "field" }, el("label", {}, "Formato"), formato),
-        el("div", { class: "field" }, el("label", {}, "Cópias"), partes),
+        el("div", { class: "field" }, el("label", {}, t("Formato")), formato),
+        el("div", { class: "field" }, el("label", {}, t("Cópias")), partes),
       ),
       el("p", { class: "muted", style: "font-size:12.5px;margin:4px 0 0" },
-        "Para imprimir em uma impressora comum, use “Baixar PDF” — o arquivo sai no tamanho exato da etiqueta."),
+        t("Para imprimir em uma impressora comum, use “Baixar PDF” — o arquivo sai no tamanho exato da etiqueta.")),
     ),
     actions: [
-      { label: "Cancelar", variant: "text" },
-      { label: "Baixar PDF", variant: "outlined", onClick: async (close) => {
-        try { await baixarEtiquetasPdf(ativos); close(); toast("PDF gerado"); }
-        catch (e) { mostrarErro(e, "gerar o PDF das etiquetas"); }
+      { label: t("Cancelar"), variant: "text" },
+      { label: t("Baixar PDF"), variant: "outlined", onClick: async (close) => {
+        try { await baixarEtiquetasPdf(ativos); close(); toast(t("PDF gerado")); }
+        catch (e) { mostrarErro(e, t("gerar o PDF das etiquetas")); }
       } },
-      { label: "Imprimir", variant: "filled", onClick: async (close) => {
+      { label: t("Imprimir"), variant: "filled", onClick: async (close) => {
         close();
         try {
           const res = await api.post("/print/batch", {
@@ -493,9 +491,9 @@ export async function escolherDispositivo(ativos) {
             dispositivo_id: Number(sel.value),
           });
           const erros = res.jobs.filter((j) => j.status === "error");
-          if (erros.length) toast(`${erros.length} etiqueta(s) falharam: ${erros[0].detail || ""}`, "Tentar novamente", () => escolherDispositivo(ativos));
-          else toast(`${res.jobs.length} etiqueta(s) enviada(s)`);
-        } catch (e) { mostrarErro(e, "imprimir as etiquetas"); }
+          if (erros.length) toast(plural(erros.length, "{n} etiqueta falhou: {motivo}", "{n} etiquetas falharam: {motivo}", { motivo: tServidor(erros[0].detail) || "" }), t("Tentar novamente"), () => escolherDispositivo(ativos));
+          else toast(plural(res.jobs.length, "{n} etiqueta enviada", "{n} etiquetas enviadas"));
+        } catch (e) { mostrarErro(e, t("imprimir as etiquetas")); }
       } },
     ],
   });
@@ -504,14 +502,14 @@ export async function escolherDispositivo(ativos) {
 export async function alterarStatus(ativo) {
   const sel = el("select", {}, ...["estoque", "reservado", "em_uso", "manutencao", "descartado", "emprestado"].map((s) => el("option", { value: s, ...(ativo.status === s ? { selected: "" } : {}) }, s)));
   dialog({
-    title: "Alterar status",
-    body: el("div", { class: "field" }, el("label", {}, "Novo status"), sel),
+    title: t("Alterar status"),
+    body: el("div", { class: "field" }, el("label", {}, t("Novo status")), sel),
     actions: [
-      { label: "Cancelar", variant: "text" },
-      { label: "Salvar", variant: "filled", onClick: async (close) => {
+      { label: t("Cancelar"), variant: "text" },
+      { label: t("Salvar"), variant: "filled", onClick: async (close) => {
         // Emprestar tem fluxo próprio: precisa de chamado e data de devolução.
         if (sel.value === "emprestado") { close(); abrirEmprestimo(ativo); return; }
-        try { await api.patch(`/ativos/${ativo.id}/status`, { status: sel.value }); close(); toast("Status atualizado"); refreshView(); }
+        try { await api.patch(`/ativos/${ativo.id}/status`, { status: sel.value }); close(); toast(t("Status atualizado")); refreshView(); }
         catch (e) { mostrarErro(e); }
       } },
     ],
@@ -532,21 +530,21 @@ async function abrirEmprestimo(ativo) {
   let usuarios = [];
   try { usuarios = (await api.get("/usuarios")).filter((u) => u.ativo !== false); } catch { usuarios = []; }
 
-  const chamado = el("input", { placeholder: "Ex.: CH-2026-0042", autocomplete: "off" });
+  const chamado = el("input", { placeholder: t("Ex.: CH-2026-0042"), autocomplete: "off" });
   const devolucao = el("input", { type: "date", value: comoData(daqui), min: comoData(hoje) });
   const paraSel = el("select", {},
-    el("option", { value: "" }, "Não informado"),
+    el("option", { value: "" }, t("Não informado")),
     ...usuarios.map((u) => el("option", { value: u.id }, u.email ? `${u.nome} — ${u.email}` : u.nome)),
   );
-  const obs = el("textarea", { placeholder: "Observações (opcional)", rows: "2" });
+  const obs = el("textarea", { placeholder: t("Observações (opcional)"), rows: "2" });
 
   const botao = el("button", {
     class: "btn filled",
     disabled: true,
     onclick: async () => {
       const texto = chamado.value.trim();
-      if (!texto) { toast("Informe o número do chamado"); return; }
-      if (!devolucao.value) { toast("Informe a data de devolução prevista"); return; }
+      if (!texto) { toast(t("Informe o número do chamado")); return; }
+      if (!devolucao.value) { toast(t("Informe a data de devolução prevista")); return; }
       try {
         await api.post(`/ativos/${ativo.id}/emprestimo`, {
           numero_chamado: texto,
@@ -555,11 +553,11 @@ async function abrirEmprestimo(ativo) {
           observacoes: obs.value || null,
         });
         fechar();
-        toast(`Emprestado — chamado ${texto}`, "Ver calendário", () => { location.hash = "#/calendario"; });
+        toast(t("Emprestado — chamado {texto}", { texto }), t("Ver calendário"), () => { location.hash = "#/calendario"; });
         refreshView();
-      } catch (e) { mostrarErro(e, "registrar o empréstimo"); }
+      } catch (e) { mostrarErro(e, t("registrar o empréstimo")); }
     },
-  }, "Registrar empréstimo");
+  }, t("Registrar empréstimo"));
 
   chamado.addEventListener("input", () => {
     botao.disabled = chamado.value.trim().length === 0 || !devolucao.value;
@@ -569,17 +567,17 @@ async function abrirEmprestimo(ativo) {
   });
 
   const { close: fechar } = dialog({
-    title: `Emprestar ${ativo.patrimonio}`,
+    title: t("Emprestar {patrimonio}", { patrimonio: ativo.patrimonio }),
     body: el("div", {},
-      el("div", { class: "field" }, el("label", {}, "Número do chamado *"), chamado),
-      el("div", { class: "field" }, el("label", {}, "Devolução prevista *"), devolucao),
-      el("div", { class: "field" }, el("label", {}, "Emprestado para"), paraSel),
-      el("div", { class: "field" }, el("label", {}, "Observações"), obs),
+      el("div", { class: "field" }, el("label", {}, t("Número do chamado *")), chamado),
+      el("div", { class: "field" }, el("label", {}, t("Devolução prevista *")), devolucao),
+      el("div", { class: "field" }, el("label", {}, t("Emprestado para")), paraSel),
+      el("div", { class: "field" }, el("label", {}, t("Observações")), obs),
       el("p", { class: "muted", style: "font-size:12.5px;margin:6px 0 0" },
-        "O empréstimo aparece no Calendário, com a data prevista de devolução."),
+        t("O empréstimo aparece no Calendário, com a data prevista de devolução.")),
     ),
     actions: [
-      { label: "Cancelar", variant: "text" },
+      { label: t("Cancelar"), variant: "text" },
       { elemento: botao },
     ],
   });
@@ -591,25 +589,25 @@ export function atribuir(ativo, lookups, fecharFicha) {
   const base = `/ativos/${ativo.id}`;
   const sel = el("select", { id: "atribuir-colaborador", html: optionsOf(lookups.usuarios, { label: "nome" }) });
   const login = el("input", { id: "atribuir-login-ad", type: "text", required: true, maxlength: 120,
-    placeholder: "Ex.: joao.silva", autocomplete: "off", spellcheck: "false" });
+    placeholder: t("Ex.: joao.silva"), autocomplete: "off", spellcheck: "false" });
   const retorno = el("p", { class: "muted", role: "status" });
-  const buscar = el("button", { type: "submit", class: "btn tonal" }, "Buscar no AD");
+  const buscar = el("button", { type: "submit", class: "btn tonal" }, t("Buscar no AD"));
   const busca = el("form", { class: "field" },
-    el("label", { for: login.id }, "Login de rede"), login,
+    el("label", { for: login.id }, t("Login de rede")), login,
     el("div", { class: "row" }, buscar), retorno);
   const ad = el("details", { hidden: true },
-    el("summary", {}, "Usar um colaborador do AD"),
-    el("p", { class: "muted" }, "Busque pelo login de rede. A atribuição não libera acesso ao Nexus."),
+    el("summary", {}, t("Usar um colaborador do AD")),
+    el("p", { class: "muted" }, t("Busque pelo login de rede. A atribuição não libera acesso ao Nexus.")),
     busca);
-  const existente = el("div", { class: "field" }, el("label", { for: sel.id }, "Colaborador cadastrado"), sel);
-  const cancelar = el("button", { type: "button", class: "btn text" }, "Cancelar");
-  const confirmar = el("button", { type: "button", class: "btn filled", disabled: true }, "Atribuir e gerar Termo");
+  const existente = el("div", { class: "field" }, el("label", { for: sel.id }, t("Colaborador cadastrado")), sel);
+  const cancelar = el("button", { type: "button", class: "btn text" }, t("Cancelar"));
+  const confirmar = el("button", { type: "button", class: "btn filled", disabled: true }, t("Atribuir e gerar Termo"));
   const aviso = el("p", { class: "muted", role: "status" });
-  const modal = dialog({ title: "Atribuir a colaborador", body: el("div", {}, existente, ad, aviso),
+  const modal = dialog({ title: t("Atribuir a colaborador"), body: el("div", {}, existente, ad, aviso),
     actions: [{ elemento: cancelar }, { elemento: confirmar }] });
   modal.dlg.setAttribute("role", "dialog");
   modal.dlg.setAttribute("aria-modal", "true");
-  modal.dlg.setAttribute("aria-label", "Atribuir a colaborador");
+  modal.dlg.setAttribute("aria-label", t("Atribuir a colaborador"));
   let logonConfirmado = "";
   let consultando = false;
   let salvando = false;
@@ -632,7 +630,7 @@ export function atribuir(ativo, lookups, fecharFicha) {
     logonConfirmado = "";
     consultando = true;
     atualizar();
-    retorno.textContent = "Buscando no Active Directory…";
+    retorno.textContent = t("Buscando no Active Directory…");
     try {
       const pessoa = await api.request("POST", base + "/atribuicao-ad", { body: { login_ad: termo }, enfileirar: false });
       logonConfirmado = termo;
@@ -650,12 +648,12 @@ export function atribuir(ativo, lookups, fecharFicha) {
     const body = ad.open ? { login_ad: logonConfirmado } : { usuario_id: Number(sel.value) };
     salvando = true;
     atualizar();
-    aviso.textContent = "Registrando a atribuição e gerando o termo…";
+    aviso.textContent = t("Registrando a atribuição e gerando o termo…");
     try {
       await api.request("POST", base + "/atribuir", { body, enfileirar: false });
       modal.close();
       fecharFicha();
-      toast("Ativo atribuído. Termo gerado.");
+      toast(t("Ativo atribuído. Termo gerado."));
       refreshView();
       if (body.login_ad || lookups.usuarios.some(u => u.id === body.usuario_id && (u.login_ad || u.conta_ad))) abrirTermoEntrega(ativo.id, true);
     } catch (erro) {
@@ -684,19 +682,19 @@ function openDetail(ativo) {
  */
 export async function excluirAtivo(ativo) {
   const confirmado = await confirmSheet(
-    "Excluir ativo",
-    `Excluir o patrimônio ${ativo.patrimonio}${ativo.modelo ? ` (${ativo.modelo})` : ""}? `
-    + "Ele sai das listas e relatórios. O histórico permanece na auditoria.",
+    t("Excluir ativo"),
+    t("Excluir o patrimônio {patrimonio}? Ele sai das listas e relatórios. O histórico permanece na auditoria.",
+      { patrimonio: `${ativo.patrimonio}${ativo.modelo ? ` (${ativo.modelo})` : ""}` }),
   );
   if (!confirmado) return;
   try {
     await api.del(`/ativos/${ativo.id}`);
-    toast(`Ativo ${ativo.patrimonio} excluído`);
+    toast(t("Ativo {patrimonio} excluído", { patrimonio: ativo.patrimonio }));
     // Excluído da própria ficha: volta para a lista.
     if (/[?&]id=/.test(location.hash)) { location.hash = "#/ativos"; return; }
     refreshView();
   } catch (e) {
-    mostrarErro(e, "excluir o ativo");
+    mostrarErro(e, t("excluir o ativo"));
   }
 }
 
@@ -726,8 +724,9 @@ function marcar(ativo, marcado) {
 /** Primeira confirmação: sim ou não. */
 function confirmarExclusao(quantidade) {
   return confirmSheet(
-    "Excluir ativos",
-    `Excluir ${quantidade} ativo(s)? Eles saem das listas e dos relatórios; o histórico permanece na auditoria.`,
+    t("Excluir ativos"),
+    plural(quantidade, "Excluir {n} ativo? Ele sai das listas e dos relatórios; o histórico permanece na auditoria.",
+      "Excluir {n} ativos? Eles saem das listas e dos relatórios; o histórico permanece na auditoria."),
   );
 }
 
@@ -741,24 +740,23 @@ function confirmarDigitando(quantidade) {
   return new Promise((resolve) => {
     const campo = el("input", { placeholder: "SIM", autocomplete: "off" });
     dialog({
-      title: "Confirmação final",
+      title: t("Confirmação final"),
       body: el("div", {},
         el("p", { style: "margin-top:0;font-weight:600" },
-          `Você realmente deseja deletar ${quantidade} itens?`),
+          t("Você realmente deseja deletar {quantidade} itens?", { quantidade })),
         el("p", { class: "muted", style: "font-size:13px" },
-          "Esta exclusão não pode ser desfeita pela tela. Digite "
-          + "SIM em letras maiúsculas para confirmar."),
+          t("Esta exclusão não pode ser desfeita pela tela. Digite SIM em letras maiúsculas para confirmar.")),
         el("div", { class: "field" }, campo),
         quantidade > 20
           ? el("p", { class: "muted", style: "font-size:12.5px" },
-              "Como são mais de 20 itens, um backup do banco será gerado automaticamente antes da exclusão.")
+              t("Como são mais de 20 itens, um backup do banco será gerado automaticamente antes da exclusão."))
           : null,
       ),
       actions: [
-        { label: "Cancelar", variant: "text", onClick: (close) => { close(); resolve(false); } },
-        { label: "Deletar", variant: "danger", onClick: (close) => {
+        { label: t("Cancelar"), variant: "text", onClick: (close) => { close(); resolve(false); } },
+        { label: t("Deletar"), variant: "danger", onClick: (close) => {
           if (campo.value.trim() !== "SIM") {
-            toast("Digite SIM em maiúsculas para confirmar");
+            toast(t("Digite SIM em maiúsculas para confirmar"));
             campo.focus();
             return; // mantém a janela aberta
           }
@@ -785,12 +783,12 @@ async function excluirSelecionados(quantidade, refresh) {
     limparSelecao();
     page = 1;
     toast(
-      `${res.excluidos} ativo(s) excluído(s)`
-      + (res.backup_gerado ? " — backup de segurança gerado" : ""),
+      plural(res.excluidos, "{n} ativo excluído", "{n} ativos excluídos")
+      + (res.backup_gerado ? " — " + t("backup de segurança gerado") : ""),
     );
     refresh();
   } catch (e) {
-    mostrarErro(e, "excluir os ativos selecionados");
+    mostrarErro(e, t("excluir os ativos selecionados"));
   }
 }
 
@@ -817,32 +815,31 @@ function filtrosSemAba() {
 
 /** Status que podem ser escolhidos à mão. Emprestado tem fluxo próprio. */
 const STATUS_ESCOLHIVEIS = [
-  ["em_uso", "Em uso"], ["estoque", "Em estoque"], ["manutencao", "Em manutenção"],
-  ["reservado", "Reservado"], ["descartado", "Descartado"],
+  ["em_uso", t("Em uso")], ["estoque", t("Em estoque")], ["manutencao", t("Em manutenção")],
+  ["reservado", t("Reservado")], ["descartado", t("Descartado")],
 ];
 
 /** Muda o status de todos os marcados de uma vez. */
 function alterarStatusEmLote(ativos, aoConcluir) {
   const sel = el("select", {}, ...STATUS_ESCOLHIVEIS.map(([valor, rotulo]) => el("option", { value: valor }, rotulo)));
   dialog({
-    title: `Alterar status de ${ativos.length} ativo(s)`,
+    title: plural(ativos.length, "Alterar status de {n} ativo", "Alterar status de {n} ativos"),
     body: el("div", {},
-      el("div", { class: "field" }, el("label", {}, "Novo status"), sel),
+      el("div", { class: "field" }, el("label", {}, t("Novo status")), sel),
       el("p", { class: "muted", style: "font-size:12.5px;margin:4px 0 0" },
-        "Empréstimo não aparece aqui: cada um pede chamado, responsável e data de devolução. "
-        + "Quem estava emprestado e mudar de status tem o empréstimo encerrado."),
+        t("Empréstimo não aparece aqui: cada um pede chamado, responsável e data de devolução. Quem estava emprestado e mudar de status tem o empréstimo encerrado.")),
     ),
     actions: [
-      { label: "Cancelar", variant: "text" },
-      { label: "Alterar status", variant: "filled", onClick: async (close) => {
+      { label: t("Cancelar"), variant: "text" },
+      { label: t("Alterar status"), variant: "filled", onClick: async (close) => {
         try {
           const res = await api.post("/ativos/lote/status", { ids: ativos.map(a => a.id), status: sel.value });
           close();
           toast(res.sem_mudanca
-            ? `${res.alterados} alterado(s) — ${res.sem_mudanca} já estava(m) nesse status`
-            : `Status de ${res.alterados} ativo(s) alterado`);
+            ? plural(res.alterados, "{n} alterado", "{n} alterados") + " — " + plural(res.sem_mudanca, "{n} já estava nesse status", "{n} já estavam nesse status")
+            : plural(res.alterados, "Status de {n} ativo alterado", "Status de {n} ativos alterado"));
           aoConcluir();
-        } catch (e) { mostrarErro(e, "alterar o status"); }
+        } catch (e) { mostrarErro(e, t("alterar o status")); }
       } },
     ],
   });
@@ -858,39 +855,39 @@ function alterarStatusEmLote(ativos, aoConcluir) {
 export async function abrirTransferencia(ativos, lookups, plantas, aoConcluir) {
   const opcoes = (itens, vazio) => [el("option", { value: "" }, vazio),
     ...(itens || []).map(item => el("option", { value: item.id }, item.nome))];
-  const departamento = el("select", {}, ...opcoes(lookups.departamentos, "Manter o atual"));
-  const local = el("select", {}, ...opcoes(lookups.localizacoes, "Manter o atual"));
+  const departamento = el("select", {}, ...opcoes(lookups.departamentos, t("Manter o atual")));
+  const local = el("select", {}, ...opcoes(lookups.localizacoes, t("Manter o atual")));
 
   const origens = new Set(ativos.map(a => a.planta_id));
   const destinos = (plantas || []).filter(p => !(origens.size === 1 && origens.has(p.id)));
   const podeOutraPlanta = state.canWrite && destinos.length > 0;
   const destino = el("select", {}, ...destinos.map(p => el("option", { value: p.id }, `${p.sigla} — ${p.nome}`)));
   const motivo = el("select", {},
-    el("option", { value: "transferencia" }, "Transferência definitiva do ativo"),
-    el("option", { value: "emprestimo" }, "Empréstimo entre plantas"),
-    el("option", { value: "outro" }, "Outro motivo"));
-  const detalhe = el("input", { placeholder: "Descreva o motivo" });
-  const campoDetalhe = el("div", { class: "field", hidden: true }, el("label", {}, "Motivo"), detalhe);
+    el("option", { value: "transferencia" }, t("Transferência definitiva do ativo")),
+    el("option", { value: "emprestimo" }, t("Empréstimo entre plantas")),
+    el("option", { value: "outro" }, t("Outro motivo")));
+  const detalhe = el("input", { placeholder: t("Descreva o motivo") });
+  const campoDetalhe = el("div", { class: "field", hidden: true }, el("label", {}, t("Motivo")), detalhe);
   motivo.addEventListener("change", () => { campoDetalhe.hidden = motivo.value !== "outro"; });
   const semAprovacao = state.isAdmin ? el("input", { type: "checkbox" }) : null;
 
   let avisos = null;
   if (podeOutraPlanta && state.podeModulo("movimentacoes")) {
-    try { avisos = blocoAvisos("transferencia", await carregarAvisos("transferencia")); } catch (e) { mostrarErro(e, "abrir a transferência"); return; }
+    try { avisos = blocoAvisos("transferencia", await carregarAvisos("transferencia")); } catch (e) { mostrarErro(e, t("abrir a transferência")); return; }
   }
 
   let modo = "planta";
   const blocoPlanta = el("div", {},
     el("div", { class: "form-grid" },
-      el("div", { class: "field" }, el("label", {}, "Departamento"), departamento),
-      el("div", { class: "field" }, el("label", {}, "Localização"), local)));
+      el("div", { class: "field" }, el("label", {}, t("Departamento")), departamento),
+      el("div", { class: "field" }, el("label", {}, t("Localização")), local)));
   const blocoOutra = el("div", { hidden: true },
-    el("div", { class: "field" }, el("label", {}, "Planta de destino"), destino),
-    el("div", { class: "field" }, el("label", {}, "Motivo"), motivo),
+    el("div", { class: "field" }, el("label", {}, t("Planta de destino")), destino),
+    el("div", { class: "field" }, el("label", {}, t("Motivo")), motivo),
     campoDetalhe,
-    semAprovacao ? el("label", { class: "row", style: "gap:8px;font-size:13.5px" }, semAprovacao, "Transferir agora, sem aprovação") : null,
+    semAprovacao ? el("label", { class: "row", style: "gap:8px;font-size:13.5px" }, semAprovacao, t("Transferir agora, sem aprovação")) : null,
     el("p", { class: "muted", style: "font-size:12.5px;margin:6px 0 0" },
-      "Depois da aprovação de quem recebe e do administrador, a origem envia; cada equipamento muda de planta quando o destino confere a chegada."),
+      t("Depois da aprovação de quem recebe e do administrador, a origem envia; cada equipamento muda de planta quando o destino confere a chegada.")),
     avisos?.elemento);
   const escolherModo = (novo) => {
     modo = novo;
@@ -898,19 +895,19 @@ export async function abrirTransferencia(ativos, lookups, plantas, aoConcluir) {
     blocoOutra.hidden = modo !== "outra";
     abas.forEach(([valor, botao]) => botao.classList.toggle("selected", valor === modo));
   };
-  const abas = [["planta", "Dentro da planta"], ["outra", "Para outra planta"]].map(([valor, rotulo]) =>
+  const abas = [["planta", t("Dentro da planta")], ["outra", t("Para outra planta")]].map(([valor, rotulo]) =>
     [valor, el("button", { type: "button", class: "chip", onclick: () => escolherModo(valor) }, rotulo)]);
 
   dialog({
-    title: ativos.length === 1 ? `Transferir ${ativos[0].patrimonio || ativos[0].numero_serie}` : `Transferir ${ativos.length} ativos`,
+    title: ativos.length === 1 ? t("Transferir {patrimonio}", { patrimonio: ativos[0].patrimonio || ativos[0].numero_serie }) : t("Transferir {n} ativos", { n: ativos.length }),
     body: el("div", {},
       podeOutraPlanta ? el("div", { class: "row", style: "gap:6px;margin-bottom:12px" }, ...abas.map(([, b]) => b)) : null,
       blocoPlanta, blocoOutra),
     actions: [
-      { label: "Cancelar", variant: "text" },
-      { label: "Transferir", variant: "filled", onClick: async (close) => {
+      { label: t("Cancelar"), variant: "text" },
+      { label: t("Transferir"), variant: "filled", onClick: async (close) => {
         if (modo === "planta") {
-          if (!departamento.value && !local.value) { toast("Escolha o departamento ou a localização de destino"); return; }
+          if (!departamento.value && !local.value) { toast(t("Escolha o departamento ou a localização de destino")); return; }
           try {
             const res = await api.post("/ativos/lote/transferir", {
               ids: ativos.map(a => a.id),
@@ -918,12 +915,12 @@ export async function abrirTransferencia(ativos, lookups, plantas, aoConcluir) {
               localizacao_id: Number(local.value) || null,
             });
             close();
-            toast(`${res.transferidos} ativo(s) transferido(s)`);
+            toast(plural(res.transferidos, "{n} ativo transferido", "{n} ativos transferidos"));
             aoConcluir();
-          } catch (e) { mostrarErro(e, "transferir os ativos"); }
+          } catch (e) { mostrarErro(e, t("transferir os ativos")); }
           return;
         }
-        if (motivo.value === "outro" && detalhe.value.trim().length < 3) { toast("Descreva o motivo da transferência"); return; }
+        if (motivo.value === "outro" && detalhe.value.trim().length < 3) { toast(t("Descreva o motivo da transferência")); return; }
         const avisar = avisos ? await avisos.ler() : undefined;
         if (avisar === null) return;
         close();
@@ -941,17 +938,19 @@ export async function abrirTransferencia(ativos, lookups, plantas, aoConcluir) {
           if (lote) dados.append("lote", lote);
           if (avisar) dados.append("avisos", JSON.stringify(avisar));
           try { await api.postForm("/transferencias", dados); ok++; }
-          catch (e) { falhas.push(`${ativo.patrimonio || ativo.numero_serie}: ${e.message}`); }
+          catch (e) { falhas.push(`${ativo.patrimonio || ativo.numero_serie}: ${tServidor(e.message)}`); }
         }
-        const feito = semAprovacao?.checked ? "transferido(s)" : "com transferência solicitada";
+        const feito = semAprovacao?.checked
+        ? plural(ok, "{n} ativo transferido", "{n} ativos transferidos")
+        : plural(ok, "Transferência de {n} ativo solicitada", "Transferência de {n} ativos solicitada");
         if (falhas.length) {
           dialog({
-            title: `${ok} ${feito}, ${falhas.length} não`,
+            title: `${feito} · ${plural(falhas.length, "{n} falhou", "{n} falharam")}`,
             body: el("ul", { style: "margin:0;padding-left:18px" }, ...falhas.map(f => el("li", {}, f))),
-            actions: [{ label: "Fechar", variant: "filled" }],
+            actions: [{ label: t("Fechar"), variant: "filled" }],
           });
         } else {
-          toast(`${ok} ativo(s) ${feito}`);
+          toast(feito);
         }
         aoConcluir();
       } },
@@ -1019,18 +1018,18 @@ function menuDeOpcoes(ancora, opcoes, atual, escolher) {
   let fechar = null;
   const lista = el("div", { class: "ativos-menu-lista" });
   const desenhar = (termo = "") => {
-    const t = termo.trim().toLowerCase();
-    const visiveis = opcoes.filter(([, rotulo]) => !t || rotulo.toLowerCase().includes(t));
+    const alvo = termo.trim().toLowerCase();
+    const visiveis = opcoes.filter(([, rotulo]) => !alvo || rotulo.toLowerCase().includes(alvo));
     lista.replaceChildren(...(visiveis.length ? visiveis.map(([valor, rotulo]) => el("button", {
       type: "button", role: "menuitemradio", "aria-checked": String(String(valor) === String(atual)),
       class: "ativos-menu-item" + (String(valor) === String(atual) ? " marcado" : ""),
       onclick: () => { fechar(); escolher(String(valor)); },
       html: `<span>${esc(rotulo)}</span>` + (String(valor) === String(atual) ? icon("check", 16) : ""),
-    })) : [el("p", { class: "muted ativos-menu-vazio" }, "Nada encontrado")]));
+    })) : [el("p", { class: "muted ativos-menu-vazio" }, t("Nada encontrado"))]));
   };
   desenhar();
   const busca = opcoes.length > 8
-    ? el("input", { type: "search", class: "ativos-menu-busca", placeholder: "Buscar…", oninput: (e) => desenhar(e.target.value) })
+    ? el("input", { type: "search", class: "ativos-menu-busca", placeholder: t("Buscar…"), oninput: (e) => desenhar(e.target.value) })
     : null;
   fechar = abrirMenu(ancora, el("div", {}, busca, lista));
 }
@@ -1055,7 +1054,7 @@ function diasAte(iso) {
   return Math.round((alvo - base) / 86400000);
 }
 
-const emDias = (n) => `${n} dia${n === 1 ? "" : "s"}`;
+const emDias = (n) => plural(n, "{n} dia", "{n} dias");
 
 /**
  * Situação da garantia: a data e a cor dizem se é preciso agir.
@@ -1064,14 +1063,14 @@ const emDias = (n) => `${n} dia${n === 1 ? "" : "s"}`;
  * renovar ou planejar a troca (o mesmo da aba "Garantia vencendo").
  */
 function garantia(ativo) {
-  if (!ativo.data_garantia) return { texto: "—", classe: "muted", dica: "Sem garantia cadastrada", resumo: "—" };
+  if (!ativo.data_garantia) return { texto: "—", classe: "muted", dica: t("Sem garantia cadastrada"), resumo: "—" };
   const dias = diasAte(ativo.data_garantia);
   const texto = diaMesAno(ativo.data_garantia);
   if (dias === null) return { texto, classe: "", dica: "", resumo: texto };
-  if (dias < 0) return { texto, classe: "ativos-erro", dica: `Venceu há ${emDias(-dias)}`, resumo: `venceu em ${texto}` };
-  if (dias === 0) return { texto, classe: "ativos-aviso", dica: "Vence hoje", resumo: `até ${texto} · vence hoje` };
-  if (dias <= 90) return { texto, classe: "ativos-aviso", dica: `Vence em ${emDias(dias)}`, resumo: `até ${texto} · ${emDias(dias)}` };
-  return { texto, classe: "", dica: `Vence em ${emDias(dias)}`, resumo: `até ${texto}` };
+  if (dias < 0) return { texto, classe: "ativos-erro", dica: t("Venceu há {prazo}", { prazo: emDias(-dias) }), resumo: t("venceu em {texto}", { texto }) };
+  if (dias === 0) return { texto, classe: "ativos-aviso", dica: t("Vence hoje"), resumo: t("até {texto} · vence hoje", { texto }) };
+  if (dias <= 90) return { texto, classe: "ativos-aviso", dica: t("Vence em {dias}", { dias: emDias(dias) }), resumo: t("até {texto} · {dias}", { texto, dias: emDias(dias) }) };
+  return { texto, classe: "", dica: t("Vence em {dias}", { dias: emDias(dias) }), resumo: t("até {texto}", { texto }) };
 }
 
 /**
@@ -1081,8 +1080,8 @@ function garantia(ativo) {
 function prazo(ativo) {
   if (ativo.status === "emprestado" && ativo.emprestimo_atrasado && ativo.devolucao_prevista) {
     const dias = -diasAte(ativo.devolucao_prevista);
-    return { texto: `Atrasado ${emDias(Math.max(dias, 1))}`, classe: "ativos-erro",
-      dica: `Devolução prevista para ${diaMesAno(ativo.devolucao_prevista)}` };
+    return { texto: t("Atrasado {dias}", { dias: emDias(Math.max(dias, 1)) }), classe: "ativos-erro",
+      dica: t("Devolução prevista para {devolucao_prevista}", { devolucao_prevista: diaMesAno(ativo.devolucao_prevista) }) };
   }
   return garantia(ativo);
 }
@@ -1117,17 +1116,17 @@ function celulaPessoa(ativo, departamento) {
       departamento ? el("small", { class: "muted" }, departamento) : null));
 }
 
-export const nomeEquipamento = (ativo) => [ativo.marca, ativo.modelo].filter(Boolean).join(" ") || ativo.numero_serie || "Ativo";
+export const nomeEquipamento = (ativo) => [ativo.marca, ativo.modelo].filter(Boolean).join(" ") || ativo.numero_serie || t("Ativo");
 
 /** "há 12 min", "há 3 h", "ontem", "há 5 dias" ou a data. */
 function tempoAtras(iso) {
   const segundos = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
-  if (segundos < 60) return "agora";
-  if (segundos < 3600) return `há ${Math.floor(segundos / 60)} min`;
-  if (segundos < 86400) return `há ${Math.floor(segundos / 3600)} h`;
+  if (segundos < 60) return t("agora");
+  if (segundos < 3600) return t("há {n} min", { n: Math.floor(segundos / 60) });
+  if (segundos < 86400) return t("há {n} h", { n: Math.floor(segundos / 3600) });
   const dias = Math.floor(segundos / 86400);
-  if (dias === 1) return "ontem";
-  if (dias < 30) return `há ${dias} dias`;
+  if (dias === 1) return t("ontem");
+  if (dias < 30) return t("há {n} dias", { n: dias });
   return new Date(iso).toLocaleDateString(LOCALE);
 }
 
@@ -1139,49 +1138,49 @@ function tempoAtras(iso) {
 const nomeEm = (lista, id) => (id ? lista?.find((x) => x.id === id)?.nome : null);
 const soDia = (iso) => (iso ? diaMesAno(iso) : null);
 const comUnidade = (n, unidade) => (n ? `${n} ${unidade}` : null);
-const TIPO_IMPRESSAO = { laser: "Laser", jato: "Jato de tinta", termica: "Térmica", matricial: "Matricial", plotter: "Plotter" };
-const CONEXAO = { usb: "USB", rede: "Rede", wifi: "Wi-Fi", paralela: "Paralela", serial: "Serial" };
-const FORMA = { comprado: "Comprado", locado: "Locado" };
+export const TIPO_IMPRESSAO = { laser: t("Laser"), jato: t("Jato de tinta"), termica: t("Térmica"), matricial: t("Matricial"), plotter: t("Plotter") };
+export const CONEXAO = { usb: "USB", rede: t("Rede"), wifi: "Wi-Fi", paralela: t("Paralela"), serial: t("Serial") };
+const FORMA = { comprado: t("Comprado"), locado: t("Locado") };
 
 // `texto(ativo, lookups)` monta a célula; sem ele, a célula é desenhada na lista.
 const COLUNAS = [
-  { chave: "equipamento", rotulo: "Equipamento", grupo: "Principais" },
-  { chave: "status", rotulo: "Status", grupo: "Principais" },
-  { chave: "pessoa", rotulo: "Com quem está", grupo: "Principais" },
-  { chave: "local", rotulo: "Local", grupo: "Principais", classe: "col-secundaria" },
-  { chave: "garantia", rotulo: "Garantia", grupo: "Principais" },
-  { chave: "categoria", rotulo: "Categoria", grupo: "Identificação", texto: (a, l) => nomeEm(l.categorias, a.categoria_id) },
-  { chave: "marca", rotulo: "Marca", grupo: "Identificação", texto: (a) => a.marca },
-  { chave: "modelo", rotulo: "Modelo", grupo: "Identificação", texto: (a) => a.modelo },
-  { chave: "serie", rotulo: "Nº de série", grupo: "Identificação", texto: (a) => a.numero_serie },
-  { chave: "hostname", rotulo: "Hostname", grupo: "Identificação", texto: (a) => a.hostname },
-  { chave: "departamento", rotulo: "Departamento", grupo: "Uso", texto: (a, l) => nomeEm(l.departamentos, a.departamento_id) },
-  { chave: "planta", rotulo: "Planta", grupo: "Uso", texto: (a) => a.planta_sigla },
-  { chave: "ultimo_uso", rotulo: "Último uso", grupo: "Uso", dominio: "ti", texto: (a) => (a.ultimo_usuario_em ? fmtDate(a.ultimo_usuario_em, true) : null) },
-  { chave: "devolucao", rotulo: "Devolução prevista", grupo: "Uso", texto: (a) => soDia(a.devolucao_prevista) },
-  { chave: "chamado", rotulo: "Chamado", grupo: "Uso", texto: (a) => a.numero_chamado },
-  { chave: "aquisicao", rotulo: "Aquisição", grupo: "Compra e contrato", texto: (a) => FORMA[a.forma_aquisicao] },
-  { chave: "data_compra", rotulo: "Data da compra", grupo: "Compra e contrato", texto: (a) => soDia(a.data_aquisicao) },
-  { chave: "valor", rotulo: "Valor", grupo: "Compra e contrato", classe: "num", texto: (a) => (a.valor == null ? null : fmtMoney(a.valor)) },
-  { chave: "fornecedor", rotulo: "Fornecedor", grupo: "Compra e contrato", texto: (a, l) => nomeEm(l.fornecedores, a.fornecedor_id) },
-  { chave: "nota", rotulo: "Nota fiscal", grupo: "Compra e contrato", texto: (a) => a.nota_fiscal },
-  { chave: "contrato", rotulo: "Contrato", grupo: "Compra e contrato", texto: (a) => a.contrato_numero },
-  { chave: "ip", rotulo: "IP", grupo: "Rede e hardware", texto: (a) => a.ti?.ip || a.impressora?.ip },
-  { chave: "mac", rotulo: "MAC", grupo: "Rede e hardware", dominio: "ti", texto: (a) => a.ti?.mac_address },
-  { chave: "so", rotulo: "Sistema", grupo: "Rede e hardware", dominio: "ti", texto: (a) => a.ti?.so },
-  { chave: "cpu", rotulo: "Processador", grupo: "Rede e hardware", dominio: "ti", texto: (a) => a.ti?.cpu },
-  { chave: "ram", rotulo: "Memória", grupo: "Rede e hardware", dominio: "ti", classe: "num", texto: (a) => comUnidade(a.ti?.ram_gb, "GB") },
-  { chave: "disco", rotulo: "Armazenamento", grupo: "Rede e hardware", dominio: "ti", classe: "num", texto: (a) => comUnidade(a.ti?.armazenamento_gb, "GB") },
-  { chave: "dominio_ad", rotulo: "Domínio", grupo: "Rede e hardware", dominio: "ti", texto: (a) => a.ti?.dominio_ad },
-  { chave: "coleta", rotulo: "Última coleta do agente", grupo: "Rede e hardware", dominio: "ti", texto: (a) => (a.ti?.inventario_em ? fmtDate(a.ti.inventario_em, true) : null) },
-  { chave: "tipo_impressao", rotulo: "Tipo de impressão", grupo: "Rede e hardware", dominio: "impressora", texto: (a) => TIPO_IMPRESSAO[a.impressora?.tipo_impressao] },
-  { chave: "cor", rotulo: "Cor", grupo: "Rede e hardware", dominio: "impressora", texto: (a) => (a.impressora ? (a.impressora.colorida ? "Colorida" : "Monocromática") : null) },
-  { chave: "conexao", rotulo: "Conexão", grupo: "Rede e hardware", dominio: "impressora", texto: (a) => CONEXAO[a.impressora?.conectividade] },
-  { chave: "contador", rotulo: "Contador de páginas", grupo: "Rede e hardware", dominio: "impressora", classe: "num", texto: (a) => a.impressora?.contador_paginas?.toLocaleString(LOCALE_NUMEROS) },
-  { chave: "driver", rotulo: "Driver", grupo: "Rede e hardware", dominio: "impressora", texto: (a) => a.impressora?.driver },
-  { chave: "cadastrado", rotulo: "Cadastrado em", grupo: "Cadastro", texto: (a) => fmtDate(a.created_at) },
-  { chave: "atualizado", rotulo: "Atualizado em", grupo: "Cadastro", texto: (a) => fmtDate(a.updated_at, true) },
-  { chave: "observacoes", rotulo: "Observações", grupo: "Cadastro", texto: (a) => a.observacoes },
+  { chave: "equipamento", rotulo: t("Equipamento"), grupo: t("Principais") },
+  { chave: "status", rotulo: t("Status"), grupo: t("Principais") },
+  { chave: "pessoa", rotulo: t("Com quem está"), grupo: t("Principais") },
+  { chave: "local", rotulo: t("Local"), grupo: t("Principais"), classe: "col-secundaria" },
+  { chave: "garantia", rotulo: t("Garantia"), grupo: t("Principais") },
+  { chave: "categoria", rotulo: t("Categoria"), grupo: t("Identificação"), texto: (a, l) => nomeEm(l.categorias, a.categoria_id) },
+  { chave: "marca", rotulo: t("Marca"), grupo: t("Identificação"), texto: (a) => a.marca },
+  { chave: "modelo", rotulo: t("Modelo"), grupo: t("Identificação"), texto: (a) => a.modelo },
+  { chave: "serie", rotulo: t("Nº de série"), grupo: t("Identificação"), texto: (a) => a.numero_serie },
+  { chave: "hostname", rotulo: t("Hostname"), grupo: t("Identificação"), texto: (a) => a.hostname },
+  { chave: "departamento", rotulo: t("Departamento"), grupo: t("Uso"), texto: (a, l) => nomeEm(l.departamentos, a.departamento_id) },
+  { chave: "planta", rotulo: t("Planta"), grupo: t("Uso"), texto: (a) => a.planta_sigla },
+  { chave: "ultimo_uso", rotulo: t("Último uso"), grupo: t("Uso"), dominio: "ti", texto: (a) => (a.ultimo_usuario_em ? fmtDate(a.ultimo_usuario_em, true) : null) },
+  { chave: "devolucao", rotulo: t("Devolução prevista"), grupo: t("Uso"), texto: (a) => soDia(a.devolucao_prevista) },
+  { chave: "chamado", rotulo: t("Chamado"), grupo: t("Uso"), texto: (a) => a.numero_chamado },
+  { chave: "aquisicao", rotulo: t("Aquisição"), grupo: t("Compra e contrato"), texto: (a) => FORMA[a.forma_aquisicao] },
+  { chave: "data_compra", rotulo: t("Data da compra"), grupo: t("Compra e contrato"), texto: (a) => soDia(a.data_aquisicao) },
+  { chave: "valor", rotulo: t("Valor"), grupo: t("Compra e contrato"), classe: "num", texto: (a) => (a.valor == null ? null : fmtMoney(a.valor)) },
+  { chave: "fornecedor", rotulo: t("Fornecedor"), grupo: t("Compra e contrato"), texto: (a, l) => nomeEm(l.fornecedores, a.fornecedor_id) },
+  { chave: "nota", rotulo: t("Nota fiscal"), grupo: t("Compra e contrato"), texto: (a) => a.nota_fiscal },
+  { chave: "contrato", rotulo: t("Contrato"), grupo: t("Compra e contrato"), texto: (a) => a.contrato_numero },
+  { chave: "ip", rotulo: t("IP"), grupo: t("Rede e hardware"), texto: (a) => a.ti?.ip || a.impressora?.ip },
+  { chave: "mac", rotulo: t("MAC"), grupo: t("Rede e hardware"), dominio: "ti", texto: (a) => a.ti?.mac_address },
+  { chave: "so", rotulo: t("Sistema"), grupo: t("Rede e hardware"), dominio: "ti", texto: (a) => a.ti?.so },
+  { chave: "cpu", rotulo: t("Processador"), grupo: t("Rede e hardware"), dominio: "ti", texto: (a) => a.ti?.cpu },
+  { chave: "ram", rotulo: t("Memória"), grupo: t("Rede e hardware"), dominio: "ti", classe: "num", texto: (a) => comUnidade(a.ti?.ram_gb, "GB") },
+  { chave: "disco", rotulo: t("Armazenamento"), grupo: t("Rede e hardware"), dominio: "ti", classe: "num", texto: (a) => comUnidade(a.ti?.armazenamento_gb, "GB") },
+  { chave: "dominio_ad", rotulo: t("Domínio"), grupo: t("Rede e hardware"), dominio: "ti", texto: (a) => a.ti?.dominio_ad },
+  { chave: "coleta", rotulo: t("Última coleta do agente"), grupo: t("Rede e hardware"), dominio: "ti", texto: (a) => (a.ti?.inventario_em ? fmtDate(a.ti.inventario_em, true) : null) },
+  { chave: "tipo_impressao", rotulo: t("Tipo de impressão"), grupo: t("Rede e hardware"), dominio: "impressora", texto: (a) => TIPO_IMPRESSAO[a.impressora?.tipo_impressao] },
+  { chave: "cor", rotulo: t("Cor"), grupo: t("Rede e hardware"), dominio: "impressora", texto: (a) => (a.impressora ? (a.impressora.colorida ? t("Colorida") : t("Monocromática")) : null) },
+  { chave: "conexao", rotulo: t("Conexão"), grupo: t("Rede e hardware"), dominio: "impressora", texto: (a) => CONEXAO[a.impressora?.conectividade] },
+  { chave: "contador", rotulo: t("Contador de páginas"), grupo: t("Rede e hardware"), dominio: "impressora", classe: "num", texto: (a) => a.impressora?.contador_paginas?.toLocaleString(LOCALE_NUMEROS) },
+  { chave: "driver", rotulo: t("Driver"), grupo: t("Rede e hardware"), dominio: "impressora", texto: (a) => a.impressora?.driver },
+  { chave: "cadastrado", rotulo: t("Cadastrado em"), grupo: t("Cadastro"), texto: (a) => fmtDate(a.created_at) },
+  { chave: "atualizado", rotulo: t("Atualizado em"), grupo: t("Cadastro"), texto: (a) => fmtDate(a.updated_at, true) },
+  { chave: "observacoes", rotulo: t("Observações"), grupo: t("Cadastro"), texto: (a) => a.observacoes },
 ];
 const COLUNAS_PADRAO = ["equipamento", "status", "pessoa", "garantia"];
 const CHAVE_COLUNAS = "nexus.ativos.colunas";
@@ -1190,14 +1189,14 @@ const CHAVE_COLUNAS = "nexus.ativos.colunas";
 let colunasExtras = [];
 const valorExtra = (campo, valor) => {
   if (valor == null || valor === "") return null;
-  if (campo.tipo === "sim_nao") return valor ? "Sim" : "Não";
+  if (campo.tipo === "sim_nao") return valor ? t("Sim") : t("Não");
   return campo.tipo === "data" ? diaMesAno(valor) : String(valor);
 };
 const colunasDoInventario = () => [...COLUNAS.filter((c) => !c.dominio || c.dominio === state.dominio), ...colunasExtras];
 
 async function carregarColunasExtras() {
   const campos = await api.get("/campos-extras", { dominio: state.dominio, todos: true }).catch(() => []);
-  colunasExtras = campos.map((c) => ({ chave: `extra_${c.id}`, rotulo: c.nome, grupo: "Campos da empresa", texto: (a) => valorExtra(c, a.campos_extras?.[String(c.id)]) }));
+  colunasExtras = campos.map((c) => ({ chave: `extra_${c.id}`, rotulo: c.nome, grupo: t("Campos da empresa"), texto: (a) => valorExtra(c, a.campos_extras?.[String(c.id)]) }));
 }
 
 function colunasVisiveis() {
@@ -1218,8 +1217,8 @@ function menuDeColunas(ancora, aoMudar) {
   const visiveis = colunasVisiveis();
   const todas = colunasDoInventario();
   const conta = el("span", { class: "muted" });
-  const vazio = el("p", { class: "muted ativos-menu-vazio" }, "Nada encontrado");
-  const contar = () => { conta.textContent = `${todas.filter((c) => visiveis.has(c.chave)).length + 1} de ${todas.length + 1}`; };
+  const vazio = el("p", { class: "muted ativos-menu-vazio" }, t("Nada encontrado"));
+  const contar = () => { conta.textContent = t("{n} de {total}", { n: todas.filter((c) => visiveis.has(c.chave)).length + 1, total: todas.length + 1 }); };
   const mudou = () => { guardarColunas(visiveis); contar(); aoMudar(); };
   const itens = todas.map((c) => {
     const caixa = el("input", { type: "checkbox" });
@@ -1227,28 +1226,28 @@ function menuDeColunas(ancora, aoMudar) {
     caixa.addEventListener("change", () => { if (caixa.checked) visiveis.add(c.chave); else visiveis.delete(c.chave); mudou(); });
     return { ...c, caixa, linha: el("label", { class: "ativos-menu-item" }, caixa, el("span", {}, c.rotulo)) };
   });
-  const fixa = el("label", { class: "ativos-menu-item desativado" }, el("input", { type: "checkbox", checked: true, disabled: true }), el("span", {}, "Patrimônio"));
+  const fixa = el("label", { class: "ativos-menu-item desativado" }, el("input", { type: "checkbox", checked: true, disabled: true }), el("span", {}, t("Patrimônio")));
   const grupos = [...new Set(todas.map((c) => c.grupo))].map((g) => el("div", { class: "ativos-colunas-grupo", role: "group", "aria-label": g },
-    el("p", { class: "muted ativos-menu-titulo" }, g), g === "Principais" ? fixa : null, ...itens.filter((i) => i.grupo === g).map((i) => i.linha)));
-  const semAcento = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+    el("p", { class: "muted ativos-menu-titulo" }, g), g === t("Principais") ? fixa : null, ...itens.filter((i) => i.grupo === g).map((i) => i.linha)));
+  const semAcento = (texto) => texto.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const filtrar = (termo) => {
-    const t = semAcento(termo.trim());
-    for (const i of itens) i.linha.hidden = !semAcento(i.rotulo).includes(t);
-    fixa.hidden = !"patrimonio".includes(t);
+    const alvo = semAcento(termo.trim());
+    for (const i of itens) i.linha.hidden = !semAcento(i.rotulo).includes(alvo);
+    fixa.hidden = !semAcento(t("Patrimônio")).includes(alvo);
     for (const g of grupos) g.hidden = !g.querySelector("label:not([hidden])");
     vazio.hidden = grupos.some((g) => !g.hidden);
   };
   filtrar("");
   contar();
   abrirMenu(ancora, el("div", { class: "ativos-colunas-menu" },
-    el("input", { type: "search", class: "ativos-menu-busca", placeholder: "Buscar coluna…", "aria-label": "Buscar coluna", oninput: (e) => filtrar(e.target.value) }),
+    el("input", { type: "search", class: "ativos-menu-busca", placeholder: t("Buscar coluna…"), "aria-label": t("Buscar coluna"), oninput: (e) => filtrar(e.target.value) }),
     el("div", { class: "ativos-colunas-grupos" }, el("div", {}, ...grupos), vazio),
     el("div", { class: "ativos-colunas-rodape" }, conta, el("button", { type: "button", class: "btn text", onclick: () => {
       visiveis.clear();
       COLUNAS_PADRAO.forEach((c) => visiveis.add(c));
       for (const i of itens) i.caixa.checked = visiveis.has(i.chave);
       mudou();
-    } }, "Voltar ao padrão"))), { largura: Math.min(560, window.innerWidth - 24) });
+    } }, t("Voltar ao padrão")))), { largura: Math.min(560, window.innerWidth - 24) });
 }
 
 // ---------------------------------------------------------------------------
@@ -1266,10 +1265,10 @@ function montarPainel(painel, ativo, lookups, plantas, aoFechar) {
   const planta = ativo.planta_sigla || plantas?.find(p => p.id === ativo.planta_id)?.sigla;
   const g = garantia(ativo);
   const aquisicao = ativo.forma_aquisicao === "locado"
-    ? "Locado"
+    ? t("Locado")
     : ativo.forma_aquisicao === "comprado"
-      ? `Comprado${ativo.valor ? ` · ${fmtMoney(ativo.valor)}` : ""}`
-      : "Não informado";
+      ? [t("Comprado"), ativo.valor ? fmtMoney(ativo.valor) : ""].filter(Boolean).join(" · ")
+      : t("Não informado");
   const pessoa = comQuemEsta(ativo);
 
   const linha = (rotulo, valor, classe = "") => [el("dt", {}, rotulo), el("dd", { class: classe }, valor || "—")];
@@ -1278,7 +1277,7 @@ function montarPainel(painel, ativo, lookups, plantas, aoFechar) {
     html: icon(nomeIcone, 17) + (extra.includes("so-icone") ? "" : ` ${rotulo}`),
   });
   const podeManutencao = state.canWrite && state.podeModulo("manutencoes");
-  const historico = el("div", { class: "ativos-historico" }, el("p", { class: "muted" }, "Carregando…"));
+  const historico = el("div", { class: "ativos-historico" }, el("p", { class: "muted" }, t("Carregando…")));
 
   painel.replaceChildren(
     el("div", { class: "ativos-painel-topo" },
@@ -1286,29 +1285,29 @@ function montarPainel(painel, ativo, lookups, plantas, aoFechar) {
         el("small", { class: "muted" }, ativo.patrimonio || ativo.numero_serie),
         el("h2", {}, nomeEquipamento(ativo))),
       el("span", { html: statusBadge(ativo.status) }),
-      el("button", { type: "button", class: "iconbtn", title: "Fechar", "aria-label": "Fechar resumo",
+      el("button", { type: "button", class: "iconbtn", title: t("Fechar"), "aria-label": t("Fechar resumo"),
         onclick: aoFechar, html: icon("close", 18) })),
     ativo.foto_id
-      ? fotoProtegida(ativo.foto_id, { class: "ativos-painel-foto", alt: "Foto do ativo" })
+      ? fotoProtegida(ativo.foto_id, { class: "ativos-painel-foto", alt: t("Foto do ativo") })
       : el("div", { class: "ativos-painel-foto vazia",
         html: icon(ativo.dominio === "impressora" ? "printerMonitor" : "ativos", 40) }),
     state.canWrite ? el("div", { class: "ativos-painel-acoes" },
-      acao("Atribuir", "user", () => atribuir(ativo, lookups, () => {})),
-      podeManutencao ? acao("Manutenção", "manutencoes", () => abrirManutencao(lookups, ativo)) : null,
-      acao("QR Code", "qr", () => acaoQR(ativo), "so-icone"),
+      acao(t("Atribuir"), "user", () => atribuir(ativo, lookups, () => {})),
+      podeManutencao ? acao(t("Manutenção"), "manutencoes", () => abrirManutencao(lookups, ativo)) : null,
+      acao(t("QR Code"), "qr", () => acaoQR(ativo), "so-icone"),
     ) : null,
-    el("button", { type: "button", class: "btn outline ativos-painel-ficha", onclick: () => openDetail(ativo) }, "Abrir ficha completa"),
+    el("button", { type: "button", class: "btn outline ativos-painel-ficha", onclick: () => openDetail(ativo) }, t("Abrir ficha completa")),
     el("dl", { class: "ativos-painel-dados" },
-      ...linha("Com quem está", pessoa ? pessoa + (ativo.termo_entrega_assinado ? " · termo assinado" : "") : ""),
-      ...(hostname ? linha("Hostname", hostname) : linha("Nº de série", ativo.numero_serie)),
-      ...linha("Local", [planta, local].filter(Boolean).join(" · ")),
-      ...linha("Aquisição", aquisicao),
-      ...linha("Garantia", g.resumo, g.classe === "muted" ? "" : g.classe),
+      ...linha(t("Com quem está"), pessoa ? pessoa + (ativo.termo_entrega_assinado ? " · " + t("termo assinado") : "") : ""),
+      ...(hostname ? linha(t("Hostname"), hostname) : linha(t("Nº de série"), ativo.numero_serie)),
+      ...linha(t("Local"), [planta, local].filter(Boolean).join(" · ")),
+      ...linha(t("Aquisição"), aquisicao),
+      ...linha(t("Garantia"), g.resumo, g.classe === "muted" ? "" : g.classe),
       ...(ativo.status === "emprestado" && ativo.devolucao_prevista
-        ? linha("Devolução", diaMesAno(ativo.devolucao_prevista), ativo.emprestimo_atrasado ? "ativos-erro" : "")
+        ? linha(t("Devolução"), diaMesAno(ativo.devolucao_prevista), ativo.emprestimo_atrasado ? "ativos-erro" : "")
         : []),
     ),
-    el("div", { class: "ativos-painel-secao" }, "Histórico"),
+    el("div", { class: "ativos-painel-secao" }, t("Histórico")),
     historico,
   );
   painel.hidden = false;
@@ -1317,11 +1316,11 @@ function montarPainel(painel, ativo, lookups, plantas, aoFechar) {
     if (revisao !== revisaoPainel) return;
     historico.replaceChildren(...(eventos.length
       ? eventos.map(ev => el("div", { class: "ativos-historico-item" },
-        el("span", {}, ev.descricao),
-        el("small", { class: "muted" }, [tempoAtras(ev.em), ev.por ? `por ${ev.por}` : null].filter(Boolean).join(" · "))))
-      : [el("p", { class: "muted" }, "Nada registrado ainda.")]));
+        el("span", {}, tServidor(ev.descricao)),
+        el("small", { class: "muted" }, [tempoAtras(ev.em), ev.por ? t("por {nome}", { nome: ev.por }) : null].filter(Boolean).join(" · "))))
+      : [el("p", { class: "muted" }, t("Nada registrado ainda."))]));
   }).catch(() => {
-    if (revisao === revisaoPainel) historico.replaceChildren(el("p", { class: "muted" }, "Não foi possível carregar o histórico."));
+    if (revisao === revisaoPainel) historico.replaceChildren(el("p", { class: "muted" }, t("Não foi possível carregar o histórico.")));
   });
 }
 
@@ -1356,7 +1355,7 @@ async function renderList(root, lookups, contexto) {
   if (!data) try {
     data = await api.get("/ativos", { dominio: state.dominio, page, size: pageSize, ...filtrosEmUso() });
   } catch (e) {
-    if (revisao === revisaoLista) root.append(emptyState("ativos", "Erro", e.message));
+    if (revisao === revisaoLista) root.append(emptyState("ativos", t("Erro"), e.message));
     return;
   }
   if (revisao !== revisaoLista) return;
@@ -1364,7 +1363,7 @@ async function renderList(root, lookups, contexto) {
 
   if (!data.items.length) {
     const filtrado = Object.values(filtrosAtivos()).some(Boolean);
-    root.append(emptyState("ativos", "Nenhum ativo", filtrado ? "Ajuste os filtros para ver mais equipamentos." : "Cadastre o primeiro ativo deste inventário."));
+    root.append(emptyState("ativos", t("Nenhum ativo"), filtrado ? t("Ajuste os filtros para ver mais equipamentos.") : t("Cadastre o primeiro ativo deste inventário.")));
     return;
   }
 
@@ -1399,30 +1398,30 @@ async function renderList(root, lookups, contexto) {
       const marcados = () => [...ativosSelecionados.values()];
       const botao = (rotulo, nomeIcone, onclick, extra = "") => el("button", {
         type: "button", class: `ativos-lote-acao ${extra}`, disabled: soMarcados && !extra.includes("perigo"),
-        title: soMarcados && !extra.includes("perigo") ? "Marque os itens para usar esta ação" : "",
+        title: soMarcados && !extra.includes("perigo") ? t("Marque os itens para usar esta ação") : "",
         onclick, html: icon(nomeIcone, 16) + ` ${rotulo}`,
       });
-      hostBarra.append(el("div", { class: "ativos-lote", role: "region", "aria-label": "Ações com os selecionados" },
-        el("strong", {}, `${totalSel} selecionado${totalSel === 1 ? "" : "s"}`),
+      hostBarra.append(el("div", { class: "ativos-lote", role: "region", "aria-label": t("Ações com os selecionados") },
+        el("strong", {}, plural(totalSel, "{n} selecionado", "{n} selecionados")),
         selecionarTudoDoFiltro
-          ? el("span", { class: "ativos-lote-dica" }, `todos os ${data.total} do filtro atual`)
+          ? el("span", { class: "ativos-lote-dica" }, t("todos os {total} do filtro atual", { total: data.total }))
           : null,
-        podeEditar ? botao("Transferir", "transferir", () => abrirTransferencia(marcados(), lookups, plantas, depoisDoLote)) : null,
-        podeEditar ? botao("Alterar status", "alternar", () => alterarStatusEmLote(marcados(), depoisDoLote)) : null,
-        podeEditar ? botao("Imprimir etiquetas", "print", () => escolherDispositivo(marcados())) : null,
-        podeExcluir ? botao("Excluir", "trash", () => excluirSelecionados(totalSel, () => { aoMudar(); }), "perigo") : null,
+        podeEditar ? botao(t("Transferir"), "transferir", () => abrirTransferencia(marcados(), lookups, plantas, depoisDoLote)) : null,
+        podeEditar ? botao(t("Alterar status"), "alternar", () => alterarStatusEmLote(marcados(), depoisDoLote)) : null,
+        podeEditar ? botao(t("Imprimir etiquetas"), "print", () => escolherDispositivo(marcados())) : null,
+        podeExcluir ? botao(t("Excluir"), "trash", () => excluirSelecionados(totalSel, () => { aoMudar(); }), "perigo") : null,
         el("span", { class: "spacer" }),
-        el("button", { type: "button", class: "ativos-lote-limpar", onclick: () => { limparSelecao(); atualizarSelecao(); } }, "Limpar"),
+        el("button", { type: "button", class: "ativos-lote-limpar", onclick: () => { limparSelecao(); atualizarSelecao(); } }, t("Limpar")),
       ));
     }
 
     if (podeExcluir && !selecionarTudoDoFiltro && paginaInteira && data.total > idsDaPagina.length) {
       hostBarra.append(el("div", { class: "selection-hint" },
-        el("span", {}, `Os ${idsDaPagina.length} itens desta página estão marcados.`),
+        el("span", {}, t("Os {n} itens desta página estão marcados.", { n: idsDaPagina.length })),
         el("button", {
           class: "btn text small",
           onclick: () => { selecionarTudoDoFiltro = true; atualizarSelecao(); },
-        }, `Selecionar todos os ${data.total} do filtro para excluir`),
+        }, t("Selecionar todos os {total} do filtro para excluir", { total: data.total })),
       ));
     }
   }
@@ -1457,15 +1456,15 @@ async function renderList(root, lookups, contexto) {
   function acoesDaLinha(ancora, a) {
     const podeManutencao = podeEditar && state.podeModulo("manutencoes");
     menuDeAcoes(ancora, [
-      ["Abrir ficha completa", "doc", () => openDetail(a)],
-      podeEditar && ["Atribuir", "user", () => atribuir(a, lookups, () => {})],
-      podeEditar && ["Alterar status", "alternar", () => alterarStatus(a)],
-      podeEditar && ["Transferir", "transferir", () => abrirTransferencia([a], lookups, plantas, aoMudar)],
-      podeManutencao && ["Abrir manutenção", "manutencoes", () => abrirManutencao(lookups, a)],
-      podeEditar && ["QR Code", "qr", () => acaoQR(a)],
-      podeEditar && ["Imprimir etiqueta", "print", () => escolherDispositivo([a])],
-      ["Termo de entrega", "contract", () => abrirTermoEntrega(a.id)],
-      state.canDelete && ["Excluir", "trash", () => excluirAtivo(a), true],
+      [t("Abrir ficha completa"), "doc", () => openDetail(a)],
+      podeEditar && [t("Atribuir"), "user", () => atribuir(a, lookups, () => {})],
+      podeEditar && [t("Alterar status"), "alternar", () => alterarStatus(a)],
+      podeEditar && [t("Transferir"), "transferir", () => abrirTransferencia([a], lookups, plantas, aoMudar)],
+      podeManutencao && [t("Abrir manutenção"), "manutencoes", () => abrirManutencao(lookups, a)],
+      podeEditar && [t("QR Code"), "qr", () => acaoQR(a)],
+      podeEditar && [t("Imprimir etiqueta"), "print", () => escolherDispositivo([a])],
+      [t("Termo de entrega"), "contract", () => abrirTermoEntrega(a.id)],
+      state.canDelete && [t("Excluir"), "trash", () => excluirAtivo(a), true],
     ]);
   }
 
@@ -1473,7 +1472,7 @@ async function renderList(root, lookups, contexto) {
   // quando só parte dos itens está marcada.
   let caixaTodos = null;
   if (podeLote) {
-    caixaTodos = el("input", { type: "checkbox", title: "Selecionar todos desta página", "aria-label": "Selecionar todos desta página" });
+    caixaTodos = el("input", { type: "checkbox", title: t("Selecionar todos desta página"), "aria-label": t("Selecionar todos desta página") });
     caixaTodos.addEventListener("change", () => {
       selecionarTudoDoFiltro = false;
       data.items.forEach((a) => marcar(a, caixaTodos.checked));
@@ -1484,13 +1483,13 @@ async function renderList(root, lookups, contexto) {
   // Colunas: o que se procura ao olhar um equipamento — qual é, em que
   // situação está, com quem está e se a garantia (ou a devolução) pede ação.
   // Local fica de fora com o resumo aberto: ele já está no painel.
-  const colunas = [{ chave: "patrimonio", rotulo: "Patrimônio" }, ...colunasDoInventario().filter((c) => visiveis.has(c.chave))];
+  const colunas = [{ chave: "patrimonio", rotulo: t("Patrimônio") }, ...colunasDoInventario().filter((c) => visiveis.has(c.chave))];
 
   const table = el("table", { class: "data ativos-tabela ativos-lista" },
     el("thead", {}, el("tr", {},
       podeLote ? el("th", { style: "width:36px" }, caixaTodos) : null,
       ...colunas.map((c) => el("th", { class: c.classe }, el("span", {}, c.rotulo))),
-      el("th", { class: "actions", "aria-label": "Ações" }))),
+      el("th", { class: "actions", "aria-label": t("Ações") }))),
     el("tbody", {}, ...data.items.map((a) => {
       const loc = lookups.localizacoes.find((l) => l.id === a.localizacao_id)?.nome;
       const departamento = lookups.departamentos?.find(d => d.id === a.departamento_id)?.nome;
@@ -1502,14 +1501,14 @@ async function renderList(root, lookups, contexto) {
       // initialization" (a variável ainda está sendo atribuída) e a lista
       // inteira deixaria de renderizar.
       const caixaLinha = podeLote
-        ? el("input", { type: "checkbox", "aria-label": `Selecionar ${a.patrimonio || a.numero_serie}`, onclick: (e) => e.stopPropagation() })
+        ? el("input", { type: "checkbox", "aria-label": t("Selecionar {patrimonio}", { patrimonio: a.patrimonio || a.numero_serie }), onclick: (e) => e.stopPropagation() })
         : null;
 
       // Item vindo de um link de outra tela (relatório): fica marcado.
       const destacado = destaqueId !== null && a.id === destaqueId;
 
       const botaoMenu = el("button", {
-        type: "button", class: "iconbtn ativos-kebab", title: "Ações", "aria-label": `Ações de ${a.patrimonio || a.numero_serie}`,
+        type: "button", class: "iconbtn ativos-kebab", title: t("Ações"), "aria-label": t("Ações de {patrimonio}", { patrimonio: a.patrimonio || a.numero_serie }),
         "aria-haspopup": "menu", "aria-expanded": "false", html: icon("dotsV", 18),
         onclick: (e) => { e.stopPropagation(); acoesDaLinha(e.currentTarget, a); },
       });
@@ -1521,20 +1520,20 @@ async function renderList(root, lookups, contexto) {
             // este equipamento é nosso ou é alugado? Muda o que ele significa
             // no financeiro — locado não entra no patrimônio nem deprecia.
             a.forma_aquisicao === "locado"
-              ? el("span", { class: "chip locado", title: "Locado — não é patrimônio da empresa e não deprecia" }, "Locado")
+              ? el("span", { class: "chip locado", title: t("Locado — não é patrimônio da empresa e não deprecia") }, t("Locado"))
               : null),
-          el("small", { class: "muted" }, a.numero_serie ? `SN ${a.numero_serie}` : (a.hostname || a.ti?.hostname || "")))),
+          el("small", { class: "muted" }, a.numero_serie ? t("SN {numero_serie}", { numero_serie: a.numero_serie }) : (a.hostname || a.ti?.hostname || "")))),
         equipamento: el("td", {}, el("div", { class: "ativos-equipamento" },
           a.foto_id ? fotoProtegida(a.foto_id, { class: "ativos-miniatura", alt: "", loading: "lazy" })
             : el("span", { class: "ativos-miniatura", html: icon(a.dominio === "impressora" ? "printerMonitor" : "ativos", 20) }),
           el("div", { class: "ativos-duas-linhas" },
-            el("button", { type: "button", class: "ativos-modelo", title: "Abrir ficha do ativo", onclick: (ev) => {
+            el("button", { type: "button", class: "ativos-modelo", title: t("Abrir ficha do ativo"), onclick: (ev) => {
               ev.stopPropagation();
               openDetail(a);
             } }, nomeEquipamento(a)),
             categoria ? el("small", { class: "muted" }, categoria) : null))),
         status: el("td", {}, el("span", { html: statusBadge(a.status) }),
-          a.termo_entrega_assinado ? el("div", { class: "ativos-termo" }, el("span", { class: "badge ok" }, "Termo assinado")) : null),
+          a.termo_entrega_assinado ? el("div", { class: "ativos-termo" }, el("span", { class: "badge ok" }, t("Termo assinado"))) : null),
         pessoa: el("td", {}, celulaPessoa(a, departamento)),
         local: el("td", { class: "col-secundaria" }, el("div", { class: "ativos-duas-linhas" },
           el("span", {}, loc || "—"),
@@ -1609,16 +1608,16 @@ async function renderList(root, lookups, contexto) {
     hostBarra,
     el("div", { class: "table-wrap" }, rolagem,
       el("div", { class: "ativos-paginacao" },
-        el("span", {}, `Mostrando ${inicio}–${fim} de ${data.total}`),
+        el("span", {}, t("Mostrando {inicio}–{fim} de {total}", { inicio, fim, total: data.total })),
         rodape,
         el("span", { class: "spacer" }),
-        el("nav", { class: "ativos-paginas", "aria-label": "Páginas" },
-          el("button", { class: "iconbtn", disabled: page <= 1, "aria-label": "Página anterior", onclick: () => irPara(page - 1), html: icon("chevL", 18) }),
+        el("nav", { class: "ativos-paginas", "aria-label": t("Páginas") },
+          el("button", { class: "iconbtn", disabled: page <= 1, "aria-label": t("Página anterior"), onclick: () => irPara(page - 1), html: icon("chevL", 18) }),
           ...paginasVisiveis(data.page, totalPaginas).map(n => n === "…"
             ? el("span", { class: "muted" }, "…")
             : el("button", { type: "button", class: "ativos-pagina" + (n === data.page ? " atual" : ""),
               "aria-current": n === data.page ? "page" : null, onclick: () => irPara(n) }, String(n))),
-          el("button", { class: "iconbtn", disabled: page >= totalPaginas, "aria-label": "Próxima página", onclick: () => irPara(page + 1), html: icon("chevR", 18) }),
+          el("button", { class: "iconbtn", disabled: page >= totalPaginas, "aria-label": t("Próxima página"), onclick: () => irPara(page + 1), html: icon("chevR", 18) }),
         ),
       )),
   );
@@ -1630,19 +1629,19 @@ async function renderList(root, lookups, contexto) {
 // Abas fixas, na ordem do dia a dia. Reservado e Descartado aparecem só quando
 // há algum — são raros e ocupariam espaço vazio.
 const ABAS_FIXAS = [
-  ["status:em_uso", "Em uso"], ["status:estoque", "Em estoque"], ["status:manutencao", "Em manutenção"],
-  ["status:emprestado", "Emprestados"], ["garantia:vencendo", "Garantia vencendo"],
+  ["status:em_uso", t("Em uso")], ["status:estoque", t("Em estoque")], ["status:manutencao", t("Em manutenção")],
+  ["status:emprestado", t("Emprestados")], ["garantia:vencendo", t("Garantia vencendo")],
 ];
-const ABAS_EVENTUAIS = [["status:reservado", "Reservados"], ["status:descartado", "Descartados"],
+const ABAS_EVENTUAIS = [["status:reservado", t("Reservados")], ["status:descartado", t("Descartados")],
   // Só aparece quando se chega pelo cartão "Garantias em 30 dias" do Início.
-  ["garantia:30_dias", "Garantia em 30 dias"],
-  ["garantia:vencida_em_uso", "Em uso, garantia vencida"]];
+  ["garantia:30_dias", t("Garantia em 30 dias")],
+  ["garantia:vencida_em_uso", t("Em uso, garantia vencida")]];
 
 export async function renderAtivos(root) {
   const fichaId = Number(new URLSearchParams(location.hash.split("?")[1] || "").get("id"));
   if (fichaId > 0) return renderFichaAtivo(root, fichaId);
   if (precisaListaDelegada()) return renderAtivosDelegados(root);
-  ctx.setTitle("Ativos");
+  ctx.setTitle(t("Ativos"));
   ctx.setFab(null);
   limparSelecao();
 
@@ -1667,8 +1666,8 @@ export async function renderAtivos(root) {
   if (garantiaFiltro) { filtroGarantia = garantiaFiltro; filtroStatus = ""; sessionStorage.removeItem("filtro_garantia"); }
 
   const subtitulo = el("p", { class: "page-sub" }, state.dominioLabel);
-  const abas = el("div", { class: "ativos-abas", role: "tablist", "aria-label": "Visões da lista de ativos" });
-  const painel = el("aside", { class: "card ativos-painel", hidden: true, "aria-label": "Resumo do ativo" });
+  const abas = el("div", { class: "ativos-abas", role: "tablist", "aria-label": t("Visões da lista de ativos") });
+  const painel = el("aside", { class: "card ativos-painel", hidden: true, "aria-label": t("Resumo do ativo") });
   const chips = el("div", { class: "ativos-chips" });
 
   const abaAtual = () => (filtroGarantia ? `garantia:${filtroGarantia}` : filtroStatus ? `status:${filtroStatus}` : "");
@@ -1721,12 +1720,12 @@ export async function renderAtivos(root) {
         type: "button", role: "tab", class: "ativos-aba" + (visaoAtiva === v.id ? " ativa" : ""),
         "aria-selected": String(visaoAtiva === v.id), onclick: () => aplicarVisao(v),
       }, v.nome),
-      el("button", { type: "button", class: "ativos-aba-remover", title: `Excluir a visão "${v.nome}"`,
-        "aria-label": `Excluir a visão ${v.nome}`, onclick: () => excluirVisao(v), html: icon("close", 13) })));
+      el("button", { type: "button", class: "ativos-aba-remover", title: t("Excluir a visão \"{nome}\"", { nome: v.nome }),
+        "aria-label": t("Excluir a visão {nome}", { nome: v.nome }), onclick: () => excluirVisao(v), html: icon("close", 13) })));
     abas.replaceChildren(
-      ...[["", "Todos"], ...ABAS_FIXAS, ...eventuais].map(botaoAba),
+      ...[["", t("Todos")], ...ABAS_FIXAS, ...eventuais].map(botaoAba),
       ...abasVisao,
-      el("button", { type: "button", class: "ativos-salvar-visao", onclick: salvarVisao, html: icon("add", 17) + " Salvar visão" }),
+      el("button", { type: "button", class: "ativos-salvar-visao", onclick: salvarVisao, html: icon("add", 17) + " " + t("Salvar visão") }),
     );
   }
 
@@ -1738,11 +1737,11 @@ export async function renderAtivos(root) {
       contagem = resposta;
       const filtrado = Object.keys(filtrosSemAba()).length > 0;
       const planta = state.plantaAtiva == null
-        ? "todas as plantas"
-        : (plantas.find(p => p.id === state.plantaAtiva)?.sigla || "planta selecionada");
+        ? t("todas as plantas")
+        : (plantas.find(p => p.id === state.plantaAtiva)?.sigla || t("planta selecionada"));
       const inventario = state.dominioNaFrase;
-      subtitulo.textContent = `${resposta.total} equipamento${resposta.total === 1 ? "" : "s"} no ${inventario} · ${planta}`
-        + (filtrado ? " · com filtros" : "");
+      subtitulo.textContent = [plural(resposta.total, "{n} equipamento no {inventario}", "{n} equipamentos no {inventario}", { inventario }), planta,
+        filtrado ? t("com filtros") : ""].filter(Boolean).join(" · ");
     } catch {
       // Sem a contagem, as abas continuam funcionando — só sem os números.
       if (revisao !== revisaoContagem) return;
@@ -1790,28 +1789,28 @@ export async function renderAtivos(root) {
 
   function salvarVisao() {
     if (!Object.keys(filtrosEmUso()).length) {
-      toast("Escolha uma aba ou aplique um filtro antes de salvar a visão");
+      toast(t("Escolha uma aba ou aplique um filtro antes de salvar a visão"));
       return;
     }
     const nome = el("input", { value: nomeSugerido(), maxlength: 60 });
     dialog({
-      title: "Salvar visão",
+      title: t("Salvar visão"),
       body: el("div", {},
         el("p", { class: "muted", style: "margin-top:0;font-size:13px" },
-          "A combinação atual de aba, filtros e busca vira uma aba própria, guardada na sua conta."),
-        el("div", { class: "field" }, el("label", {}, "Nome da visão"), nome)),
+          t("A combinação atual de aba, filtros e busca vira uma aba própria, guardada na sua conta.")),
+        el("div", { class: "field" }, el("label", {}, t("Nome da visão")), nome)),
       actions: [
-        { label: "Cancelar", variant: "text" },
-        { label: "Salvar", variant: "filled", onClick: async (close) => {
-          if (!nome.value.trim()) { toast("Dê um nome para a visão"); nome.focus(); return; }
+        { label: t("Cancelar"), variant: "text" },
+        { label: t("Salvar"), variant: "filled", onClick: async (close) => {
+          if (!nome.value.trim()) { toast(t("Dê um nome para a visão")); nome.focus(); return; }
           try {
             const criada = await api.post("/ativos/visoes", { nome: nome.value.trim(), dominio: state.dominio, filtros: filtrosEmUso() });
             close();
             visoes = [...visoes, criada];
             visaoAtiva = criada.id;
             desenharAbas();
-            toast(`Visão "${criada.nome}" salva`);
-          } catch (e) { mostrarErro(e, "salvar a visão"); }
+            toast(t("Visão \"{nome}\" salva", { nome: criada.nome }));
+          } catch (e) { mostrarErro(e, t("salvar a visão")); }
         } },
       ],
     });
@@ -1819,21 +1818,21 @@ export async function renderAtivos(root) {
   }
 
   async function excluirVisao(visao) {
-    if (!await confirmSheet("Excluir visão", `Excluir a visão "${visao.nome}"? Os ativos não mudam.`)) return;
+    if (!await confirmSheet(t("Excluir visão"), t("Excluir a visão \"{nome}\"? Os ativos não mudam.", { nome: visao.nome }))) return;
     try {
       await api.del(`/ativos/visoes/${visao.id}`);
       visoes = visoes.filter(v => v.id !== visao.id);
       if (visaoAtiva === visao.id) visaoAtiva = null;
       desenharAbas();
-    } catch (e) { mostrarErro(e, "excluir a visão"); }
+    } catch (e) { mostrarErro(e, t("excluir a visão")); }
   }
 
   // --- Itens por página ------------------------------------------------------
   const botoesTamanho = [];
   // Ao trocar, volta para a primeira página para não cair num número de página
   // que não existe mais.
-  const seletorTamanho = el("div", { class: "page-size ativos-tamanho", title: "Itens por página" },
-    el("span", { class: "muted" }, "Itens por página"),
+  const seletorTamanho = el("div", { class: "page-size ativos-tamanho", title: t("Itens por página") },
+    el("span", { class: "muted" }, t("Itens por página")),
     ...TAMANHOS_PAGINA.map((n) => {
       const botao = el("button", {
         class: "chip small" + (pageSize === n ? " selected" : ""),
@@ -1853,8 +1852,8 @@ export async function renderAtivos(root) {
   // --- Busca e filtros -------------------------------------------------------
   const campoBusca = el("input", {
     type: "search",
-    placeholder: "Patrimônio, série, hostname ou pessoa",
-    "aria-label": "Buscar ativos",
+    placeholder: t("Patrimônio, série, hostname ou pessoa"),
+    "aria-label": t("Buscar ativos"),
     value: filtroSearch,
     oninput: (e) => {
       filtroSearch = e.target.value;
@@ -1867,13 +1866,13 @@ export async function renderAtivos(root) {
 
   const opcoesDe = (itens) => (itens || []).map(item => [item.id, item.nome]);
   const FILTROS = [
-    { rotulo: "Categoria", icone: "tag", opcoes: () => opcoesDe(lookups?.categorias),
+    { rotulo: t("Categoria"), icone: "tag", opcoes: () => opcoesDe(lookups?.categorias),
       obter: () => filtroCategoria, definir: (v) => { filtroCategoria = v; } },
-    { rotulo: "Departamento", icone: "building", opcoes: () => [...opcoesDe(lookups?.departamentos), ["0", "Sem departamento"]],
+    { rotulo: t("Departamento"), icone: "building", opcoes: () => [...opcoesDe(lookups?.departamentos), ["0", t("Sem departamento")]],
       obter: () => filtroDepartamento, definir: (v) => { filtroDepartamento = v; } },
-    { rotulo: "Localização", icone: "mapPin", opcoes: () => opcoesDe(lookups?.localizacoes),
+    { rotulo: t("Localização"), icone: "mapPin", opcoes: () => opcoesDe(lookups?.localizacoes),
       obter: () => filtroLocalizacao, definir: (v) => { filtroLocalizacao = v; } },
-    { rotulo: "Aquisição", icone: "wallet", opcoes: () => [["comprado", "Comprados"], ["locado", "Locados"]],
+    { rotulo: t("Aquisição"), icone: "wallet", opcoes: () => [["comprado", t("Comprados")], ["locado", t("Locados")]],
       obter: () => filtroForma, definir: (v) => { filtroForma = v; } },
   ];
 
@@ -1904,8 +1903,8 @@ export async function renderAtivos(root) {
       return el("span", { class: "ativos-chip em-uso" },
         el("button", { type: "button", class: "ativos-chip-valor", "aria-haspopup": "menu", onclick: abrir,
           html: icon(filtro.icone, 16) + ` ${esc(filtro.rotulo)}: ${esc(rotuloValor)}` }),
-        el("button", { type: "button", class: "ativos-chip-tirar", title: `Tirar o filtro de ${filtro.rotulo.toLowerCase()}`,
-          "aria-label": `Tirar o filtro de ${filtro.rotulo.toLowerCase()}`,
+        el("button", { type: "button", class: "ativos-chip-tirar", title: t("Tirar o filtro de {rotulo}", { rotulo: filtro.rotulo.toLowerCase() }),
+          "aria-label": t("Tirar o filtro de {rotulo}", { rotulo: filtro.rotulo.toLowerCase() }),
           onclick: () => { escolher(""); desenharAbas(); }, html: icon("close", 14) }));
     }));
   }
@@ -1917,7 +1916,7 @@ export async function renderAtivos(root) {
       campoBusca.value = "";
       mudouFiltro();
     },
-  }, "Limpar filtros");
+  }, t("Limpar filtros"));
 
   /**
    * Sincroniza a marcação visual com os filtros: o refresh redesenha só a
@@ -1932,7 +1931,7 @@ export async function renderAtivos(root) {
 
   const botaoColunas = el("button", {
     type: "button", class: "ativos-chip ativos-colunas", "aria-haspopup": "menu",
-    html: icon("colunas", 16) + " Colunas",
+    html: icon("colunas", 16) + " " + t("Colunas"),
     onclick: (ev) => menuDeColunas(ev.currentTarget, () => redesenhar?.()),
   });
 
@@ -1951,12 +1950,12 @@ export async function renderAtivos(root) {
       a.download = `ativos.${formato}`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    } catch (e) { mostrarErro(e, "exportar os ativos"); }
+    } catch (e) { mostrarErro(e, t("exportar os ativos")); }
   }
   const botaoExportar = el("button", {
-    class: "btn outline", type: "button", "aria-haspopup": "menu", html: icon("download", 18) + " Exportar",
+    class: "btn outline", type: "button", "aria-haspopup": "menu", html: icon("download", 18) + " " + t("Exportar"),
     onclick: (ev) => menuDeAcoes(ev.currentTarget, [
-      ["Planilha (CSV)", "grade", () => exportar("csv")],
+      [t("Planilha (CSV)"), "grade", () => exportar("csv")],
       ["PDF", "doc", () => exportar("pdf")],
     ]),
   });
@@ -1964,16 +1963,16 @@ export async function renderAtivos(root) {
   root.innerHTML = "";
   root.append(
     el("div", { class: "ativos-topo row between wrap" },
-      el("div", {}, el("h1", { class: "page-title" }, "Ativos"), subtitulo),
+      el("div", {}, el("h1", { class: "page-title" }, t("Ativos")), subtitulo),
       el("div", { class: "row wrap ativos-topo-acoes" },
         state.dominio === "ti" && state.perms.pode_acoes_agente
           ? el("button", { class: "btn outline", type: "button", "aria-haspopup": "dialog",
-            onclick: ev => abrirColetaAgenteLote(ev.currentTarget), html: icon("refresh", 18) + " Coleta em lote" }) : null,
+            onclick: ev => abrirColetaAgenteLote(ev.currentTarget), html: icon("refresh", 18) + " " + t("Coleta em lote") }) : null,
         state.isAdmin ? el("button", { class: "btn outline", id: "ativos-importar",
-          onclick: () => importarAtivos(refresh), html: icon("upload", 18) + " Importar" }) : null,
+          onclick: () => importarAtivos(refresh), html: icon("upload", 18) + " " + t("Importar") }) : null,
         botaoExportar,
         state.canWrite ? el("button", { class: "btn filled ativos-novo", type: "button", disabled: true,
-          onclick: () => openForm(null, lookups), html: icon("add", 18) + " Novo ativo" }) : null)),
+          onclick: () => openForm(null, lookups), html: icon("add", 18) + " " + t("Novo ativo") }) : null)),
     abas,
     filtros,
     el("div", { class: "ativos-corpo" },
@@ -1999,7 +1998,7 @@ export async function renderAtivos(root) {
   if (!existe(lookups.localizacoes, filtroLocalizacao)) filtroLocalizacao = "";
   const novo = root.querySelector(".ativos-novo");
   if (novo) novo.disabled = false;
-  ctx.setFab(state.canWrite ? { label: "Novo Ativo", icon: "add", onClick: () => openForm(null, lookups) } : null);
+  ctx.setFab(state.canWrite ? { label: t("Novo Ativo"), icon: "add", onClick: () => openForm(null, lookups) } : null);
   // Vindo da busca (Ctrl+K → "Novo ativo"): abre o cadastro uma vez e limpa o endereço.
   if (/[?&]novo=1/.test(location.hash)) {
     history.replaceState(null, "", "#/ativos");

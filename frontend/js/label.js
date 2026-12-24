@@ -5,6 +5,7 @@
  * corresponde ao que sai na impressora — inclusive os avisos de texto que não cabe.
  * @module label
  */
+import { t, tServidor } from "./idioma.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -53,17 +54,17 @@ export function renderLabelSVG(layout) {
 export function renderAvisos(layout) {
   const avisos = (layout && layout.avisos) || [];
   if (!avisos.length) return "";
-  return `<ul style="margin:10px 0 0;padding-left:18px;color:var(--cor-aviso);font-size:13px">${avisos.map((a) => `<li>${esc(a)}</li>`).join("")}</ul>`;
+  return `<ul style="margin:10px 0 0;padding-left:18px;color:var(--cor-aviso);font-size:13px">${avisos.map((a) => `<li>${esc(tServidor(a))}</li>`).join("")}</ul>`;
 }
 
 /** Rótulos das opções (usados nos formulários da tela de Etiquetas). */
 export const POSICOES_QR = [
-  { valor: "esquerda", rotulo: "QR à esquerda" },
-  { valor: "direita", rotulo: "QR à direita" },
+  { valor: "esquerda", rotulo: t("QR à esquerda") },
+  { valor: "direita", rotulo: t("QR à direita") },
 ];
 
 export const ALINHAMENTOS = [
-  { valor: "left", rotulo: "Esquerda" },
-  { valor: "center", rotulo: "Centralizado" },
-  { valor: "right", rotulo: "Direita" },
+  { valor: "left", rotulo: t("Esquerda") },
+  { valor: "center", rotulo: t("Centralizado") },
+  { valor: "right", rotulo: t("Direita") },
 ];

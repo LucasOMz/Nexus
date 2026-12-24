@@ -28,6 +28,7 @@ import { api } from "../api.js";
 import { fotoProtegida } from "../fotos.js";
 import { state } from "../state.js";
 import { el, icon, toast, dialog, mostrarErro } from "../ui.js";
+import { plural, t, tServidor } from "../idioma.js";
 
 /**
  * Abre o assistente. Chamado pelo botão da tela de ativos, visível apenas
@@ -38,7 +39,7 @@ export async function importarAtivos(aoTerminar) {
   const estado = { arquivo: null, analise: null };
 
   const dlg = dialog({
-    title: "Importar ativos por CSV",
+    title: t("Importar ativos por CSV"),
     wide: true,
     body: caixa,
     actions: [],
@@ -71,7 +72,7 @@ export async function importarAtivos(aoTerminar) {
     corpo.append("arquivo", estado.arquivo);
     try {
       const r = await api.postForm("/ativos/importar/confirmar", corpo);
-      toast(r.mensagem || `${r.criados} ativo(s) importado(s)`);
+      toast(tServidor(r.mensagem) || plural(r.criados, "{n} ativo importado", "{n} ativos importados"));
       if (dlg?.close) dlg.close();
       if (aoTerminar) aoTerminar();
     } catch (e) {
@@ -89,7 +90,7 @@ export async function importarAtivos(aoTerminar) {
 // ---------------------------------------------------------------------------
 function etapaModelo(aoEscolher) {
   const lista = el("div", { class: "imp-colunas" },
-    el("p", { class: "muted" }, "Carregando as colunas…"));
+    el("p", { class: "muted" }, t("Carregando as colunas…")));
 
   // O inventário vai junto: as fichas técnicas de TI e de impressora são
   // diferentes, e mostrar as duas famílias de colunas na mesma tela dava a
@@ -98,22 +99,21 @@ function etapaModelo(aoEscolher) {
     lista.innerHTML = "";
     lista.append(
       el("p", { class: "muted", style: "margin:0 0 10px" },
-        "A planilha precisa ter uma linha de cabeçalho com estes nomes. "
-        + "A ordem não importa; colunas a mais são ignoradas."),
+        t("A planilha precisa ter uma linha de cabeçalho com estes nomes. A ordem não importa; colunas a mais são ignoradas.")),
       el("div", { class: "imp-tabela" },
         el("div", { class: "imp-linha imp-cabecalho" },
-          el("span", {}, "Coluna"),
-          el("span", {}, "Obrigatória"),
-          el("span", {}, "O que preencher")),
+          el("span", {}, t("Coluna")),
+          el("span", {}, t("Obrigatória")),
+          el("span", {}, t("O que preencher"))),
         ...d.colunas.map((c) => el("div", { class: "imp-linha" },
           el("code", {}, c.nome),
           el("span", { class: c.obrigatoria ? "chip erro" : "chip" },
-            c.obrigatoria ? "sim" : "opcional"),
-          el("span", { class: "muted" }, c.descricao)))),
+            c.obrigatoria ? t("sim") : t("opcional")),
+          el("span", { class: "muted" }, tServidor(c.descricao))))),
     );
   }).catch((e) => {
     lista.innerHTML = "";
-    lista.append(el("p", { class: "text-error" }, e.message));
+    lista.append(el("p", { class: "text-error" }, tServidor(e.message)));
   });
 
   // --- anexo ------------------------------------------------------------
@@ -125,11 +125,11 @@ function etapaModelo(aoEscolher) {
 
   const soltar = el("div", { class: "imp-soltar" },
     el("div", { html: icon("download", 30) }),
-    el("b", {}, "Arraste o CSV aqui"),
+    el("b", {}, t("Arraste o CSV aqui")),
     el("div", { class: "muted", style: "font-size:12.5px" },
-      "ou clique para escolher o arquivo"),
+      t("ou clique para escolher o arquivo")),
     el("div", { class: "muted", style: "font-size:12px;margin-top:6px" },
-      "No Excel: Salvar como → CSV UTF-8 (delimitado por vírgulas)."));
+      t("No Excel: Salvar como → CSV UTF-8 (delimitado por vírgulas).")));
   soltar.addEventListener("click", () => entrada.click());
   soltar.addEventListener("dragover", (e) => { e.preventDefault(); soltar.classList.add("sobre"); });
   soltar.addEventListener("dragleave", () => soltar.classList.remove("sobre"));
@@ -142,12 +142,12 @@ function etapaModelo(aoEscolher) {
 
   return el("div", {},
     el("div", { class: "row between wrap", style: "gap:10px;align-items:center" },
-      el("b", {}, "1. Como preencher a planilha"),
+      el("b", {}, t("1. Como preencher a planilha")),
       el("button", { class: "btn tonal small", onclick: () => baixarModelo(),
-        html: icon("download", 15) + " Baixar modelo" })),
+        html: icon("download", 15) + " " + t("Baixar modelo") })),
     el("div", { style: "margin-top:10px" }, lista),
     el("div", { style: "margin-top:18px" },
-      el("b", {}, "2. Anexe o arquivo"),
+      el("b", {}, t("2. Anexe o arquivo")),
       el("div", { style: "margin-top:8px" }, soltar, entrada)),
   );
 }
@@ -178,10 +178,10 @@ function previa(a, arquivo, aoVoltar, aoConfirmar) {
   if (a.erro_geral) {
     return el("div", {},
       el("div", { class: "recado erro" },
-        el("b", {}, "O arquivo não pôde ser lido"),
-        el("div", { style: "margin-top:6px" }, a.erro_geral)),
+        el("b", {}, t("O arquivo não pôde ser lido")),
+        el("div", { style: "margin-top:6px" }, tServidor(a.erro_geral))),
       el("div", { class: "row", style: "gap:8px;margin-top:16px" },
-        el("button", { class: "btn tonal", onclick: aoVoltar }, "Escolher outro arquivo")));
+        el("button", { class: "btn tonal", onclick: aoVoltar }, t("Escolher outro arquivo"))));
   }
 
   const validas = a.linhas.filter((l) => l.ok);
@@ -191,15 +191,15 @@ function previa(a, arquivo, aoVoltar, aoConfirmar) {
   return el("div", {},
     el("div", { class: "row between wrap", style: "gap:10px;align-items:center" },
       el("div", {},
-        el("b", {}, "Prévia do que será importado"),
+        el("b", {}, t("Prévia do que será importado")),
         el("div", { class: "muted", style: "font-size:12.5px" }, arquivo?.name || "")),
-      el("button", { class: "btn text small", onclick: aoVoltar }, "Trocar arquivo")),
+      el("button", { class: "btn text small", onclick: aoVoltar }, t("Trocar arquivo"))),
 
     // --- números ---------------------------------------------------------
     el("div", { class: "resumo-numeros", style: "margin:14px 0" },
-      numero(a.validas, "Serão importadas", a.validas > 0 ? "ok" : ""),
-      numero(a.invalidas, "Com erro", a.invalidas > 0 ? "erro" : ""),
-      numero(a.total, "Linhas no arquivo")),
+      numero(a.validas, t("Serão importadas"), a.validas > 0 ? "ok" : ""),
+      numero(a.invalidas, t("Com erro"), a.invalidas > 0 ? "erro" : ""),
+      numero(a.total, t("Linhas no arquivo"))),
 
     // --- o que será CRIADO -----------------------------------------------
     //
@@ -207,15 +207,15 @@ function previa(a, arquivo, aoVoltar, aoConfirmar) {
     // que "Notbook" e "Notebook" viraram duas categorias.
     a.a_criar?.length
       ? el("div", { class: "recado info", style: "margin-bottom:14px" },
-          el("b", {}, `${a.a_criar.length} cadastro(s) que ainda não existem serão criados:`),
-          el("div", { style: "margin-top:6px" }, a.a_criar.join(" · ")),
+          el("b", {}, plural(a.a_criar.length, "{n} cadastro que ainda não existe será criado:", "{n} cadastros que ainda não existem serão criados:")),
+          el("div", { style: "margin-top:6px" }, a.a_criar.map(tServidor).join(" · ")),
           el("div", { class: "muted", style: "font-size:12px;margin-top:6px" },
-            `Confira se não é erro de digitação — "Notbook" e "Notebook" virariam dois cadastros diferentes.`))
+            t("Confira se não é erro de digitação — \"Notbook\" e \"Notebook\" virariam dois cadastros diferentes.")))
       : null,
 
     a.colunas_desconhecidas?.length
       ? el("p", { class: "muted", style: "font-size:12.5px;margin:0 0 10px" },
-          `Colunas ignoradas por não serem reconhecidas: ${a.colunas_desconhecidas.join(", ")}`)
+          t("Colunas ignoradas por não serem reconhecidas: {colunas_desconhecidas}", { colunas_desconhecidas: a.colunas_desconhecidas.join(", ") }))
       : null,
 
     // --- linhas ----------------------------------------------------------
@@ -223,62 +223,60 @@ function previa(a, arquivo, aoVoltar, aoConfirmar) {
       ...validas.slice(0, 100).map(cartaoPrevia),
       validas.length > 100
         ? el("p", { class: "muted", style: "margin:8px 0" },
-            `… e mais ${validas.length - 100} linha(s) válida(s) não mostradas.`)
+            plural(validas.length - 100, "… e mais {n} linha válida não mostrada.", "… e mais {n} linhas válidas não mostradas."))
         : null),
 
     invalidas.length
       ? el("div", { style: "margin-top:14px" },
-          el("b", { class: "text-error" }, `${invalidas.length} linha(s) NÃO serão importadas`),
+          el("b", { class: "text-error" }, plural(invalidas.length, "{n} linha NÃO será importada", "{n} linhas NÃO serão importadas")),
           el("div", { class: "imp-previas", style: "margin-top:8px" },
             ...invalidas.slice(0, 50).map((l) => el("div", { class: "imp-previa imp-erro" },
-              el("b", {}, `Linha ${l.numero}`),
+              el("b", {}, t("Linha {numero}", { numero: l.numero })),
               el("div", { class: "muted", style: "font-size:12.5px" },
-                l.erros.join(" · "))))))
+                l.erros.map(tServidor).join(" · "))))))
       : null,
 
     // --- confirmação -----------------------------------------------------
     el("div", { class: "recado aviso", style: "margin-top:18px" },
-      el("b", {}, "3. Confirmar"),
+      el("b", {}, t("3. Confirmar")),
       el("div", { style: "margin-top:6px" },
-        "Um backup do banco é criado automaticamente antes de gravar. "
-        + "Se algo sair errado, é por ele que se volta atrás.")),
+        t("Um backup do banco é criado automaticamente antes de gravar. Se algo sair errado, é por ele que se volta atrás."))),
 
     el("div", { class: "row", style: "gap:8px;margin-top:12px" },
       el("button", {
         class: "btn filled", disabled: bloqueado,
         onclick: () => {
           if (!window.confirm(
-            `Importar ${a.validas} ativo(s)?\n\n`
-            + "Um backup será criado antes. As linhas com erro serão ignoradas."
+            `${plural(a.validas, "Importar {n} ativo?", "Importar {n} ativos?")}\n\n${t("Um backup será criado antes. As linhas com erro serão ignoradas.")}`
           )) return;
           aoConfirmar();
         },
-      }, bloqueado ? "Nada válido para importar" : `Importar ${a.validas} ativo(s)`),
-      el("button", { class: "btn text", onclick: aoVoltar }, "Cancelar")),
+      }, bloqueado ? t("Nada válido para importar") : plural(a.validas, "Importar {n} ativo", "Importar {n} ativos")),
+      el("button", { class: "btn text", onclick: aoVoltar }, t("Cancelar"))),
   );
 }
 
 function cartaoPrevia(l) {
   const foto = l.foto_id
     ? fotoProtegida(l.foto_id, { class: "imp-foto", loading: "lazy",
-        alt: `Foto ${l.foto_id}` })
+        alt: t("Foto {foto_id}", { foto_id: l.foto_id }) })
     : el("div", { class: "imp-foto imp-sem-foto", html: icon("image", 18) });
 
   return el("div", { class: "imp-previa" },
     el("div", { class: "imp-previa-linha1" },
       el("span", { class: "chip" }, l.dominio || "—"),
       el("b", {}, l.patrimonio || "—"),
-      el("span", { class: "muted", style: "font-size:12px" }, `linha ${l.numero}`)),
+      el("span", { class: "muted", style: "font-size:12px" }, t("linha {numero}", { numero: l.numero }))),
     el("div", { class: "imp-previa-corpo" },
       foto,
       el("div", { class: "muted", style: "font-size:12.5px;min-width:0" },
-        [l.marca, l.modelo].filter(Boolean).join(" ") || "sem marca/modelo",
+        [l.marca, l.modelo].filter(Boolean).join(" ") || t("sem marca/modelo"),
         l.valor ? el("div", {}, `R$ ${l.valor}`) : null,
         l.criar?.length
-          ? el("div", { class: "text-aviso" }, `cria: ${l.criar.join(", ")}`)
+          ? el("div", { class: "text-aviso" }, t("cria: {itens}", { itens: l.criar.map(tServidor).join(", ") }))
           : null,
         l.avisos?.length
-          ? el("div", { class: "muted" }, l.avisos.join(" · "))
+          ? el("div", { class: "muted" }, l.avisos.map(tServidor).join(" · "))
           : null)),
   );
 }

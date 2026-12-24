@@ -26,6 +26,7 @@
 import { api } from "../api.js";
 import { state } from "../state.js";
 import { el, icon } from "../ui.js";
+import { plural, t, tServidor } from "../idioma.js";
 
 // Espera o usuário parar de digitar antes de consultar. Sem isto, "notebook"
 // dispararia 8 requisições — uma por tecla.
@@ -42,17 +43,17 @@ let TELAS = {};
  * `palavras` ajudam a achar ("chamado" acha "Abrir manutenção").
  */
 const ACOES = [
-  { id: "novo-ativo", titulo: "Novo ativo", icone: "add", rota: "#/ativos?novo=1",
+  { id: "novo-ativo", titulo: t("Novo ativo"), icone: "add", rota: "#/ativos?novo=1",
     palavras: "cadastrar criar equipamento incluir", pode: () => state.podeModulo("ativos") && state.canWrite },
-  { id: "manutencao", titulo: "Abrir manutenção", icone: "manutencoes", rota: "#/manutencoes?novo=1",
+  { id: "manutencao", titulo: t("Abrir manutenção"), icone: "manutencoes", rota: "#/manutencoes?novo=1",
     palavras: "chamado conserto reparo defeito os", pode: () => state.podeModulo("manutencoes") && state.canWrite },
-  { id: "ler", titulo: "Ler etiqueta (QR)", icone: "qr", rota: "#/scanner",
+  { id: "ler", titulo: t("Ler etiqueta (QR)"), icone: "qr", rota: "#/scanner",
     palavras: "scanner leitura camera conferir", pode: () => state.podeModulo("scanner") },
-  { id: "relatorio-status", titulo: "Relatório · Ativos por status", icone: "relatorios", rota: "#/relatorios",
+  { id: "relatorio-status", titulo: t("Relatório · Ativos por status"), icone: "relatorios", rota: "#/relatorios",
     palavras: "grafico situacao estoque uso dashboard", pode: () => state.podeModulo("relatorios") },
-  { id: "transferir", titulo: "Transferir ativo entre plantas", icone: "movimentacoes", rota: "#/movimentacoes",
+  { id: "transferir", titulo: t("Transferir ativo entre plantas"), icone: "movimentacoes", rota: "#/movimentacoes",
     palavras: "enviar mover planta filial", pode: () => state.podeModulo("movimentacoes") },
-  { id: "avisos", titulo: "Ver avisos", icone: "bell", rota: "#/avisos",
+  { id: "avisos", titulo: t("Ver avisos"), icone: "bell", rota: "#/avisos",
     palavras: "notificacoes alertas sino", pode: () => state.podeModulo("avisos") },
 ];
 
@@ -88,7 +89,7 @@ function telasQueCasam(termo) {
   for (const [id, meta] of Object.entries(TELAS)) {
     if (!meta?.rotulo || !podeVer(() => state.podeModulo(id))) continue;
     if (!alvo || casa(`${meta.rotulo} ${id}`, alvo)) {
-      saida.push({ titulo: meta.rotulo, rota: `#/${id}`, icone: meta.icone || "home", detalhe: "Tela",
+      saida.push({ titulo: meta.rotulo, rota: `#/${id}`, icone: meta.icone || "home",
         comeca: normalizar(meta.rotulo).startsWith(alvo) });
     }
   }
@@ -102,8 +103,8 @@ function acoesQueCasam(termo) {
 
 /** Encurta o termo para caber na frase "Ver todos os "…" em Ativos". */
 function resumo(termo) {
-  const t = termo.length > 14 ? `${termo.slice(0, 12)}…` : termo;
-  return t.charAt(0).toUpperCase() + t.slice(1);
+  const curto = termo.length > 14 ? `${termo.slice(0, 12)}…` : termo;
+  return curto.charAt(0).toUpperCase() + curto.slice(1);
 }
 
 export function abrirBusca() {
@@ -111,22 +112,22 @@ export function abrirBusca() {
 
   const campo = el("input", {
     class: "busca-campo", type: "search", autocomplete: "off", spellcheck: "false",
-    placeholder: "Buscar ativo, patrimônio ou ir para um módulo",
-    "aria-label": "Buscar", role: "combobox", "aria-expanded": "true", "aria-controls": "busca-lista",
+    placeholder: t("Buscar ativo, patrimônio ou ir para um módulo"),
+    "aria-label": t("Buscar"), role: "combobox", "aria-expanded": "true", "aria-controls": "busca-lista",
   });
   const lista = el("div", { class: "busca-lista", id: "busca-lista", role: "listbox" });
   const rodape = el("div", { class: "busca-rodape" },
     el("span", { class: "busca-dicas" },
-      el("span", {}, el("kbd", {}, "↑↓"), " navegar"),
-      el("span", {}, el("kbd", {}, "Enter"), " abrir"),
-      el("span", {}, el("kbd", {}, ">"), " só ações")),
-    el("span", { class: "busca-ajuda" }, "Busca por patrimônio, série, hostname, pessoa ou tela"));
+      el("span", {}, el("kbd", {}, "↑↓"), " " + t("navegar")),
+      el("span", {}, el("kbd", {}, t("Enter")), " " + t("abrir")),
+      el("span", {}, el("kbd", {}, ">"), " " + t("só ações"))),
+    el("span", { class: "busca-ajuda" }, t("Busca por patrimônio, série, hostname, pessoa ou tela")));
 
-  const caixa = el("div", { class: "busca-caixa card elevated", role: "dialog", "aria-label": "Busca" },
+  const caixa = el("div", { class: "busca-caixa card elevated", role: "dialog", "aria-label": t("Busca") },
     el("div", { class: "busca-topo" },
       el("span", { class: "busca-lupa", html: icon("search", 22) }),
       campo,
-      el("kbd", { class: "busca-esc", title: "Fechar" }, "Esc")),
+      el("kbd", { class: "busca-esc", title: t("Fechar") }, t("Esc"))),
     lista,
     rodape);
   const overlay = el("div", { class: "busca-overlay", onclick: (e) => { if (e.target === overlay) fecharBusca(); } }, caixa);
@@ -139,7 +140,7 @@ export function abrirBusca() {
   let geracao = 0;
 
   function grupoDeDados(g) {
-    return { nome: `${g.nome} · ${g.total ?? g.itens.length}`,
+    return { nome: `${tServidor(g.nome)} · ${g.total ?? g.itens.length}`,
       itens: g.itens.map((it) => ({ ...it, icone: it.icone || "search" })) };
   }
 
@@ -155,23 +156,23 @@ export function abrirBusca() {
 
     if (soAcoes) {
       const acoes = acoesQueCasam(termo);
-      if (acoes.length) grupos.push({ nome: "Ações", itens: acoes });
+      if (acoes.length) grupos.push({ nome: t("Ações"), itens: acoes });
     } else if (!termo) {
       const acoes = acoesQueCasam("");
-      if (acoes.length) grupos.push({ nome: "Ações", itens: acoes });
-      grupos.push({ nome: "Telas", itens: telasQueCasam("") });
+      if (acoes.length) grupos.push({ nome: t("Ações"), itens: acoes });
+      grupos.push({ nome: t("Telas"), itens: telasQueCasam("") });
     } else {
       const telas = telasQueCasam(termo).slice(0, 6);
       const ativos = (dados?.grupos || []).find((g) => g.nome === "Ativos");
       const extras = [];
       if (ativos?.total) {
-        extras.push({ titulo: `Ver todos os "${resumo(termo)}" em Ativos`, icone: "filter",
+        extras.push({ titulo: t("Ver todos os \"{termo}\" em Ativos", { termo: resumo(termo) }), icone: "filter",
           rota: `#/ativos?busca=${encodeURIComponent(termo)}`,
-          lado: `${ativos.total} resultado${ativos.total === 1 ? "" : "s"}` });
+          lado: plural(ativos.total, "{n} resultado", "{n} resultados") });
         const primeiro = ativos.itens[0];
         const id = /[?&]id=(\d+)/.exec(primeiro?.rota || "")?.[1];
         if (id && podeVer(ACOES[1].pode)) {
-          extras.push({ titulo: `Abrir manutenção para ${primeiro.titulo.split(" · ")[0]}`, icone: "manutencoes",
+          extras.push({ titulo: t("Abrir manutenção para {titulo}", { titulo: primeiro.titulo.split(" · ")[0] }), icone: "manutencoes",
             rota: `#/manutencoes?novo=1&ativo=${id}` });
         }
       }
@@ -180,15 +181,15 @@ export function abrirBusca() {
 
       const telaPrimeiro = telas[0]?.comeca;
       const dadosAgrupados = (dados?.grupos || []).map(grupoDeDados);
-      if (telaPrimeiro && telasEAcoes.length) grupos.push({ nome: "Telas e ações", itens: telasEAcoes });
+      if (telaPrimeiro && telasEAcoes.length) grupos.push({ nome: t("Telas e ações"), itens: telasEAcoes });
       grupos.push(...dadosAgrupados);
-      if (!telaPrimeiro && telasEAcoes.length) grupos.push({ nome: "Telas e ações", itens: telasEAcoes });
+      if (!telaPrimeiro && telasEAcoes.length) grupos.push({ nome: t("Telas e ações"), itens: telasEAcoes });
     }
 
     if (!grupos.some((g) => g.itens.length)) {
-      const msg = soAcoes ? "Nenhuma ação com esse nome."
-        : termo.length < MINIMO ? "Digite ao menos 2 letras para buscar nos dados."
-          : "Nada encontrado. Tente o patrimônio, a série ou o nome da pessoa.";
+      const msg = soAcoes ? t("Nenhuma ação com esse nome.")
+        : termo.length < MINIMO ? t("Digite ao menos 2 letras para buscar nos dados.")
+          : t("Nada encontrado. Tente o patrimônio, a série ou o nome da pessoa.");
       lista.append(el("p", { class: "busca-vazio muted" }, msg));
       return;
     }
@@ -206,9 +207,9 @@ export function abrirBusca() {
           el("span", { class: "busca-item-icone", html: icon(it.icone || "search", 20) }),
           el("span", { class: "busca-item-texto" },
             el("span", { class: "busca-item-titulo" }, it.titulo),
-            it.detalhe && it.detalhe !== "Tela" ? el("span", { class: "busca-item-detalhe" }, it.detalhe) : null),
+            it.detalhe ? el("span", { class: "busca-item-detalhe" }, tServidor(it.detalhe)) : null),
           it.lado ? el("span", { class: "busca-item-lado" }, it.lado) : null,
-          el("kbd", { class: "busca-item-enter" }, "Enter"));
+          el("kbd", { class: "busca-item-enter" }, t("Enter")));
         itens.push({ el: linha, rota: it.rota });
         lista.append(linha);
       }
@@ -247,7 +248,7 @@ export function abrirBusca() {
         const lista = ativos.items.map((a) => ({
           titulo: [a.patrimonio || a.numero_serie, [a.marca, a.modelo].filter(Boolean).join(" ")].filter(Boolean).join(" · "),
           detalhe: a.hostname || "", rota: `#/ativos?id=${a.id}`, icone: "ativos" }));
-        dados = { total: ativos.total, grupos: lista.length ? [{ nome: "Ativos", total: ativos.total, itens: lista }] : [] };
+        dados = { total: ativos.total, grupos: lista.length ? [{ nome: t("Ativos"), total: ativos.total, itens: lista }] : [] };
       }
       if (meu !== geracao) return;
       pintar(dados, entrada);

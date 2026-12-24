@@ -26,7 +26,7 @@ import { renderAgente } from "./admin_agente.js";
 import { renderPlantas } from "./admin_plantas.js";
 import { abrirAcessoUsuario, renderAcessoUsuario, renderGruposAcesso } from "./admin_grupos_acesso.js";
 import { renderApiIntegracao } from "./admin_integracao.js";
-import { LOCALE } from "../idioma.js";
+import { LOCALE, t } from "../idioma.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -513,49 +513,50 @@ async function abrirDispositivo(disp) {
   const plantaPadraoId = plantas.length ? plantas[0].id : null;
   const form = el("form", { html: `
     <div class="form-grid">
-      <div class="field span-2"><label>Planta ${plantas.length ? "*" : ""}</label>
+      <div class="field span-2"><label>${t("Planta")} ${plantas.length ? "*" : ""}</label>
         <select name="planta_id" ${plantas.length ? "required" : "disabled"}>
           ${plantas.length
             ? plantas.map((p) => `<option value="${p.id}" ${(d.planta_id === p.id || (!d.planta_id && plantaPadraoId === p.id)) ? "selected" : ""}>${esc(p.sigla)} — ${esc(p.nome)}</option>`).join("")
-            : `<option value="">Sua planta (definida no seu usuário)</option>`}
+            : `<option value="">${t("Sua planta (definida no seu usuário)")}</option>`}
         </select>
-        <span class="hint">Cada planta imprime na <b>sua</b> impressora. Como administrador você escolhe a planta aqui; o técnico de TI só enxerga a dele.</span>
+        <span class="hint">${t("Cada planta imprime na sua própria impressora. Como administrador você escolhe a planta aqui; o técnico de TI só enxerga a dele.")}</span>
       </div>
-      <div class="field"><label>Nome do dispositivo *</label><input name="nome" required value="${esc(d.nome)}" placeholder="Ex.: Recepção"></div>
-      <div class="field"><label>Hostname</label><input name="hostname" value="${esc(d.hostname)}" placeholder="RTAT0001"></div>
-      <div class="field span-2"><label>Como enviar a impressão</label>
+      <div class="field"><label>${t("Nome do dispositivo *")}</label><input name="nome" required value="${esc(d.nome)}" placeholder="${esc(t("Ex.: Recepção"))}"></div>
+      <div class="field"><label>${t("Hostname")}</label><input name="hostname" value="${esc(d.hostname)}" placeholder="RTAT0001"></div>
+      <div class="field span-2"><label>${t("Como enviar a impressão")}</label>
         <select name="tipo">
-          <option value="compartilhamento" ${d.tipo === "compartilhamento" ? "selected" : ""}>Windows — fila compartilhada (\\\\host\\impressora)</option>
-          <option value="agente" ${d.tipo === "agente" ? "selected" : ""}>Agente no Raspberry Pi (HTTPS)</option>
-          <option value="cups" ${d.tipo === "cups" ? "selected" : ""}>Fila local do CUPS (lp)</option>
+          <option value="compartilhamento" ${d.tipo === "compartilhamento" ? "selected" : ""}>${t("Windows — fila compartilhada (\\\\host\\impressora)")}</option>
+          <option value="agente" ${d.tipo === "agente" ? "selected" : ""}>${t("Agente no Raspberry Pi (HTTPS)")}</option>
+          <option value="cups" ${d.tipo === "cups" ? "selected" : ""}>${t("Fila local do CUPS (lp)")}</option>
         </select>
       </div>
-      <div class="field span-2"><label>Compartilhamento</label>
+      <div class="field span-2"><label>${t("Compartilhamento")}</label>
         <input name="compartilhamento" value="${esc(d.compartilhamento)}" placeholder="\\\\DTAT7777\\SATO">
-        <span class="hint">Fila compartilhada no formato <code>\\\\servidor\\impressora</code> — ex.: <code>\\\\DTAT7777\\SATO</code>. Se o nome do computador não funcionar, use o IP. A conta que imprime fica nas variáveis <code>PRINT_SMB_USUARIO</code> e <code>PRINT_SMB_SENHA</code> do servidor. Use formato ZPL ou TSPL.</span>
+        <span class="hint">${t("Fila compartilhada no formato {formato} — ex.: {exemplo}. Se o nome do computador não funcionar, use o IP. A conta que imprime fica nas variáveis {usuario} e {senha} do servidor. Use formato ZPL ou TSPL.", {
+          formato: `<code>\\\\${t("servidor")}\\${t("impressora")}</code>`, exemplo: "<code>\\\\DTAT7777\\SATO</code>", usuario: "<code>PRINT_SMB_USUARIO</code>", senha: "<code>PRINT_SMB_SENHA</code>" })}</span>
       </div>
-      <div class="field"><label>URL do agente</label><input name="agente_url" value="${esc(d.agente_url)}" placeholder="https://impressao.exemplo.com:9100"></div>
-      <div class="field"><label>Fila no CUPS</label><input name="fila_cups" value="${esc(d.fila_cups)}" placeholder="sip"></div>
-      <div class="field"><label>Formato da etiqueta</label>
+      <div class="field"><label>${t("URL do agente")}</label><input name="agente_url" value="${esc(d.agente_url)}" placeholder="https://impressao.exemplo.com:9100"></div>
+      <div class="field"><label>${t("Fila no CUPS")}</label><input name="fila_cups" value="${esc(d.fila_cups)}" placeholder="sip"></div>
+      <div class="field"><label>${t("Formato da etiqueta")}</label>
         <select name="formato">${["zpl", "tspl", "pdf"].map((f) => `<option ${d.formato === f ? "selected" : ""}>${f}</option>`).join("")}</select>
       </div>
-      <div class="field"><label>Inventário</label>
+      <div class="field"><label>${t("Inventário")}</label>
         <select name="dominio">
-          <option value="">Ambos</option>
-          <option value="ti" ${d.dominio === "ti" ? "selected" : ""}>TI</option>
-          <option value="impressora" ${d.dominio === "impressora" ? "selected" : ""}>Impressoras</option>
+          <option value="">${t("Ambos")}</option>
+          <option value="ti" ${d.dominio === "ti" ? "selected" : ""}>${t("TI")}</option>
+          <option value="impressora" ${d.dominio === "impressora" ? "selected" : ""}>${t("Impressoras")}</option>
         </select>
       </div>
-      <div class="field span-2"><label>Observações</label><textarea name="observacoes">${esc(d.observacoes)}</textarea></div>
+      <div class="field span-2"><label>${t("Observações")}</label><textarea name="observacoes">${esc(d.observacoes)}</textarea></div>
     </div>
     <div class="row" style="gap:20px;margin-top:6px">
-      <label class="switch"><input type="checkbox" name="padrao" ${d.padrao ? "checked" : ""}> Usar como padrão</label>
-      <label class="switch"><input type="checkbox" name="ativo" ${d.ativo !== false ? "checked" : ""}> Ativo</label>
+      <label class="switch"><input type="checkbox" name="padrao" ${d.padrao ? "checked" : ""}> ${t("Usar como padrão")}</label>
+      <label class="switch"><input type="checkbox" name="ativo" ${d.ativo !== false ? "checked" : ""}> ${t("Ativo")}</label>
     </div>
   ` });
 
   dialog({
-    title: isEdit ? `Editar: ${d.nome}` : "Novo dispositivo de impressão",
+    title: isEdit ? t("Editar: {nome}", { nome: d.nome }) : t("Novo dispositivo de impressão"),
     body: form,
     wide: true,
     actions: [
@@ -581,7 +582,7 @@ async function abrirDispositivo(disp) {
           else await api.post("/admin/dispositivos", payload);
           close(); toast("Dispositivo salvo");
           recarregarImpressoras();
-        } catch (e) { mostrarErro(e, isEdit ? "salvar as alterações da impressora" : "cadastrar a impressora"); }
+        } catch (e) { mostrarErro(e, isEdit ? t("salvar as alterações da impressora") : t("cadastrar a impressora")); }
       } },
     ],
   });
@@ -601,28 +602,28 @@ export async function abaDispositivos(root, aoAtualizar) {
   root.append(el("div", { class: "card" },
     el("div", { class: "row between" },
       el("div", {},
-        el("div", { class: "section-title", style: "margin:0" }, "Dispositivos de impressão"),
-        el("div", { class: "muted", style: "font-size:13px" }, "Cadastre o Raspberry Pi (hostname) e o compartilhamento da impressora térmica."),
+        el("div", { class: "section-title", style: "margin:0" }, t("Dispositivos de impressão")),
+        el("div", { class: "muted", style: "font-size:13px" }, t("Cadastre o Raspberry Pi (hostname) e o compartilhamento da impressora térmica.")),
       ),
-      el("button", { class: "btn tonal small", onclick: () => abrirDispositivo(null), html: icon("add", 18) + " Novo dispositivo" }),
+      el("button", { class: "btn tonal small", onclick: () => abrirDispositivo(null), html: icon("add", 18) + " " + t("Novo dispositivo") }),
     ),
   ));
 
   const lista = el("div", { class: "card" });
   if (!dispositivos.length) {
-    lista.append(emptyState("print", "Nenhum dispositivo", "Cadastre o primeiro destino de impressão (ex.: hostname RTAT0001 e compartilhamento \\\\RTAT0001\\sip)."));
+    lista.append(emptyState("print", t("Nenhum dispositivo"), t("Cadastre o primeiro destino de impressão (ex.: hostname RTAT0001 e compartilhamento \\\\RTAT0001\\sip).")));
   }
-  const TIPO = { compartilhamento: "Fila compartilhada (Windows)", agente: "Agente Raspberry", cups: "CUPS" };
+  const TIPO = { compartilhamento: t("Fila compartilhada (Windows)"), agente: t("Agente Raspberry"), cups: "CUPS" };
   dispositivos.forEach((d) => {
     lista.append(el("div", { class: "list-row" },
       el("div", { class: "list-main" },
-        el("div", { class: "list-title" }, `${d.nome}${d.padrao ? " · padrão" : ""}${d.ativo ? "" : " (inativo)"}`),
+        el("div", { class: "list-title" }, [d.nome, d.padrao && t("padrão"), !d.ativo && t("inativo")].filter(Boolean).join(" · ")),
         el("div", { class: "list-sub" }, `${TIPO[d.tipo] || d.tipo}${d.hostname ? ` · ${d.hostname}` : ""}${d.compartilhamento ? ` · ${d.compartilhamento}` : ""}${d.formato ? ` · ${d.formato.toUpperCase()}` : ""}`),
       ),
       el("div", { class: "row" },
-        el("button", { class: "iconbtn", title: "Editar", onclick: () => abrirDispositivo(d), html: icon("edit", 20) }),
-        el("button", { class: "iconbtn", title: "Excluir", onclick: async () => {
-          if (await confirmSheet("Excluir dispositivo", `Excluir ${d.nome}?`)) {
+        el("button", { class: "iconbtn", title: t("Editar"), onclick: () => abrirDispositivo(d), html: icon("edit", 20) }),
+        el("button", { class: "iconbtn", title: t("Excluir"), onclick: async () => {
+          if (await confirmSheet(t("Excluir dispositivo"), t("Excluir {nome}?", { nome: d.nome }))) {
             try { await api.del(`/admin/dispositivos/${d.id}`); toast("Excluído"); recarregarImpressoras(); }
             catch (e) { mostrarErro(e); }
           }

@@ -20,19 +20,19 @@
  */
 import { api } from "../api.js";
 import { el, dialog, skeleton, emptyState, toast } from "../ui.js";
-import { LOCALE } from "../idioma.js";
+import { LOCALE, plural, t, tServidor } from "../idioma.js";
 
 /** Formata uma data como "há 3 dias", que é o que importa aqui. */
 function desde(iso) {
-  if (!iso) return "nunca";
+  if (!iso) return t("nunca");
   const d = new Date(iso);
   const min = Math.round((Date.now() - d.getTime()) / 60000);
-  if (min < 1) return "agora";
-  if (min < 60) return `há ${min} min`;
+  if (min < 1) return t("agora");
+  if (min < 60) return t("há {n} min", { n: min });
   const h = Math.round(min / 60);
-  if (h < 24) return `há ${h} h`;
+  if (h < 24) return t("há {n} h", { n: h });
   const dias = Math.round(h / 24);
-  return dias === 1 ? "há 1 dia" : `há ${dias} dias`;
+  return plural(dias, "há {n} dia", "há {n} dias");
 }
 
 function dataHora(iso) {
@@ -83,10 +83,10 @@ export function abrirSoftwares(ativo) {
   corpo.append(skeleton(4));
 
   const janela = dialog({
-    title: `Softwares — ${ativo.patrimonio || ativo.numero_serie || "ativo"}`,
+    title: t("Softwares — {patrimonio}", { patrimonio: ativo.patrimonio || ativo.numero_serie || t("ativo") }),
     body: corpo,
     wide: true,
-    actions: [{ label: "Fechar", variant: "tonal", onClick: (fechar) => fechar() }],
+    actions: [{ label: t("Fechar"), variant: "tonal", onClick: (fechar) => fechar() }],
   });
 
   janela.dlg.classList.add("dialog-software");
@@ -98,10 +98,9 @@ export function abrirSoftwares(ativo) {
 
     if (!linhas.length) {
       corpo.append(el("div", { class: "card" },
-        el("p", { style: "margin:0 0 6px;font-weight:500" }, "Nenhum programa reportado"),
+        el("p", { style: "margin:0 0 6px;font-weight:500" }, t("Nenhum programa reportado")),
         el("p", { class: "muted", style: "margin:0;font-size:13px" },
-          "O agente envia a lista junto com o inventário — use \"Atualizar agora\" "
-          + "no agente para não esperar o ciclo diário.")));
+          t("O agente envia a lista junto com o inventário — use \"Atualizar agora\" no agente para não esperar o ciclo diário."))));
       return;
     }
 
@@ -112,14 +111,14 @@ export function abrirSoftwares(ativo) {
     const campoBusca = el("input", {
       class: "field",
       type: "search",
-      placeholder: "Filtrar programa…",
+      placeholder: t("Filtrar programa…"),
       style: "width:100%;margin-bottom:10px;box-sizing:border-box",
     });
 
     const contagem = el("p", {
       class: "muted",
       style: "margin:0 0 10px;font-size:12.5px",
-    }, `${linhas.length} programa(s)` + (quando ? ` · última coleta em ${quando}` : ""));
+    }, plural(linhas.length, "{n} programa", "{n} programas") + (quando ? ` · ${t("última coleta em {quando}", { quando })}` : ""));
 
     // Lista em duas linhas por programa. Sem tabela: nao existe coluna para
     // cortar, e o nome longo quebra sozinho.
@@ -138,7 +137,7 @@ export function abrirSoftwares(ativo) {
 
       if (!visiveis.length) {
         lista.append(el("p", { class: "muted", style: "margin:12px 0;font-size:13px" },
-          "Nenhum programa corresponde ao filtro."));
+          t("Nenhum programa corresponde ao filtro.")));
         return;
       }
 
@@ -180,12 +179,12 @@ export async function abrirDetalhes(ativo) {
   const corpo = el("div", {}, skeleton(4));
 
   dialog({
-    title: `Detalhes — ${ativo.patrimonio || ativo.numero_serie || "ativo"}`,
+    title: t("Detalhes — {patrimonio}", { patrimonio: ativo.patrimonio || ativo.numero_serie || t("ativo") }),
     body: corpo,
     wide: true,
     // `onClick` recebe a função de fechar, não o objeto do diálogo —
     // `f.close()` estourava e o botão não fazia nada.
-    actions: [{ label: "Fechar", variant: "tonal", onClick: (fechar) => fechar() }],
+    actions: [{ label: t("Fechar"), variant: "tonal", onClick: (fechar) => fechar() }],
   });
 
   // O detalhe completo vem de duas fontes: a ficha do ativo e o histórico.
@@ -207,15 +206,15 @@ export async function abrirDetalhes(ativo) {
     softwares = await api.get(`/ativos/${ativo.id}/software`).catch(() => null);
   } catch (e) {
     corpo.innerHTML = "";
-    corpo.append(emptyState("ativos", "Não foi possível carregar", e.message));
+    corpo.append(emptyState("ativos", t("Não foi possível carregar"), e.message));
     return;
   }
 
   corpo.innerHTML = "";
 
   if (!ficha) {
-    corpo.append(emptyState("ativos", "Sem detalhes coletados",
-      "Este ativo ainda não recebeu inventário de um agente."));
+    corpo.append(emptyState("ativos", t("Sem detalhes coletados"),
+      t("Este ativo ainda não recebeu inventário de um agente.")));
     return;
   }
 
@@ -231,17 +230,16 @@ export async function abrirDetalhes(ativo) {
   },
     el("div", { class: "row between wrap", style: "gap:10px;align-items:center" },
       el("div", {},
-        el("b", {}, "Última coleta"),
+        el("b", {}, t("Última coleta")),
         el("div", { class: "muted", style: "font-size:12.5px;margin-top:2px" },
           coletado
             ? `${desde(coletado)} · ${dataHora(coletado)}`
-            : "Nenhum agente enviou inventário para este ativo.")),
+            : t("Nenhum agente enviou inventário para este ativo."))),
       el("span", { class: `chip${velho ? " danger" : ""}` },
-        coletado ? (velho ? "desatualizado" : "em dia") : "sem coleta")),
+        coletado ? (velho ? t("desatualizado") : t("em dia")) : t("sem coleta"))),
     velho && coletado
       ? el("p", { class: "muted", style: "font-size:12.5px;margin:10px 0 0" },
-          "Se o equipamento está em uso, o agente pode estar parado ou a máquina "
-          + "sem rede. Peça para ligar o computador e verificar o serviço.")
+          t("Se o equipamento está em uso, o agente pode estar parado ou a máquina sem rede. Peça para ligar o computador e verificar o serviço."))
       : null,
   ));
 
@@ -254,37 +252,37 @@ export async function abrirDetalhes(ativo) {
   }
 
   const hardware = el("div", {},
-    linha("Hostname", ficha.hostname),
-    linha("Sistema operacional", ficha.so),
-    linha("Processador", ficha.cpu),
-    linha("Memória RAM", ficha.ram_gb ? `${ficha.ram_gb} GB` : null),
-    linha("Armazenamento", ficha.armazenamento_gb ? `${ficha.armazenamento_gb} GB` : null),
-    linha("Domínio", ficha.dominio_ad),
+    linha(t("Hostname"), ficha.hostname),
+    linha(t("Sistema operacional"), ficha.so),
+    linha(t("Processador"), ficha.cpu),
+    linha(t("Memória RAM"), ficha.ram_gb ? `${ficha.ram_gb} GB` : null),
+    linha(t("Armazenamento"), ficha.armazenamento_gb ? `${ficha.armazenamento_gb} GB` : null),
+    linha(t("Domínio"), ficha.dominio_ad),
     linha("MAC", ficha.mac_address),
     linha("IP", ficha.ip),
     linha("BIOS", detalhes.bios_versao),
-    linha("Placa-mãe", [detalhes.placa_mae_fabricante, detalhes.placa_mae]
+    linha(t("Placa-mãe"), [detalhes.placa_mae_fabricante, detalhes.placa_mae]
       .filter(Boolean).join(" ") || null),
     linha("GPU", detalhes.gpu),
-    linha("Uptime", detalhes.uptime_horas != null
-      ? `${detalhes.uptime_horas} horas` : null),
-    linha("Usuário logado", detalhes.usuario_logado),
+    linha(t("Uptime"), detalhes.uptime_horas != null
+      ? plural(detalhes.uptime_horas, "{n} hora", "{n} horas") : null),
+    linha(t("Usuário logado"), detalhes.usuario_logado),
   );
 
   // Discos, rede e monitores são listas — viram linhas próprias.
   if (Array.isArray(detalhes.discos) && detalhes.discos.length) {
     hardware.append(el("h3", { class: "secao-titulo", style: "margin:14px 0 6px" },
-      `Discos (${detalhes.discos.length})`));
+      t("Discos ({n})", { n: detalhes.discos.length })));
     for (const d of detalhes.discos) {
       hardware.append(linha(
-        [d.modelo, d.tipo].filter(Boolean).join(" · ") || "disco",
+        [d.modelo, d.tipo].filter(Boolean).join(" · ") || t("disco"),
         [d.gb ? `${d.gb} GB` : null, d.serial].filter(Boolean).join(" · ")));
     }
   }
 
   if (Array.isArray(detalhes.monitores) && detalhes.monitores.length) {
     hardware.append(el("h3", { class: "secao-titulo", style: "margin:14px 0 6px" },
-      `Monitores (${detalhes.monitores.length})`));
+      t("Monitores ({n})", { n: detalhes.monitores.length })));
     for (const m of detalhes.monitores) {
       hardware.append(linha(
         [m.fabricante, m.modelo].filter(Boolean).join(" ") || "monitor",
@@ -294,15 +292,15 @@ export async function abrirDetalhes(ativo) {
 
   if (Array.isArray(detalhes.rede) && detalhes.rede.length) {
     hardware.append(el("h3", { class: "secao-titulo", style: "margin:14px 0 6px" },
-      `Rede (${detalhes.rede.length})`));
+      t("Rede ({n})", { n: detalhes.rede.length })));
     for (const r of detalhes.rede) {
       hardware.append(linha(
-        r.adaptador || "adaptador",
+        r.adaptador || t("adaptador"),
         [r.mac, (r.ips || []).join(", ")].filter(Boolean).join(" · ")));
     }
   }
 
-  corpo.append(secao("Hardware", hardware) || el("div", {}));
+  corpo.append(secao(t("Hardware"), hardware) || el("div", {}));
 
   // --- 2b. quem já usou -------------------------------------------------
   //
@@ -315,12 +313,12 @@ export async function abrirDetalhes(ativo) {
         el("div", { class: "list-main" },
           el("div", { class: "list-title" }, u.nome),
           el("div", { class: "list-sub" },
-            "último acesso em " + dataHora(u.ultimo_login))),
+            t("último acesso em {ultimo_login}", { ultimo_login: dataHora(u.ultimo_login) }))),
         u.nome === (ficha.usuario_logado || "")
-          ? el("span", { class: "chip" }, "atual")
+          ? el("span", { class: "chip" }, t("atual"))
           : el("span", {}, "")));
     }
-    corpo.append(secao("Usuários desta máquina", lista) || el("div", {}));
+    corpo.append(secao(t("Usuários desta máquina"), lista) || el("div", {}));
   }
 
 
@@ -328,19 +326,18 @@ export async function abrirDetalhes(ativo) {
   if (!historico.length) {
     corpo.append(el("div", { class: "card" },
       el("p", { class: "muted", style: "margin:0" },
-        "Sem histórico ainda. A primeira coleta registra a linha de base; "
-        + "as próximas só geram linha quando o hardware mudar.")));
+        t("Sem histórico ainda. A primeira coleta registra a linha de base; as próximas só geram linha quando o hardware mudar."))));
   } else {
     corpo.append(el("h3", { class: "secao-titulo", style: "margin:18px 0 8px" },
-      "Histórico de alterações"));
+      t("Histórico de alterações")));
 
     for (const h of historico) {
       if (h.linha_de_base) {
         corpo.append(el("div", { class: "list-row" },
           el("div", { class: "list-main" },
-            el("div", { class: "list-title" }, "Primeira coleta"),
+            el("div", { class: "list-title" }, t("Primeira coleta")),
             el("div", { class: "list-sub" }, dataHora(h.quando))),
-          el("span", { class: "chip" }, "base")));
+          el("span", { class: "chip" }, t("base"))));
         continue;
       }
       corpo.append(el("div", { class: "card", style: "margin-bottom:8px" },
@@ -348,10 +345,10 @@ export async function abrirDetalhes(ativo) {
           dataHora(h.quando)),
         ...(h.mudancas || []).map((m) => el("div", { class: "list-row" },
           el("div", { class: "list-main" },
-            el("div", { class: "list-sub" }, m.rotulo || m.campo),
+            el("div", { class: "list-sub" }, tServidor(m.rotulo || m.campo)),
             el("div", { class: "list-title" },
               `${m.de ?? "—"}  →  ${m.para ?? "—"}`)),
-          el("span", { class: "chip" }, "alterado"))),
+          el("span", { class: "chip" }, t("alterado")))),
       ));
     }
   }
