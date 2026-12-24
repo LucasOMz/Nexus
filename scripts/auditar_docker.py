@@ -40,13 +40,14 @@ RAIZ = pathlib.Path(__file__).resolve().parent.parent
 # Binários que o código executa e cuja ausência quebra função de verdade —
 # sem mensagem de erro útil para quem opera.
 #
-# Os demais (`lp`, `smbclient`, `cmd`) NÃO entram: o código verifica a
+# Os demais (`lp`, `cmd`) NÃO entram: o código verifica a
 # ausência e responde com instrução clara ("confira se o pacote está
 # instalado"). São opcionais por projeto.
 BINARIOS_OBRIGATORIOS = {
     "pg_dump": "backup do PostgreSQL",
     "pg_restore": "restauração do backup",
     "psql": "restauração e consultas administrativas",
+    "smbclient": "impressão de etiquetas em fila compartilhada do Windows",
 }
 
 # Pacotes Python que a imagem DEVE instalar.

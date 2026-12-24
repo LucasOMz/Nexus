@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -224,6 +225,38 @@ def _unc_para_smb(share: str) -> tuple[str, str] | None:
     return partes[0], partes[1]
 
 
+# Respostas do Windows que repetir não resolve. Com senha errada, insistir ainda
+# pode bloquear a conta no domínio.
+_FALHAS_SMB = {
+    "LOGON_FAILURE": "Usuário ou senha recusados pelo Windows. Confira PRINT_SMB_USUARIO e PRINT_SMB_SENHA nas variáveis do servidor",
+    "ACCOUNT_LOCKED_OUT": "A conta de impressão está bloqueada no Windows. Desbloqueie antes de tentar de novo",
+    "ACCOUNT_DISABLED": "A conta de impressão está desativada no Windows",
+    "ACCOUNT_RESTRICTION": "O Windows não deixa esta conta entrar pela rede. Confira se ela tem senha",
+    "PASSWORD_EXPIRED": "A senha da conta de impressão venceu",
+    "PASSWORD_MUST_CHANGE": "O Windows exige trocar a senha da conta de impressão",
+    "LOGON_TYPE_NOT_GRANTED": "O Windows não deixa esta conta entrar pela rede",
+    "ACCESS_DENIED": "A conta não tem permissão para imprimir nesta fila. Confira PRINT_SMB_USUARIO e a permissão Imprimir no Windows",
+    "BAD_NETWORK_NAME": "O computador respondeu, mas não tem uma impressora compartilhada com esse nome",
+    "NOT_FOUND": "O nome do computador não foi encontrado na rede. Use o IP no lugar do nome",
+}
+
+
+class FalhaDefinitiva(str):
+    """Mensagem de erro que não adianta tentar de novo."""
+
+
+def _credencial_smb(usuario: str, senha: str) -> str:
+    """Arquivo para o `-A` do smbclient: na linha de comando, a senha apareceria no `ps`."""
+    dominio, barra, conta = usuario.partition("\\")
+    linhas = [f"username = {conta if barra else usuario}", f"password = {senha}"]
+    if barra:
+        linhas.append(f"domain = {dominio}")
+    # O arquivo temporário nasce legível só por quem o criou.
+    with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".smb", delete=False) as arquivo:
+        arquivo.write("\n".join(linhas) + "\n")
+    return arquivo.name
+
+
 def _enviar_smbclient(share: str, dados: bytes) -> tuple[bool, str]:
     """Linux: envia para a fila do Windows pelo `smbclient`.
 
@@ -236,7 +269,7 @@ def _enviar_smbclient(share: str, dados: bytes) -> tuple[bool, str]:
     """
     exe = shutil.which("smbclient")
     if not exe:
-        return False, (
+        return False, FalhaDefinitiva(
             "smbclient não encontrado. Instale o cliente Samba "
             "(Debian/Ubuntu: 'apt install smbclient'; RHEL/Fedora: 'dnf install samba-client') "
             "ou cadastre uma fila do CUPS com a URI smb:// e use o tipo 'cups'."
@@ -244,9 +277,10 @@ def _enviar_smbclient(share: str, dados: bytes) -> tuple[bool, str]:
 
     alvo = _unc_para_smb(share)
     if alvo is None:
-        return False, f"Endereço inválido: {share}. Use o formato \\\\servidor\\impressora."
+        return False, FalhaDefinitiva(f"Endereço inválido: {share}. Use o formato \\\\servidor\\impressora.")
     host, fila = alvo
 
+    credencial = None
     tmp = tempfile.NamedTemporaryFile(suffix=".raw", delete=False)
     try:
         tmp.write(dados)
@@ -254,10 +288,8 @@ def _enviar_smbclient(share: str, dados: bytes) -> tuple[bool, str]:
 
         cmd = [exe, f"//{host}/{fila}"]
         if settings.print_smb_usuario:
-            credencial = settings.print_smb_usuario
-            if settings.print_smb_senha:
-                credencial = f"{credencial}%{settings.print_smb_senha}"
-            cmd += ["-U", credencial]
+            credencial = _credencial_smb(settings.print_smb_usuario.strip(), settings.print_smb_senha)
+            cmd += ["-A", credencial]
         else:
             cmd += ["-N"]  # acesso anônimo
         # Aspas para o caso de o caminho temporário conter espaços.
@@ -266,15 +298,22 @@ def _enviar_smbclient(share: str, dados: bytes) -> tuple[bool, str]:
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=90)
         if proc.returncode == 0:
             return True, ""
-        detalhe = (proc.stderr or proc.stdout or "").strip()
+        detalhe = f"{proc.stderr or ''}\n{proc.stdout or ''}".strip()
+        codigo = re.search(r"NT_STATUS_(\w+)", detalhe)
+        if codigo and codigo[1] in _FALHAS_SMB:
+            return False, FalhaDefinitiva(f"{_FALHAS_SMB[codigo[1]]} ({codigo[0]}).")
         return False, detalhe[:300] or "smbclient retornou erro"
+    except subprocess.TimeoutExpired:
+        # A etiqueta pode ter saído: repetir sozinho imprimiria em dobro.
+        return False, FalhaDefinitiva("O Windows demorou demais para responder. Confira a fila antes de reenviar.")
     except (OSError, subprocess.SubprocessError) as exc:
         return False, f"Falha ao executar o smbclient: {exc}"
     finally:
-        try:
-            os.unlink(tmp.name)
-        except OSError:
-            pass
+        for caminho in filter(None, (tmp.name, credencial)):
+            try:
+                os.unlink(caminho)
+            except OSError:
+                pass
 
 
 def _gravar_cru(destino: str, dados: bytes) -> tuple[bool, str]:
@@ -373,9 +412,8 @@ def _via_compartilhamento(
                 "attempts": tentativa + 1,
             }
         ultimo_erro = erro
-        # Falta de smbclient / endereço inválido não melhora com retentativa.
-        if not _eh_windows() and ("não encontrado" in erro or "inválido" in erro):
-            return _erro(erro, job_id)
+        if isinstance(erro, FalhaDefinitiva):
+            return _erro(erro, job_id, retryable=False)
         if tentativa < 2:
             time.sleep(0.6 * (tentativa + 1))
 
@@ -388,10 +426,8 @@ def _via_compartilhamento(
         )
     elif eh_unc:
         dica = (
-            " Confira: (1) o pacote smbclient está instalado; "
-            "(2) as credenciais (PRINT_SMB_USUARIO/PRINT_SMB_SENHA) têm acesso à fila; "
-            "(3) o servidor de impressão está acessível pela rede. "
-            "Alternativa no Linux: fila do CUPS com URI smb:// e tipo 'cups'."
+            " Confira se o computador da impressora está ligado, se o firewall dele libera "
+            "a porta 445 para o servidor do Nexus e se a conta (PRINT_SMB_USUARIO) tem acesso à fila."
         )
     return _erro(f"Falha ao enviar para {share}: {ultimo_erro}.{dica}", job_id)
 

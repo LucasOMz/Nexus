@@ -175,13 +175,44 @@ em **Administração → Etiquetas** e use **Imprimir teste**.
 
 | Tipo | Funciona no Docker? |
 | --- | --- |
-| **Agente no Raspberry Pi** | Sim. É o caminho recomendado |
+| **Agente no Raspberry Pi** | Sim |
 | **PDF** | Sim. Baixe e imprima em qualquer impressora |
-| **Windows: fila compartilhada** | **Não na imagem padrão:** falta o programa `smbclient` |
+| **Windows: fila compartilhada** | Sim. Só etiquetas ZPL e TSPL |
 | **Fila local do CUPS** | **Não na imagem padrão:** falta o programa `lp` |
 
-Os dois últimos só funcionam com o Nexus fora do Docker ou em uma imagem própria
-que inclua esses programas.
+O CUPS local só funciona com o Nexus fora do Docker ou em uma imagem própria que
+inclua esse programa.
+
+### Impressora compartilhada no Windows
+
+Serve para a impressora de etiquetas ligada a um computador ou servidor Windows.
+
+1. No Windows, abra as **Propriedades da impressora → Compartilhamento**, marque
+   **Compartilhar esta impressora** e use um nome curto, sem espaços. Exemplo: `SATO`.
+2. Crie ou escolha uma conta só para isso, com senha e com a permissão **Imprimir**
+   na aba **Segurança**. Não use uma conta de administrador.
+3. No firewall do Windows, libere a porta **TCP 445** só para o servidor do Nexus.
+4. Nas variáveis da stack do Nexus, informe a conta e atualize a stack:
+
+   ```dotenv
+   PRINT_SMB_USUARIO=EMPRESA\nexus.impressao
+   PRINT_SMB_SENHA=SENHA-DA-CONTA
+   ```
+
+   Para uma conta criada no próprio computador, use `COMPUTADOR\usuario`. A mesma
+   conta vale para todas as impressoras compartilhadas.
+
+5. Em **Administração → Impressão**, cadastre com **Windows — fila compartilhada**,
+   o endereço `\\computador\SATO` e o formato da impressora (ZPL ou TSPL).
+6. Em **Administração → Etiquetas**, use **Imprimir teste**.
+
+| Mensagem | O que fazer |
+| --- | --- |
+| Usuário ou senha recusados | Confira as duas variáveis e atualize a stack |
+| A conta não tem permissão | Dê a permissão **Imprimir** à conta, na impressora |
+| Não tem uma impressora com esse nome | Use o nome do **compartilhamento**, não o da impressora |
+| O nome do computador não foi encontrado | Use o IP: `\\10.0.0.20\SATO` |
+| Enviou, mas nada sai ou sai texto solto | Confira se o formato (ZPL ou TSPL) é o que a impressora entende |
 
 ### Agente no Raspberry Pi
 
