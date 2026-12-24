@@ -31,7 +31,9 @@ const PRONTAS = ["frontend/app.js", "frontend/js/ui.js", "frontend/js/state.js",
   "frontend/js/notificacoes.js", "frontend/js/versao_servidor.js", "frontend/js/barra_lateral.js", "frontend/js/views/login.js",
   ...["seletor_ativo", "lookups", "label", "termos_entrega_ativo", "charts", "views/inventario", "views/busca", "views/ativos", "views/ativo_ficha",
     "views/ativo_detalhes", "views/ativo_acoes_agente", "views/ativos_delegados", "views/coleta_agente_lote", "views/importar_ativos",
-    "views/impressao", "views/scanner", "views/monitor_impressoras", "views/avisos_email"].map((tela) => `frontend/js/${tela}.js`)];
+    "views/impressao", "views/scanner", "views/monitor_impressoras", "views/avisos_email",
+    "mapa_planta", "views/emprestimos", "views/movimentacoes", "views/manutencoes", "views/produtos", "views/contagens", "views/contagem_leitura",
+    "views/mapa", "views/mapa_salas", "views/calendario", "views/avisos"].map((tela) => `frontend/js/${tela}.js`)];
 
 /** O que fica em português de propósito: arquivo exportado, palavras da busca e nomes que o servidor usa. */
 const EM_PORTUGUES = {
@@ -40,17 +42,26 @@ const EM_PORTUGUES = {
   "frontend/js/views/busca.js": ["Ativos", "cadastrar criar equipamento incluir", "chamado conserto reparo defeito os", "scanner leitura camera conferir",
     "grafico situacao estoque uso dashboard", "enviar mover planta filial", "notificacoes alertas sino"],
   "frontend/js/views/inventario.js": ["Sem departamento"],
+  "frontend/js/views/mapa_salas.js": ["Outros equipamentos", "ões"],
+  "frontend/js/views/contagem_leitura.js": ["Contagem da planta", "Contagem · "],
+  // CSV exportado.
+  "frontend/js/views/movimentacoes.js": ["Empréstimo entre plantas", "Transferência definitiva do ativo", "Outro motivo", "Malote", "Correios",
+    "Transportadora", "Motorista da empresa", "Em mãos", "Patrimônio", "Modelo", "Origem", "Destino", "Motivo", "Situação", "Solicitada em",
+    "Solicitada por", "Transporte", "Nota", "Enviada em", "Recebida em", "Conferida por QR", "Avaria", "Lote", "não"],
+  "frontend/js/views/manutencoes.js": ["Aberta", "Em andamento", "Concluída", "Cancelada", "Patrimônio", "Equipamento", "Problema", "Com quem", "Status",
+    "Abertura", "Conclusão", "Dias úteis", "Prazo", "Fora do prazo", "Orçamento", "Situação do orçamento", "Custo", "Garantia", "não"],
+  "frontend/js/views/produtos.js": ["Código", "Produto", "Categoria", "Em estoque", "Mínimo", "Consumo/mês", "Comprar", "Preço unitário", "Total"],
 };
 
 /** Parece texto para a pessoa ler: começa com maiúscula ou tem acento, e não é código. */
 const PARECE_TEXTO = /^\s*[A-ZÀ-Ú][a-zà-ú]{2,}|[à-úÀ-Ú]|[a-zà-ú]{2,} [a-zà-ú]{2,} [a-zà-ú]{2,}/;
-const NAO_E_TEXTO = [/^Nexus$/, /^Ctrl /, /^(btn|login-card|row|busca-caixa|ativos-topo) /, /^;border/, /^[A-Z][a-z]+([A-Z][a-z]+)+$/, /^[×≈]$/, /^(Escape|Enter|Tab|Control|Backspace)/, /^Arrow/, /^Content-Type$/, /^Mac\|/, /^[\w-]+(\/|\.)[\w.-]+/, /^Falha ao montar/, /^Tradução indisponível/,
+const NAO_E_TEXTO = [/^Nexus$/, /^Ctrl /, /^(btn|login-card|row|busca-caixa|ativos-topo) /, /^;border|^justify-content/, /^[A-Z][a-z]+([A-Z][a-z]+)+$/, /^[×≈]$/, /^(Escape|Enter|Tab|Control|Backspace)/, /^Arrow/, /^Content-Type$/, /^Mac\|/, /^[\w-]+(\/|\.)[\w.-]+/, /^Falha ao montar/, /^Tradução indisponível/,
   /^(Bearer|Authorization|GET|POST)/, /^Method Not/, /^M\d/, /^<(circle|path|rect|svg|line|poly|ellipse)/];
 
 function arquivos(pasta, extensao) {
   return readdirSync(join(RAIZ, pasta)).flatMap((nome) => {
     const caminho = `${pasta}/${nome}`;
-    if (statSync(join(RAIZ, caminho)).isDirectory()) return /^(lib|idiomas|__pycache__)$/.test(nome) ? [] : arquivos(caminho, extensao);
+    if (statSync(join(RAIZ, caminho)).isDirectory()) return /^(idiomas|__pycache__|addons)$|^three\./.test(nome) ? [] : arquivos(caminho, extensao);
     return nome.endsWith(extensao) ? [caminho] : [];
   });
 }

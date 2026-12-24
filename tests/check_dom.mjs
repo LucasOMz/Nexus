@@ -255,7 +255,7 @@ verificar("da para trocar o ativo escolhido", fonteSeletor.includes("Trocar de a
 verificar("manutencoes usa o seletor com busca", /const seletor = ativoFixo \? null : seletorDeAtivo\(\)/.test(fonteManut));
 verificar("manutencoes NAO usa mais select com limite de 200",
   !/api\.get\("\/ativos", \{ dominio: state\.dominio, size: 200 \}\)/.test(fonteManut));
-verificar("manutencoes valida o ativo escolhido", /if \(!idAtivo\) \{ toast\("Selecione o ativo na busca"\)/.test(fonteManut));
+verificar("manutencoes valida o ativo escolhido", /if \(!idAtivo\) \{ toast\(t\("Selecione o ativo na busca"\)\)/.test(fonteManut));
 // Na leitura (ativo já identificado) o seletor não deve aparecer.
 verificar("leitura de QR nao pede busca", /ativoFixo \? null : seletorDeAtivo/.test(fonteManut));
 

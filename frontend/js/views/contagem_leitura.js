@@ -18,6 +18,13 @@
  */
 import { api } from "../api.js";
 import { el, icon, toast, confirmSheet, mostrarErro, fmtDate } from "../ui.js";
+import { plural, t, tServidor } from "../idioma.js";
+
+// O nome automático é gravado em português, igual para todos, e traduzido só na tela.
+export const NOME_DA_PLANTA = "Contagem da planta";
+export const NOME_DA_SALA = "Contagem · ";
+export const nomeDaContagem = (nome) => (nome === NOME_DA_PLANTA ? t("Contagem da planta")
+  : nome?.startsWith(NOME_DA_SALA) ? t("Contagem · {nome}", { nome: nome.slice(NOME_DA_SALA.length) }) : nome);
 
 const MAX_ULTIMAS = 40;
 
@@ -49,7 +56,7 @@ export function abrirLeitura(contagem) {
   const overlay = el("div", { class: "tela-cheia leitura" });
   const entrada = el("input", {
     class: "leitura-campo",
-    placeholder: "Escaneie o código…",
+    placeholder: t("Escaneie o código…"),
     autocomplete: "off",
     autocorrect: "off",
     spellcheck: "false",
@@ -99,7 +106,7 @@ export function abrirLeitura(contagem) {
 
       const tipo = r.repetido ? "aviso" : r.item.resultado === "nao_cadastrado" ? "aviso" : "ok";
       bipe(tipo);
-      mostrarVeredito(tipo, r.mensagem, r.item.codigo_lido);
+      mostrarVeredito(tipo, tServidor(r.mensagem), r.item.codigo_lido);
 
       ultimas.unshift({
         codigo: r.item.codigo_lido,
@@ -113,7 +120,7 @@ export function abrirLeitura(contagem) {
       // A leitura não se perde: entra na fila local.
       pendentes.push(codigo);
       bipe("erro");
-      mostrarVeredito("erro", "Sem conexão — leitura guardada", `${pendentes.length} para reenviar`);
+      mostrarVeredito("erro", t("Sem conexão — leitura guardada"), t("{n} para reenviar", { n: pendentes.length }));
       atualizarStatusRede();
       desenharUltimas();
       // Um erro de validação (código vazio, contagem fechada) não é fila:
@@ -127,7 +134,7 @@ export function abrirLeitura(contagem) {
 
   async function reenviarPendentes() {
     if (!pendentes.length) return;
-    toast(`Reenviando ${pendentes.length} leitura(s)…`);
+    toast(plural(pendentes.length, "Reenviando {n} leitura…", "Reenviando {n} leituras…"));
     let ok = 0;
     while (pendentes.length) {
       const codigo = pendentes[0];
@@ -142,7 +149,7 @@ export function abrirLeitura(contagem) {
     }
     atualizarStatusRede();
     desenharUltimas();
-    if (ok) toast(`${ok} leitura(s) reenviada(s)`);
+    if (ok) toast(plural(ok, "{n} leitura reenviada", "{n} leituras reenviadas"));
   }
 
   function atualizarStatusRede() {
@@ -153,8 +160,8 @@ export function abrirLeitura(contagem) {
     statusRede.classList.remove("oculto");
     statusRede.innerHTML = "";
     statusRede.append(
-      el("span", {}, `${pendentes.length} leitura(s) aguardando conexão`),
-      el("button", { class: "btn tonal", onclick: reenviarPendentes }, "Reenviar agora"),
+      el("span", {}, plural(pendentes.length, "{n} leitura aguardando conexão", "{n} leituras aguardando conexão")),
+      el("button", { class: "btn tonal", onclick: reenviarPendentes }, t("Reenviar agora")),
     );
   }
 
@@ -162,16 +169,16 @@ export function abrirLeitura(contagem) {
     lista.innerHTML = "";
     if (!ultimas.length && !pendentes.length) {
       lista.append(el("p", { class: "muted", style: "margin:0;text-align:center" },
-        "As leituras aparecem aqui."));
+        t("As leituras aparecem aqui.")));
       return;
     }
     // Pendentes primeiro: o técnico precisa ver o que ainda não subiu.
     for (const codigo of pendentes) {
-      lista.append(linha("aviso", "aguardando envio", codigo));
+      lista.append(linha("aviso", t("aguardando envio"), codigo));
     }
     for (const u of ultimas.slice(0, MAX_ULTIMAS)) {
       const tipo = u.repetido ? "aviso" : u.resultado === "nao_cadastrado" ? "aviso" : "ok";
-      const rotulo = u.repetido ? "já lido" : u.resultado === "nao_cadastrado" ? "não cadastrado" : "conforme";
+      const rotulo = u.repetido ? t("já lido") : u.resultado === "nao_cadastrado" ? t("não cadastrado") : t("conforme");
       lista.append(linha(tipo, rotulo, u.patrimonio || u.codigo, u.hora));
     }
   }
@@ -191,7 +198,7 @@ export function abrirLeitura(contagem) {
   let stream = null;
 
   function pararCamera() {
-    if (stream) { stream.getTracks().forEach((t) => t.stop()); stream = null; }
+    if (stream) { stream.getTracks().forEach((trilha) => trilha.stop()); stream = null; }
     cameraAtiva = false;
   }
 
@@ -218,10 +225,10 @@ export function abrirLeitura(contagem) {
         };
         requestAnimationFrame(varrer);
       } else {
-        toast("Este navegador não lê código pela câmera. Use o leitor ou digite.");
+        toast(t("Este navegador não lê código pela câmera. Use o leitor ou digite."));
       }
     } catch {
-      toast("Não foi possível abrir a câmera");
+      toast(t("Não foi possível abrir a câmera"));
       fechaCamera();
     }
   }
@@ -259,18 +266,18 @@ export function abrirLeitura(contagem) {
 
   overlay.append(
     el("header", { class: "tela-cheia-topo" },
-      el("button", { class: "iconbtn", onclick: fechar, html: icon("close", 22), title: "Sair da leitura" }),
-      el("b", {}, contagem.nome),
+      el("button", { class: "iconbtn", onclick: fechar, html: icon("close", 22), title: t("Sair da leitura") }),
+      el("b", {}, nomeDaContagem(contagem.nome)),
       el("div", { class: "spacer" }),
       el("button", { class: "btn tonal", onclick: () => (cameraAtiva ? fechaCamera() : abrirCamera()),
-        html: icon("scanner", 18) + " Câmera" }),
+        html: icon("scanner", 18) + " " + t("Câmera") }),
     ),
 
     el("div", { class: "leitura-corpo" },
       el("div", { class: "leitura-progresso" },
         contador,
         el("span", { class: "leitura-progresso-rotulo" },
-          contagem.esperados ? `de ${contagem.esperados} esperados` : "lidos"),
+          contagem.esperados ? t("de {esperados} esperados", { esperados: contagem.esperados }) : t("lidos")),
       ),
 
       statusRede,

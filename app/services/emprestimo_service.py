@@ -194,7 +194,7 @@ def escalonamento(
             "dias_atraso": dias,
             "avisar": ["usuario"],
             "bloqueia_novo_emprestimo": False,
-            "mensagem": f"{dias} dia(s) de atraso.",
+            "mensagem": f"{dias} dia{'s' if dias != 1 else ''} de atraso.",
         }
 
     return {
