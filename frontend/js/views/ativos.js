@@ -8,7 +8,7 @@ import { fotoProtegida } from "../fotos.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { abrirTermoEntrega } from "../termos_entrega_ativo.js";
-import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtMoney, statusBadge, mostrarErro } from "../ui.js";
+import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtMoney, fmtDate, statusBadge, mostrarErro } from "../ui.js";
 import { renderFichaAtivo } from "./ativo_ficha.js";
 import { abrirColetaAgenteLote } from "./coleta_agente_lote.js";
 import { loadLookups, optionsOf } from "../lookups.js";
@@ -971,7 +971,7 @@ function abrirMenu(ancora, conteudo, { largura = 240 } = {}) {
   document.body.append(menu);
   const caixa = ancora.getBoundingClientRect();
   const larguraMenu = menu.offsetWidth;
-  const esquerda = Math.min(caixa.left, window.innerWidth - larguraMenu - 8);
+  const esquerda = Math.min(caixa.left, document.documentElement.clientWidth - larguraMenu - 8);
   const abaixo = caixa.bottom + 6;
   const topo = abaixo + menu.offsetHeight > window.innerHeight - 8
     ? Math.max(8, caixa.top - menu.offsetHeight - 6) : abaixo;
@@ -1134,23 +1134,120 @@ function tempoAtras(iso) {
 // Colunas opcionais
 // ---------------------------------------------------------------------------
 // Patrimônio é fixo. As demais a pessoa liga e desliga em "Colunas", e a
-// escolha fica guardada neste navegador.
-const COLUNAS = [
-  ["equipamento", "Equipamento"], ["status", "Status"], ["pessoa", "Com quem está"],
-  ["local", "Local"], ["garantia", "Garantia"],
-];
-const CHAVE_COLUNAS = "nexus.ativos.colunas.ocultas";
+// escolha fica guardada neste navegador. A ordem daqui é a ordem na tela.
+const nomeEm = (lista, id) => (id ? lista?.find((x) => x.id === id)?.nome : null);
+const soDia = (iso) => (iso ? diaMesAno(iso) : null);
+const comUnidade = (n, unidade) => (n ? `${n} ${unidade}` : null);
+const TIPO_IMPRESSAO = { laser: "Laser", jato: "Jato de tinta", termica: "Térmica", matricial: "Matricial", plotter: "Plotter" };
+const CONEXAO = { usb: "USB", rede: "Rede", wifi: "Wi-Fi", paralela: "Paralela", serial: "Serial" };
+const FORMA = { comprado: "Comprado", locado: "Locado" };
 
-function colunasOcultas() {
+// `texto(ativo, lookups)` monta a célula; sem ele, a célula é desenhada na lista.
+const COLUNAS = [
+  { chave: "equipamento", rotulo: "Equipamento", grupo: "Principais" },
+  { chave: "status", rotulo: "Status", grupo: "Principais" },
+  { chave: "pessoa", rotulo: "Com quem está", grupo: "Principais" },
+  { chave: "local", rotulo: "Local", grupo: "Principais", classe: "col-secundaria" },
+  { chave: "garantia", rotulo: "Garantia", grupo: "Principais" },
+  { chave: "categoria", rotulo: "Categoria", grupo: "Identificação", texto: (a, l) => nomeEm(l.categorias, a.categoria_id) },
+  { chave: "marca", rotulo: "Marca", grupo: "Identificação", texto: (a) => a.marca },
+  { chave: "modelo", rotulo: "Modelo", grupo: "Identificação", texto: (a) => a.modelo },
+  { chave: "serie", rotulo: "Nº de série", grupo: "Identificação", texto: (a) => a.numero_serie },
+  { chave: "hostname", rotulo: "Hostname", grupo: "Identificação", texto: (a) => a.hostname },
+  { chave: "departamento", rotulo: "Departamento", grupo: "Uso", texto: (a, l) => nomeEm(l.departamentos, a.departamento_id) },
+  { chave: "planta", rotulo: "Planta", grupo: "Uso", texto: (a) => a.planta_sigla },
+  { chave: "ultimo_uso", rotulo: "Último uso", grupo: "Uso", dominio: "ti", texto: (a) => (a.ultimo_usuario_em ? fmtDate(a.ultimo_usuario_em, true) : null) },
+  { chave: "devolucao", rotulo: "Devolução prevista", grupo: "Uso", texto: (a) => soDia(a.devolucao_prevista) },
+  { chave: "chamado", rotulo: "Chamado", grupo: "Uso", texto: (a) => a.numero_chamado },
+  { chave: "aquisicao", rotulo: "Aquisição", grupo: "Compra e contrato", texto: (a) => FORMA[a.forma_aquisicao] },
+  { chave: "data_compra", rotulo: "Data da compra", grupo: "Compra e contrato", texto: (a) => soDia(a.data_aquisicao) },
+  { chave: "valor", rotulo: "Valor", grupo: "Compra e contrato", classe: "num", texto: (a) => (a.valor == null ? null : fmtMoney(a.valor)) },
+  { chave: "fornecedor", rotulo: "Fornecedor", grupo: "Compra e contrato", texto: (a, l) => nomeEm(l.fornecedores, a.fornecedor_id) },
+  { chave: "nota", rotulo: "Nota fiscal", grupo: "Compra e contrato", texto: (a) => a.nota_fiscal },
+  { chave: "contrato", rotulo: "Contrato", grupo: "Compra e contrato", texto: (a) => a.contrato_numero },
+  { chave: "ip", rotulo: "IP", grupo: "Rede e hardware", texto: (a) => a.ti?.ip || a.impressora?.ip },
+  { chave: "mac", rotulo: "MAC", grupo: "Rede e hardware", dominio: "ti", texto: (a) => a.ti?.mac_address },
+  { chave: "so", rotulo: "Sistema", grupo: "Rede e hardware", dominio: "ti", texto: (a) => a.ti?.so },
+  { chave: "cpu", rotulo: "Processador", grupo: "Rede e hardware", dominio: "ti", texto: (a) => a.ti?.cpu },
+  { chave: "ram", rotulo: "Memória", grupo: "Rede e hardware", dominio: "ti", classe: "num", texto: (a) => comUnidade(a.ti?.ram_gb, "GB") },
+  { chave: "disco", rotulo: "Armazenamento", grupo: "Rede e hardware", dominio: "ti", classe: "num", texto: (a) => comUnidade(a.ti?.armazenamento_gb, "GB") },
+  { chave: "dominio_ad", rotulo: "Domínio", grupo: "Rede e hardware", dominio: "ti", texto: (a) => a.ti?.dominio_ad },
+  { chave: "coleta", rotulo: "Última coleta do agente", grupo: "Rede e hardware", dominio: "ti", texto: (a) => (a.ti?.inventario_em ? fmtDate(a.ti.inventario_em, true) : null) },
+  { chave: "tipo_impressao", rotulo: "Tipo de impressão", grupo: "Rede e hardware", dominio: "impressora", texto: (a) => TIPO_IMPRESSAO[a.impressora?.tipo_impressao] },
+  { chave: "cor", rotulo: "Cor", grupo: "Rede e hardware", dominio: "impressora", texto: (a) => (a.impressora ? (a.impressora.colorida ? "Colorida" : "Monocromática") : null) },
+  { chave: "conexao", rotulo: "Conexão", grupo: "Rede e hardware", dominio: "impressora", texto: (a) => CONEXAO[a.impressora?.conectividade] },
+  { chave: "contador", rotulo: "Contador de páginas", grupo: "Rede e hardware", dominio: "impressora", classe: "num", texto: (a) => a.impressora?.contador_paginas?.toLocaleString("pt-BR") },
+  { chave: "driver", rotulo: "Driver", grupo: "Rede e hardware", dominio: "impressora", texto: (a) => a.impressora?.driver },
+  { chave: "cadastrado", rotulo: "Cadastrado em", grupo: "Cadastro", texto: (a) => fmtDate(a.created_at) },
+  { chave: "atualizado", rotulo: "Atualizado em", grupo: "Cadastro", texto: (a) => fmtDate(a.updated_at, true) },
+  { chave: "observacoes", rotulo: "Observações", grupo: "Cadastro", texto: (a) => a.observacoes },
+];
+const COLUNAS_PADRAO = ["equipamento", "status", "pessoa", "garantia"];
+const CHAVE_COLUNAS = "nexus.ativos.colunas";
+
+// Campos que a empresa criou em Cadastros → Campos extras, deste inventário.
+let colunasExtras = [];
+const valorExtra = (campo, valor) => {
+  if (valor == null || valor === "") return null;
+  if (campo.tipo === "sim_nao") return valor ? "Sim" : "Não";
+  return campo.tipo === "data" ? diaMesAno(valor) : String(valor);
+};
+const colunasDoInventario = () => [...COLUNAS.filter((c) => !c.dominio || c.dominio === state.dominio), ...colunasExtras];
+
+async function carregarColunasExtras() {
+  const campos = await api.get("/campos-extras", { dominio: state.dominio, todos: true }).catch(() => []);
+  colunasExtras = campos.map((c) => ({ chave: `extra_${c.id}`, rotulo: c.nome, grupo: "Campos da empresa", texto: (a) => valorExtra(c, a.campos_extras?.[String(c.id)]) }));
+}
+
+function colunasVisiveis() {
   try {
     const salvas = JSON.parse(localStorage.getItem(CHAVE_COLUNAS) || "null");
     if (Array.isArray(salvas)) return new Set(salvas);
+    // Até a v413 guardavam-se as escondidas, e só havia as cinco principais.
+    const ocultas = JSON.parse(localStorage.getItem(`${CHAVE_COLUNAS}.ocultas`) || "null");
+    if (Array.isArray(ocultas)) return new Set([...COLUNAS_PADRAO, "local"].filter((c) => !ocultas.includes(c)));
   } catch { /* valor corrompido: volta ao padrão */ }
-  return new Set(["local"]);
+  return new Set(COLUNAS_PADRAO);
 }
 
-function guardarColunasOcultas(ocultas) {
-  localStorage.setItem(CHAVE_COLUNAS, JSON.stringify([...ocultas]));
+const guardarColunas = (visiveis) => localStorage.setItem(CHAVE_COLUNAS, JSON.stringify([...visiveis]));
+
+/** O menu "Colunas": busca, grupos e volta ao padrão. A lista muda a cada clique. */
+function menuDeColunas(ancora, aoMudar) {
+  const visiveis = colunasVisiveis();
+  const todas = colunasDoInventario();
+  const conta = el("span", { class: "muted" });
+  const vazio = el("p", { class: "muted ativos-menu-vazio" }, "Nada encontrado");
+  const contar = () => { conta.textContent = `${todas.filter((c) => visiveis.has(c.chave)).length + 1} de ${todas.length + 1}`; };
+  const mudou = () => { guardarColunas(visiveis); contar(); aoMudar(); };
+  const itens = todas.map((c) => {
+    const caixa = el("input", { type: "checkbox" });
+    caixa.checked = visiveis.has(c.chave);
+    caixa.addEventListener("change", () => { if (caixa.checked) visiveis.add(c.chave); else visiveis.delete(c.chave); mudou(); });
+    return { ...c, caixa, linha: el("label", { class: "ativos-menu-item" }, caixa, el("span", {}, c.rotulo)) };
+  });
+  const fixa = el("label", { class: "ativos-menu-item desativado" }, el("input", { type: "checkbox", checked: true, disabled: true }), el("span", {}, "Patrimônio"));
+  const grupos = [...new Set(todas.map((c) => c.grupo))].map((g) => el("div", { class: "ativos-colunas-grupo", role: "group", "aria-label": g },
+    el("p", { class: "muted ativos-menu-titulo" }, g), g === "Principais" ? fixa : null, ...itens.filter((i) => i.grupo === g).map((i) => i.linha)));
+  const semAcento = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const filtrar = (termo) => {
+    const t = semAcento(termo.trim());
+    for (const i of itens) i.linha.hidden = !semAcento(i.rotulo).includes(t);
+    fixa.hidden = !"patrimonio".includes(t);
+    for (const g of grupos) g.hidden = !g.querySelector("label:not([hidden])");
+    vazio.hidden = grupos.some((g) => !g.hidden);
+  };
+  filtrar("");
+  contar();
+  abrirMenu(ancora, el("div", { class: "ativos-colunas-menu" },
+    el("input", { type: "search", class: "ativos-menu-busca", placeholder: "Buscar coluna…", "aria-label": "Buscar coluna", oninput: (e) => filtrar(e.target.value) }),
+    el("div", { class: "ativos-colunas-grupos" }, el("div", {}, ...grupos), vazio),
+    el("div", { class: "ativos-colunas-rodape" }, conta, el("button", { type: "button", class: "btn text", onclick: () => {
+      visiveis.clear();
+      COLUNAS_PADRAO.forEach((c) => visiveis.add(c));
+      for (const i of itens) i.caixa.checked = visiveis.has(i.chave);
+      mudou();
+    } }, "Voltar ao padrão"))), { largura: Math.min(560, window.innerWidth - 24) });
 }
 
 // ---------------------------------------------------------------------------
@@ -1243,23 +1340,26 @@ function paginasVisiveis(atual, total) {
 // Lista
 // ---------------------------------------------------------------------------
 let revisaoLista = 0;
+// Refaz a lista com o que já foi carregado (trocar colunas não busca de novo).
+let redesenhar = null;
 async function renderList(root, lookups, contexto) {
   const { painel, plantas, rodape, aoMudar } = contexto;
   const revisao = ++revisaoLista;
-  const recarregar = () => renderList(root, lookups, contexto);
+  const recarregar = () => renderList(root, lookups, { ...contexto, dados: null });
   root.innerHTML = "";
   // A lista vai mudar (página, filtro ou ação em lote): o resumo aberto pode
   // estar desatualizado ou nem estar mais na lista.
   if (painel) painel.hidden = true;
 
-  let data;
-  try {
+  let data = contexto.dados;
+  if (!data) try {
     data = await api.get("/ativos", { dominio: state.dominio, page, size: pageSize, ...filtrosEmUso() });
   } catch (e) {
     if (revisao === revisaoLista) root.append(emptyState("ativos", "Erro", e.message));
     return;
   }
   if (revisao !== revisaoLista) return;
+  redesenhar = () => renderList(root, lookups, { ...contexto, dados: data });
 
   if (!data.items.length) {
     const filtrado = Object.values(filtrosAtivos()).some(Boolean);
@@ -1272,8 +1372,7 @@ async function renderList(root, lookups, contexto) {
   const podeExcluir = state.isAdmin;
   const podeLote = podeEditar || podeExcluir;
   const idsDaPagina = data.items.map((a) => a.id);
-  const ocultas = colunasOcultas();
-  const mostra = (coluna) => !ocultas.has(coluna);
+  const visiveis = colunasVisiveis();
 
   // Guardamos cada linha e sua caixa para atualizar a seleção NO LUGAR.
   // Redesenhar a lista inteira a cada clique devolvia a rolagem ao topo,
@@ -1384,20 +1483,13 @@ async function renderList(root, lookups, contexto) {
   // Colunas: o que se procura ao olhar um equipamento — qual é, em que
   // situação está, com quem está e se a garantia (ou a devolução) pede ação.
   // Local fica de fora com o resumo aberto: ele já está no painel.
-  const colunas = [
-    ["Patrimônio", "", true],
-    ["Equipamento", "", mostra("equipamento")],
-    ["Status", "", mostra("status")],
-    ["Com quem está", "", mostra("pessoa")],
-    ["Local", "col-secundaria", mostra("local")],
-    ["Garantia", "", mostra("garantia")],
-  ].filter(([, , visivel]) => visivel);
+  const colunas = [{ chave: "patrimonio", rotulo: "Patrimônio" }, ...colunasDoInventario().filter((c) => visiveis.has(c.chave))];
 
-  const table = el("table", { class: "data ativos-tabela" },
+  const table = el("table", { class: "data ativos-tabela ativos-lista" },
     el("thead", {}, el("tr", {},
       podeLote ? el("th", { style: "width:36px" }, caixaTodos) : null,
-      ...colunas.map(([rotulo, classe]) => el("th", { class: classe }, rotulo)),
-      el("th", { style: "width:44px", "aria-label": "Ações" }))),
+      ...colunas.map((c) => el("th", { class: c.classe }, c.rotulo)),
+      el("th", { class: "actions", "aria-label": "Ações" }))),
     el("tbody", {}, ...data.items.map((a) => {
       const loc = lookups.localizacoes.find((l) => l.id === a.localizacao_id)?.nome;
       const departamento = lookups.departamentos?.find(d => d.id === a.departamento_id)?.nome;
@@ -1422,7 +1514,7 @@ async function renderList(root, lookups, contexto) {
       });
 
       const celulas = {
-        Patrimônio: el("td", {}, el("div", { class: "ativos-duas-linhas" },
+        patrimonio: el("td", {}, el("div", { class: "ativos-duas-linhas" },
           el("strong", {}, a.patrimonio || "—",
             // O chip responde a pergunta que o patrimônio sozinho não responde:
             // este equipamento é nosso ou é alugado? Muda o que ele significa
@@ -1431,7 +1523,7 @@ async function renderList(root, lookups, contexto) {
               ? el("span", { class: "chip locado", title: "Locado — não é patrimônio da empresa e não deprecia" }, "Locado")
               : null),
           el("small", { class: "muted" }, a.numero_serie ? `SN ${a.numero_serie}` : (a.hostname || a.ti?.hostname || "")))),
-        Equipamento: el("td", {}, el("div", { class: "ativos-equipamento" },
+        equipamento: el("td", {}, el("div", { class: "ativos-equipamento" },
           a.foto_id ? fotoProtegida(a.foto_id, { class: "ativos-miniatura", alt: "", loading: "lazy" })
             : el("span", { class: "ativos-miniatura", html: icon(a.dominio === "impressora" ? "printerMonitor" : "ativos", 20) }),
           el("div", { class: "ativos-duas-linhas" },
@@ -1440,18 +1532,22 @@ async function renderList(root, lookups, contexto) {
               openDetail(a);
             } }, nomeEquipamento(a)),
             categoria ? el("small", { class: "muted" }, categoria) : null))),
-        Status: el("td", {}, el("span", { html: statusBadge(a.status) }),
+        status: el("td", {}, el("span", { html: statusBadge(a.status) }),
           a.termo_entrega_assinado ? el("div", { class: "ativos-termo" }, el("span", { class: "badge ok" }, "Termo assinado")) : null),
-        "Com quem está": el("td", {}, celulaPessoa(a, departamento)),
-        Local: el("td", { class: "col-secundaria" }, el("div", { class: "ativos-duas-linhas" },
+        pessoa: el("td", {}, celulaPessoa(a, departamento)),
+        local: el("td", { class: "col-secundaria" }, el("div", { class: "ativos-duas-linhas" },
           el("span", {}, loc || "—"),
           a.planta_sigla ? el("small", { class: "muted" }, a.planta_sigla) : null)),
-        Garantia: el("td", { class: `ativos-prazo ${p.classe}`, title: p.dica }, p.texto),
+        garantia: el("td", { class: `ativos-prazo ${p.classe}`, title: p.dica }, p.texto),
       };
 
       const tr = el("tr", { class: destacado ? "row-destaque" : "" },
         caixaLinha ? el("td", { style: "padding-right:0" }, caixaLinha) : null,
-        ...colunas.map(([rotulo]) => celulas[rotulo]),
+        ...colunas.map((c) => {
+          if (!c.texto) return celulas[c.chave];
+          const texto = c.texto(a, lookups);
+          return el("td", { class: c.classe }, el("div", { class: texto ? "ativos-texto" : "muted", title: texto }, texto || "—"));
+        }),
         el("td", { class: "actions" }, botaoMenu),
       );
       // Só agora `tr` existe: dá para ligar a caixa e guardar a referência.
@@ -1489,7 +1585,7 @@ async function renderList(root, lookups, contexto) {
   const totalPaginas = data.pages || 1;
   root.append(
     hostBarra,
-    el("div", { class: "table-wrap" }, table,
+    el("div", { class: "table-wrap" }, el("div", { class: "ativos-rolagem" }, table),
       el("div", { class: "ativos-paginacao" },
         el("span", {}, `Mostrando ${inicio}–${fim} de ${data.total}`),
         rodape,
@@ -1815,22 +1911,7 @@ export async function renderAtivos(root) {
   const botaoColunas = el("button", {
     type: "button", class: "ativos-chip ativos-colunas", "aria-haspopup": "menu",
     html: icon("colunas", 16) + " Colunas",
-    onclick: (ev) => {
-      const ocultas = colunasOcultas();
-      const caixas = COLUNAS.map(([chave, rotulo]) => {
-        const caixa = el("input", { type: "checkbox", checked: !ocultas.has(chave) });
-        caixa.addEventListener("change", () => {
-          if (caixa.checked) ocultas.delete(chave); else ocultas.add(chave);
-          guardarColunasOcultas(ocultas);
-          refresh({ contar: false });
-        });
-        return el("label", { class: "ativos-menu-item" }, caixa, el("span", {}, rotulo));
-      });
-      abrirMenu(ev.currentTarget, el("div", { class: "ativos-menu-lista" },
-        el("p", { class: "muted ativos-menu-titulo" }, "Colunas visíveis"),
-        el("label", { class: "ativos-menu-item desativado" }, el("input", { type: "checkbox", checked: true, disabled: true }), el("span", {}, "Patrimônio")),
-        ...caixas), { largura: 220 });
-    },
+    onclick: (ev) => menuDeColunas(ev.currentTarget, () => redesenhar?.()),
   });
 
   const filtros = el("div", { class: "ativos-filtros" },
@@ -1887,7 +1968,7 @@ export async function renderAtivos(root) {
   });
 
   listRoot = root.querySelector("#ativos-list");
-  [lookups, plantas] = await Promise.all([loadLookups(), api.get("/plantas/opcoes").catch(() => [])]);
+  [lookups, plantas] = await Promise.all([loadLookups(), api.get("/plantas/opcoes").catch(() => []), carregarColunasExtras()]);
   if (!listRoot.isConnected) return;
   // Um filtro guardado que não existe mais nesta planta é descartado.
   const existe = (itens, valor) => (itens || []).some(item => String(item.id) === String(valor));

@@ -463,6 +463,10 @@ class Ativo(BaseModel, Base):
         return planta.sigla if planta is not None else None
 
     @property
+    def contrato_numero(self) -> str | None:
+        return self.contrato.numero if self.contrato is not None else None
+
+    @property
     def hostname(self) -> str | None:
         """Nome de rede do ativo, venha ele de TI ou de impressora.
 

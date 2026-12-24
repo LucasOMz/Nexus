@@ -569,6 +569,26 @@ button.ativos-chip:focus-visible, .ativos-chip button:focus-visible { outline: 2
 .ativos-menu-item.desativado { cursor: default; opacity: .6; }
 .ativos-menu-titulo, .ativos-menu-vazio { margin: 4px 10px 6px; font-size: .78rem; }
 
+/* "Colunas": os grupos em duas colunas, com busca em cima e o padrão embaixo. */
+.ativos-menu:has(> .ativos-colunas-menu) { display: flex; max-width: calc(100vw - 16px); max-height: min(560px, 80vh); box-sizing: border-box; overflow: hidden; }
+.ativos-colunas-menu { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; }
+.ativos-colunas-menu .ativos-menu-busca { flex: none; }
+.ativos-colunas-grupos { flex: 1; min-height: 0; overflow: auto; }
+/* As colunas ficam por dentro: com altura limitada, sobrariam para o lado. */
+.ativos-colunas-grupos > div { columns: 2; column-gap: 10px; }
+.ativos-colunas-grupo { display: flow-root; padding-bottom: 8px; break-inside: avoid; }
+.ativos-colunas-menu .ativos-menu-titulo { font-weight: 650; }
+.ativos-colunas-menu .ativos-menu-item { box-sizing: border-box; }
+.ativos-colunas-menu [hidden] { display: none; }
+.ativos-colunas-rodape { display: flex; flex: none; align-items: center; justify-content: space-between; padding: 6px 4px 0 10px; font-size: .85rem;
+  border-top: 1px solid var(--md-sys-color-outline-variant); }
+/* Muitas colunas: a lista rola de lado, e o menu ⋮ da linha fica sempre à vista. */
+.ativos-rolagem { overflow-x: auto; }
+table.data.ativos-lista :is(th, td).actions { position: sticky; right: 0; z-index: 1; display: table-cell; width: 44px; background: var(--rm-preso); }
+:root:not([data-estilo="vidro"]) table.data.ativos-lista td.actions { background: var(--md-sys-color-surface); }
+.ativos-lista :is(th, td).num { text-align: right; font-variant-numeric: tabular-nums; }
+.ativos-texto { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 .ativos-corpo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; align-items: start; }
 .ativos-corpo:has(> .ativos-painel:not([hidden])) { grid-template-columns: minmax(0, 1fr) clamp(300px, 24vw, 350px); }
 .ativos-corpo:has(> .ativos-painel:not([hidden])) .col-secundaria { display: none; }
@@ -598,6 +618,7 @@ button.ativos-chip:focus-visible, .ativos-chip button:focus-visible { outline: 2
 .ativos-paginacao { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 14px;
   border-top: 1px solid var(--md-sys-color-outline-variant); font-size: .85rem; color: var(--md-sys-color-on-surface-variant); }
 .ativos-paginacao .spacer { flex: 1; }
+@media (max-width: 640px) { .ativos-colunas-grupos > div { columns: 1; } }
 .ativos-tamanho { display: inline-flex; align-items: center; gap: 6px; margin: 0; }
 .ativos-paginas { display: inline-flex; align-items: center; gap: 2px; }
 .ativos-pagina { min-width: 30px; height: 30px; padding: 0 6px; font: inherit; font-size: .85rem; color: inherit;

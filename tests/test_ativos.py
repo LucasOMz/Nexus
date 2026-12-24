@@ -130,3 +130,15 @@ def test_ad_desligado_preserva_a_atribuicao_a_colaborador_local(client, auth_hea
     rota = f"/api/v1/ativos/{ativo['id']}"
     assert client.get(rota + "/atribuicao-ad", headers=auth_headers).json() == {"disponivel": False}
     assert client.post(rota + "/atribuir", json={"login_ad": "joao.silva"}, headers=auth_headers).status_code == 409
+
+
+def test_lista_traz_o_numero_do_contrato(client, auth_headers):
+    """A coluna "Contrato" da tela de Ativos mostra o número, não o id."""
+    contrato = client.post("/api/v1/contratos", headers=auth_headers, json={
+        "numero": "LOC-77", "tipo": "locacao", "inicio": "2026-01-01", "valor_mensal": 100}).json()
+    for serie, contrato_id in (("CT-1", contrato["id"]), ("CT-2", None)):
+        r = client.post("/api/v1/ativos", headers=auth_headers, json={
+            "dominio": "ti", "patrimonio": serie, "numero_serie": serie, "contrato_id": contrato_id})
+        assert r.status_code == 201, r.text
+    itens = client.get("/api/v1/ativos", headers=auth_headers).json()["items"]
+    assert {a["patrimonio"]: a["contrato_numero"] for a in itens} == {"CT-1": "LOC-77", "CT-2": None}
