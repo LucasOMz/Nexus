@@ -5,6 +5,7 @@
  */
 
 import { dicaParaErro, rotuloCampo } from "./erros.js";
+import { LOCALE, LOCALE_NUMEROS, t } from "./idioma.js";
 
 /** Conjunto de ícones em traço (24x24), sem dependências externas. */
 const ICONS = {
@@ -115,6 +116,7 @@ const ICONS = {
   telefone: '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
   olho: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   olhoFechado: '<path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.5 6.6C3.8 8.3 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+  globo: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3a14 14 0 0 1 0 18 14 14 0 0 1 0-18z"/>',
   cadeado: '<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
 };
 
@@ -169,18 +171,18 @@ export function semVazios(obj) {
  */
 export function mostrarErro(erro, contexto = "") {
   const campos = erro?.campos || [];
-  const mensagem = erro?.message || String(erro || "Erro inesperado");
+  const mensagem = erro?.message || String(erro || t("Erro inesperado"));
 
   if (!campos.length) {
-    toast(contexto ? `${contexto}: ${mensagem}` : mensagem);
+    toast(contexto ? `${t(contexto)}: ${t(mensagem)}` : mensagem);
     return;
   }
 
   const dica = dicaParaErro(mensagem) || dicaParaErro(campos.map((c) => c.mensagem).join(" "));
   dialog({
-    title: contexto ? `Não foi possível ${contexto}` : "Não foi possível concluir",
+    title: contexto ? t("Não foi possível {acao}", { acao: t(contexto) }) : t("Não foi possível concluir"),
     body: el("div", {},
-      el("p", { class: "muted", style: "margin-top:0" }, "O sistema recusou os dados abaixo:"),
+      el("p", { class: "muted", style: "margin-top:0" }, t("O sistema recusou os dados abaixo:")),
       ...campos.map((c) => el("div", { class: "list-row" },
         el("div", { class: "list-main" },
           el("div", { class: "list-title" }, rotuloCampo(c.campo)),
@@ -189,9 +191,10 @@ export function mostrarErro(erro, contexto = "") {
       )),
       dica ? el("p", { style: "margin:14px 0 0;font-size:13px;color:var(--cor-aviso)" }, dica) : null,
       el("p", { class: "muted", style: "font-size:12px;margin:14px 0 0" },
-        `Se o problema continuar, informe esta mensagem ao suporte${erro?.status ? ` (código ${erro.status})` : ""}.`),
+        erro?.status ? t("Se o problema continuar, informe esta mensagem ao suporte (código {codigo}).", { codigo: erro.status })
+          : t("Se o problema continuar, informe esta mensagem ao suporte.")),
     ),
-    actions: [{ label: "Entendi", variant: "filled" }],
+    actions: [{ label: t("Entendi"), variant: "filled" }],
   });
 }
 
@@ -204,14 +207,14 @@ let snackbarEl = null;
  */
 export function toast(message, actionLabel, actionFn, duration) {
   snackbarEl?.remove();
-  const texto = String(message ?? "");
+  const texto = t(String(message ?? ""));
   snackbarEl = el("div", { class: "snackbar", role: "status" }, texto);
   if (actionLabel && actionFn) {
-    const b = el("button", {}, actionLabel);
+    const b = el("button", {}, t(actionLabel));
     b.addEventListener("click", (ev) => { ev.stopPropagation(); actionFn(); snackbarEl?.remove(); });
     snackbarEl.append(b);
   }
-  const fechar = el("button", { class: "snackbar-close", title: "Fechar", "aria-label": "Fechar" }, "✕");
+  const fechar = el("button", { class: "snackbar-close", title: t("Fechar"), "aria-label": t("Fechar") }, "✕");
   fechar.addEventListener("click", () => snackbarEl?.remove());
   snackbarEl.append(fechar);
   snackbarEl.addEventListener("click", () => snackbarEl?.remove());
@@ -243,7 +246,7 @@ export function dialog({ title, body, actions = [], wide = false, fixa = false }
       actionsHtml.append(a.elemento);
       continue;
     }
-    const btn = el("button", { class: "btn " + (a.variant || "text"), onclick: () => { a.onClick ? a.onClick(close) : close(); } }, a.label);
+    const btn = el("button", { class: "btn " + (a.variant || "text"), onclick: () => { a.onClick ? a.onClick(close) : close(); } }, t(a.label));
     actionsHtml.append(btn);
   }
   return { overlay, dlg, close };
@@ -284,13 +287,13 @@ export function fmtDate(iso, withTime = false) {
   if (!iso) return "—";
   const d = new Date(iso);
   if (isNaN(d)) return "—";
-  return d.toLocaleDateString("pt-BR", withTime ? { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" } : { day: "2-digit", month: "2-digit", year: "numeric" });
+  return d.toLocaleDateString(LOCALE, withTime ? { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" } : { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
 /** Formata valor monetário. */
 export function fmtMoney(v) {
   if (v === null || v === undefined || v === "") return "—";
-  return Number(v).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
+  return Number(v).toLocaleString(LOCALE_NUMEROS, { style: "currency", currency: "BRL" });
 }
 
 /**
@@ -304,16 +307,16 @@ export function fmtMoneyCurto(v) {
   if (v === null || v === undefined || v === "") return "—";
   const n = Number(v) || 0;
   const abs = Math.abs(n);
-  const casas = (x) => x.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
-  if (abs >= 1e9) return `R$ ${casas(n / 1e9)} bi`;
-  if (abs >= 1e6) return `R$ ${casas(n / 1e6)} mi`;
-  if (abs >= 1e4) return `R$ ${casas(n / 1e3)} mil`;
+  const casas = (x) => x.toLocaleString(LOCALE_NUMEROS, { maximumFractionDigits: 1 });
+  if (abs >= 1e9) return `R$ ${casas(n / 1e9)} ${t("bi")}`;
+  if (abs >= 1e6) return `R$ ${casas(n / 1e6)} ${t("mi")}`;
+  if (abs >= 1e4) return `R$ ${casas(n / 1e3)} ${t("mil")}`;
   return fmtMoney(n);
 }
 
 export const STATUS_LABEL = {
-  estoque: "Em estoque", reservado: "Reservado", em_uso: "Em uso",
-  manutencao: "Manutenção", descartado: "Descartado", emprestado: "Emprestado",
+  estoque: t("Em estoque"), reservado: t("Reservado"), em_uso: t("Em uso"),
+  manutencao: t("Manutenção"), descartado: t("Descartado"), emprestado: t("Emprestado"),
 };
 
 /** Badge de status de ativo. */

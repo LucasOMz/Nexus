@@ -13,6 +13,7 @@ import { state } from "../state.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtDate, mostrarErro } from "../ui.js";
 import { menuDeAcoes } from "./ativos.js";
 import { blocoAvisos, carregarAvisos, editarAvisos } from "./avisos_email.js";
+import { LOCALE, LOCALE_NUMEROS } from "../idioma.js";
 
 const MOTIVO_ROTULO = {
   emprestimo: "Empréstimo entre plantas",
@@ -38,7 +39,7 @@ function quando(iso) {
   if (!iso) return "";
   const d = new Date(iso);
   const horas = (Date.now() - d.getTime()) / 3600000;
-  const hora = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const hora = d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
   if (horas < 1) return "agora há pouco";
   const hoje = new Date(); hoje.setHours(0, 0, 0, 0);
   if (d >= hoje) return horas < 6 ? `há ${Math.floor(horas)} h` : `hoje ${hora}`;
@@ -200,7 +201,7 @@ function indicadores(itens) {
   const destinos = [...new Set(receber.map(t => t.planta_destino))];
   const media = mediaDeEntrega(itens, 0, 30);
   const anterior = mediaDeEntrega(itens, 30, 60);
-  const dias = (n) => n.toLocaleString("pt-BR", { maximumFractionDigits: 1 });
+  const dias = (n) => n.toLocaleString(LOCALE_NUMEROS, { maximumFractionDigits: 1 });
   let comparacao = "Sem entregas conferidas em 30 dias";
   if (media != null) {
     comparacao = anterior == null ? "nos últimos 30 dias" : [

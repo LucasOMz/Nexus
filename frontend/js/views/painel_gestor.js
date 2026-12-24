@@ -4,9 +4,10 @@ import { state } from "../state.js";
 import { confirmSheet, dialog, el, fmtDate, fmtMoney, icon, mostrarErro, skeleton, toast } from "../ui.js";
 import { abrirDetalhes } from "./ativo_detalhes.js";
 import { precisaListaDelegada } from "./ativos_delegados.js";
+import { LOCALE_NUMEROS } from "../idioma.js";
 
 const ROTA = "/painel-gestor";
-const numero = new Intl.NumberFormat("pt-BR");
+const numero = new Intl.NumberFormat(LOCALE_NUMEROS);
 const titulos = {
   coleta: ["Cobertura de coleta", "ativos"],
   responsavel: ["Ativos sem responsável", "user"],
@@ -32,7 +33,7 @@ function periodoSalvo() {
 /** "R$ 1,84 mi", "R$ 18,4 mil", "R$ 9.820": curto para caber no cartão. */
 function reaisCurto(v) {
   const n = Number(v) || 0;
-  const fmt = (x, casas) => x.toLocaleString("pt-BR", { minimumFractionDigits: casas, maximumFractionDigits: casas });
+  const fmt = (x, casas) => x.toLocaleString(LOCALE_NUMEROS, { minimumFractionDigits: casas, maximumFractionDigits: casas });
   if (Math.abs(n) >= 1e6) return `R$ ${fmt(n / 1e6, 2)} mi`;
   if (Math.abs(n) >= 1e4) return `R$ ${fmt(n / 1e3, n >= 1e5 ? 0 : 1)} mil`;
   return fmtMoney(n).replace(/,00$/, "");

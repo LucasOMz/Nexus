@@ -5,6 +5,7 @@
 import { api } from "../api.js";
 import { state } from "../state.js";
 import { el, icon, toast, dialog, mostrarErro } from "../ui.js";
+import { LOCALE_NUMEROS } from "../idioma.js";
 
 const DIAS_SEMANA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 /** Situações com a mesma cor em toda tela e no PDF. */
@@ -19,7 +20,7 @@ const CORES = {
 };
 export const COR_SITUACAO = Object.fromEntries(Object.entries(CORES).flatMap(([cor, nomes]) => nomes.map((n) => [n, cor])));
 
-export const fmtNumero = (v) => Number(v).toLocaleString("pt-BR");
+export const fmtNumero = (v) => Number(v).toLocaleString(LOCALE_NUMEROS);
 export const irPara = (consulta = "") => { location.hash = `#/relatorios${consulta ? `?${consulta}` : ""}`; };
 export const semAcento = (t) => String(t || "").normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 

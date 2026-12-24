@@ -250,6 +250,8 @@ class Usuario(BaseModel, Base):
     fundo: Mapped[str | None] = mapped_column(String(20))
     # Estilo das superfícies: "padrao" ou "vidro". Vazio = padrão.
     estilo: Mapped[str | None] = mapped_column(String(20))
+    # Idioma da interface: "pt", "en" ou "es". Vazio = português.
+    idioma: Mapped[str | None] = mapped_column(String(5))
 
     senha_temporaria: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     # Cadastro do MFA exigido no primeiro acesso. Vale para conta nova (local

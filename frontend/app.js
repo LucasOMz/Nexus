@@ -45,30 +45,31 @@ import { abrirPainelModulos } from "./js/painel_modulos.js";
 import * as ordenar from "./js/ordenar.js";
 import { conferirVersaoDoServidor } from "./js/versao_servidor.js";
 import { sinoNotificacoes } from "./js/notificacoes.js";
+import { IDIOMA, IDIOMAS, t, guardarIdioma, escolhaNaEntrada } from "./js/idioma.js";
 
 const MODULOS = {
-  ativos: { rotulo: "Ativos", icone: "ativos" },
-  produtos: { rotulo: "Consumíveis", icone: "produtos" },
-  movimentacoes: { rotulo: "Transferências", icone: "movimentacoes" },
-  manutencoes: { rotulo: "Manutenções", icone: "manutencoes" },
-  scanner: { rotulo: "Leitura", icone: "scanner" },
-  contagens: { rotulo: "Contagens", icone: "contagens" },
-  financeiro: { rotulo: "Financeiro", icone: "wallet" },
-  contratos: { rotulo: "Contratos", icone: "contract" },
-  descarte: { rotulo: "Descarte de equipamentos", icone: "certificado" },
-  software: { rotulo: "Software e licenças", icone: "software" },
-  emprestimos: { rotulo: "Empréstimos", icone: "loan" },
-  monitor: { rotulo: "Monitor de impressoras", icone: "printerMonitor" },
-  seguranca: { rotulo: "Segurança da conta", icone: "shield" },
-  relatorios: { rotulo: "Relatórios", icone: "relatorios" },
-  calendario: { rotulo: "Calendário", icone: "calendario" },
-  kanban: { rotulo: "Atividades da equipe", icone: "kanban" },
-  mapa: { rotulo: "Mapa 3D", icone: "cube3d" },
-  impressao: { rotulo: "Impressão", icone: "print" },
-  cadastros: { rotulo: "Cadastros", icone: "cadastros" },
-  reporte: { rotulo: "Reporte de Erro", icone: "reporte" },
-  avisos: { rotulo: "Avisos", icone: "bell" },
-  admin: { rotulo: "Administração", icone: "settings" },
+  ativos: { rotulo: t("Ativos"), icone: "ativos" },
+  produtos: { rotulo: t("Consumíveis"), icone: "produtos" },
+  movimentacoes: { rotulo: t("Transferências"), icone: "movimentacoes" },
+  manutencoes: { rotulo: t("Manutenções"), icone: "manutencoes" },
+  scanner: { rotulo: t("Leitura"), icone: "scanner" },
+  contagens: { rotulo: t("Contagens"), icone: "contagens" },
+  financeiro: { rotulo: t("Financeiro"), icone: "wallet" },
+  contratos: { rotulo: t("Contratos"), icone: "contract" },
+  descarte: { rotulo: t("Descarte de equipamentos"), icone: "certificado" },
+  software: { rotulo: t("Software e licenças"), icone: "software" },
+  emprestimos: { rotulo: t("Empréstimos"), icone: "loan" },
+  monitor: { rotulo: t("Monitor de impressoras"), icone: "printerMonitor" },
+  seguranca: { rotulo: t("Segurança da conta"), icone: "shield" },
+  relatorios: { rotulo: t("Relatórios"), icone: "relatorios" },
+  calendario: { rotulo: t("Calendário"), icone: "calendario" },
+  kanban: { rotulo: t("Atividades da equipe"), icone: "kanban" },
+  mapa: { rotulo: t("Mapa 3D"), icone: "cube3d" },
+  impressao: { rotulo: t("Impressão"), icone: "print" },
+  cadastros: { rotulo: t("Cadastros"), icone: "cadastros" },
+  reporte: { rotulo: t("Reporte de Erro"), icone: "reporte" },
+  avisos: { rotulo: t("Avisos"), icone: "bell" },
+  admin: { rotulo: t("Administração"), icone: "settings" },
 };
 
 const VIEWS = {
@@ -119,9 +120,9 @@ function buildShell() {
   root.innerHTML = "";
 
   const menuMobile = el("button", { class: "iconbtn nexus-menu-mobile", type: "button",
-    title: "Todos os módulos", "aria-label": "Todos os módulos", "aria-haspopup": "dialog",
+    title: t("Todos os módulos"), "aria-label": t("Todos os módulos"), "aria-haspopup": "dialog",
     onclick: () => openDrawer(), html: icon("menu") });
-  const homeBtn = el("button", { class: "iconbtn nexus-home-mobile", title: "Menu inicial do inventário", onclick: () => router.go("home"), html: icon("home") });
+  const homeBtn = el("button", { class: "iconbtn nexus-home-mobile", title: t("Menu inicial do inventário"), onclick: () => router.go("home"), html: icon("home") });
 
 /**
  * Seletor da planta que a tela está mostrando.
@@ -131,13 +132,13 @@ function buildShell() {
  */
 function seletorDePlanta() {
   if (!state.acessaTodasPlantas && state.plantasAcesso.length < 2 && !state.plantasAcesso.some(p => p.id !== state.plantaId)) return state.user?.planta_sigla
-    ? el("span", { class: "nexus-planta-fixa", title: "Planta da sua conta" }, state.user.planta_sigla)
+    ? el("span", { class: "nexus-planta-fixa", title: t("Planta da sua conta") }, state.user.planta_sigla)
     : null;
 
   const caixa = el("select", {
     class: "seletor-planta",
-    title: "Planta que esta tela está mostrando",
-    "aria-label": "Planta que esta tela está mostrando",
+    title: t("Planta que esta tela está mostrando"),
+    "aria-label": t("Planta que esta tela está mostrando"),
     onchange: (ev) => {
       const valor = ev.target.value;
       state.plantaAtiva = valor === "" ? null : Number(valor);
@@ -147,7 +148,7 @@ function seletorDePlanta() {
       else location.reload();
     },
   },
-    state.acessaTodasPlantas ? el("option", { value: "" }, "Todas as plantas") : null,
+    state.acessaTodasPlantas ? el("option", { value: "" }, t("Todas as plantas")) : null,
   );
 
   // As plantas vêm do servidor. Falha em silêncio: sem a lista, o seletor
@@ -168,15 +169,17 @@ function seletorDePlanta() {
   const nome = state.user?.nome?.trim() || "Nexus";
   const iniciais = nome.split(/\s+/).slice(0, 2).map(parte => parte[0]).join("").toUpperCase();
   const conta = el("details", { class: "nexus-conta" },
-    el("summary", { class: "nexus-avatar", "aria-label": `Menu da conta de ${nome}`, title: nome }, iniciais),
+    el("summary", { class: "nexus-avatar", "aria-label": t("Menu da conta de {nome}", { nome }), title: nome }, iniciais),
     el("div", { class: "nexus-conta-menu" },
       el("strong", {}, nome),
       el("button", { class: "btn outline", title: TITULO_TEMA, onclick: () => { conta.open = false; abrirSeletorDeTema(); } },
-        el("span", { class: "nexus-conta-tema", html: iconeDoModo() }), "Aparência"),
+        el("span", { class: "nexus-conta-tema", html: iconeDoModo() }), t("Aparência")),
       el("button", { class: "btn outline", onclick: atualizarAplicativo },
-        el("span", { html: icon("download", 18) }), "Atualizar aplicativo"),
-      el("button", { class: "btn outline", onclick: logout }, el("span", { html: icon("logout", 18) }), "Sair"),
-      el("small", { class: "muted" }, `Versão ${APP_VERSION}`)));
+        el("span", { html: icon("download", 18) }), t("Atualizar aplicativo")),
+      el("button", { class: "btn outline", onclick: () => { conta.open = false; abrirSeletorDeIdioma(); } },
+        el("span", { html: icon("globo", 18) }), t("Idioma")),
+      el("button", { class: "btn outline", onclick: logout }, el("span", { html: icon("logout", 18) }), t("Sair")),
+      el("small", { class: "muted" }, t("Versão {versao}", { versao: APP_VERSION }))));
   conta.addEventListener("focusout", ev => {
     if (ev.relatedTarget && !conta.contains(ev.relatedTarget)) conta.open = false;
   });
@@ -192,9 +195,9 @@ function seletorDePlanta() {
     homeBtn,
     el("div", { class: "brand", html: '<span class="long">Nexus</span>' }),
     el("button", { class: "nexus-busca", type: "button", onclick: abrirBusca,
-      "aria-label": "Buscar ativo, patrimônio ou ir para um módulo", "aria-keyshortcuts": "Control+K Meta+K" },
+      "aria-label": t("Buscar ativo, patrimônio ou ir para um módulo"), "aria-keyshortcuts": "Control+K Meta+K" },
       el("span", { html: icon("search", 20) }),
-      el("span", { class: "nexus-busca-texto" }, "Buscar ativo, patrimônio ou ir para um módulo"),
+      el("span", { class: "nexus-busca-texto" }, t("Buscar ativo, patrimônio ou ir para um módulo")),
       el("kbd", { class: "nexus-busca-atalho" }, /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘ K" : "Ctrl K")),
     el("div", { class: "spacer" }),
     seletorDePlanta(),
@@ -204,9 +207,9 @@ function seletorDePlanta() {
   );
 
   const lateral = el("aside", { class: "nexus-lateral" },
-    el("button", { class: "nexus-marca", type: "button", onclick: () => router.go("home"), "aria-label": "Nexus, início" },
+    el("button", { class: "nexus-marca", type: "button", onclick: () => router.go("home"), "aria-label": t("Nexus, início") },
       el("span", { class: "nexus-marca-icone", "aria-hidden": "true" }), "Nexus"),
-    el("nav", { class: "nexus-nav", id: "rail", "aria-label": "Atalhos da barra lateral" }),
+    el("nav", { class: "nexus-nav", id: "rail", "aria-label": t("Atalhos da barra lateral") }),
     el("div", { class: "nexus-nav nexus-nav-admin", id: "nexus-nav-admin" }));
   const content = el("main", { class: "content", id: "view" });
   const bottomnav = el("nav", { class: "bottomnav", "data-nav": "bottom", id: "bottomnav" });
@@ -267,9 +270,9 @@ function updateBadge() {
   if (!b) return;
   b.querySelector("svg").outerHTML = icon(state.dominio === "ti" ? "ativos" : "print", 18);
   b.querySelector(".inv-rotulo-longo").textContent = state.dominioLabel;
-  b.querySelector(".inv-rotulo-curto").textContent = state.dominio === "ti" ? "TI" : "Impressoras";
+  b.querySelector(".inv-rotulo-curto").textContent = state.dominio === "ti" ? t("TI") : t("Impressoras");
   b.setAttribute("aria-label", state.inventariosPermitidos().length > 1
-    ? `Trocar de inventário. Atual: ${state.dominioLabel}` : state.dominioLabel);
+    ? t("Trocar de inventário. Atual: {atual}", { atual: state.dominioLabel }) : state.dominioLabel);
 }
 
 /**
@@ -280,29 +283,29 @@ function updateBadge() {
  * cores da amostra em cada modo.
  */
 const ESTILOS = [
-  { valor: "padrao", rotulo: "Padrão", dica: "Cores sólidas" },
-  { valor: "vidro", rotulo: "Vidro", dica: "Translúcido, com desfoque" },
+  { valor: "padrao", rotulo: t("Padrão"), dica: t("Cores sólidas") },
+  { valor: "vidro", rotulo: t("Vidro"), dica: t("Translúcido, com desfoque") },
 ];
 const MODOS = [
-  { valor: "light", rotulo: "Claro", icone: "sun" },
-  { valor: "dark", rotulo: "Escuro", icone: "moon" },
+  { valor: "light", rotulo: t("Claro"), icone: "sun" },
+  { valor: "dark", rotulo: t("Escuro"), icone: "moon" },
 ];
 // Cor dos ÍCONES e dos botões — o destaque da tela.
 const PALETAS = [
-  { valor: "nexus", rotulo: "Verde", claro: "#087344", escuro: "#99D5B3" },
-  { valor: "azul", rotulo: "Azul", claro: "#2C5A8C", escuro: "#A3C9F0" },
-  { valor: "roxo", rotulo: "Roxo", claro: "#6A4C93", escuro: "#D3BBFF" },
-  { valor: "ambar", rotulo: "Âmbar", claro: "#8A6000", escuro: "#F5C542" },
-  { valor: "classico", rotulo: "Vermelho", claro: "#B3261E", escuro: "#FFB4AB" },
+  { valor: "nexus", rotulo: t("Verde"), claro: "#087344", escuro: "#99D5B3" },
+  { valor: "azul", rotulo: t("Azul"), claro: "#2C5A8C", escuro: "#A3C9F0" },
+  { valor: "roxo", rotulo: t("Roxo"), claro: "#6A4C93", escuro: "#D3BBFF" },
+  { valor: "ambar", rotulo: t("Âmbar"), claro: "#8A6000", escuro: "#F5C542" },
+  { valor: "classico", rotulo: t("Vermelho"), claro: "#B3261E", escuro: "#FFB4AB" },
 ];
 // Cor de FUNDO — escolha separada, para combinar como quiser.
 const FUNDOS = [
-  { valor: "verde", rotulo: "Verde", claro: "#D3E6D8", escuro: "#1D3325" },
-  { valor: "neutro", rotulo: "Neutro", claro: "#DEDFE1", escuro: "#2E3033" },
-  { valor: "azul", rotulo: "Azul", claro: "#CFDEF2", escuro: "#1B2E4A" },
-  { valor: "areia", rotulo: "Areia", claro: "#EBDDC4", escuro: "#3B2F1F" },
+  { valor: "verde", rotulo: t("Verde"), claro: "#D3E6D8", escuro: "#1D3325" },
+  { valor: "neutro", rotulo: t("Neutro"), claro: "#DEDFE1", escuro: "#2E3033" },
+  { valor: "azul", rotulo: t("Azul"), claro: "#CFDEF2", escuro: "#1B2E4A" },
+  { valor: "areia", rotulo: t("Areia"), claro: "#EBDDC4", escuro: "#3B2F1F" },
 ];
-const TITULO_TEMA = "Aparência";
+const TITULO_TEMA = t("Aparência");
 const ICONE_TEMA = { light: "sun", dark: "moon" };
 
 /** Icone do botao, conforme o modo atual. */
@@ -319,7 +322,7 @@ function atualizarIconeDoTema() {
  * Janela de aparência.
  *
  * NÃO fecha ao escolher: a mudança vale na hora e a própria tela atrás é a
- * prévia. As escolhas vão para a CONTA; só "Reduzir transparência" fica neste
+ * prévia. As escolhas vão para a CONTA; só t("Reduzir transparência") fica neste
  * computador, porque depende do desempenho dele.
  */
 function abrirSeletorDeTema() {
@@ -356,25 +359,85 @@ function abrirSeletorDeTema() {
   const opaco = el("input", { type: "checkbox", onchange: () => state.setVidroOpaco(opaco.checked) });
   opaco.checked = state.vidroOpaco;
   const linhaOpaco = el("label", { class: "ap-opaco" }, opaco,
-    el("span", {}, el("b", {}, "Reduzir transparência"),
-      el("small", {}, "Só neste aparelho. Use se o sistema ficar lento.")));
+    el("span", {}, el("b", {}, t("Reduzir transparência")),
+      el("small", {}, t("Só neste aparelho. Use se o sistema ficar lento."))));
   pintores.push(() => { linhaOpaco.hidden = state.estilo !== "vidro"; });
 
   const corpo = el("div", { class: "ap-corpo" },
     el("div", { class: "ap-coluna" },
-      grupo("Estilo", "ap-estilos", ESTILOS, () => state.estilo, (v) => state.setEstilo(v), miniatura),
+      grupo(t("Estilo"), "ap-estilos", ESTILOS, () => state.estilo, (v) => state.setEstilo(v), miniatura),
       linhaOpaco),
     el("div", { class: "ap-coluna" },
-      grupo("Modo", "ap-modos", MODOS, () => state.theme,
+      grupo(t("Modo"), "ap-modos", MODOS, () => state.theme,
         (v) => { state.setTheme(v); atualizarIconeDoTema(); },
         (o) => [el("span", { class: "ap-icone", html: icon(o.icone, 18) }), el("span", {}, o.rotulo)]),
-      grupo("Cor de destaque", "ap-cores destaque", PALETAS, () => state.paleta, (v) => state.setPaleta(v), amostra),
-      grupo("Cor de fundo", "ap-cores", FUNDOS, () => state.fundo, (v) => state.setFundo(v), amostra),
-      el("p", { class: "ap-nota" }, "Fica salvo na sua conta e acompanha você em qualquer computador.")));
+      grupo(t("Cor de destaque"), "ap-cores destaque", PALETAS, () => state.paleta, (v) => state.setPaleta(v), amostra),
+      grupo(t("Cor de fundo"), "ap-cores", FUNDOS, () => state.fundo, (v) => state.setFundo(v), amostra),
+      el("p", { class: "ap-nota" }, t("Fica salvo na sua conta e acompanha você em qualquer computador."))));
   repintar();
 
   const { dlg } = dialog({ title: TITULO_TEMA, body: corpo, actions: [{ label: "Concluir", variant: "filled" }] });
   dlg.classList.add("ap-janela");
+}
+
+/**
+ * Janela de idioma. Salva na conta e recarrega na mesma tela: todo o texto
+ * da página muda de uma vez.
+ */
+function abrirSeletorDeIdioma() {
+  let salvando = false;
+  const escolher = async (valor) => {
+    if (salvando) return;
+    if (valor === IDIOMA) { janela.close(); return; }
+    salvando = true;
+    lista.setAttribute("inert", "");
+    try {
+      await salvarIdioma(valor);
+      location.reload();
+    } catch (e) {
+      salvando = false;
+      lista.removeAttribute("inert");
+      mostrarErro(e, t("salvar o idioma"));
+    }
+  };
+  const lista = el("div", { class: "idioma-lista" }, ...IDIOMAS.map(({ valor, nome }) => el("button", {
+    type: "button", class: "idioma-opcao", lang: valor, "aria-pressed": String(valor === IDIOMA), onclick: () => escolher(valor),
+  }, el("span", {}, nome), el("span", { class: "idioma-marca", html: icon("check", 20) }))));
+  const janela = dialog({
+    title: t("Idioma"),
+    body: el("div", {}, lista,
+      el("p", { class: "ap-nota" }, t("Fica salvo na sua conta. O que a empresa cadastrou, os e-mails e os arquivos continuam como estão."))),
+    actions: [{ label: t("Fechar"), variant: "text" }],
+  });
+  janela.dlg.classList.add("idioma-janela");
+}
+
+/** Grava na conta. O navegador só muda depois que o servidor confirma. */
+async function salvarIdioma(valor) {
+  const salvo = await api.put("/auth/preferencias", { idioma: valor });
+  if (state.user) state.setUser({ ...state.user, idioma: salvo.idioma });
+  escolhaNaEntrada.limpar();
+  guardarIdioma(valor);
+}
+
+/**
+ * O idioma é da conta. Quem escolheu na tela de entrada leva a escolha para a
+ * conta; senão, a página segue o que a conta já tinha.
+ * @returns {Promise<boolean>} se a página precisa recarregar
+ */
+async function seguirIdiomaDaConta(usuario) {
+  if (!usuario || usuario.idioma === undefined) return false; // servidor anterior a esta opção
+  const daConta = usuario.idioma || "pt";
+  const escolhido = escolhaNaEntrada.ler();
+  if (escolhido) {
+    if (escolhido === daConta) escolhaNaEntrada.limpar();
+    // Sem conseguir salvar agora (primeiro acesso incompleto), tenta na próxima.
+    else await salvarIdioma(escolhido).catch(() => {});
+    return false;
+  }
+  if (daConta === IDIOMA) return false;
+  guardarIdioma(daConta);
+  return true;
 }
 
 function toggleTheme() {
@@ -394,7 +457,7 @@ async function logout() {
  * disponível, um atalho para trocar.
  *
  * Antes era só um rótulo: para trocar, era preciso abrir o menu e procurar
- * "Trocar inventário". Quem tem acesso aos dois alterna com frequência, e o
+ * t("Trocar inventário"). Quem tem acesso aos dois alterna com frequência, e o
  * caminho longo não se justifica. Sem acesso ao outro inventário, o indicador
  * continua apenas informativo.
  */
@@ -415,11 +478,11 @@ function seletorInventario() {
   // Com um inventário só não há escolha a oferecer.
   if (permitidos.length < 2) {
     botao.classList.add("sem-troca");
-    botao.title = "Seu acesso é somente a este inventário";
+    botao.title = t("Seu acesso é somente a este inventário");
     return botao;
   }
 
-  botao.title = "Trocar de inventário";
+  botao.title = t("Trocar de inventário");
   botao.append(el("span", { class: "inv-seta", html: icon("chevron", 14) }));
 
   let menu = null;
@@ -438,7 +501,7 @@ function seletorInventario() {
 
   function abrir() {
     menu = el("div", { class: "inv-seletor" },
-      el("div", { class: "titulo" }, "Trocar inventário"),
+      el("div", { class: "titulo" }, t("Trocar inventário")),
       ...permitidos.map((chave) => el("button", {
         type: "button",
         class: `inv-opcao${chave === atual ? " atual" : ""}`,
@@ -475,7 +538,7 @@ function seletorInventario() {
 /**
  * Troca o inventário ativo **mantendo a tela atual**.
  *
- * Quem está vendo "Ativos" no TI quer ver "Ativos" nas impressoras — não voltar
+ * Quem está vendo t("Ativos") no TI quer ver t("Ativos") nas impressoras — não voltar
  * ao menu inicial a cada troca. A rota atual é preservada, e a página recarrega
  * porque tudo no sistema é filtrado por inventário (listas, contadores,
  * relatórios, leituras): recarregar garante que nenhuma tela continue com dado
@@ -501,7 +564,7 @@ function modulosPermitidos() {
 }
 
 function navButton(key, active) {
-  const meta = key === "home" ? { rotulo: "Início", icone: "home" } : MODULOS[key];
+  const meta = key === "home" ? { rotulo: t("Início"), icone: "home" } : MODULOS[key];
   return el("button", {
     class: "nav-item" + (key === active ? " active" : ""),
     type: "button",
@@ -540,11 +603,11 @@ function abrirTodosOsModulos() {
 
 /** A tela aberta que não é atalho: sem ela, nada ficaria marcado na barra. */
 function abertoAgora(chave) {
-  const rotulo = `Fixar ${MODULOS[chave].rotulo} na barra lateral`;
+  const rotulo = t("Fixar {modulo} na barra lateral", { modulo: MODULOS[chave].rotulo });
   return [
-    el("div", { class: "barra-titulo" }, el("span", {}, "Aberto agora")),
+    el("div", { class: "barra-titulo" }, el("span", {}, t("Aberto agora"))),
     el("div", { class: "barra-aberto" }, navButton(chave, chave),
-      el("button", { class: "barra-fixar", type: "button", title: "Fixar na barra lateral", "aria-label": rotulo,
+      el("button", { class: "barra-fixar", type: "button", title: t("Fixar na barra lateral"), "aria-label": rotulo,
         onclick: () => fixarModulo(chave), html: icon("star", 17) })),
   ];
 }
@@ -561,17 +624,17 @@ function updateNav(active) {
   const rail = document.getElementById("rail");
   rail?.replaceChildren(
     navButton("home", active),
-    el("div", { class: "barra-titulo" }, el("span", {}, "Seus atalhos"),
-      el("button", { class: "barra-editar", type: "button", title: "Personalizar barra lateral",
-        "aria-label": "Personalizar barra lateral", onclick: () => openDrawer(true), html: icon("edit", 15) })),
+    el("div", { class: "barra-titulo" }, el("span", {}, t("Seus atalhos")),
+      el("button", { class: "barra-editar", type: "button", title: t("Personalizar barra lateral"),
+        "aria-label": t("Personalizar barra lateral"), onclick: () => openDrawer(true), html: icon("edit", 15) })),
     ...atalhos.map(chave => navButton(chave, active)),
     ...(foraDosAtalhos ? abertoAgora(active) : []),
     botaoEasterEgg(),
   );
   document.getElementById("nexus-nav-admin")?.replaceChildren(
-    acaoDaBarra("barra-todos", "modulos", "Todos os módulos", abrirTodosOsModulos),
+    acaoDaBarra("barra-todos", "modulos", t("Todos os módulos"), abrirTodosOsModulos),
     ...(permitidos.includes("admin") ? [navButton("admin", active)] : []),
-    acaoDaBarra("barra-recolher", "recolher", recolhida ? "Expandir barra" : "Recolher barra", alternarBarra),
+    acaoDaBarra("barra-recolher", "recolher", recolhida ? t("Expandir barra") : t("Recolher barra"), alternarBarra),
   );
   document.getElementById("bottomnav")?.replaceChildren(
     ...BOTTOM_NAV.filter(chave => state.podeModulo(chave)).map(chave => navButton(chave, active)),
@@ -579,7 +642,7 @@ function updateNav(active) {
 }
 
 function atualizarAplicativo() {
-  toast("Atualizando…");
+  toast(t("Atualizando…"));
   limparCacheFrontend(false);
 }
 
@@ -621,7 +684,7 @@ function openDrawer(personalizar = false) {
       updateNav(currentPath);
     } catch (e) {
       if (painel.open) {
-        retorno.textContent = "Não foi possível salvar. " + (e.message || "");
+        retorno.textContent = t("Não foi possível salvar.") + " " + t(e.message || "");
         retorno.hidden = false;
       } else mostrarErro(e, "salvar a barra lateral");
     } finally {
@@ -658,7 +721,7 @@ function openDrawer(personalizar = false) {
       const seletor = '[data-chave="' + key + '"] ';
       const mover = (deslocamento, iconeSeta, texto) => el("button", {
         class: "nexus-mover", type: "button", disabled: !ordem[indice + deslocamento],
-        "data-direcao": iconeSeta, title: texto + " " + rotulo, "aria-label": texto + " " + rotulo,
+        "data-direcao": iconeSeta, title: texto, "aria-label": texto,
         html: icon(iconeSeta, 16),
         onclick: () => {
           const nova = [...ordem];
@@ -668,17 +731,17 @@ function openDrawer(personalizar = false) {
       });
 
       return el("div", { class: "drawer-linha", "data-chave": key },
-        el("span", { class: "empunhadura", title: "Segure e arraste para reordenar", html: icon("grip", 16) }),
+        el("span", { class: "empunhadura", title: t("Segure e arraste para reordenar"), html: icon("grip", 16) }),
         el("button", { class: "favorito" + (marcado ? " marcado" : ""), type: "button",
           "aria-pressed": String(marcado),
-          "aria-label": (marcado ? "Remover " : "Adicionar ") + rotulo + (marcado ? " da barra lateral" : " à barra lateral"),
-          title: marcado ? "Remover da barra lateral" : "Adicionar à barra lateral",
+          "aria-label": marcado ? t("Remover {modulo} da barra lateral", { modulo: rotulo }) : t("Adicionar {modulo} à barra lateral", { modulo: rotulo }),
+          title: marcado ? t("Remover da barra lateral") : t("Adicionar à barra lateral"),
           html: icon("star", 18),
           onclick: () => salvar(() => barraLateral.alternar(key, ativos), seletor + ".favorito"),
         }),
         el("span", { class: "nexus-drawer-modulo" }, el("span", { html: icon(icone, 20) }), rotulo),
-        mover(-1, "up", "Subir"),
-        mover(1, "down", "Descer"),
+        mover(-1, "up", t("Subir {modulo}", { modulo: rotulo })),
+        mover(1, "down", t("Descer {modulo}", { modulo: rotulo })),
       );
     }));
   }
@@ -687,10 +750,10 @@ function openDrawer(personalizar = false) {
     ordenar.permitirReordenar(lista, ".drawer-linha", ordem => salvar(() => barraLateral.definirOrdem(ordem)), linha => linha.dataset.chave);
   }
 
-  const titulo = personalizar ? "Personalizar barra lateral" : "Todos os módulos";
+  const titulo = personalizar ? t("Personalizar barra lateral") : t("Todos os módulos");
   const cabecalho = el("header", { class: "nexus-drawer-topo" },
     el("h2", { id: "nexus-drawer-titulo" }, titulo),
-    el("button", { class: "iconbtn", type: "button", title: "Fechar", "aria-label": "Fechar", onclick: fechar, html: icon("close") }),
+    el("button", { class: "iconbtn", type: "button", title: t("Fechar"), "aria-label": t("Fechar"), onclick: fechar, html: icon("close") }),
   );
   const atualizar = () => { fechar(); atualizarAplicativo(); };
   const acaoRodape = (icone, texto, acao) => el("button", { class: "btn outline", type: "button", onclick: acao },
@@ -698,18 +761,18 @@ function openDrawer(personalizar = false) {
 
   painel.append(el("div", { class: "nexus-drawer-conteudo" },
     cabecalho,
-    personalizar ? el("p", { class: "nexus-drawer-dica" }, "Marque os atalhos que deseja ver. Arraste os módulos ou use as setas para mudar a ordem.") : null,
-    !personalizar ? acaoRodape("sliders", "Personalizar barra lateral", () => { fechar(); openDrawer(true); }) : null,
+    personalizar ? el("p", { class: "nexus-drawer-dica" }, t("Marque os atalhos que deseja ver. Arraste os módulos ou use as setas para mudar a ordem.")) : null,
+    !personalizar ? acaoRodape("sliders", t("Personalizar barra lateral"), () => { fechar(); openDrawer(true); }) : null,
     retorno,
     lista,
     el("footer", { class: "nexus-drawer-rodape" },
       ...(personalizar
-        ? [acaoRodape("refresh", "Restaurar padrão", () => salvar(barraLateral.restaurarPadrao))]
+        ? [acaoRodape("refresh", t("Restaurar padrão"), () => salvar(barraLateral.restaurarPadrao))]
         : [
-          acaoRodape("swap", "Trocar inventário", () => { fechar(); router.go("selecao"); }),
-          acaoRodape("download", "Atualizar aplicativo", atualizar),
-          acaoRodape("logout", "Sair", () => { fechar(); logout(); }),
-          el("small", {}, "Versão " + APP_VERSION),
+          acaoRodape("swap", t("Trocar inventário"), () => { fechar(); router.go("selecao"); }),
+          acaoRodape("download", t("Atualizar aplicativo"), atualizar),
+          acaoRodape("logout", t("Sair"), () => { fechar(); logout(); }),
+          el("small", {}, t("Versão {versao}", { versao: APP_VERSION })),
         ]),
     ),
   ));
@@ -746,7 +809,7 @@ function renderRoute(path) {
 
   const modulo = path === "home" ? null : path;
   if (modulo && !state.podeModulo(modulo)) {
-    toast("Seu usuário não tem acesso a este módulo");
+    toast(t("Seu usuário não tem acesso a este módulo"));
     router.go("home");
     return;
   }
@@ -784,13 +847,13 @@ function mostrarTelaQuebrada(path, erro) {
   alvo.innerHTML = "";
   alvo.append(
     el("div", { class: "card" },
-      el("h2", { style: "margin:0 0 6px;font-size:17px" }, "Não foi possível montar esta tela"),
+      el("h2", { style: "margin:0 0 6px;font-size:17px" }, t("Não foi possível montar esta tela")),
       el("p", { class: "muted", style: "margin:0 0 14px;font-size:13.5px" },
-        "Ocorreu um erro inesperado ao desenhar a página. O restante do sistema continua funcionando."),
+        t("Ocorreu um erro inesperado ao desenhar a página. O restante do sistema continua funcionando.")),
       el("pre", { class: "erro-tecnico" }, String(erro && erro.message ? erro.message : erro)),
       el("div", { class: "row", style: "gap:8px;margin-top:14px" },
-        el("button", { class: "btn tonal small", onclick: () => renderRoute(path) }, "Tentar novamente"),
-        el("button", { class: "btn text small", onclick: () => router.go("home") }, "Voltar ao menu"),
+        el("button", { class: "btn tonal small", onclick: () => renderRoute(path) }, t("Tentar novamente")),
+        el("button", { class: "btn text small", onclick: () => router.go("home") }, t("Voltar ao menu")),
       ),
     ),
   );
@@ -806,8 +869,12 @@ let atalhoDeBuscaLigado = false;
  * tela em branco enquanto todos os arquivos eram buscados de novo.
  * A tela de login fica visível até a próxima estar pronta.
  */
-ctx.entrar = (rota) => {
+ctx.entrar = async (rota) => {
   history.replaceState(null, "", "#/" + rota);
+  if (await seguirIdiomaDaConta(state.user)) {
+    location.reload();
+    return new Promise(() => {}); // a tela de entrada fica visível até recarregar
+  }
   return boot();
 };
 
@@ -834,7 +901,7 @@ async function boot() {
     const root = document.getElementById("app");
     const view = el("div", { class: "login-card card elevated", id: "view" });
     root.replaceChildren(el("div", { class: "login-wrap" }, view));
-    document.title = "Configurar verificação em duas etapas — Nexus";
+    document.title = t("Configurar verificação em duas etapas — Nexus");
     renderSeguranca(view);
     return;
   }
@@ -846,7 +913,7 @@ async function boot() {
     root.append(el("div", { class: "login-wrap", id: "login-root" }));
     const expirou = sessionStorage.getItem("nexus.sessaoExpirada");
     sessionStorage.removeItem("nexus.sessaoExpirada");
-    renderLogin(document.getElementById("login-root"), expirou ? "Sua sessão expirou. Entre novamente." : undefined);
+    renderLogin(document.getElementById("login-root"), expirou ? t("Sua sessão expirou. Entre novamente.") : undefined);
     return;
   }
 
@@ -876,9 +943,9 @@ async function boot() {
   // O título da aba diz em QUAL inventário se está. É o canal que continua
   // visível mesmo com a janela atrás de outra, e o que aparece ao alternar
   // entre abas do navegador.
-  ctx.setTitle = (t) => {
-    document.title = t
-      ? `${t} — ${state.dominioLabel}`
+  ctx.setTitle = (titulo) => {
+    document.title = titulo
+      ? `${t(titulo)} — ${state.dominioLabel}`
       : `${state.dominioLabel} — Nexus`;
   };
 
@@ -890,7 +957,10 @@ async function boot() {
 
   // Atualiza permissões a partir do servidor (podem ter mudado).
   await api.get("/auth/me").then(async (me) => {
-    if (state.isAuthed) state.setUser(me);
+    if (!state.isAuthed) return;
+    state.setUser(me);
+    // O idioma pode ter sido trocado em outro computador.
+    if (await seguirIdiomaDaConta(me)) location.reload();
     if (state.isAuthed && !state.isAdmin) {
       const acesso = await api.get("/acessos/me");
       if (state.user?.id === me.id) state.definirPlantasAcesso(acesso.plantas);

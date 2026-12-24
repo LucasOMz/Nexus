@@ -26,6 +26,7 @@ import { renderAgente } from "./admin_agente.js";
 import { renderPlantas } from "./admin_plantas.js";
 import { abrirAcessoUsuario, renderAcessoUsuario, renderGruposAcesso } from "./admin_grupos_acesso.js";
 import { renderApiIntegracao } from "./admin_integracao.js";
+import { LOCALE } from "../idioma.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -440,7 +441,7 @@ async function abaUsuarios(root, contexto = {}) {
       el("td", {}, c.mfa_ativo
         ? el("span", { class: "adm-mfa ok", html: icon("shield", 16) + " Ativo" })
         : el("span", { class: "adm-mfa nao", html: icon("shield", 16) + " Sem MFA" })),
-      el("td", { class: parado ? "aviso" : null, title: c.ultimo_acesso_em ? new Date(c.ultimo_acesso_em).toLocaleString("pt-BR") : null },
+      el("td", { class: parado ? "aviso" : null, title: c.ultimo_acesso_em ? new Date(c.ultimo_acesso_em).toLocaleString(LOCALE) : null },
         quando(c.ultimo_acesso_em)),
       el("td", { class: "adm-acao" }, el("button", { type: "button", class: "iconbtn", "aria-label": `Ações para ${u.nome}`,
         "aria-haspopup": "menu", html: icon("dotsV", 20), onclick: (e) => menuConta(e.currentTarget, u) })));

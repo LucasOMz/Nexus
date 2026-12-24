@@ -231,6 +231,8 @@ class UsuarioOut(DatasComFuso):
     paleta: str | None = None
     fundo: str | None = None
     estilo: str | None = None
+    # Idioma da interface. Vazio = português.
+    idioma: str | None = None
     permissoes: dict | None = None
     # Calculado pelo backend (papel + customizações) — usado pelo frontend.
     permissoes_efetivas: dict = {}

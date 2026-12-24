@@ -13,6 +13,7 @@ import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtMoney, mostrarErro } from "../ui.js";
 import { loadLookups } from "../lookups.js";
+import { LOCALE, LOCALE_NUMEROS } from "../idioma.js";
 
 let secaoAtiva = "departamentos";
 let busca = "";
@@ -25,7 +26,7 @@ const PENDENCIAS = {
 };
 let raiz = null;
 
-const numero = new Intl.NumberFormat("pt-BR");
+const numero = new Intl.NumberFormat(LOCALE_NUMEROS);
 const dinheiro = (v) => fmtMoney(v || 0).replace(/,00$/, "");
 const iniciais = (nome) => (nome || "?").trim().split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("");
 const ROTULO_INVENTARIO = { ti: "TI", impressora: "Impressoras" };
@@ -41,7 +42,7 @@ function haQuanto(iso) {
   const d = new Date(iso);
   const ontem = new Date(); ontem.setDate(ontem.getDate() - 1);
   if (d.toDateString() === ontem.toDateString()) return "ontem";
-  return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
+  return d.toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit" });
 }
 
 function quandoCurto(iso) {

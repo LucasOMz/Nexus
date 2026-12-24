@@ -16,6 +16,7 @@ import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, mostrarErro, emptyState, skeleton } from "../ui.js";
 import { blocoAvisos, carregarAvisos } from "./avisos_email.js";
+import { LOCALE, LOCALE_NUMEROS } from "../idioma.js";
 
 const TIPOS = [
   ["locacao", "Locação"],
@@ -194,12 +195,12 @@ function indicador(rotulo, valor, sub, tom = "") {
 }
 
 function moeda(valor, casas = 2) {
-  return Number(valor).toLocaleString("pt-BR", { style: "currency", currency: "BRL",
+  return Number(valor).toLocaleString(LOCALE_NUMEROS, { style: "currency", currency: "BRL",
     minimumFractionDigits: casas, maximumFractionDigits: casas });
 }
 
 function inteiro(n) {
-  return Number(n).toLocaleString("pt-BR");
+  return Number(n).toLocaleString(LOCALE_NUMEROS);
 }
 
 function quantosEquipamentos(c) {
@@ -371,7 +372,7 @@ async function detalhe(id, root) {
           [TIPO_ROTULO[c.tipo] || c.tipo, c.fornecedor_nome].filter(Boolean).join(" · "))),
       c.valor_mensal
         ? el("div", { style: "text-align:right" },
-            el("b", {}, `R$ ${Number(c.valor_mensal).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`),
+            el("b", {}, `R$ ${Number(c.valor_mensal).toLocaleString(LOCALE_NUMEROS, { minimumFractionDigits: 2 })}`),
             el("div", { class: "muted", style: "font-size:12px" }, "por mês"))
         : null,
     ),
@@ -382,7 +383,7 @@ async function detalhe(id, root) {
       campo("Equipamentos", String(c.total_ativos)),
       campo("Rateio por equipamento",
         c.valor_mensal_por_ativo
-          ? `R$ ${Number(c.valor_mensal_por_ativo).toLocaleString("pt-BR", { minimumFractionDigits: 2 })}`
+          ? `R$ ${Number(c.valor_mensal_por_ativo).toLocaleString(LOCALE_NUMEROS, { minimumFractionDigits: 2 })}`
           : "—"),
     ),
 
@@ -439,7 +440,7 @@ function campo(rotulo, valor) {
 }
 
 function fmtData(iso) {
-  return new Date(iso + "T12:00").toLocaleDateString("pt-BR");
+  return new Date(iso + "T12:00").toLocaleDateString(LOCALE);
 }
 
 // ---------------------------------------------------------------------------

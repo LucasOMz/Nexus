@@ -14,6 +14,7 @@
 import { api } from "../api.js";
 import { ctx } from "../context.js";
 import { el, icon, skeleton, emptyState, dialog, mostrarErro, toast } from "../ui.js";
+import { LOCALE } from "../idioma.js";
 
 const ABAS = [["todos", "Todos"], ["nao_lidos", "Não lidos"], ["acao", "Pedem ação"]];
 
@@ -209,22 +210,22 @@ function grupoDoDia(iso) {
   if (dias <= 0) return "Hoje";
   if (dias === 1) return "Ontem";
   if (dias < 7) return "Esta semana";
-  return d.toLocaleDateString("pt-BR", { month: "long", year: "numeric" }).replace(/^./, (c) => c.toUpperCase());
+  return d.toLocaleDateString(LOCALE, { month: "long", year: "numeric" }).replace(/^./, (c) => c.toUpperCase());
 }
 
 function hora(iso) {
   const d = new Date(iso);
   const dias = Math.round((Date.now() - d.getTime()) / 86400000);
-  return dias >= 2 ? d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })
-    : d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  return dias >= 2 ? d.toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit" })
+    : d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
 }
 
 function ateQuando(iso) {
   const d = new Date(iso);
   const amanha = new Date();
   amanha.setDate(amanha.getDate() + 1);
-  const hh = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const hh = d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
   if (d.toDateString() === new Date().toDateString()) return `hoje ${hh}`;
   if (d.toDateString() === amanha.toDateString()) return `amanhã ${hh}`;
-  return `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} ${hh}`;
+  return `${d.toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit" })} ${hh}`;
 }

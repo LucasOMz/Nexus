@@ -14,6 +14,7 @@ import { ctx } from "../context.js";
 import { state } from "../state.js";
 import { confirmSheet, dialog, el, emptyState, icon, mostrarErro, toast } from "../ui.js";
 import { abrirMonitoramentoImpressora } from "./monitor_impressoras.js";
+import { LOCALE } from "../idioma.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const ESCALA = 14;                    // pixels por metro antes do zoom
@@ -79,8 +80,8 @@ function hora(iso) {
   if (!iso) return "";
   const d = new Date(iso);
   return Date.now() - d < 86400000
-    ? d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })
-    : d.toLocaleDateString("pt-BR");
+    ? d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" })
+    : d.toLocaleDateString(LOCALE);
 }
 
 // ---------------------------------------------------------------------------

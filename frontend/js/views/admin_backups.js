@@ -7,6 +7,7 @@ import { api } from "../api.js";
 import { state } from "../state.js";
 import { el, icon, toast, dialog, emptyState, fmtDate, mostrarErro } from "../ui.js";
 import { erroDeResposta } from "../erros.js";
+import { LOCALE } from "../idioma.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -230,10 +231,10 @@ function quando(iso) {
   const d = new Date(iso);
   const hoje = new Date();
   const amanha = new Date(hoje); amanha.setDate(hoje.getDate() + 1);
-  const hora = d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const hora = d.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
   if (d.toDateString() === hoje.toDateString()) return `hoje às ${hora}`;
   if (d.toDateString() === amanha.toDateString()) return `amanhã às ${hora}`;
-  return `${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às ${hora}`;
+  return `${d.toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit" })} às ${hora}`;
 }
 
 function haQuanto(iso) {

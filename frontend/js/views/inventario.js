@@ -8,6 +8,7 @@ import { ctx } from "../context.js";
 import { dialog, el, icon, skeleton } from "../ui.js";
 import { renderPainelGestor } from "./painel_gestor.js";
 import { cartaoTourNovidades } from "./tour_novidades.js";
+import { LOCALE, LOCALE_NUMEROS, t } from "../idioma.js";
 
 const TILES = [
   { path: "ativos", modulo: "ativos", rotulo: "Ativos", icone: "ativos", desc: "Cadastro, patrimônio e QR Code" },
@@ -37,19 +38,19 @@ const TILES = [
 ];
 
 const INVENTARIOS = {
-  ti: { titulo: "Inventário de TI", icone: "ativos", tom: "ti",
-    desc: "Computadores, celulares, monitores e periféricos" },
-  impressora: { titulo: "Impressoras", icone: "print", tom: "imp",
-    desc: "Parque de impressão próprio e locado, toner e contadores" },
+  ti: { titulo: t("Inventário de TI"), icone: "ativos", tom: "ti",
+    desc: t("Computadores, celulares, monitores e periféricos") },
+  impressora: { titulo: t("Impressoras"), icone: "print", tom: "imp",
+    desc: t("Parque de impressão próprio e locado, toner e contadores") },
 };
-const POR_EXTENSO = ["nenhum", "um", "dois", "três", "quatro"];
+
 /**
  * Tela de seleção de inventário, em tela cheia (sem menu nem barra do topo).
  * `recarregar`: veio de dentro do sistema; trocar de inventário recarrega a
  * página, como o seletor do topo, porque tudo é filtrado por inventário.
  */
 export function renderSelecao(root, { recarregar = false } = {}) {
-  document.title = "Selecionar inventário — Nexus";
+  document.title = t("Selecionar inventário — Nexus");
   ctx.setFab(null);
 
   const permitidos = state.inventariosPermitidos();
@@ -79,24 +80,24 @@ export function renderSelecao(root, { recarregar = false } = {}) {
       el("p", { class: "sel-desc" }, meta.desc),
       linha,
       el("button", { type: "button", class: `btn ${principal ? "filled" : "outline"} sel-abrir`, onclick: () => abrir(d),
-        "aria-label": `Abrir ${meta.titulo}`, html: `Abrir ${icon("setaDir", 18)}` }));
+        "aria-label": t("Abrir {inventario}", { inventario: meta.titulo }), html: `${t("Abrir")} ${icon("setaDir", 18)}` }));
     card.addEventListener("click", (e) => { if (!e.target.closest("button")) abrir(d); });
     return card;
   });
 
   const qtd = permitidos.length;
   const sub = qtd > 1
-    ? `Você tem acesso a ${POR_EXTENSO[qtd] || qtd} · dá para trocar a qualquer momento pelo seletor no topo`
-    : "Este é o inventário liberado para o seu usuário";
+    ? t("Você tem acesso a {n} · dá para trocar a qualquer momento pelo seletor no topo", { n: qtd })
+    : t("Este é o inventário liberado para o seu usuário");
 
   const conteudo = [
-    el("h1", { class: "sel-titulo" }, "Qual inventário você quer abrir?"),
+    el("h1", { class: "sel-titulo" }, t("Qual inventário você quer abrir?")),
     el("p", { class: "sel-sub" }, sub),
   ];
   if (!cards.length) {
-    conteudo.push(el("p", { class: "text-error" }, "Seu usuário não tem acesso a nenhum inventário. Fale com o administrador."),
+    conteudo.push(el("p", { class: "text-error" }, t("Seu usuário não tem acesso a nenhum inventário. Fale com o administrador.")),
       el("button", { class: "btn outline", type: "button", onclick: () => { state.logout(); location.reload(); },
-        html: icon("logout", 18) + " Sair" }));
+        html: `${icon("logout", 18)} ${t("Sair")}` }));
   } else {
     conteudo.push(el("div", { class: `sel-cards n${qtd}` }, ...cards));
   }
@@ -111,14 +112,14 @@ export function renderSelecao(root, { recarregar = false } = {}) {
       alvo.removeAttribute("aria-busy");
       alvo.replaceChildren(...inv.numeros.map((n) => el("div", {},
         el("strong", {}, n.valor == null ? "—" : numero.format(n.valor)),
-        el("span", {}, n.rotulo))));
+        el("span", {}, t(n.rotulo)))));
     }
   }).catch(() => {
     for (const alvo of numeros.values()) alvo.replaceChildren();
   });
 }
 
-const numero = new Intl.NumberFormat("pt-BR");
+const numero = new Intl.NumberFormat(LOCALE_NUMEROS);
 const ATALHOS_PADRAO = ["mapa", "monitor", "produtos", "relatorios", "calendario"];
 const MAX_ATALHOS = 8;
 const TONS_STATUS = [["uso", "Em uso"], ["estoque", "Em estoque"], ["manutencao", "Em manutenção"], ["outros", "Outros"]];
@@ -237,7 +238,7 @@ function painelAtividade(dados) {
         el("span", { class: "ini-atividade-ic", html: icon(ICONE_ATIVIDADE[a.acao] || "edit", 17) }),
         el("span", { class: "ini-atividade-txt" }, el("span", {}, el("b", {}, a.quem), ` ${a.frase}`),
           a.detalhe ? el("small", {}, a.detalhe) : null),
-        el("time", { datetime: a.quando, title: a.quando ? new Date(a.quando).toLocaleString("pt-BR") : "" }, haQuanto(a.quando))))))
+        el("time", { datetime: a.quando, title: a.quando ? new Date(a.quando).toLocaleString(LOCALE) : "" }, haQuanto(a.quando))))))
       : el("p", { class: "muted" }, "Nenhuma alteração recente nos ativos."));
 }
 

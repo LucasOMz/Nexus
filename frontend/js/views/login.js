@@ -23,6 +23,7 @@ import { api } from "../api.js";
 import { el, icon, toast, mostrarErro } from "../ui.js";
 import { erroDeResposta } from "../erros.js";
 import { ctx } from "../context.js";
+import { IDIOMA, IDIOMAS, t, guardarIdioma, escolhaNaEntrada } from "../idioma.js";
 
 const CHAVE_MANTER = "nexus.manterConectado";
 
@@ -36,20 +37,28 @@ function campo(id, rotulo, entrada, nomeIcone, extra = null) {
 }
 
 function botaoOlho(entrada) {
-  const b = el("button", { type: "button", class: "lg-olho", "aria-label": "Mostrar senha", title: "Mostrar senha", html: icon("olho", 18) });
+  const b = el("button", { type: "button", class: "lg-olho", "aria-label": t("Mostrar senha"), title: t("Mostrar senha"), html: icon("olho", 18) });
   b.addEventListener("click", () => {
     const mostrar = entrada.type === "password";
     entrada.type = mostrar ? "text" : "password";
     b.innerHTML = icon(mostrar ? "olhoFechado" : "olho", 18);
-    b.setAttribute("aria-label", mostrar ? "Esconder senha" : "Mostrar senha");
+    b.setAttribute("aria-label", mostrar ? t("Esconder senha") : t("Mostrar senha"));
     b.title = b.getAttribute("aria-label");
     entrada.focus();
   });
   return b;
 }
 
+/** Vale na hora e, depois de entrar, fica salvo na conta. */
+function trocarIdioma(valor) {
+  escolhaNaEntrada.guardar(valor);
+  if (valor === IDIOMA) return;
+  guardarIdioma(valor);
+  location.reload();
+}
+
 export function renderLogin(root, avisoInicial) {
-  document.title = "Entrar — Nexus";
+  document.title = t("Entrar — Nexus");
   root.innerHTML = "";
   root.classList.add("lg-raiz");
 
@@ -65,15 +74,18 @@ export function renderLogin(root, avisoInicial) {
     el("section", { class: "lg-marca", "aria-hidden": "true" },
       el("div", { class: "lg-logo" }, el("span", { class: "nexus-marca-icone" }), "Nexus"),
       el("div", { class: "lg-chamada" },
-        el("h1", {}, "Cada equipamento da empresa, no lugar certo e com dono."),
-        el("p", {}, "Inventário de TI e impressoras com conferência por QR, monitoramento em tempo real e o custo de cada ativo à vista."),
+        el("h1", {}, t("Cada equipamento da empresa, no lugar certo e com dono.")),
+        el("p", {}, t("Inventário de TI e impressoras com conferência por QR, monitoramento em tempo real e o custo de cada ativo à vista.")),
         el("ul", { class: "lg-recursos" },
-          el("li", {}, ic("qr", 20), "Conferência de salas pelo celular"),
-          el("li", {}, ic("print", 20), "Toner e falhas das impressoras antes do chamado"),
-          el("li", {}, ic("shield", 20), "Acesso por perfil, planta e módulo, com auditoria")),
+          el("li", {}, ic("qr", 20), t("Conferência de salas pelo celular")),
+          el("li", {}, ic("print", 20), t("Toner e falhas das impressoras antes do chamado")),
+          el("li", {}, ic("shield", 20), t("Acesso por perfil, planta e módulo, com auditoria"))),
         frase),
       rodape),
     el("main", { class: "lg-lado" },
+      el("div", { class: "lg-idiomas", role: "group", "aria-label": t("Idioma") }, el("span", { html: icon("globo", 17) }),
+        ...IDIOMAS.map(({ valor, nome }) => el("button", { type: "button", lang: valor, "aria-pressed": String(valor === IDIOMA),
+          onclick: () => trocarIdioma(valor) }, nome))),
       el("div", { class: "lg-logo lg-logo-celular" }, el("span", { class: "nexus-marca-icone" }), "Nexus"),
       miolo),
   );
@@ -85,7 +97,7 @@ export function renderLogin(root, avisoInicial) {
     .then((d) => {
       if (!d) return;
       tela = d;
-      rodape.textContent = [`v${d.versao}`, `ambiente de ${d.ambiente}`, d.empresa].filter(Boolean).join(" · ");
+      rodape.textContent = [`v${d.versao}`, t("ambiente de {nome}", { nome: t(d.ambiente) }), d.empresa].filter(Boolean).join(" · ");
       if (d.frase) frase.textContent = d.frase;
     })
     .catch(() => {});
@@ -98,24 +110,24 @@ export function renderLogin(root, avisoInicial) {
   function mostrarSenha(aviso) {
     const identificador = el("input", { id: "login-email", type: "text",
       autocomplete: "username", autocapitalize: "none", spellcheck: "false",
-      required: "", value: credenciais.identificador, placeholder: tela.ad_ativo ? "nome.sobrenome" : "voce@empresa.com" });
+      required: "", value: credenciais.identificador, placeholder: tela.ad_ativo ? t("nome.sobrenome") : t("voce@empresa.com") });
     const senha = el("input", { id: "login-senha", type: "password",
       autocomplete: "current-password", required: "" });
     const manter = el("input", { type: "checkbox", id: "login-manter" });
     manter.checked = localStorage.getItem(CHAVE_MANTER) !== "0";
-    const botao = el("button", { class: "btn filled lg-botao", type: "submit" }, "Entrar");
+    const botao = el("button", { class: "btn filled lg-botao", type: "submit" }, t("Entrar"));
     const nota = el("p", { class: "lg-nota" }, ic("shield", 15),
-      "Contas de administrador pedem o código do aplicativo autenticador no próximo passo.");
+      t("Contas de administrador pedem o código do aplicativo autenticador no próximo passo."));
     nota.hidden = !tela.mfa_administrador;
 
     const form = el("form", { class: "lg-form" },
-      ...cabecalho("Entrar no Nexus", tela.ad_ativo ? "Use seu usuário de rede ou e-mail" : "Use seu e-mail"),
+      ...cabecalho(t("Entrar no Nexus"), tela.ad_ativo ? t("Use seu usuário de rede ou e-mail") : t("Use seu e-mail")),
       aviso ? el("div", { class: "recado info" }, aviso) : null,
-      campo("login-email", tela.ad_ativo ? "Usuário ou e-mail" : "E-mail", identificador, "user"),
-      campo("login-senha", "Senha", senha, "cadeado", botaoOlho(senha)),
+      campo("login-email", tela.ad_ativo ? t("Usuário ou e-mail") : t("E-mail"), identificador, "user"),
+      campo("login-senha", t("Senha"), senha, "cadeado", botaoOlho(senha)),
       el("div", { class: "lg-linha" },
         el("label", { class: "lg-manter", for: "login-manter" }, manter,
-          el("span", {}, "Manter conectado neste computador"))),
+          el("span", {}, t("Manter conectado neste computador")))),
       botao,
       nota,
     );
@@ -126,10 +138,10 @@ export function renderLogin(root, avisoInicial) {
       credenciais.manter = manter.checked;
       localStorage.setItem(CHAVE_MANTER, manter.checked ? "1" : "0");
       botao.disabled = true;
-      botao.textContent = "Entrando…";
+      botao.textContent = t("Entrando…");
       await tentar();
       botao.disabled = false;
-      botao.textContent = "Entrar";
+      botao.textContent = t("Entrar");
     });
 
     miolo.replaceChildren(form);
@@ -140,19 +152,19 @@ export function renderLogin(root, avisoInicial) {
   function mostrarCodigo() {
     const codigo = el("input", { id: "login-codigo", class: "lg-codigo", inputmode: "numeric",
       autocomplete: "one-time-code", maxlength: "10", required: "" });
-    const botao = el("button", { class: "btn filled lg-botao", type: "submit" }, "Confirmar");
+    const botao = el("button", { class: "btn filled lg-botao", type: "submit" }, t("Confirmar"));
     const voltar = el("button", { class: "btn text lg-voltar", type: "button",
       onclick: () => {
         desafioMfa = "";
         credenciais.senha = "";
-        mostrarSenha("Entre novamente para reiniciar.");
-      } }, "Voltar");
+        mostrarSenha(t("Entre novamente para reiniciar."));
+      } }, t("Voltar"));
 
     const form = el("form", { class: "lg-form" },
-      ...cabecalho("Verificação em duas etapas", "Abra o aplicativo autenticador e informe o código de 6 dígitos."),
-      el("div", { class: "field" }, el("label", { for: "login-codigo" }, "Código"), codigo),
+      ...cabecalho(t("Verificação em duas etapas"), t("Abra o aplicativo autenticador e informe o código de 6 dígitos.")),
+      el("div", { class: "field" }, el("label", { for: "login-codigo" }, t("Código")), codigo),
       el("p", { class: "lg-nota" },
-        "Perdeu o celular? Use um dos códigos de recuperação que você guardou — eles também entram aqui."),
+        t("Perdeu o celular? Use um dos códigos de recuperação que você guardou — eles também entram aqui.")),
       botao, voltar,
     );
     form.addEventListener("submit", async (ev) => {
@@ -160,10 +172,10 @@ export function renderLogin(root, avisoInicial) {
       codigo.value = codigo.value.trim();
       if (!codigo.reportValidity()) return;
       botao.disabled = voltar.disabled = true;
-      botao.textContent = "Verificando…";
+      botao.textContent = t("Verificando…");
       await tentar(codigo.value);
       botao.disabled = voltar.disabled = false;
-      botao.textContent = "Confirmar";
+      botao.textContent = t("Confirmar");
     });
 
     miolo.replaceChildren(form);
@@ -176,28 +188,28 @@ export function renderLogin(root, avisoInicial) {
     const atual = el("input", { type: "password", value: credenciais.senha, required: "" });
     const nova = el("input", { id: "troca-nova", type: "password", autocomplete: "new-password", required: "" });
     const confirma = el("input", { id: "troca-confirma", type: "password", autocomplete: "new-password", required: "" });
-    const botao = el("button", { class: "btn filled lg-botao", type: "submit" }, "Definir nova senha");
+    const botao = el("button", { class: "btn filled lg-botao", type: "submit" }, t("Definir nova senha"));
 
     const form = el("form", { class: "lg-form" },
-      ...cabecalho("Escolha sua senha", `Entrando como ${credenciais.identificador}`),
+      ...cabecalho(t("Escolha sua senha"), t("Entrando como {nome}", { nome: credenciais.identificador })),
       el("div", { class: "recado info" },
-        el("b", {}, "Primeiro acesso."),
-        " Sua senha foi definida pelo administrador — escolha uma senha sua para continuar."),
-      el("div", { class: "field" }, el("label", {}, "Senha atual"), atual),
-      campo("troca-nova", "Nova senha", nova, "cadeado", botaoOlho(nova)),
-      el("span", { class: "dica lg-dica" }, "Pelo menos 8 caracteres, com letras e números."),
-      campo("troca-confirma", "Repita a nova senha", confirma, "cadeado"),
+        el("b", {}, t("Primeiro acesso.")),
+        " ", t("Sua senha foi definida pelo administrador — escolha uma senha sua para continuar.")),
+      el("div", { class: "field" }, el("label", {}, t("Senha atual")), atual),
+      campo("troca-nova", t("Nova senha"), nova, "cadeado", botaoOlho(nova)),
+      el("span", { class: "dica lg-dica" }, t("Pelo menos 8 caracteres, com letras e números.")),
+      campo("troca-confirma", t("Repita a nova senha"), confirma, "cadeado"),
       botao,
     );
 
     form.addEventListener("submit", async (ev) => {
       ev.preventDefault();
       if (nova.value !== confirma.value) {
-        mostrarErro(new Error("A confirmação não confere com a senha nova."));
+        mostrarErro(new Error(t("A confirmação não confere com a senha nova.")));
         return;
       }
       botao.disabled = true;
-      botao.textContent = "Salvando…";
+      botao.textContent = t("Salvando…");
       try {
         await api.post("/auth/trocar-senha", {
           senha_atual: atual.value,
@@ -206,13 +218,13 @@ export function renderLogin(root, avisoInicial) {
         });
         // A senha mudou: guardamos para o próximo login e seguimos.
         credenciais.senha = nova.value;
-        toast("Senha alterada");
+        toast(t("Senha alterada"));
         state.logout();
-        if (await tentar() === false) mostrarSenha("Entre novamente com a nova senha.");
+        if (await tentar() === false) mostrarSenha(t("Entre novamente com a nova senha."));
       } catch (e) {
         mostrarErro(e);
         botao.disabled = false;
-        botao.textContent = "Definir nova senha";
+        botao.textContent = t("Definir nova senha");
       }
     });
 
@@ -245,7 +257,7 @@ export function renderLogin(root, avisoInicial) {
       }
       if (confirmar && res.status === 401 && data.detail === "desafio_mfa_invalido") {
         desafioMfa = "";
-        mostrarSenha("Esta confirmação expirou ou já foi usada. Digite sua senha para tentar novamente.");
+        mostrarSenha(t("Esta confirmação expirou ou já foi usada. Digite sua senha para tentar novamente."));
         return;
       }
       if (!res.ok) throw erroDeResposta(res.status, data);

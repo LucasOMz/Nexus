@@ -8,6 +8,7 @@
  */
 import { api } from "./api.js";
 import { el, icon, alinharAoBotao } from "./ui.js";
+import { t } from "./idioma.js";
 
 // Reconsulta de tempos em tempos: o sino precisa estar certo mesmo com a
 // página aberta o dia inteiro.
@@ -65,15 +66,15 @@ function abrirPainel(dados, fechar) {
   const naoLidos = dados.nao_lidos || 0;
   const painel = el("div", { class: "notif-painel" },
     el("div", { class: "notif-cabecalho" },
-      el("strong", {}, "Notificações"),
+      el("strong", {}, t("Notificações")),
       itens.length
-        ? el("span", { class: "muted" }, naoLidos ? `${naoLidos} não lida${naoLidos > 1 ? "s" : ""} · ${itens.length} no total` : `${itens.length} no total`)
+        ? el("span", { class: "muted" }, [naoLidos === 1 ? t("1 não lida") : naoLidos ? t("{n} não lidas", { n: naoLidos }) : "", t("{n} no total", { n: itens.length })].filter(Boolean).join(" · "))
         : null,
     ),
   );
 
   if (!itens.length) {
-    painel.append(el("div", { class: "notif-vazio" }, "Nada pendente por aqui. Tudo em dia. 🎉"));
+    painel.append(el("div", { class: "notif-vazio" }, t("Nada pendente por aqui. Tudo em dia. 🎉")));
   } else {
     itens.forEach((n) => {
       const lido = n.aviso_id && n.lido;
@@ -90,7 +91,7 @@ function abrirPainel(dados, fechar) {
     });
   }
 
-  // ## Por que "Ver todas" existe
+  // ## Por que t("Ver todas") existe
   //
   // O painel é bom para três ou quatro avisos. Com trinta, ele passa da
   // altura da tela e a pessoa perde o fim da lista — o sino vira um lugar
@@ -106,15 +107,15 @@ function abrirPainel(dados, fechar) {
         fechar();
         window.dispatchEvent(new CustomEvent("nexus:avisos-lidos"));
       },
-    }, "Marcar como lidas") : null,
+    }, t("Marcar como lidas")) : null,
     el("button", {
       type: "button", class: "btn text small",
       onclick: () => { fechar(); location.hash = "#/avisos"; },
-    }, "Ver todas"),
+    }, t("Ver todas")),
     el("button", {
       type: "button", class: "btn text small",
       onclick: () => { fechar(); location.hash = "#/calendario"; },
-    }, "Abrir calendário"),
+    }, t("Abrir calendário")),
   ));
 
   return painel;
@@ -131,7 +132,7 @@ export function sinoNotificacoes() {
   const contador = el("span", { class: "notif-contador hidden" });
   const botao = el("button", {
     class: "iconbtn notif-sino",
-    title: "Notificações",
+    title: t("Notificações"),
     html: icon("bell", 22),
   });
   botao.append(contador);

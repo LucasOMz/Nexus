@@ -14,6 +14,7 @@ import { ctx } from "../context.js";
 import { state } from "../state.js";
 import { el, icon, dialog, skeleton, mostrarErro } from "../ui.js";
 import { acoesDeEmprestimo } from "./emprestimos.js";
+import { LOCALE } from "../idioma.js";
 
 const DIAS = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 const DIAS_LONGOS = ["domingo", "segunda", "terça", "quarta", "quinta", "sexta", "sábado"];
@@ -32,7 +33,7 @@ const somar = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); ret
 const segunda = (d) => somar(d, -((d.getDay() + 6) % 7));
 const hojeIso = () => iso(new Date());
 // Data sem fuso: "2026-12-18" é dia 18 em qualquer lugar (fmtDate leria como UTC).
-const fmtDia = (s) => (s ? local(s).toLocaleDateString("pt-BR") : "—");
+const fmtDia = (s) => (s ? local(s).toLocaleDateString(LOCALE) : "—");
 
 function periodo() {
   if (modo === "semana") {

@@ -3323,3 +3323,23 @@ button.gw-kpi:hover { border-color: var(--md-sys-color-primary); }
   .ap-corpo { grid-template-columns: minmax(0, 1fr); gap: 18px; }
   .ap-estilos { grid-template-columns: 1fr 1fr; }
 }
+
+/* ============ Idioma ============ */
+.idioma-janela { max-width: 420px; }
+.idioma-lista { display: grid; gap: 8px; margin-bottom: 14px; }
+.idioma-opcao { display: flex; align-items: center; justify-content: space-between; min-height: 50px; padding: 0 16px; border-radius: 14px; cursor: pointer;
+  border: 1.5px solid var(--md-sys-color-outline-variant); background: none; color: var(--md-sys-color-on-surface); font: inherit; font-weight: 600; text-align: left; }
+.idioma-opcao:hover { border-color: var(--md-sys-color-outline); }
+.idioma-opcao:focus-visible, .lg-idiomas button:focus-visible { outline: 2px solid var(--md-sys-color-primary); outline-offset: 2px; }
+.idioma-opcao[aria-pressed="true"] { border-color: var(--md-sys-color-primary); }
+.idioma-marca { display: grid; color: var(--md-sys-color-primary); visibility: hidden; }
+.idioma-opcao[aria-pressed="true"] .idioma-marca { visibility: visible; }
+.lg-lado { position: relative; }
+.lg-idiomas { position: absolute; top: 24px; right: 28px; display: flex; align-items: center; gap: 2px; color: var(--md-sys-color-on-surface-variant); }
+.lg-idiomas > span { display: grid; margin-right: 4px; }
+.lg-idiomas button { min-height: 36px; padding: 0 10px; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; font-size: .88rem; cursor: pointer; }
+.lg-idiomas button:hover { background: var(--md-sys-color-surface-container-high); }
+.lg-idiomas button[aria-pressed="true"] { color: var(--md-sys-color-primary); font-weight: 700; }
+@media (max-width: 900px) { .lg-idiomas { position: static; order: 3; margin-top: 28px; } }
+/* O nome do inventário não encolhe por causa do seletor de planta ao lado: quem cede é a busca. */
+@media (min-width: 1100px) { .topbar .inv-badge { flex: none; } }

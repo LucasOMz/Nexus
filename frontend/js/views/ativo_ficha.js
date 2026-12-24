@@ -22,6 +22,7 @@ import {
   openForm, acaoQR, escolherDispositivo, alterarStatus, atribuir, excluirAtivo, abrirTransferencia,
   menuDeAcoes, diaMesAno, nomeEquipamento,
 } from "./ativos.js";
+import { LOCALE, LOCALE_NUMEROS } from "../idioma.js";
 
 const MANUT = { aberta: "Aberta", em_andamento: "Em andamento", concluida: "Concluída", cancelada: "Cancelada" };
 const ICONE_DOMINIO = { ti: "ativos", impressora: "printerMonitor" };
@@ -36,8 +37,8 @@ function tempoAtras(iso) {
   const d = Math.round(h / 24);
   return d === 1 ? "ontem" : `há ${d} dias`;
 }
-const dataCurta = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR") : "—");
-const diaMes = (iso) => (iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) : "");
+const dataCurta = (iso) => (iso ? new Date(iso).toLocaleDateString(LOCALE) : "—");
+const diaMes = (iso) => (iso ? new Date(iso).toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit" }) : "");
 const emDias = (n) => `${n} dia${n === 1 ? "" : "s"}`;
 const tamanho = (b) => (b == null ? "" : b < 1024 ? `${b} B` : b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1)} MB`);
 
@@ -176,7 +177,7 @@ export async function renderFichaAtivo(root, id) {
             e.currentTarget.disabled = true;
             try {
               const res = await api.post(`/ativos/${id}/lembrete-garantia`, {});
-              toast(`Atividade criada para ${new Date(res.prazo).toLocaleDateString("pt-BR")}`);
+              toast(`Atividade criada para ${new Date(res.prazo).toLocaleDateString(LOCALE)}`);
               recarregar();
             } catch (erro) { mostrarErro(erro, "criar o lembrete"); e.currentTarget.disabled = false; }
           } })
@@ -286,7 +287,7 @@ export async function renderFichaAtivo(root, id) {
         el("div", { class: "fa-tiles" },
           tile("IP", imp.ip), tile("Hostname", imp.hostname), tile("Tipo", imp.tipo_impressao),
           tile("Cor", imp.colorida ? "Colorida" : "Monocromática"), tile("Conexão", imp.conectividade),
-          tile("Contador", imp.contador_paginas != null ? Number(imp.contador_paginas).toLocaleString("pt-BR") : null),
+          tile("Contador", imp.contador_paginas != null ? Number(imp.contador_paginas).toLocaleString(LOCALE_NUMEROS) : null),
           tile("Driver", imp.driver))));
       // Um erro aqui não pode esconder a ficha.
       blocos.push(await cartaoAvisosImpressora(id).catch(() => null));

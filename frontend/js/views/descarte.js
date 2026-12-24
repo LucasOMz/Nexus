@@ -14,6 +14,7 @@
 import { api } from "../api.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, mostrarErro, confirmSheet, fmtDate, fmtMoney } from "../ui.js";
+import { LOCALE_NUMEROS } from "../idioma.js";
 
 const ETAPAS = [["itens", "Itens"], ["apagamento", "Apagamento"], ["destino", "Destino"], ["certificado", "Certificado"]];
 const TRATAMENTOS = [["apagamento", "Apagamento dos dados"], ["destruicao", "Destruição física do disco"], ["nao_aplica", "Não guarda dados"]];
@@ -181,8 +182,8 @@ export async function renderDescarte(root) {
 
   function cartaoAno() {
     const a = dados.ano;
-    const t = a.peso_kg >= 1000 ? `${(a.peso_kg / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} t`
-      : `${Math.round(a.peso_kg).toLocaleString("pt-BR")} kg`;
+    const t = a.peso_kg >= 1000 ? `${(a.peso_kg / 1000).toLocaleString(LOCALE_NUMEROS, { maximumFractionDigits: 1 })} t`
+      : `${Math.round(a.peso_kg).toLocaleString(LOCALE_NUMEROS)} kg`;
     return el("div", { class: "card dsc-ano" },
       el("h2", { class: "dsc-titulo" }, "Este ano"),
       el("div", { class: "dsc-ano-num" },

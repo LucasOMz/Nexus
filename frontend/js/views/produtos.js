@@ -14,6 +14,7 @@ import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtDate, mostrarErro } from "../ui.js";
 import { loadLookups, optionsOf } from "../lookups.js";
 import { menuDeAcoes } from "./ativos.js";
+import { LOCALE_NUMEROS } from "../idioma.js";
 
 let abaAtual = "todos";
 let buscaAtual = "";
@@ -21,8 +22,8 @@ let lookupsCache = null;
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 const normalizar = (s) => String(s ?? "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
-const inteiro = (n) => Number(n || 0).toLocaleString("pt-BR", { maximumFractionDigits: 0 });
-const moeda = (n, casas = 2) => Number(n || 0).toLocaleString("pt-BR",
+const inteiro = (n) => Number(n || 0).toLocaleString(LOCALE_NUMEROS, { maximumFractionDigits: 0 });
+const moeda = (n, casas = 2) => Number(n || 0).toLocaleString(LOCALE_NUMEROS,
   { style: "currency", currency: "BRL", minimumFractionDigits: casas, maximumFractionDigits: casas });
 
 function openForm(produto, lookups) {
@@ -449,7 +450,7 @@ function tabela(itens, recarregar) {
           el("td", {}, el("b", {}, i.nome), el("div", { class: "muted mon-tabela-sub" }, i.sku)),
           el("td", {}, i.categoria || "—"),
           el("td", {}, barraDeEstoque(i)),
-          el("td", {}, i.consumo_mensal ? `${i.consumo_mensal.toLocaleString("pt-BR")}/mês` : "—"),
+          el("td", {}, i.consumo_mensal ? `${i.consumo_mensal.toLocaleString(LOCALE_NUMEROS)}/mês` : "—"),
           el("td", { class: tom ? "ativos-" + tom : "" }, dura),
           el("td", { class: "num" }, i.preco_unitario != null ? moeda(i.preco_unitario) : "—"),
           el("td", { class: "cons-acoes" }, el("button", {

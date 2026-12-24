@@ -17,6 +17,7 @@ import { importarAtivos } from "./importar_ativos.js";
 import { precisaListaDelegada, renderAtivosDelegados } from "./ativos_delegados.js";
 import { openForm as abrirManutencao } from "./manutencoes.js";
 import { blocoAvisos, carregarAvisos } from "./avisos_email.js";
+import { LOCALE, LOCALE_NUMEROS } from "../idioma.js";
 
 // Itens por página. 25 é o padrão; 50 ajuda quando a lista é longa.
 const TAMANHOS_PAGINA = [25, 50];
@@ -1127,7 +1128,7 @@ function tempoAtras(iso) {
   const dias = Math.floor(segundos / 86400);
   if (dias === 1) return "ontem";
   if (dias < 30) return `há ${dias} dias`;
-  return new Date(iso).toLocaleDateString("pt-BR");
+  return new Date(iso).toLocaleDateString(LOCALE);
 }
 
 // ---------------------------------------------------------------------------
@@ -1176,7 +1177,7 @@ const COLUNAS = [
   { chave: "tipo_impressao", rotulo: "Tipo de impressão", grupo: "Rede e hardware", dominio: "impressora", texto: (a) => TIPO_IMPRESSAO[a.impressora?.tipo_impressao] },
   { chave: "cor", rotulo: "Cor", grupo: "Rede e hardware", dominio: "impressora", texto: (a) => (a.impressora ? (a.impressora.colorida ? "Colorida" : "Monocromática") : null) },
   { chave: "conexao", rotulo: "Conexão", grupo: "Rede e hardware", dominio: "impressora", texto: (a) => CONEXAO[a.impressora?.conectividade] },
-  { chave: "contador", rotulo: "Contador de páginas", grupo: "Rede e hardware", dominio: "impressora", classe: "num", texto: (a) => a.impressora?.contador_paginas?.toLocaleString("pt-BR") },
+  { chave: "contador", rotulo: "Contador de páginas", grupo: "Rede e hardware", dominio: "impressora", classe: "num", texto: (a) => a.impressora?.contador_paginas?.toLocaleString(LOCALE_NUMEROS) },
   { chave: "driver", rotulo: "Driver", grupo: "Rede e hardware", dominio: "impressora", texto: (a) => a.impressora?.driver },
   { chave: "cadastrado", rotulo: "Cadastrado em", grupo: "Cadastro", texto: (a) => fmtDate(a.created_at) },
   { chave: "atualizado", rotulo: "Atualizado em", grupo: "Cadastro", texto: (a) => fmtDate(a.updated_at, true) },

@@ -37,6 +37,7 @@ import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, emptyState, skeleton, fmtDate, mostrarErro } from "../ui.js";
+import { LOCALE, LOCALE_NUMEROS } from "../idioma.js";
 
 // Intervalo de atualização da tela com a última leitura persistida.
 const INTERVALO_MS = 15000;
@@ -365,14 +366,14 @@ function desenharIndicadores(caixa, impressoras, d, lido) {
     indicador("Páginas no mês", inteiro(d.paginas_mes || 0),
       d.variacao_mes == null ? "Sem leitura do mês anterior para comparar"
         : [el("span", { class: d.variacao_mes <= 0 ? "mon-queda" : "ativos-aviso" },
-          (d.variacao_mes > 0 ? "+" : d.variacao_mes < 0 ? "−" : "") + Math.abs(d.variacao_mes).toLocaleString("pt-BR") + "%"),
+          (d.variacao_mes > 0 ? "+" : d.variacao_mes < 0 ? "−" : "") + Math.abs(d.variacao_mes).toLocaleString(LOCALE_NUMEROS) + "%"),
           " que no mesmo período do mês passado"]),
   ];
   // Custo é dado do financeiro: quem não tem o módulo não vê o cartão.
   if (state.podeModulo("financeiro")) {
     const custo = d.custo_pagina_locadas;
     cartoes.push(indicador("Custo por página",
-      custo ? custo.valor.toLocaleString("pt-BR", { style: "currency", currency: "BRL", minimumFractionDigits: 3, maximumFractionDigits: 3 }) : "—",
+      custo ? custo.valor.toLocaleString(LOCALE_NUMEROS, { style: "currency", currency: "BRL", minimumFractionDigits: 3, maximumFractionDigits: 3 }) : "—",
       custo ? `Média ${custo.impressoras === 1 ? "da impressora locada" : `das ${custo.impressoras} impressoras locadas`} · 30 dias`
         : "Sem locadas com contrato e contador lido"));
   }
@@ -529,9 +530,9 @@ function haQuanto(data) {
 
 function horaOuData(valor) {
   const data = new Date(valor);
-  const hora = data.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+  const hora = data.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit" });
   return data.toDateString() === new Date().toDateString() ? hora
-    : data.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" }) + " " + hora;
+    : data.toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit" }) + " " + hora;
 }
 
 function atualizarAposAcao(caixa) {
@@ -790,7 +791,7 @@ function mostrarMonitoramento(corpo, p) {
 }
 
 function inteiro(n) {
-  return Number(n).toLocaleString("pt-BR");
+  return Number(n).toLocaleString(LOCALE_NUMEROS);
 }
 
 /** Um bloco de detalhes com título e pares rótulo/valor. */

@@ -36,7 +36,9 @@ class NoFalso {
 
 const bodyFalso = new NoFalso("body");
 
+globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
 globalThis.document = {
+  documentElement: {},
   createElement: (tag) => new NoFalso(tag),
   createTextNode: (t) => ({ nodeType: 3, texto: t }),
   addEventListener() {},
@@ -292,7 +294,7 @@ verificar("o desktop mostra os atalhos com o acesso a personalizacao",
   && /class: "barra-editar"[\s\S]{0,160}openDrawer\(true\)/.test(fonteApp)
   && !/nexus-menu-desktop/.test(fonteApp));
 verificar("o desktop tem acesso a todos os modulos",
-  /"barra-todos", "modulos", "Todos os módulos", abrirTodosOsModulos/.test(fonteApp));
+  /"barra-todos", "modulos", t\("Todos os módulos"\), abrirTodosOsModulos/.test(fonteApp));
 verificar("a tela fora dos atalhos aparece marcada na barra",
   /foraDosAtalhos \? abertoAgora\(active\)/.test(fonteApp));
 verificar("o menu mobile abre a gaveta de modulos",

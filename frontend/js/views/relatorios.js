@@ -11,6 +11,7 @@ import { download, fmtNumero, irPara, janelaEnviar, menu, nomeDeArquivo } from "
 import { renderInicio } from "./relatorios_inicio.js";
 import { renderMontador } from "./relatorios_montador.js";
 import { donut, barsH, barsV, linhaMensal } from "../charts.js";
+import { LOCALE, LOCALE_NUMEROS } from "../idioma.js";
 
 /**
  * Filtros dos gráficos.
@@ -65,13 +66,13 @@ function blocoParque(p) {
   // Já o custo POR EQUIPAMENTO fica na casa das dezenas — ali "R$ 20" em vez
   // de "R$ 19,89" esconde justamente a diferença que se quer comparar entre
   // contratos.
-  const reaisGrande = (v) => Number(v || 0).toLocaleString("pt-BR", {
+  const reaisGrande = (v) => Number(v || 0).toLocaleString(LOCALE_NUMEROS, {
     style: "currency", currency: "BRL", maximumFractionDigits: 0,
   });
-  const reaisExato = (v) => Number(v || 0).toLocaleString("pt-BR", {
+  const reaisExato = (v) => Number(v || 0).toLocaleString(LOCALE_NUMEROS, {
     style: "currency", currency: "BRL", minimumFractionDigits: 2,
   });
-  const inteiro = (v) => Number(v || 0).toLocaleString("pt-BR");
+  const inteiro = (v) => Number(v || 0).toLocaleString(LOCALE_NUMEROS);
 
   const semLocacao = !p.locados;
   const semCompra = !p.comprados;
@@ -543,7 +544,7 @@ let atual = { endereco: "", chave: "", params: {}, salvoId: null };
 function fmtValor(col, v) {
   if (v === null || v === undefined || v === "") return "—";
   if (col.tipo === "moeda") return fmtMoney(v);
-  if (col.tipo === "data") return new Date(String(v).slice(0, 10) + "T12:00").toLocaleDateString("pt-BR");
+  if (col.tipo === "data") return new Date(String(v).slice(0, 10) + "T12:00").toLocaleDateString(LOCALE);
   if (col.tipo === "numero") return fmtNumero(v);
   return String(v);
 }
@@ -683,7 +684,7 @@ async function renderPronto(root, cat, endereco, chave, salvo) {
     if (d.filtros.includes("departamento")) multi("departamentos", "Departamento", cat.opcoes.departamentos);
     if (d.filtros.includes("periodo")) {
       if (p.inicio || p.fim) {
-        const f = (x) => x ? new Date(x + "T12:00").toLocaleDateString("pt-BR") : "…";
+        const f = (x) => x ? new Date(x + "T12:00").toLocaleDateString(LOCALE) : "…";
         linha.append(el("span", { class: "rl-chip ativo" },
           el("button", { type: "button", class: "rl-chip-btn", onclick: (e) => escolherPeriodo(e.currentTarget) }, `Período: ${f(p.inicio)} – ${f(p.fim)}`),
           el("button", { type: "button", class: "rl-chip-x", "aria-label": "Tirar o período", html: icon("close", 14),

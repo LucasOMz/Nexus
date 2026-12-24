@@ -19,6 +19,7 @@ import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, skeleton, mostrarErro } from "../ui.js";
+import { LOCALE, LOCALE_NUMEROS } from "../idioma.js";
 
 const ABAS = [
   ["conformidade", "Conformidade", "shield", null],
@@ -48,15 +49,15 @@ const TIPO = { perpetua: "Perpétua", assinatura: "Assinatura", oem: "OEM", volu
   open_source: "Open source", trial: "Trial" };
 const CORES_GASTO = ["#2F6FDB", "var(--md-sys-color-primary)", "#E3A23A", "#9AA3A0"];
 
-const dinheiro = (v) => Number(v || 0).toLocaleString("pt-BR", {
+const dinheiro = (v) => Number(v || 0).toLocaleString(LOCALE_NUMEROS, {
   style: "currency", currency: "BRL", maximumFractionDigits: 0,
 });
 
-const reais = (v) => Number(v || 0).toLocaleString("pt-BR", {
+const reais = (v) => Number(v || 0).toLocaleString(LOCALE_NUMEROS, {
   style: "currency", currency: "BRL", minimumFractionDigits: 2,
 });
-const numero = (n) => Number(n || 0).toLocaleString("pt-BR");
-const dataBR = (iso) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString("pt-BR") : "");
+const numero = (n) => Number(n || 0).toLocaleString(LOCALE_NUMEROS);
+const dataBR = (iso) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString(LOCALE) : "");
 
 export async function renderSoftware(root) {
   ctx.setTitle("Software e licenças");

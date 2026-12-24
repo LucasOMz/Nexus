@@ -15,6 +15,7 @@ import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, skeleton, mostrarErro } from "../ui.js";
+import { LOCALE } from "../idioma.js";
 
 export async function renderSeguranca(root) {
   ctx.setTitle("Segurança da conta");
@@ -81,7 +82,7 @@ function cartaoAtivo(d, root) {
       el("span", { class: "chip ok" }, "Ativada"),
     ),
     el("div", { class: "muted", style: "font-size:12.5px;margin-top:6px" },
-      d.ativado_em ? `Ativada em ${new Date(d.ativado_em).toLocaleString("pt-BR")}` : ""),
+      d.ativado_em ? `Ativada em ${new Date(d.ativado_em).toLocaleString(LOCALE)}` : ""),
     el("div", { class: "muted", style: "font-size:12.5px;margin-top:4px" },
       `${d.codigos_restantes} código(s) de recuperação não usados`),
     (d.codigos_restantes ?? 0) <= 2
