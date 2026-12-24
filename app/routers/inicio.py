@@ -10,7 +10,7 @@ from collections import Counter, defaultdict
 from datetime import date, datetime, timedelta, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query
-from sqlalchemy import func
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user
@@ -20,6 +20,7 @@ from app.database import get_db
 from app.models.contagem import Contagem, StatusContagem
 from app.models.core import (
     Ativo,
+    Categoria,
     Departamento,
     LogAuditoria,
     Manutencao,
@@ -65,80 +66,88 @@ def _dias(desde: datetime | date, hoje: date) -> int:
     return (hoje - d).days
 
 
-def _taxa_30_dias(db: Session, base, ativos: list[Ativo], agora: datetime) -> float | None:
+def _taxa_30_dias(db: Session, base, agora: datetime) -> float | None:
     """Taxa de uso de 30 dias atrás, desfazendo as mudanças de status do período."""
     corte = agora - timedelta(days=30)
-    # Só a janela de 30 dias (índice `entidade, created_at`); o recorte pelos
-    # ativos visíveis é feito aqui, com a lista que já veio carregada. O
-    # `IN (subconsulta dos ativos)` levava o banco a sondar log por log de
-    # cada ativo da planta — 1,3 s com 20 mil ativos.
-    visiveis = {a.id for a in ativos}
+    # Só a janela de 30 dias (índice `entidade, created_at`), e do diff só o
+    # campo usado. A primeira mudança de cada ativo diz como ele estava antes.
     logs = (
-        db.query(LogAuditoria)
+        db.query(LogAuditoria.entidade_id, LogAuditoria.acao, LogAuditoria.diff["de"].as_string())
         .filter(LogAuditoria.entidade == "ativo", LogAuditoria.created_at >= corte,
                 LogAuditoria.acao.in_(("create", "status", "atribuir", "emprestimo", "devolucao")))
         .order_by(LogAuditoria.created_at, LogAuditoria.id)
         .all()
     )
+    padrao = {"atribuir": StatusAtivo.ESTOQUE.value, "emprestimo": StatusAtivo.ESTOQUE.value,
+              "devolucao": StatusAtivo.EMPRESTADO.value}
     antes: dict[int, str | None] = {}
-    for log in logs:
-        if log.entidade_id not in visiveis or log.entidade_id in antes:
-            continue
-        diff = log.diff or {}
-        antes[log.entidade_id] = {
-            "create": None,                       # ainda não existia
-            "status": diff.get("de"),
-            "atribuir": diff.get("de") or StatusAtivo.ESTOQUE.value,
-            "emprestimo": diff.get("de") or StatusAtivo.ESTOQUE.value,
-            "devolucao": diff.get("de") or StatusAtivo.EMPRESTADO.value,
-        }[log.acao]
+    for ativo_id, acao, de in logs:
+        if ativo_id is not None and ativo_id not in antes:
+            # Cadastrado no período: ainda não existia.
+            antes[ativo_id] = None if acao == "create" else de or padrao.get(acao)
+
+    em_uso = {s.value for s in _USO}
+    ja_existia = or_(Ativo.created_at.is_(None), Ativo.created_at <= corte)
+    # O status de hoje de quem já existia, contado no banco...
     total = uso = 0
-    for a in ativos:
-        criado = a.created_at.replace(tzinfo=a.created_at.tzinfo or timezone.utc) if a.created_at else None
-        if a.id in antes:
-            status = antes[a.id]
-            if status is None:
-                continue
-        elif criado and criado > corte:
-            continue
-        else:
-            status = getattr(a.status, "value", a.status)
-        total += 1
-        uso += status in {s.value for s in _USO}
+    for status, n in base.filter(ja_existia).with_entities(Ativo.status, func.count(Ativo.id)).group_by(Ativo.status):
+        total += n
+        uso += n if status.value in em_uso else 0
+    # ...corrigido só para os ativos que mudaram desde então.
+    ids = list(antes)
+    for inicio in range(0, len(ids), 5000):
+        mudaram = base.filter(Ativo.id.in_(ids[inicio:inicio + 5000])).with_entities(
+            Ativo.id, Ativo.status, case((ja_existia, 1), else_=0))
+        for ativo_id, status, contado in mudaram:
+            if contado:
+                total -= 1
+                uso -= status.value in em_uso
+            if antes[ativo_id] is not None:
+                total += 1
+                uso += antes[ativo_id] in em_uso
     return round(uso / total * 100, 1) if total else None
 
 
 def _parque(db: Session, base, agora: datetime) -> dict:
-    ativos = base.options(selectinload(Ativo.categoria)).all()
-    por_status = Counter(getattr(a.status, "value", a.status) for a in ativos)
+    # Contagens feitas no banco: carregar o parque inteiro para contar aqui
+    # deixava o Início lento e segurava as outras telas junto.
+    por_status = Counter({s.value: n for s, n in base.with_entities(Ativo.status, func.count(Ativo.id)).group_by(Ativo.status)})
+    total = sum(por_status.values())
     uso = sum(por_status[s.value] for s in _USO)
-    estoque = [a for a in ativos if a.status in _ESTOQUE]
+    estoque = sum(por_status[s.value] for s in _ESTOQUE)
     manutencao = por_status[StatusAtivo.MANUTENCAO.value]
-    total = len(ativos)
     taxa = round(uso / total * 100, 1) if total else None
-    antes = _taxa_30_dias(db, base, ativos, agora) if total else None
+    antes = _taxa_30_dias(db, base, agora) if total else None
 
-    por_categoria = Counter((a.categoria.nome if a.categoria else "outros") for a in estoque).most_common()
+    qtd = func.count(Ativo.id)
+    por_categoria = [(nome or "outros", n) for nome, n in
+                     base.outerjoin(Categoria, Categoria.id == Ativo.categoria_id).filter(Ativo.status.in_(_ESTOQUE))
+                     .with_entities(Categoria.nome, qtd).group_by(Categoria.nome).order_by(qtd.desc(), Categoria.nome)]
     partes = [f"{n} {plural_categoria(nome, n)}" for nome, n in por_categoria[:2]]
     resto = sum(n for _, n in por_categoria[2:])
     if resto:
         partes.append(f"{resto} {'outro' if resto == 1 else 'outros'}")
 
     hoje = agora.date()
-    vencendo = [a for a in ativos if a.data_garantia and hoje <= a.data_garantia <= hoje + timedelta(days=30)]
-    grupos = Counter(" ".join(filter(None, [a.marca, a.modelo])) or "sem modelo" for a in vencendo).most_common(1)
+    grupos: Counter[str] = Counter()
+    for marca, modelo, n in (base.filter(Ativo.data_garantia.between(hoje, hoje + timedelta(days=30)))
+                             .with_entities(Ativo.marca, Ativo.modelo, qtd).group_by(Ativo.marca, Ativo.modelo)
+                             .order_by(Ativo.marca, Ativo.modelo)):
+        grupos[" ".join(filter(None, [marca, modelo])) or "sem modelo"] += n
+    vencendo = sum(grupos.values())
+    maior = grupos.most_common(1)
     return {
         "total": total,
         "uso": uso,
-        "estoque": len(estoque),
+        "estoque": estoque,
         "manutencao": manutencao,
-        "outros": total - uso - len(estoque) - manutencao,
+        "outros": total - uso - estoque - manutencao,
         "taxa_uso": taxa,
         "taxa_delta": round(taxa - antes, 1) if taxa is not None and antes is not None else None,
         "estoque_resumo": " · ".join(partes),
-        "garantias_30": len(vencendo),
-        "garantias_pct": round(len(vencendo) / total * 100) if total else 0,
-        "garantias_grupo": {"nome": grupos[0][0], "quantidade": grupos[0][1]} if grupos else None,
+        "garantias_30": vencendo,
+        "garantias_pct": round(vencendo / total * 100) if total else 0,
+        "garantias_grupo": {"nome": maior[0][0], "quantidade": maior[0][1]} if maior else None,
     }
 
 
@@ -150,20 +159,18 @@ def _atencao(db: Session, user: Usuario, base, dominio: Dominio, planta_id: int 
     em_ordem: list[str] = []
 
     if pode_modulo(user, "emprestimos"):
-        atrasados = (base.filter(Ativo.status == StatusAtivo.EMPRESTADO, Ativo.devolucao_prevista.isnot(None),
-                                 Ativo.devolucao_prevista < hoje)
-                     .options(selectinload(Ativo.categoria), selectinload(Ativo.departamento),
-                              selectinload(Ativo.emprestado_para))
-                     .order_by(Ativo.devolucao_prevista).all())
+        q = base.filter(Ativo.status == StatusAtivo.EMPRESTADO, Ativo.devolucao_prevista.isnot(None),
+                        Ativo.devolucao_prevista < hoje)
+        atrasados = q.with_entities(func.count(Ativo.id)).scalar() or 0
         if atrasados:
-            a = atrasados[0]
+            a = q.order_by(Ativo.devolucao_prevista, Ativo.id).first()
             dias = _dias(a.devolucao_prevista, hoje)
             nome = (a.categoria.nome if a.categoria else None) or a.modelo or "Ativo"
             onde = (a.departamento.nome if a.departamento else None) or a.emprestado_para_nome
-            itens.append({"tipo": "devolucao", "titulo": "Devolução atrasada" if len(atrasados) == 1 else "Devoluções atrasadas",
+            itens.append({"tipo": "devolucao", "titulo": "Devolução atrasada" if atrasados == 1 else "Devoluções atrasadas",
                           "detalhe": " · ".join(filter(None, [f"{nome} {a.patrimonio or ''}".strip(), onde,
                                                               f"{dias} dia{'s' if dias != 1 else ''} de atraso"])),
-                          "quantidade": len(atrasados), "acao": "Cobrar", "destino": "emprestimos", "tom": "erro"})
+                          "quantidade": atrasados, "acao": "Cobrar", "destino": "emprestimos", "tom": "erro"})
         else:
             em_ordem.append("nenhuma devolução atrasada")
 
@@ -200,32 +207,26 @@ def _atencao(db: Session, user: Usuario, base, dominio: Dominio, planta_id: int 
 
     if pode_modulo(user, "manutencoes"):
         limite = agora - timedelta(days=DIAS_MANUTENCAO_LONGA)
-        longas = (db.query(Manutencao).join(Ativo, Ativo.id == Manutencao.ativo_id)
-                  .filter(Manutencao.deleted_at.is_(None), Manutencao.status.in_((StatusManut.ABERTA, StatusManut.EM_ANDAMENTO)),
-                          Manutencao.data_abertura < limite, Ativo.id.in_(base.with_entities(Ativo.id))).all())
+        longas, externas = (
+            db.query(func.count(Manutencao.id), func.count(Manutencao.fornecedor_id))
+            .filter(Manutencao.deleted_at.is_(None), Manutencao.status.in_((StatusManut.ABERTA, StatusManut.EM_ANDAMENTO)),
+                    Manutencao.data_abertura < limite, Manutencao.ativo_id.in_(base.with_entities(Ativo.id))).one())
         if longas:
-            externas = sum(1 for m in longas if m.fornecedor_id)
             itens.append({"tipo": "manutencao", "titulo": f"Ativos em manutenção há mais de {DIAS_MANUTENCAO_LONGA} dias",
                           "detalhe": f"{externas} com fornecedor externo" if externas else "todos com a equipe interna",
-                          "quantidade": len(longas), "acao": "Abrir", "destino": "manutencoes", "tom": "aviso"})
+                          "quantidade": longas, "acao": "Abrir", "destino": "manutencoes", "tom": "aviso"})
         else:
             em_ordem.append("nenhuma manutenção parada")
 
     if pode_modulo(user, "produtos"):
-        from app.routers.produtos import painel_produtos
-        try:
-            painel = painel_produtos(dominio=dominio, db=db, user=user)
-        except HTTPException:
-            painel = None
-        if painel is not None:
-            baixos = [i for i in painel["itens"] if i["situacao"] in ("zerado", "abaixo")]
-            if baixos:
-                nomes = ", ".join(i["nome"] for i in baixos[:2])
-                itens.append({"tipo": "consumivel", "titulo": "Consumíveis abaixo do mínimo",
-                              "detalhe": f"Repor: {nomes}" + (f" e mais {len(baixos) - 2}" if len(baixos) > 2 else ""),
-                              "quantidade": len(baixos), "acao": "Repor", "destino": "produtos", "tom": "aviso"})
-            else:
-                em_ordem.append("sem consumíveis abaixo do mínimo")
+        from app.routers.produtos import abaixo_do_minimo
+        baixos, nomes = abaixo_do_minimo(db, user, dominio)
+        if baixos:
+            itens.append({"tipo": "consumivel", "titulo": "Consumíveis abaixo do mínimo",
+                          "detalhe": f"Repor: {', '.join(nomes)}" + (f" e mais {baixos - 2}" if baixos > 2 else ""),
+                          "quantidade": baixos, "acao": "Repor", "destino": "produtos", "tom": "aviso"})
+        else:
+            em_ordem.append("sem consumíveis abaixo do mínimo")
 
     if pode_modulo(user, "contagens"):
         q = aplicar_filtro(db.query(Contagem).filter(Contagem.deleted_at.is_(None),

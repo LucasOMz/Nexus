@@ -21,12 +21,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from app.core.deps import get_current_user, require_admin, require_module
+from app.core.deps import require_admin, require_module
 from app.core.planta import planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.agente import CodigoInstalacao, EquipamentoPendente, TokenAgente
 from app.models.core import Usuario
 from app.services import agente_service as servico
+from app.services.audit_service import audit
 
 router = APIRouter(tags=["agente"])
 
@@ -345,14 +346,17 @@ class ResolverEntrada(BaseModel):
 def resolver_pendente(
     pendente_id: int,
     entrada: ResolverEntrada,
+    request: Request,
     db: Session = Depends(get_db),
-    user: Usuario = Depends(get_current_user),
+    user: Usuario = Depends(require_admin),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ) -> dict:
     """Resolve uma pendência: cria o ativo com o identificador escolhido.
 
     **Não cria sozinho** — foi justamente a criação automática que faria
     quarenta placas brancas virarem uma só. Aqui alguém decidiu.
     """
+    ip = request.client.host if request.client else None
     pendente = db.get(EquipamentoPendente, pendente_id)
     if pendente is None or pendente.resolvido_em is not None:
         raise HTTPException(404, "Pendência não encontrada.")
@@ -360,6 +364,8 @@ def resolver_pendente(
     if entrada.ignorar:
         pendente.resolvido_em = datetime.now(timezone.utc)
         pendente.resolvido_por_id = user.id
+        audit(db, user, "agente_pendente_ignorado", "equipamento_pendente", pendente.id, ip=ip,
+              diff={"hostname": pendente.hostname, "motivo": pendente.motivo})
         db.commit()
         return {"ok": True, "ignorado": True}
 
@@ -367,8 +373,13 @@ def resolver_pendente(
         raise HTTPException(409, "Corrija a localidade da planta ou o código de instalação e aguarde a próxima tentativa do agente.")
 
     from app.core.planta import exigir_planta
-    from app.models.core import Ativo
+    from app.models.core import Ativo, Planta
     from app.models.enums import Dominio, StatusAtivo, TipoItem
+
+    # Com mais de uma planta e a visão "Todas", não há como adivinhar o
+    # destino: cair na primeira cadastrada poria a máquina na unidade errada.
+    if planta_id is None and db.query(Planta).count() > 1:
+        raise HTTPException(409, "Escolha a planta no topo da tela antes de cadastrar esta máquina.")
 
     try:
         bruto = json.loads(pendente.payload_json or "{}")
@@ -377,7 +388,7 @@ def resolver_pendente(
     basico = bruto.get("basico") or {}
 
     ativo = Ativo(
-        planta_id=exigir_planta(db, None, "resolver pendência de agente"),
+        planta_id=exigir_planta(db, planta_id, "resolver pendência de agente"),
         dominio=Dominio.TI,
         tipo_item=TipoItem.ATIVO,
         status=StatusAtivo.ESTOQUE,
@@ -406,6 +417,9 @@ def resolver_pendente(
     pendente.resolvido_em = datetime.now(timezone.utc)
     pendente.resolvido_por_id = user.id
     pendente.ativo_criado_id = ativo.id
+    audit(db, user, "create", "ativo", ativo.id, ip=ip,
+          diff={"origem": "agente_pendente", "pendente_id": pendente.id, "planta_id": ativo.planta_id,
+                "patrimonio": ativo.patrimonio, "numero_serie": ativo.numero_serie})
     db.commit()
 
     return {"ok": True, "ativo_id": ativo.id}

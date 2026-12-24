@@ -15,6 +15,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user
+from app.core.inventarios import TODOS
 from app.core.permissoes import acessa_todas_as_plantas
 from app.core.planta import aplicar_filtro, planta_ativa
 from app.database import get_db
@@ -197,7 +198,7 @@ def _contratos_vencendo(db: Session, user: Usuario) -> list[dict]:
     por_contrato = dict(
         db.query(Ativo.contrato_id, func.count(Ativo.id))
         .filter(Ativo.contrato_id.in_([c.id for c in contratos]), Ativo.deleted_at.is_(None))
-        .group_by(Ativo.contrato_id).all()
+        .group_by(Ativo.contrato_id).execution_options(**TODOS).all()
     ) if contratos else {}
 
     saida = []

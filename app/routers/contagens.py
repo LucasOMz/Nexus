@@ -20,6 +20,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import eh_admin, get_current_user, require_admin, require_module, require_write
+from app.core.inventarios import exigir_inventario, todos_os_inventarios
 from app.core.pagination import paginate
 from app.core.planta import aplicar_filtro, planta_ativa
 from app.database import get_db
@@ -165,6 +166,7 @@ def criar(
     """
     if body.dominio and body.dominio not in ("ti", "impressora"):
         raise HTTPException(400, "O domínio deve ser 'ti' ou 'impressora'.")
+    exigir_inventario(db, body.dominio)
 
     # Conferência de uma sala: a planta é a da sala, mesmo para quem está
     # vendo "todas as plantas" (senão o escopo pegaria a sala de todas).
@@ -253,7 +255,12 @@ def ler(
     _exigir_aberta(contagem, "registrar leitura")
 
     codigo = body.codigo.strip()
-    ativo = _resolver_por_codigo(db, codigo)
+    # Procura em todos: um equipamento de outro inventário não pode ser gravado
+    # como "não cadastrado".
+    with todos_os_inventarios(db):
+        ativo = _resolver_por_codigo(db, codigo)
+    if ativo is not None:
+        exigir_inventario(db, ativo.dominio)
 
     # Código lido que não corresponde a ativo nenhum: registra como "não
     # cadastrado". É justamente o achado que a auditoria quer enxergar — antes
@@ -566,7 +573,9 @@ def finalizar(
     contagem = _buscar(db, contagem_id, planta_id)
     _exigir_aberta(contagem, "finalizar")
 
-    situacao = conferencias.situacao(db, contagem, planta_id)
+    # O fechamento guarda o total da contagem, não só a parte de quem finaliza.
+    with todos_os_inventarios(db):
+        situacao = conferencias.situacao(db, contagem, planta_id)
     contagem.status = StatusContagem.FINALIZADA
     contagem.finalizada_em = datetime.now(timezone.utc)
     contagem.esperados_final = situacao["esperados"]

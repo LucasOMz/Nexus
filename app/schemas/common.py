@@ -254,6 +254,21 @@ class UsuarioOut(DatasComFuso):
         return [str(v) for v in dados if isinstance(v, str)] if isinstance(dados, list) else []
 
 
+class UsuarioResumo(BaseModel):
+    """O que os formulários precisam para escolher uma pessoa.
+
+    É o que recebe quem não administra contas: sem perfil, permissões,
+    planta nem usuário de rede. `conta_ad` só diz se a pessoa entra pelo AD.
+    """
+
+    id: int
+    nome: str
+    # Só para quem cadastra (diferencia homônimos no empréstimo).
+    email: str | None = None
+    ativo: bool
+    conta_ad: bool = False
+
+
 class CampoExtraBase(SemVazios):
     model_config = ConfigDict(extra="forbid")
 

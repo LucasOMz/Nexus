@@ -14,7 +14,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, require_admin, require_escrita, require_exclusao
-from app.core.permissoes import eh_conta_root, email_da_conta_root
+from app.core.permissoes import eh_admin, eh_conta_root, email_da_conta_root, pode_acao
 from app.core.planta import aplicar_filtro, planta_ativa, planta_ativa_obrigatoria
 from app.core.primeiro_acesso import limpar_mfa
 from app.core.security import hash_password
@@ -32,6 +32,7 @@ from app.schemas.common import (
     LocalizacaoOut,
     UsuarioCreate,
     UsuarioOut,
+    UsuarioResumo,
     UsuarioUpdate,
 )
 from app.services import sessoes, unicidade
@@ -376,9 +377,22 @@ def _liberar_email_usuario(db: Session, email: str) -> None:
     unicidade.liberar(db, Usuario, "email", email, limite=160)
 
 
-@router.get("/usuarios", response_model=list[UsuarioOut])
-def list_usuarios(db: Session = Depends(get_db), _: Usuario = Depends(get_current_user)):
-    return db.query(Usuario).filter(Usuario.deleted_at.is_(None)).order_by(Usuario.nome).all()
+@router.get("/usuarios", response_model=list[UsuarioOut] | list[UsuarioResumo])
+def list_usuarios(db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)):
+    """Contas do sistema. A lista completa é só do administrador.
+
+    As outras telas usam a lista para escolher uma pessoa (empréstimo,
+    atribuição, quadro de atividades) e recebem só o resumo.
+    """
+    contas = db.query(Usuario).filter(Usuario.deleted_at.is_(None)).order_by(Usuario.nome).all()
+    if eh_admin(user):
+        return [UsuarioOut.model_validate(u) for u in contas]
+    escreve = pode_acao(user, "pode_escrever")
+    return [
+        UsuarioResumo(id=u.id, nome=u.nome, email=u.email if escreve else None,
+                      ativo=u.ativo, conta_ad=bool(u.login_ad))
+        for u in contas
+    ]
 
 
 @router.post("/usuarios", response_model=UsuarioOut, status_code=201)

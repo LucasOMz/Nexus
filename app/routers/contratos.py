@@ -17,7 +17,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, require_write
-from app.core.permissoes import acessa_todas_as_plantas
+from app.core.permissoes import acessa_todas_as_plantas, permissoes_efetivas
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.contrato import Contrato
@@ -262,7 +262,8 @@ def vincular_ativos(
     # Só entram ativos da planta do contrato (e visíveis para quem opera).
     # Sem isso, um contrato de uma unidade passava a ratear equipamentos de
     # outra.
-    consulta = db.query(Ativo).filter(Ativo.id.in_(body.ativo_ids), Ativo.deleted_at.is_(None))
+    consulta = db.query(Ativo).filter(Ativo.id.in_(body.ativo_ids), Ativo.deleted_at.is_(None),
+                                      Ativo.dominio.in_(permissoes_efetivas(user)["inventarios"]))
     consulta = aplicar_filtro(consulta, Ativo, planta_id)
     if c.planta_id is not None:
         consulta = consulta.filter(Ativo.planta_id == c.planta_id)
@@ -308,7 +309,8 @@ def desvincular_ativos(
     c = _carregar(db, contrato_id, planta_id)
     ativos = (
         db.query(Ativo)
-        .filter(Ativo.id.in_(ativo_ids), Ativo.contrato_id == c.id)
+        .filter(Ativo.id.in_(ativo_ids), Ativo.contrato_id == c.id,
+                Ativo.dominio.in_(permissoes_efetivas(user)["inventarios"]))
         .all()
     )
     for a in ativos:

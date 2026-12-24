@@ -89,13 +89,16 @@ def _ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
-def _get_ativo(db: Session, ativo_id: int, planta_id: int | None) -> Ativo:
-    """Busca o ativo respeitando a planta ativa (isolamento entre localidades).
+def _get_ativo(db: Session, ativo_id: int, planta_id: int | None, user: Usuario) -> Ativo:
+    """Busca o ativo na planta ativa e nos inventários que a pessoa pode abrir.
 
     `planta_id=None` significa visão consolidada (administrador): encontra
     qualquer ativo.
     """
-    q = db.query(Ativo).filter(Ativo.id == ativo_id, Ativo.deleted_at.is_(None))
+    q = db.query(Ativo).filter(
+        Ativo.id == ativo_id, Ativo.deleted_at.is_(None),
+        Ativo.dominio.in_(permissoes_efetivas(user)["inventarios"]),
+    )
     obj = aplicar_filtro(q, Ativo, planta_id).first()
     if obj is None:
         raise HTTPException(404, "Ativo não encontrado")
@@ -500,8 +503,7 @@ def get_ativo(
 ):
     q = db.query(Ativo).filter(Ativo.id == ativo_id, Ativo.deleted_at.is_(None))
     q = aplicar_filtro(q, Ativo, planta_id)
-    if hasattr(user, "_planta_acesso"):
-        q = q.filter(Ativo.dominio.in_(permissoes_efetivas(user)["inventarios"]))
+    q = q.filter(Ativo.dominio.in_(permissoes_efetivas(user)["inventarios"]))
     q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora))
     obj = q.first()
     if obj is None:
@@ -518,6 +520,8 @@ def create_ativo(
     user: Usuario = Depends(require_write),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
+    if not pode_inventario(user, body.dominio.value):
+        raise HTTPException(403, "Sem acesso a este inventário")
     # O identificador é o NÚMERO DE SÉRIE. O patrimônio continua aceito, mas
     # deixou de ser obrigatório e de definir unicidade: dois ativos sem
     # patrimônio são válidos, e o que não pode repetir é o serial.
@@ -599,9 +603,7 @@ def update_ativo(
     ativo_id: int, body: AtivoUpdate, request: Request, db: Session = Depends(get_db),
     user: Usuario = Depends(require_write), planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    ativo = _get_ativo(db, ativo_id, planta_id)
-    if hasattr(user, "_planta_acesso") and not pode_inventario(user, ativo.dominio.value):
-        raise HTTPException(404, "Ativo não encontrado")
+    ativo = _get_ativo(db, ativo_id, planta_id, user)
 
     # O inventário define qual extensão 1:1 existe (ativos_ti / ativos_impressora),
     # então não pode ser trocado depois de criado. O formulário reenvia esses
@@ -657,7 +659,7 @@ def delete_ativo(
     ativo_id: int, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(require_delete),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    ativo = _get_ativo(db, ativo_id, planta_id)
+    ativo = _get_ativo(db, ativo_id, planta_id, user)
     ativo.deleted_at = datetime.now(timezone.utc)
     audit(db, user, "delete", "ativo", ativo.id, ip=_ip(request))
     db.commit()
@@ -671,7 +673,7 @@ def change_status(
     ativo_id: int, body: StatusChange, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(require_write),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    ativo = _get_ativo(db, ativo_id, planta_id)
+    ativo = _get_ativo(db, ativo_id, planta_id, user)
     old = ativo.status.value
     ativo.status = body.status
     # Emprestar tem fluxo próprio (exige chamado e data de devolução), então
@@ -721,7 +723,7 @@ def registrar_emprestimo(
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Registra a saída do ativo por empréstimo, com chamado e devolução."""
-    ativo = _get_ativo(db, ativo_id, planta_id)
+    ativo = _get_ativo(db, ativo_id, planta_id, user)
     if ativo.status == StatusAtivo.DESCARTADO:
         raise HTTPException(400, "Ativo descartado não pode ser emprestado")
     if ativo.status == StatusAtivo.EMPRESTADO:
@@ -775,7 +777,7 @@ def registrar_devolucao(
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Devolve o ativo: encerra o empréstimo e libera para uso."""
-    ativo = _get_ativo(db, ativo_id, planta_id)
+    ativo = _get_ativo(db, ativo_id, planta_id, user)
     if ativo.status != StatusAtivo.EMPRESTADO:
         raise HTTPException(400, "Este ativo não está emprestado.")
 
@@ -814,7 +816,7 @@ def disponibilidade_atribuicao_ad(
     ativo_id: int, db: Session = Depends(get_db), user: Usuario = Depends(require_write),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ) -> dict:
-    _exigir_atribuicao_ad(_get_ativo(db, ativo_id, planta_id), user)
+    _exigir_atribuicao_ad(_get_ativo(db, ativo_id, planta_id, user), user)
     return {"disponivel": atribuicao_ad.ad_disponivel(db.get(ConfiguracaoSistema, 1))}
 
 
@@ -823,7 +825,7 @@ def buscar_colaborador_ad(
     ativo_id: int, body: BuscarColaboradorAD, db: Session = Depends(get_db), user: Usuario = Depends(require_write),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ) -> atribuicao_ad.ColaboradorAD:
-    _exigir_atribuicao_ad(_get_ativo(db, ativo_id, planta_id), user)
+    _exigir_atribuicao_ad(_get_ativo(db, ativo_id, planta_id, user), user)
     return atribuicao_ad.buscar_colaborador(db, body.login_ad)
 
 
@@ -832,7 +834,7 @@ def atribuir(
     ativo_id: int, body: AtribuirRequest, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(require_write),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    ativo = _get_ativo(db, ativo_id, planta_id)
+    ativo = _get_ativo(db, ativo_id, planta_id, user)
     if ativo.status == StatusAtivo.DESCARTADO:
         raise HTTPException(400, "Ativo descartado não pode ser atribuído")
     dados_ad = None
@@ -890,19 +892,19 @@ def atribuir(
 
 @router.get("/{ativo_id}/termos")
 def list_termos(
-    ativo_id: int, db: Session = Depends(get_db), _: Usuario = Depends(get_current_user),
+    ativo_id: int, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    _get_ativo(db, ativo_id, planta_id)
+    _get_ativo(db, ativo_id, planta_id, user)
     return db.query(Termo).filter(Termo.ativo_id == ativo_id, Termo.deleted_at.is_(None)).order_by(Termo.data_assinatura.desc()).all()
 
 
 @router.get("/{ativo_id}/termos/{termo_id}/pdf")
 def download_termo(
-    ativo_id: int, termo_id: int, db: Session = Depends(get_db), _: Usuario = Depends(get_current_user),
+    ativo_id: int, termo_id: int, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    _get_ativo(db, ativo_id, planta_id)
+    _get_ativo(db, ativo_id, planta_id, user)
     termo = db.query(Termo).filter(Termo.id == termo_id, Termo.ativo_id == ativo_id, Termo.deleted_at.is_(None)).first()
     if termo is None or not termo.pdf_path or not os.path.exists(termo.pdf_path):
         raise HTTPException(404, "Termo não encontrado")
@@ -917,7 +919,7 @@ def create_leitura(
     ativo_id: int, body: LeituraContadorCreate, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(require_write),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    ativo = _get_ativo(db, ativo_id, planta_id)
+    ativo = _get_ativo(db, ativo_id, planta_id, user)
     if ativo.dominio != Dominio.IMPRESSORA:
         raise HTTPException(400, "Leitura de contador disponível apenas para impressoras")
     leitura = register_leitura(db, ativo, body.contador, body.observacoes)
@@ -929,10 +931,10 @@ def create_leitura(
 
 @router.get("/{ativo_id}/leituras", response_model=list[LeituraContadorOut])
 def list_leituras(
-    ativo_id: int, db: Session = Depends(get_db), _: Usuario = Depends(get_current_user),
+    ativo_id: int, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    _get_ativo(db, ativo_id, planta_id)
+    _get_ativo(db, ativo_id, planta_id, user)
     return (
         db.query(LeituraContador)
         .filter(LeituraContador.ativo_id == ativo_id, LeituraContador.deleted_at.is_(None))
@@ -943,10 +945,10 @@ def list_leituras(
 
 @router.get("/{ativo_id}/suprimentos", response_model=list[SuprimentoOut])
 def list_suprimentos(
-    ativo_id: int, db: Session = Depends(get_db), _: Usuario = Depends(get_current_user),
+    ativo_id: int, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    _get_ativo(db, ativo_id, planta_id)
+    _get_ativo(db, ativo_id, planta_id, user)
     return (
         db.query(SuprimentoImpressora)
         .filter(SuprimentoImpressora.ativo_id == ativo_id, SuprimentoImpressora.deleted_at.is_(None))
@@ -960,7 +962,7 @@ def create_suprimento(
     ativo_id: int, body: SuprimentoCreate, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(require_write),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    ativo = _get_ativo(db, ativo_id, planta_id)
+    ativo = _get_ativo(db, ativo_id, planta_id, user)
     if ativo.dominio != Dominio.IMPRESSORA:
         raise HTTPException(400, "Suprimentos disponíveis apenas para impressoras")
     obj = SuprimentoImpressora(ativo_id=ativo.id, **body.model_dump())
@@ -980,7 +982,7 @@ def delete_suprimento(
     obj = db.get(SuprimentoImpressora, suprimento_id)
     if obj is None or obj.deleted_at is not None:
         raise HTTPException(404, "Suprimento não encontrado")
-    _get_ativo(db, obj.ativo_id, planta_id)
+    _get_ativo(db, obj.ativo_id, planta_id, user)
     obj.deleted_at = datetime.now(timezone.utc)
     audit(db, user, "delete", "suprimento", obj.id, ip=_ip(request))
     db.commit()
@@ -1179,7 +1181,7 @@ def historico_ativo(
     Sai do log de auditoria, que já registra cada ação: cadastro, entrega,
     empréstimo, troca de status, etiqueta, manutenção.
     """
-    ativo = _get_ativo(db, ativo_id, planta_id)
+    ativo = _get_ativo(db, ativo_id, planta_id, user)
     if not pode_inventario(user, ativo.dominio.value):
         raise HTTPException(404, "Ativo não encontrado")
     manutencoes = select(Manutencao.id).where(Manutencao.ativo_id == ativo.id)

@@ -16,6 +16,7 @@ from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user, require_write
+from app.core.inventarios import TODOS
 from app.core.pagination import paginate
 from app.core.planta import aplicar_filtro, planta_ativa
 from app.database import get_db
@@ -147,6 +148,7 @@ def _bloqueio_por_atraso(db: Session, usuario_id: int | None) -> tuple[Emprestim
             Emprestimo.situacao == SituacaoEmprestimo.RETIRADO,
             Emprestimo.deleted_at.is_(None),
         )
+        .execution_options(**TODOS)  # atraso bloqueia seja qual for o inventário
         .all()
     )
     for e in abertos:

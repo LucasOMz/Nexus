@@ -12,13 +12,14 @@ from __future__ import annotations
 
 import logging
 from datetime import datetime, timedelta
+from typing import NamedTuple
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session, joinedload
 
-from app.core.deps import get_current_user, require_admin, require_module, require_write
+from app.core.deps import require_admin, require_module, require_write
 from app.core.permissoes import pode_inventario, pode_modulo
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
@@ -45,6 +46,16 @@ router = APIRouter(prefix="/monitor/impressoras", tags=["impressoras"])
 class PoliticaAlertas(BaseModel):
     percentual: int = Field(ge=0, le=100, strict=True)
     alertar_pecas: bool
+
+
+_exigir_modulo = require_module("monitor")
+
+
+def usuario_do_monitor(user: Usuario = Depends(_exigir_modulo)) -> Usuario:
+    """Acesso ao módulo Monitor E ao inventário de impressoras."""
+    if not pode_inventario(user, Dominio.IMPRESSORA.value):
+        raise HTTPException(403, "Sem acesso a este inventário")
+    return user
 
 
 def _politica_da_planta(db: Session, planta_id: int) -> monitor.PoliticaMonitor:
@@ -135,13 +146,46 @@ def _impressoras(
     q = (
         db.query(Ativo, AtivoImpressora)
         .outerjoin(AtivoImpressora, AtivoImpressora.ativo_id == Ativo.id)
-        .options(joinedload(Ativo.departamento))
+        .options(joinedload(Ativo.departamento), joinedload(Ativo.localizacao))
         .filter(Ativo.deleted_at.is_(None), Ativo.dominio == Dominio.IMPRESSORA)
     )
     q = aplicar_filtro(q, Ativo, planta_id)
     if ids is not None:
         q = q.filter(Ativo.id.in_(ids))
     return q.all()
+
+
+class _Leitura(NamedTuple):
+    data_leitura: datetime
+    contador: int
+
+
+def _duas_ultimas(
+    db: Session, ids: list[int], series: dict[int, list[tuple[datetime, int]]], desde: datetime,
+) -> dict[int, tuple[_Leitura | None, _Leitura | None]]:
+    """Última leitura e a anterior de cada impressora, sem uma consulta por impressora.
+
+    As séries já trazem tudo desde `desde` e a última antes dele. Só falta a
+    penúltima de quem não teve leitura nenhuma no período.
+    """
+    saida: dict[int, tuple[_Leitura | None, _Leitura | None]] = {}
+    paradas = []
+    for i in ids:
+        serie = series.get(i, [])
+        ultima = _Leitura(*serie[-1]) if serie else None
+        anterior = _Leitura(*serie[-2]) if len(serie) > 1 else None
+        saida[i] = (ultima, anterior)
+        if ultima and not anterior and ultima.data_leitura < monitor.utc(desde):
+            paradas.append(i)
+    if paradas:
+        ordem = func.row_number().over(
+            partition_by=LeituraContador.ativo_id,
+            order_by=(LeituraContador.data_leitura.desc(), LeituraContador.id.desc()))
+        q = (select(LeituraContador.ativo_id, LeituraContador.data_leitura, LeituraContador.contador, ordem.label("n"))
+             .where(LeituraContador.ativo_id.in_(paradas), LeituraContador.deleted_at.is_(None)).subquery())
+        for i, em, contador in db.execute(select(q.c.ativo_id, q.c.data_leitura, q.c.contador).where(q.c.n == 2)):
+            saida[i] = (saida[i][0], _Leitura(monitor.utc(em), contador))
+    return saida
 
 
 def _leituras_recentes(db: Session, ativo_id: int) -> tuple[LeituraContador | None, LeituraContador | None]:
@@ -164,9 +208,12 @@ def _endereco(ficha: AtivoImpressora | None, ativo: Ativo) -> str | None:
     return monitor.endereco(ficha)
 
 
-def _linha(db: Session, ativo: Ativo, ficha: AtivoImpressora | None) -> dict:
+def _linha(
+    ativo: Ativo, ficha: AtivoImpressora | None,
+    leituras: tuple[LeituraContador | _Leitura | None, LeituraContador | _Leitura | None],
+) -> dict:
     """Situação conhecida da impressora, sem tocar na rede."""
-    ultima, anterior = _leituras_recentes(db, ativo.id)
+    ultima, anterior = leituras
 
     dias = None
     if ultima and anterior and ultima.data_leitura and anterior.data_leitura:
@@ -258,11 +305,10 @@ def _rateio_locacao(db: Session, ativos: list[Ativo]) -> dict[int, float]:
 @router.get("", response_model=dict)
 def painel(
     db: Session = Depends(get_db),
-    usuario: Usuario = Depends(get_current_user),
+    usuario: Usuario = Depends(usuario_do_monitor),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Situação de todas as impressoras, com o que já se sabe do contador."""
-    pode_ver_departamento = pode_modulo(usuario, "monitor")
     impressoras = _impressoras(db, planta_id)
 
     agora = datetime.now().astimezone()
@@ -272,19 +318,21 @@ def painel(
     # mostraria queda todo começo de mês. Compara com o mesmo trecho dele.
     mesmo_ponto_anterior = min(inicio_anterior + (agora - inicio_mes), inicio_mes)
     ha_30_dias = agora - timedelta(days=30)
-    series = _series_de_contador(db, [a.id for a, _ in impressoras], min(inicio_anterior, ha_30_dias))
+    ids = [a.id for a, _ in impressoras]
+    desde = min(inicio_anterior, ha_30_dias)
+    series = _series_de_contador(db, ids, desde)
+    recentes = _duas_ultimas(db, ids, series, desde)
 
     itens = []
     paginas_mes = paginas_anterior = 0
     comparaveis = 0
     for ativo, ficha in impressoras:
-        item = _linha(db, ativo, ficha)
+        item = _linha(ativo, ficha, recentes[ativo.id])
         serie = series.get(ativo.id, [])
         item["planta"] = ativo.planta.nome if ativo.planta else None
         item["paginas_30_dias"] = _paginas(serie, ha_30_dias, agora)
-        if pode_ver_departamento:
-            item["departamento"] = ativo.departamento.nome if ativo.departamento else None
-            item["local"] = ativo.localizacao.nome if ativo.localizacao else None
+        item["departamento"] = ativo.departamento.nome if ativo.departamento else None
+        item["local"] = ativo.localizacao.nome if ativo.localizacao else None
         mes = _paginas(serie, inicio_mes, agora)
         anterior = _paginas(serie, inicio_anterior, mesmo_ponto_anterior)
         paginas_mes += mes or 0
@@ -328,7 +376,7 @@ def painel(
 
 @router.get("/leituras")
 def leituras_monitor(
-    resposta: Response, db: Session = Depends(get_db), usuario: Usuario = Depends(require_module("monitor")),
+    resposta: Response, db: Session = Depends(get_db), usuario: Usuario = Depends(usuario_do_monitor),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     if not pode_inventario(usuario, Dominio.IMPRESSORA.value):
@@ -367,7 +415,7 @@ class PedidoColeta(BaseModel):
 @router.post("/fila", status_code=202)
 def solicitar_coleta_monitor(
     body: PedidoColeta, request: Request, db: Session = Depends(get_db),
-    user: Usuario = Depends(require_write), _: Usuario = Depends(require_module("monitor")),
+    user: Usuario = Depends(require_write), _: Usuario = Depends(usuario_do_monitor),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     consulta = aplicar_filtro(monitor.buscar_impressoras(), Ativo, planta_id)
@@ -394,6 +442,7 @@ def coletar_uma(
     comunidade: str = Query(default="public"),
     db: Session = Depends(get_db),
     user: Usuario = Depends(require_write),
+    _: Usuario = Depends(usuario_do_monitor),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Consulta a impressora agora e grava a leitura do contador.
@@ -474,6 +523,7 @@ def coletar_todas(
     comunidade: str = Query(default="public"),
     db: Session = Depends(get_db),
     user: Usuario = Depends(require_write),
+    _: Usuario = Depends(usuario_do_monitor),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Percorre todas as impressoras com endereço.
@@ -541,7 +591,7 @@ def alertas_de_suprimento(
     ativo_id: int,
     comunidade: str = Query(default="public"),
     db: Session = Depends(get_db),
-    _: Usuario = Depends(get_current_user),
+    _: Usuario = Depends(usuario_do_monitor),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Nível de tonner e estimativa de quanto ainda dura.
@@ -561,7 +611,7 @@ def alertas_de_suprimento(
     if not endereco:
         raise HTTPException(400, "Sem IP ou hostname cadastrado para esta impressora.")
 
-    linha = _linha(db, ativo, ficha)
+    linha = _linha(ativo, ficha, _leituras_recentes(db, ativo.id))
     politica = _politica_da_planta(db, ativo.planta_id)
     db.rollback()
     # Varredura completa: sem isso só o primeiro cartucho seria lido.
@@ -586,7 +636,7 @@ def situacao_da_impressora(
     ativo_id: int,
     armazenada: bool = Query(default=False),
     db: Session = Depends(get_db),
-    user: Usuario = Depends(require_module("monitor")),
+    user: Usuario = Depends(usuario_do_monitor),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     """Consulta a comunicação e os suprimentos sem gravar contador."""
@@ -599,7 +649,7 @@ def situacao_da_impressora(
     if ativo is None:
         raise HTTPException(404, "Ativo não encontrado")
     ficha = db.get(AtivoImpressora, ativo_id)
-    linha = _linha(db, ativo, ficha)
+    linha = _linha(ativo, ficha, _leituras_recentes(db, ativo.id))
     endereco = linha["endereco"]
     politica = _politica_da_planta(db, ativo.planta_id)
     if armazenada:

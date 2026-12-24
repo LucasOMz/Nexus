@@ -38,8 +38,9 @@ RUN apt-get update \
     && rm -rf /var/lib/apt/lists/*
 
 # Camada de dependências (cacheável).
-COPY requirements.txt requirements-snmp.txt ./
-RUN pip install --no-cache-dir -r requirements.txt
+# `constraints.txt` fixa as versões: a imagem de hoje e a de daqui a um mês saem iguais.
+COPY requirements.txt requirements-snmp.txt constraints.txt ./
+RUN pip install --no-cache-dir -r requirements.txt -c constraints.txt
 
 # SNMP — dependência do monitor de impressoras.
 #
@@ -52,7 +53,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # não busca repositório de sistema operacional, e não tem risco.
 ARG SNMP=1
 RUN if [ "$SNMP" = "1" ]; then \
-        pip install --no-cache-dir -r requirements-snmp.txt; \
+        pip install --no-cache-dir -r requirements-snmp.txt -c constraints.txt; \
     fi
 
 # Código da aplicação.
@@ -69,7 +70,7 @@ RUN groupadd --gid 10001 nexus \
 
 FROM base AS testes
 COPY requirements-dev.txt schema.sql pytest.ini ./
-RUN pip install --no-cache-dir -r requirements-dev.txt
+RUN pip install --no-cache-dir -r requirements-dev.txt -c constraints.txt
 USER 10001:10001
 CMD ["python", "-m", "pytest", "-q", "-o", "cache_dir=/tmp/nexus-pytest-cache"]
 

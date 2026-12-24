@@ -12,9 +12,9 @@ from pathlib import Path
 from uuid import uuid4
 
 from fastapi import APIRouter, Body, Depends, File, HTTPException, Query, Request, UploadFile
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 from sqlalchemy import select
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core.deps import get_current_user, require_delete, require_write
@@ -22,7 +22,7 @@ from app.core.pagination import paginate
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.core.uploads import MAX_ANEXO, ler_arquivo, validar_anexo
 from app.database import get_db
-from app.models.core import Anexo, Ativo, Manutencao, Movimentacao, Usuario
+from app.models.core import Anexo, Ativo, Fornecedor, Manutencao, Movimentacao, Usuario
 from app.models.enums import StatusAtivo, StatusManut, TipoMov
 from app.schemas.common import Page
 from app.schemas.manutencoes import ManutencaoCreate, ManutencaoOut, ManutencaoUpdate
@@ -119,31 +119,44 @@ def _iso(d: datetime | date | None) -> str | None:
     return d.isoformat()
 
 
-@router.get("/painel")
+@router.get("/painel", response_model=dict)
 def painel(
     dominio: str | None = Query(default=None),
     db: Session = Depends(get_db),
     _: Usuario = Depends(get_current_user),
     planta: int | None = Depends(planta_ativa_obrigatoria),
-) -> dict:
+) -> JSONResponse:
     """Ordens com prazo, garantia e histórico de reparo do equipamento.
 
     Tudo o que a tela de manutenções mostra num pedido só: a lista com o
     atraso já calculado em dias úteis, os indicadores do mês e os reparos
     que a garantia ainda cobre.
     """
-    q = _consulta_manutencoes(db, planta).options(
-        selectinload(Manutencao.ativo), selectinload(Manutencao.fornecedor),
+    # Só as colunas da tela: a lista traz o histórico inteiro, e montar ordem,
+    # ativo e fornecedor como objetos era a maior parte do tempo.
+    q = (
+        _consulta_manutencoes(db, planta)
+        .outerjoin(Ativo, Ativo.id == Manutencao.ativo_id)
+        .outerjoin(Fornecedor, Fornecedor.id == Manutencao.fornecedor_id)
+        .outerjoin(Usuario, Usuario.id == Manutencao.concluido_por_id)
+        .with_entities(
+            Manutencao.id, Manutencao.ativo_id, Manutencao.fornecedor_id, Manutencao.status, Manutencao.descricao,
+            Manutencao.custo, Manutencao.data_abertura, Manutencao.data_conclusao, Manutencao.tecnico,
+            Manutencao.comentario_conclusao, Manutencao.prazo_dias, Manutencao.em_garantia, Manutencao.orcamento,
+            Manutencao.orcamento_status, Ativo.patrimonio, Ativo.numero_serie, Ativo.marca, Ativo.modelo,
+            Ativo.valor, Ativo.data_garantia, Fornecedor.nome.label("fornecedor_nome"),
+            Usuario.nome.label("concluido_por_nome"),
+        )
     )
     if dominio:
-        q = q.filter(Manutencao.ativo_id.in_(select(Ativo.id).where(Ativo.dominio == dominio)))
+        q = q.filter(Ativo.dominio == dominio)
     ordens = q.order_by(Manutencao.data_abertura.desc()).all()
 
     hoje = date.today()
     ano_atras = hoje - timedelta(days=365)
     inicio_mes = hoje.replace(day=1)
     # Histórico por equipamento: quantos reparos e quanto custaram em 12 meses.
-    reparos: dict[int, list[Manutencao]] = {}
+    reparos: dict[int, list] = {}
     for m in ordens:
         if m.status != StatusManut.CANCELADA and _data(m.data_abertura) >= ano_atras:
             reparos.setdefault(m.ativo_id, []).append(m)
@@ -151,7 +164,6 @@ def painel(
     abertas = (StatusManut.ABERTA, StatusManut.EM_ANDAMENTO)
     itens = []
     for m in ordens:
-        a = m.ativo
         aberta = m.status in abertas
         fim = hoje if aberta else (_data(m.data_conclusao) or hoje)
         dias = _dias_uteis(_data(m.data_abertura), fim)
@@ -159,18 +171,18 @@ def painel(
         historico = reparos.get(m.ativo_id, [])
         custo_12m = sum(float(x.custo or 0) for x in historico if x.id != m.id)
         pendente = float(m.orcamento or 0) if m.orcamento_status == "pendente" else float(m.custo or 0)
-        valor = float(a.valor) if a is not None and a.valor else None
-        garantia = a.data_garantia if a is not None else None
+        valor = float(m.valor) if m.valor else None
+        garantia = m.data_garantia
         itens.append({
             "id": m.id,
             "os": f"OS-{m.id:04d}",
             "ativo_id": m.ativo_id,
-            "patrimonio": a.patrimonio if a else None,
-            "numero_serie": a.numero_serie if a else None,
-            "modelo": " ".join(filter(None, [a.marca, a.modelo])) if a else None,
+            "patrimonio": m.patrimonio,
+            "numero_serie": m.numero_serie,
+            "modelo": " ".join(filter(None, [m.marca, m.modelo])),
             "descricao": m.descricao,
             "fornecedor_id": m.fornecedor_id,
-            "fornecedor_nome": m.fornecedor.nome if m.fornecedor else None,
+            "fornecedor_nome": m.fornecedor_nome,
             "tecnico": m.tecnico,
             "em_garantia": bool(m.em_garantia),
             "status": m.status.value,
@@ -207,7 +219,8 @@ def painel(
         ]
         return round(sum(prazos) / len(prazos), 1) if prazos else None
 
-    return {
+    # Resposta pronta: já é só texto e número, sem a conversão item a item.
+    return JSONResponse({
         "sla_dias": SLA_DIAS_UTEIS,
         "limite_troca": int(LIMITE_TROCA * 100),
         "resumo": {
@@ -224,7 +237,7 @@ def painel(
         "itens": itens,
         # Em conserto pago enquanto a garantia do fabricante ainda vale.
         "na_garantia": [i for i in em_aberto if i["garantia_vigente"] and not i["em_garantia"]],
-    }
+    })
 
 
 @router.post("/{manut_id}/orcamento")
