@@ -1,30 +1,39 @@
-# Versão única dos agentes
+# Lançar uma versão do agente
 
-`VERSION` é a fonte da versão pública de Windows e Linux. O site possui seu
-próprio ciclo de versão. As fontes dos dois agentes ficam neste diretório no
-repositório Nexus; a pasta irmã fora do Git é apenas uma cópia de trabalho.
+Windows e Linux usam o mesmo número, que fica em `VERSION`. O sistema Nexus tem
+versão própria. A compilação e a publicação são **manuais**: o repositório não tem
+automação para isso.
 
-Para lançar uma versão:
+1. Atualize `Agente-Nexus/VERSION`, por exemplo para `1.2.1`.
+2. Copie o número para os outros arquivos:
 
-1. Atualize `Agente-Nexus/VERSION`, por exemplo para `1.0.1`.
-2. Execute `python Agente-Nexus/scripts/sync-version.py`.
-3. Faça commit e push das alterações dos dois agentes.
-4. Crie e envie a tag `agente-v1.0.1` apontando para esse commit.
+   ```bash
+   python Agente-Nexus/scripts/sync-version.py
+   ```
 
-O workflow **Agentes Windows e Linux** compila o instalador oficial
-(`NexusAgente-Setup-<versão>.exe`, com o MSI dentro), o DEB e o instalador de
-teste (`installer_nexus.exe`), testa instalação, atualização e remoção e publica
-todos com `SHA256SUMS.txt` na mesma release. O MSI não vai para a release. A descrição da release vem de
-`NOTAS-DA-VERSAO.md`: atualize esse arquivo junto com `VERSION`.
-Se qualquer plataforma falhar, nenhuma publicação é feita. A execução manual
-em Actions também publica/atualiza a release `v<VERSION>`, útil para a v1.0.0.
-Tags `v<VERSION>` do sistema também disparam a compilação se tiverem a mesma
-versão dos agentes. Para ciclos independentes, use tags `agente-v<VERSION>`.
+3. Atualize `NOTAS-DA-VERSAO.md`, os links do [README](../README.md#agente) e do
+   [guia do agente](../docs/agente.md), e envie as alterações.
+4. No Windows, dentro de `Agente-Nexus`, gere o MSI e depois o instalador, que fica
+   em `dist\NexusAgente-Setup-<versão>.exe`:
 
-O pacote Windows 1.0.0 inclui migração pontual das versões antigas até 1.0.10
-sem apagar a pasta de dados. Como os números foram reiniciados, remova pacotes
-antigos dos pontos de distribuição para que não sejam reinstalados como uma
-atualização sobre o novo 1.0.0. Versões futuras seguem ordem crescente normal.
+   ```powershell
+   .\build-msi.ps1
+   ```
 
-Assinatura Authenticode não é adicionada automaticamente: exige certificado
-corporativo e integração com a infraestrutura de assinatura da empresa.
+   ```powershell
+   .\build-setup.ps1
+   ```
+
+5. No Linux, gere o pacote `.deb`:
+
+   ```bash
+   sh Agente-Nexus/linux/build-deb.sh
+   ```
+
+6. Teste a instalação, a atualização e a remoção em uma máquina de cada sistema.
+7. No GitHub, crie a release com a tag `agente-v<versão>`. Anexe o `.exe`, o `.deb`
+   e um `SHA256SUMS.txt` com os hashes dos dois. A descrição é o texto de
+   `NOTAS-DA-VERSAO.md`.
+
+O MSI não vai para a release: ele já está dentro do `.exe`. Para assinar os
+arquivos, veja [Antivírus e assinatura](docs/antivirus-e-assinatura.md).
