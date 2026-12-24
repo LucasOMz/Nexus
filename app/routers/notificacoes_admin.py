@@ -1,4 +1,4 @@
-"""Administração → Notificações: o servidor de e-mail e a mensagem padrão.
+"""Administração → Notificações: o servidor de e-mail, a mensagem padrão e a assinatura.
 
 Quem recebe cada aviso, e quando, fica na tela do próprio empréstimo,
 transferência, contrato ou impressora (`avisos_email.py`). O que saiu fica na
@@ -6,6 +6,7 @@ Auditoria.
 """
 from __future__ import annotations
 
+import re
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -17,7 +18,7 @@ from app.core.deps import require_admin
 from app.database import get_db
 from app.models.core import Usuario
 from app.models.notificacao import ConfiguracaoSMTP
-from app.services import email_mensagem, email_service, notificacoes_email
+from app.services import email_assinatura, email_mensagem, email_service, notificacoes_email
 from app.services.audit_service import audit
 
 router = APIRouter(prefix="/notificacoes-email", tags=["notificacoes-email"])
@@ -69,6 +70,25 @@ class MensagemIn(BaseModel):
     assinatura: str = Field(default=email_mensagem.ASSINATURA, max_length=2000)
 
     @field_validator("assunto_prefixo", "saudacao")
+    @classmethod
+    def _uma_linha(cls, v: str) -> str:
+        return " ".join(v.split())
+
+
+class AssinaturaIn(BaseModel):
+    """Campo vazio não aparece na assinatura."""
+
+    ativa: bool = False
+    nome: str = Field(default="", max_length=80)
+    setor: str = Field(default="", max_length=120)
+    telefone: str = Field(default="", max_length=60)
+    email: str = Field(default="", max_length=200)
+    site: str = Field(default="", max_length=200)
+    rodape: str = Field(default="", max_length=400)
+    # `None` = manter o logo guardado. Vazio = voltar ao do Nexus. Texto = imagem em base64.
+    logo: str | None = None
+
+    @field_validator("nome", "setor", "telefone", "email", "site", "rodape")
     @classmethod
     def _uma_linha(cls, v: str) -> str:
         return " ".join(v.split())
@@ -234,11 +254,59 @@ def salvar_mensagem(body: MensagemIn, request: Request, db: Session = Depends(ge
 
 
 @router.post("/mensagem/previa")
-def previa(body: PreviaIn, _: Usuario = Depends(require_admin)) -> dict:
+def previa(body: PreviaIn, db: Session = Depends(get_db), _: Usuario = Depends(require_admin)) -> dict:
     """Como o e-mail fica com o texto que está na tela, antes de salvar."""
     exemplo = notificacoes_email.EXEMPLOS.get(body.aviso)
     if exemplo is None:
         raise HTTPException(404, "Aviso desconhecido.")
     assunto, texto, html = notificacoes_email.montar(exemplo, exemplo.itens)
-    cfg = ConfiguracaoSMTP(saudacao=body.saudacao, assinatura=body.assinatura)
-    return {"assunto": f"{body.assunto_prefixo} {assunto}".strip(), "html": email_mensagem.vestir(cfg, "Maria Silva", texto, html)[1]}
+    salva = email_service.configuracao(db)
+    cfg = ConfiguracaoSMTP(
+        saudacao=body.saudacao, assinatura=body.assinatura,
+        assinatura_email=salva.assinatura_email if salva else None, assinatura_logo=salva.assinatura_logo if salva else None)
+    pronto = email_mensagem.vestir(cfg, "Maria Silva", texto, html)[1]
+    return {"assunto": f"{body.assunto_prefixo} {assunto}".strip(), "html": email_assinatura.para_a_tela(pronto, cfg)}
+
+
+# ---------------------------------------------------------------------------
+# Assinatura de e-mail (administrador)
+# ---------------------------------------------------------------------------
+@router.get("/assinatura")
+def obter_assinatura(db: Session = Depends(get_db), _: Usuario = Depends(require_admin)) -> dict:
+    cfg = email_service.configuracao(db)
+    return {**email_assinatura.dados(cfg), "tem_logo": bool(cfg and cfg.assinatura_logo)}
+
+
+def _aplicar_assinatura(cfg: ConfiguracaoSMTP, body: AssinaturaIn) -> None:
+    cfg.assinatura_email = body.model_dump(exclude={"logo"})
+    if body.logo is not None:
+        cfg.assinatura_logo = email_assinatura.ler_logo(body.logo) if body.logo else None
+
+
+@router.put("/assinatura")
+def salvar_assinatura(body: AssinaturaIn, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(require_admin)) -> dict:
+    if body.ativa and not body.nome:
+        raise HTTPException(400, "Informe o nome que aparece na assinatura.")
+    if body.email and not re.fullmatch(r"[^@\s]+@[^@\s]+", body.email):
+        raise HTTPException(400, "Confira o e-mail da assinatura.")
+    if body.site and not re.fullmatch(r"(https?://)?[\w.-]+(:\d+)?(/\S*)?", body.site):
+        raise HTTPException(400, "Confira o site da assinatura.")
+    cfg = email_service.configuracao(db)
+    if cfg is None:
+        cfg = ConfiguracaoSMTP(id=1)
+        db.add(cfg)
+    _aplicar_assinatura(cfg, body)
+    cfg.atualizado_em, cfg.atualizado_por_id = datetime.now(), user.id
+    diff = {**(cfg.assinatura_email or {}), "logo": "da empresa" if cfg.assinatura_logo else "do Nexus"}
+    audit(db, user, "assinatura_email", "configuracao", None, ip=request.client.host if request.client else None, diff=diff)
+    db.commit()
+    return obter_assinatura(db, user)
+
+
+@router.post("/assinatura/previa")
+def previa_assinatura(body: AssinaturaIn, db: Session = Depends(get_db), _: Usuario = Depends(require_admin)) -> dict:
+    """A assinatura com o que está na tela, antes de salvar."""
+    salva = email_service.configuracao(db)
+    cfg = ConfiguracaoSMTP(assinatura_logo=salva.assinatura_logo if salva else None)
+    _aplicar_assinatura(cfg, body)
+    return {"html": email_assinatura.para_a_tela(email_assinatura.em_html(cfg), cfg)}

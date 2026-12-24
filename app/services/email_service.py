@@ -40,7 +40,7 @@ from sqlalchemy.orm import Session
 from app.core import segredos
 from app.models.core import Usuario
 from app.models.notificacao import ConfiguracaoSMTP
-from app.services import email_mensagem
+from app.services import email_assinatura, email_mensagem
 
 # Curto de propósito: se o servidor de e-mail não responde em 15 segundos, a
 # tentativa seguinte também não vai ajudar, e o agendador não pode ficar preso.
@@ -128,6 +128,10 @@ def _montar(
     msg.set_content(corpo_texto)
     if corpo_html:
         msg.add_alternative(corpo_html, subtype="html")
+        if f"cid:{email_assinatura.CID}" in corpo_html:
+            msg.get_payload()[-1].add_related(
+                email_assinatura.logo(cfg), "image", "png", cid=f"<{email_assinatura.CID}>",
+                disposition="inline", filename="logo.png")
     if anexo:
         tipo, _, subtipo = anexo.tipo.partition(";")[0].partition("/")
         msg.add_attachment(anexo.conteudo, maintype=tipo, subtype=subtipo, filename=anexo.nome)

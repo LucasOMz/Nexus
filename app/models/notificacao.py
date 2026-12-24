@@ -70,6 +70,11 @@ class ConfiguracaoSMTP(Base):
     saudacao: Mapped[str | None] = mapped_column(String(200))
     assinatura: Mapped[str | None] = mapped_column(Text)
 
+    # A assinatura com logo (`services/email_assinatura.py`). Nulo = desligada.
+    assinatura_email: Mapped[dict | None] = mapped_column(JSON)
+    # PNG já reduzido. Nulo = logo do Nexus.
+    assinatura_logo: Mapped[bytes | None] = mapped_column(LargeBinary)
+
     # Horário em que os avisos podem sair.
     hora_inicio: Mapped[int] = mapped_column(Integer, default=7)
     hora_fim: Mapped[int] = mapped_column(Integer, default=19)
