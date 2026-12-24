@@ -1488,7 +1488,7 @@ async function renderList(root, lookups, contexto) {
   const table = el("table", { class: "data ativos-tabela ativos-lista" },
     el("thead", {}, el("tr", {},
       podeLote ? el("th", { style: "width:36px" }, caixaTodos) : null,
-      ...colunas.map((c) => el("th", { class: c.classe }, c.rotulo)),
+      ...colunas.map((c) => el("th", { class: c.classe }, el("span", {}, c.rotulo))),
       el("th", { class: "actions", "aria-label": "Ações" }))),
     el("tbody", {}, ...data.items.map((a) => {
       const loc = lookups.localizacoes.find((l) => l.id === a.localizacao_id)?.nome;
@@ -1538,7 +1538,7 @@ async function renderList(root, lookups, contexto) {
         local: el("td", { class: "col-secundaria" }, el("div", { class: "ativos-duas-linhas" },
           el("span", {}, loc || "—"),
           a.planta_sigla ? el("small", { class: "muted" }, a.planta_sigla) : null)),
-        garantia: el("td", { class: `ativos-prazo ${p.classe}`, title: p.dica }, p.texto),
+        garantia: el("td", { class: `ativos-prazo ${p.classe}`, title: p.dica }, el("div", {}, p.texto)),
       };
 
       const tr = el("tr", { class: destacado ? "row-destaque" : "" },
@@ -1583,9 +1583,30 @@ async function renderList(root, lookups, contexto) {
   const inicio = (data.page - 1) * pageSize + 1;
   const fim = inicio + data.items.length - 1;
   const totalPaginas = data.pages || 1;
+  // A coluna do ⋮ fica presa à direita; as que passam por baixo dela somem.
+  const rolagem = el("div", { class: "ativos-rolagem" }, table);
+  // O corte conta a partir do conteúdo, que começa depois do respiro da célula.
+  const respiro = 14;
+  const cabecalhos = [...table.tHead.rows[0].cells];
+  cabecalhos.pop();
+  const acoes = table.tBodies[0].rows[0].lastElementChild;
+  const cortar = () => {
+    const inicio = acoes.getBoundingClientRect().left;
+    const cortes = cabecalhos.map((th) => { const r = th.getBoundingClientRect(); return r.right > inicio + 1 ? inicio - r.left - respiro : null; });
+    for (const linha of table.rows) cortes.forEach((corte, n) => {
+      const celula = linha.cells[n];
+      if (corte === null && !celula.classList.contains("sob-acoes")) return;
+      celula.classList.toggle("sob-acoes", corte !== null);
+      celula.style.setProperty("--corte", `${corte ?? 0}px`);
+    });
+  };
+  rolagem.addEventListener("scroll", cortar, { passive: true });
+  const medidor = new ResizeObserver(cortar);
+  medidor.observe(rolagem);
+  medidor.observe(table);
   root.append(
     hostBarra,
-    el("div", { class: "table-wrap" }, el("div", { class: "ativos-rolagem" }, table),
+    el("div", { class: "table-wrap" }, rolagem,
       el("div", { class: "ativos-paginacao" },
         el("span", {}, `Mostrando ${inicio}–${fim} de ${data.total}`),
         rodape,
