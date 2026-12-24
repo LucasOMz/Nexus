@@ -21,25 +21,26 @@ import { cartaoAvisosImpressora } from "./avisos_email.js";
 import {
   openForm, acaoQR, escolherDispositivo, alterarStatus, atribuir, excluirAtivo, abrirTransferencia,
   menuDeAcoes, diaMesAno, nomeEquipamento,
+  CONEXAO, TIPO_IMPRESSAO,
 } from "./ativos.js";
-import { LOCALE, LOCALE_NUMEROS } from "../idioma.js";
+import { LOCALE, LOCALE_NUMEROS, plural, t, tServidor } from "../idioma.js";
 
-const MANUT = { aberta: "Aberta", em_andamento: "Em andamento", concluida: "Concluída", cancelada: "Cancelada" };
+const MANUT = { aberta: t("Aberta"), em_andamento: "Em andamento", concluida: t("Concluída"), cancelada: t("Cancelada") };
 const ICONE_DOMINIO = { ti: "ativos", impressora: "printerMonitor" };
 
 function tempoAtras(iso) {
-  if (!iso) return "nunca";
+  if (!iso) return t("nunca");
   const min = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
-  if (min < 1) return "agora";
-  if (min < 60) return `há ${min} min`;
+  if (min < 1) return t("agora");
+  if (min < 60) return t("há {n} min", { n: min });
   const h = Math.round(min / 60);
-  if (h < 24) return `há ${h} h`;
+  if (h < 24) return t("há {n} h", { n: h });
   const d = Math.round(h / 24);
-  return d === 1 ? "ontem" : `há ${d} dias`;
+  return d === 1 ? t("ontem") : t("há {n} dias", { n: d });
 }
 const dataCurta = (iso) => (iso ? new Date(iso).toLocaleDateString(LOCALE) : "—");
 const diaMes = (iso) => (iso ? new Date(iso).toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit" }) : "");
-const emDias = (n) => `${n} dia${n === 1 ? "" : "s"}`;
+const emDias = (n) => plural(n, "{n} dia", "{n} dias");
 const tamanho = (b) => (b == null ? "" : b < 1024 ? `${b} B` : b < 1048576 ? `${Math.round(b / 1024)} KB` : `${(b / 1048576).toFixed(1)} MB`);
 
 async function baixar(caminho, nome) {
@@ -48,11 +49,11 @@ async function baixar(caminho, nome) {
     const a = el("a", { href: url, download: nome });
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1500);
-  } catch (e) { mostrarErro(e, "baixar o arquivo"); }
+  } catch (e) { mostrarErro(e, t("baixar o arquivo")); }
 }
 
 export async function renderFichaAtivo(root, id) {
-  ctx.setTitle("Ativo");
+  ctx.setTitle(t("Ativo"));
   ctx.setFab(null);
   root.replaceChildren(skeleton(6));
 
@@ -66,9 +67,9 @@ export async function renderFichaAtivo(root, id) {
   } catch (e) {
     if (!root.isConnected) return;
     root.replaceChildren(
-      el("a", { class: "fa-voltar", href: "#/ativos", html: icon("back", 16) + " Ativos" }),
-      emptyState("ativos", "Ativo não encontrado", e.status === 404
-        ? "Ele pode ter sido excluído, ou pertence a uma planta que você não acessa."
+      el("a", { class: "fa-voltar", href: "#/ativos", html: icon("back", 16) + " " + t("Ativos") }),
+      emptyState("ativos", t("Ativo não encontrado"), e.status === 404
+        ? t("Ele pode ter sido excluído, ou pertence a uma planta que você não acessa.")
         : e.message));
     return;
   }
@@ -82,31 +83,31 @@ export async function renderFichaAtivo(root, id) {
   const c = ficha.contagens;
 
   // --- Cabeçalho ----------------------------------------------------------
-  const maisAcoes = el("button", { type: "button", class: "btn outline icone", title: "Mais ações",
-    "aria-label": "Mais ações", "aria-haspopup": "menu", html: icon("dotsV", 18),
+  const maisAcoes = el("button", { type: "button", class: "btn outline icone", title: t("Mais ações"),
+    "aria-label": t("Mais ações"), "aria-haspopup": "menu", html: icon("dotsV", 18),
     onclick: (e) => menuDeAcoes(e.currentTarget, [
-      podeEditar && ["Atribuir a alguém", "user", () => atribuir(ativo, lookups, () => {})],
-      podeEditar && ["Alterar status", "alternar", () => alterarStatus(ativo)],
-      podeEditar && state.podeModulo("manutencoes") && ["Abrir manutenção", "manutencoes", () => abrirManutencao(lookups, ativo)],
-      podeEditar && ["QR Code e etiqueta", "qr", () => acaoQR(ativo)],
-      ["Termo de entrega", "contract", () => abrirTermoEntrega(ativo.id)],
-      ehTI && !ficha.restrito && ["Coleta completa do agente", "doc", () => abrirDetalhes(ativo)],
-      state.canDelete && ["Excluir ativo", "trash", () => excluirAtivo(ativo), true],
+      podeEditar && [t("Atribuir a alguém"), "user", () => atribuir(ativo, lookups, () => {})],
+      podeEditar && [t("Alterar status"), "alternar", () => alterarStatus(ativo)],
+      podeEditar && state.podeModulo("manutencoes") && [t("Abrir manutenção"), "manutencoes", () => abrirManutencao(lookups, ativo)],
+      podeEditar && [t("QR Code e etiqueta"), "qr", () => acaoQR(ativo)],
+      [t("Termo de entrega"), "contract", () => abrirTermoEntrega(ativo.id)],
+      ehTI && !ficha.restrito && [t("Coleta completa do agente"), "doc", () => abrirDetalhes(ativo)],
+      state.canDelete && [t("Excluir ativo"), "trash", () => excluirAtivo(ativo), true],
     ]) });
   const cabecalho = el("div", { class: "fa-cab" },
     el("div", {},
-      el("nav", { class: "fa-trilha", "aria-label": "Caminho" },
-        el("a", { href: "#/ativos", html: icon("back", 16) + " Ativos" }), el("span", { "aria-hidden": "true" }, "/"),
+      el("nav", { class: "fa-trilha", "aria-label": t("Caminho") },
+        el("a", { href: "#/ativos", html: icon("back", 16) + " " + t("Ativos") }), el("span", { "aria-hidden": "true" }, "/"),
         el("span", {}, codigo)),
       el("h1", { class: "page-title" }, nomeEquipamento(ativo)),
       el("p", { class: "page-sub" }, [ativo.patrimonio, ativo.numero_serie && `NS ${ativo.numero_serie}`, ficha.categoria,
         ativo.planta_sigla].filter(Boolean).join(" · "))),
     el("div", { class: "fa-acoes" },
-      podeEditar ? el("button", { type: "button", class: "btn outline", html: icon("qr", 18) + " Imprimir etiqueta",
+      podeEditar ? el("button", { type: "button", class: "btn outline", html: icon("qr", 18) + " " + t("Imprimir etiqueta"),
         onclick: () => escolherDispositivo([ativo]) }) : null,
-      podeEditar ? el("button", { type: "button", class: "btn outline", html: icon("transferir", 18) + " Transferir",
+      podeEditar ? el("button", { type: "button", class: "btn outline", html: icon("transferir", 18) + " " + t("Transferir"),
         onclick: () => abrirTransferencia([ativo], lookups, plantas, recarregar) }) : null,
-      podeEditar ? el("button", { type: "button", class: "btn filled", html: icon("edit", 18) + " Editar",
+      podeEditar ? el("button", { type: "button", class: "btn filled", html: icon("edit", 18) + " " + t("Editar"),
         onclick: () => openForm(ativo, lookups) }) : null,
       maisAcoes));
 
@@ -114,23 +115,23 @@ export async function renderFichaAtivo(root, id) {
   const r = ficha.responsavel;
   const statusTxt = STATUS_LABEL[ativo.status] || ativo.status;
   const situacao = r
-    ? `com ${r.nome}${r.desde ? ` desde ${dataCurta(r.desde)}` : ""}`
+    ? r.desde ? t("com {nome} desde {data}", { nome: r.nome, data: dataCurta(r.desde) }) : t("com {nome}", { nome: r.nome })
     : ativo.status === "emprestado" && ativo.devolucao_prevista
-      ? `devolução em ${diaMesAno(ativo.devolucao_prevista)}`
-      : ativo.status === "estoque" ? "disponível para entrega" : "";
+      ? t("devolução em {devolucao_prevista}", { devolucao_prevista: diaMesAno(ativo.devolucao_prevista) })
+      : ativo.status === "estoque" ? t("disponível para entrega") : "";
   const leitura = ficha.ultima_leitura;
   const local = ficha.local || "—";
-  const aquisicao = ativo.forma_aquisicao === "locado" ? "Locado"
+  const aquisicao = ativo.forma_aquisicao === "locado" ? t("Locado")
     : ativo.forma_aquisicao === "comprado"
-      ? `Comprado${ativo.data_aquisicao ? ` · ${diaMesAno(ativo.data_aquisicao)}` : ""}`
-      : ativo.data_aquisicao ? diaMesAno(ativo.data_aquisicao) : "Não informado";
+      ? [t("Comprado"), ativo.data_aquisicao ? diaMesAno(ativo.data_aquisicao) : ""].filter(Boolean).join(" · ")
+      : ativo.data_aquisicao ? diaMesAno(ativo.data_aquisicao) : t("Não informado");
   const valor = ativo.valor
-    ? `${fmtMoney(ativo.valor)}${ficha.valor_contabil != null ? ` · contábil ${fmtMoney(ficha.valor_contabil)}` : ""}`
+    ? `${fmtMoney(ativo.valor)}${ficha.valor_contabil != null ? ` · ${t("contábil {valor}", { valor: fmtMoney(ficha.valor_contabil) })}` : ""}`
     : null;
   const abrirAnexos = () => selecionarAba("anexos");
   const nota = ativo.nota_fiscal
-    ? el("span", {}, `NF ${ativo.nota_fiscal} `, c.anexos
-      ? el("button", { type: "button", class: "fa-link-ic", title: "Ver anexos", "aria-label": "Ver anexos da nota",
+    ? el("span", {}, t("NF {numero}", { numero: ativo.nota_fiscal }) + " ", c.anexos
+      ? el("button", { type: "button", class: "fa-link-ic", title: t("Ver anexos"), "aria-label": t("Ver anexos da nota"),
         html: icon("arquivo", 15), onclick: abrirAnexos }) : null)
     : null;
   const par = (rotulo, valor) => (valor ? [el("dt", {}, rotulo), el("dd", {}, valor)] : []);
@@ -140,95 +141,95 @@ export async function renderFichaAtivo(root, id) {
       el("span", { class: `fa-status-ic ${ativo.status}`, html: icon(ICONE_DOMINIO[ativo.dominio] || "ativos", 30) }),
       el("div", {}, el("b", {}, statusTxt), situacao ? el("span", {}, situacao) : null)),
     el("div", { class: "fa-qr" },
-      qr ? el("button", { type: "button", class: "fa-qr-img", title: "Abrir QR Code e etiqueta", "aria-label": "Abrir QR Code e etiqueta",
+      qr ? el("button", { type: "button", class: "fa-qr-img", title: t("Abrir QR Code e etiqueta"), "aria-label": t("Abrir QR Code e etiqueta"),
         onclick: () => acaoQR(ativo) }, el("img", { src: qr.qr_data_url, alt: "" })) : null,
       el("div", {}, ...(leitura
-        ? [el("span", { class: "muted" }, "Lido pela última vez"), el("b", {}, leitura.local || local),
+        ? [el("span", { class: "muted" }, t("Lido pela última vez")), el("b", {}, leitura.local || local),
           el("span", { class: "muted" }, `${leitura.contagem} · ${dataCurta(leitura.em)}`)]
-        : [el("span", { class: "muted" }, "Nunca lido numa conferência"),
-          el("span", { class: "muted" }, "Ao ser lido numa conferência, o local e a data aparecem aqui.")]))),
+        : [el("span", { class: "muted" }, t("Nunca lido numa conferência")),
+          el("span", { class: "muted" }, t("Ao ser lido numa conferência, o local e a data aparecem aqui."))]))),
     el("dl", { class: "fa-dados" },
-      ...par("Responsável", r ? [r.nome, r.departamento].filter(Boolean).join(" · ") : "—"),
-      ...par("Local", ativo.dominio === "ti" || ativo.dominio === "impressora"
+      ...par(t("Responsável"), r ? [r.nome, r.departamento].filter(Boolean).join(" · ") : "—"),
+      ...par(t("Local"), ativo.dominio === "ti" || ativo.dominio === "impressora"
         ? el("span", {}, `${local} `, state.podeModulo("mapa") && local !== "—" && ativo.status !== "descartado"
-          ? el("a", { class: "fa-link-ic", href: `#/mapa?ativo=${id}`, title: "Ver no mapa 3D",
-            "aria-label": "Ver onde fica no mapa 3D", html: icon("cube3d", 15) }) : null)
+          ? el("a", { class: "fa-link-ic", href: `#/mapa?ativo=${id}`, title: t("Ver no mapa 3D"),
+            "aria-label": t("Ver onde fica no mapa 3D"), html: icon("cube3d", 15) }) : null)
         : local),
-      ...par("Categoria", ficha.categoria || "—"),
-      ...par("Aquisição", aquisicao),
-      ...par("Valor", valor),
-      ...par("Fornecedor", ficha.fornecedor),
-      ...par("Nota fiscal", nota),
+      ...par(t("Categoria"), ficha.categoria || "—"),
+      ...par(t("Aquisição"), aquisicao),
+      ...par(t("Valor"), valor),
+      ...par(t("Fornecedor"), ficha.fornecedor),
+      ...par(t("Nota fiscal"), nota),
       ...(ficha.campos_extras || []).flatMap((c) => par(c.nome, c.valor)),
-      ...par("Devolução", ativo.status === "emprestado" && ativo.devolucao_prevista ? diaMesAno(ativo.devolucao_prevista) : null),
+      ...par(t("Devolução"), ativo.status === "emprestado" && ativo.devolucao_prevista ? diaMesAno(ativo.devolucao_prevista) : null),
     ));
 
   const g = ficha.garantia;
   let cartaoGarantia = null;
   if (g) {
     const tom = g.dias_restantes < 0 ? "erro" : g.dias_restantes <= 90 ? "aviso" : "ok";
-    const prazo = g.dias_restantes < 0 ? `venceu há ${emDias(-g.dias_restantes)}`
-      : g.dias_restantes === 0 ? "vence hoje" : `vence em ${emDias(g.dias_restantes)}`;
+    const prazo = g.dias_restantes < 0 ? t("venceu há {prazo}", { prazo: emDias(-g.dias_restantes) })
+      : g.dias_restantes === 0 ? t("vence hoje") : t("vence em {dias_restantes}", { dias_restantes: emDias(g.dias_restantes) });
     const lembrar = g.lembrete_id
-      ? el("a", { class: "btn outline fa-bloco", href: "#/kanban", html: icon("check", 18) + " Lembrete criado · ver atividade" })
+      ? el("a", { class: "btn outline fa-bloco", href: "#/kanban", html: icon("check", 18) + " " + t("Lembrete criado · ver atividade") })
       : ficha.pode_lembrete && podeEditar
-        ? el("button", { type: "button", class: "btn outline fa-bloco", html: icon("calendario", 18) + " Lembrar de renovar",
+        ? el("button", { type: "button", class: "btn outline fa-bloco", html: icon("calendario", 18) + " " + t("Lembrar de renovar"),
           onclick: async (e) => {
             e.currentTarget.disabled = true;
             try {
               const res = await api.post(`/ativos/${id}/lembrete-garantia`, {});
-              toast(`Atividade criada para ${new Date(res.prazo).toLocaleDateString(LOCALE)}`);
+              toast(t("Atividade criada para {data}", { data: new Date(res.prazo).toLocaleDateString(LOCALE) }));
               recarregar();
-            } catch (erro) { mostrarErro(erro, "criar o lembrete"); e.currentTarget.disabled = false; }
+            } catch (erro) { mostrarErro(erro, t("criar o lembrete")); e.currentTarget.disabled = false; }
           } })
         : null;
     cartaoGarantia = el("section", { class: `card fa-garantia ${tom}` },
-      el("div", { class: "fa-linha" }, el("h2", {}, "Garantia"), el("span", { class: "fa-prazo" }, prazo)),
-      g.pct_decorrido != null ? el("div", { class: "fa-barra", role: "progressbar", "aria-label": "Tempo de garantia já usado",
+      el("div", { class: "fa-linha" }, el("h2", {}, t("Garantia")), el("span", { class: "fa-prazo" }, prazo)),
+      g.pct_decorrido != null ? el("div", { class: "fa-barra", role: "progressbar", "aria-label": t("Tempo de garantia já usado"),
         "aria-valuenow": String(Math.round(g.pct_decorrido)), "aria-valuemin": "0", "aria-valuemax": "100" },
       el("span", { style: `width:${g.pct_decorrido}%` })) : null,
-      el("p", { class: "muted" }, `até ${diaMesAno(g.fim)}${g.anos ? ` · ${String(g.anos).replace(".", ",")} ano${g.anos === 1 ? "" : "s"}` : ""}`),
+      el("p", { class: "muted" }, [t("até {data}", { data: diaMesAno(g.fim) }), g.anos ? plural(g.anos, "{n} ano", "{n} anos") : ""].filter(Boolean).join(" · ")),
       lembrar);
   } else if (podeEditar) {
     cartaoGarantia = el("section", { class: "card fa-garantia neutro" },
-      el("div", { class: "fa-linha" }, el("h2", {}, "Garantia"), el("span", { class: "muted" }, "não informada")),
-      el("button", { type: "button", class: "btn outline fa-bloco", html: icon("edit", 18) + " Informar a garantia",
+      el("div", { class: "fa-linha" }, el("h2", {}, t("Garantia")), el("span", { class: "muted" }, t("não informada"))),
+      el("button", { type: "button", class: "btn outline fa-bloco", html: icon("edit", 18) + " " + t("Informar a garantia"),
         onclick: () => openForm(ativo, lookups) }));
   }
 
-  const t = ficha.termo;
+  const entregaTermo = ficha.termo;
   let cartaoTermo = null;
-  if (t || (!ficha.restrito && ["em_uso", "emprestado"].includes(ativo.status))) {
-    const assinado = t?.estado === "assinado";
+  if (entregaTermo || (!ficha.restrito && ["em_uso", "emprestado"].includes(ativo.status))) {
+    const assinado = entregaTermo?.estado === "assinado";
     cartaoTermo = el("section", { class: "card fa-termo" },
-      el("div", { class: "fa-linha" }, el("h2", {}, "Termo de responsabilidade"),
-        el("span", { class: `bd ${assinado ? "b-verde" : "b-amarelo"}` }, t ? t.rotulo : "Pendente")),
+      el("div", { class: "fa-linha" }, el("h2", {}, t("Termo de responsabilidade")),
+        el("span", { class: `bd ${assinado ? "b-verde" : "b-amarelo"}` }, entregaTermo ? tServidor(entregaTermo.rotulo) : t("Pendente"))),
       el("p", { class: "muted" },
-        assinado ? `Assinado por ${t.colaborador} em ${dataCurta(t.em)} · ` : t?.colaborador ? `Para ${t.colaborador} · ` : "Atribua o equipamento para gerar o termo · ",
-        assinado && t.entrega_id
-          ? el("button", { type: "button", class: "fa-link", onclick: () => baixar(`/ativos/${id}/termo-entrega/${t.entrega_id}/pdf`, `termo-${codigo}.pdf`) }, "ver PDF")
-          : el("button", { type: "button", class: "fa-link", onclick: () => abrirTermoEntrega(ativo.id) }, "abrir termo")));
+        assinado ? t("Assinado por {colaborador} em {em}", { colaborador: entregaTermo.colaborador, em: dataCurta(entregaTermo.em) }) : entregaTermo?.colaborador ? t("Para {colaborador}", { colaborador: entregaTermo.colaborador }) : t("Atribua o equipamento para gerar o termo"), " · ",
+        assinado && entregaTermo.entrega_id
+          ? el("button", { type: "button", class: "fa-link", onclick: () => baixar(`/ativos/${id}/termo-entrega/${entregaTermo.entrega_id}/pdf`, `termo-${codigo}.pdf`) }, t("ver PDF"))
+          : el("button", { type: "button", class: "fa-link", onclick: () => abrirTermoEntrega(ativo.id) }, t("abrir termo"))));
   }
 
   // --- Resumo acima das abas ---------------------------------------------
   const garantiaTxt = g ? `${diaMesAno(g.fim)}${g.dias_restantes < 0 ? " · vencida" : ""}` : null;
   const resumo = el("div", { class: "fa-resumo" },
-    ...[["Categoria", ficha.categoria, "Não informada"], ["Departamento", ficha.departamento, "Não informado"],
-      ["Garantia até", garantiaTxt, "Não informada"]]
+    ...[[t("Categoria"), ficha.categoria, t("Não informada")], [t("Departamento"), ficha.departamento, t("Não informado")],
+      [t("Garantia até"), garantiaTxt, t("Não informada")]]
       .map(([rotulo, valor, vazio]) => el("div", { class: "fa-resumo-item" },
         el("span", {}, rotulo), el("b", { class: valor ? null : "muted" }, valor || vazio))));
 
   // --- Abas ---------------------------------------------------------------
   const ABAS = [
-    ["hardware", ehTI ? "Hardware" : "Impressora", ehTI ? "server" : "printerMonitor", null],
-    ehTI && state.podeModulo("software") ? ["software", "Software", "software", c.software] : null,
-    ["manutencoes", "Manutenções", "manutencoes", c.manutencoes],
-    ["historico", "Histórico", "historico", c.historico],
-    ["anexos", "Anexos", "arquivo", c.anexos],
+    ["hardware", ehTI ? t("Hardware") : t("Impressora"), ehTI ? "server" : "printerMonitor", null],
+    ehTI && state.podeModulo("software") ? ["software", t("Software"), "software", c.software] : null,
+    ["manutencoes", t("Manutenções"), "manutencoes", c.manutencoes],
+    ["historico", t("Histórico"), "historico", c.historico],
+    ["anexos", t("Anexos"), "arquivo", c.anexos],
   ].filter(Boolean);
   const abaPedida = new URLSearchParams(location.hash.split("?")[1] || "").get("aba");
   let abaAtual = ABAS.some((a) => a[0] === abaPedida) ? abaPedida : "hardware";
-  const barra = el("div", { class: "fa-abas", role: "tablist", "aria-label": "Detalhes do ativo" });
+  const barra = el("div", { class: "fa-abas", role: "tablist", "aria-label": t("Detalhes do ativo") });
   const painel = el("div", { class: "fa-painel", role: "tabpanel" });
 
   function selecionarAba(chave) {
@@ -240,7 +241,7 @@ export async function renderFichaAtivo(root, id) {
     })));
     painel.replaceChildren(skeleton(4));
     const render = { hardware: abaHardware, software: abaSoftware, manutencoes: abaManutencoes, historico: abaHistorico, anexos: abaAnexos }[chave];
-    Promise.resolve(render()).catch((e) => painel.replaceChildren(emptyState("ativos", "Não foi possível carregar", e.message)));
+    Promise.resolve(render()).catch((e) => painel.replaceChildren(emptyState("ativos", t("Não foi possível carregar"), e.message)));
   }
 
   // Hardware --------------------------------------------------------------
@@ -249,12 +250,12 @@ export async function renderFichaAtivo(root, id) {
     const blocos = [];
     if (ehTI) {
       if (ficha.restrito) {
-        blocos.push(el("section", { class: "card fa-agente" }, emptyState("shield", "Dados da máquina ocultos",
-          "No acesso delegado a outra planta, o que o agente coletou não é exibido.")));
+        blocos.push(el("section", { class: "card fa-agente" }, emptyState("shield", t("Dados da máquina ocultos"),
+          t("No acesso delegado a outra planta, o que o agente coletou não é exibido."))));
       } else if (!hw || !hw.coletado_em) {
-        blocos.push(el("section", { class: "card fa-agente" }, emptyState("ativos", "Sem coleta do agente", hw
-          ? "O agente ainda não reportou. Confira se o serviço está rodando nesta máquina."
-          : "Em computadores, o Agente Nexus traz processador, memória, disco e alertas de segurança.")));
+        blocos.push(el("section", { class: "card fa-agente" }, emptyState("ativos", t("Sem coleta do agente"), hw
+          ? t("O agente ainda não reportou. Confira se o serviço está rodando nesta máquina.")
+          : t("Em computadores, o Agente Nexus traz processador, memória, disco e alertas de segurança."))));
       } else {
         const tile = (rotulo, valor) => (valor ? el("div", { class: "fa-tile" }, el("span", {}, rotulo), el("b", { title: String(valor) }, String(valor))) : null);
         const barraUso = (rotulo, pct, texto, tom) => (pct == null ? null : el("div", { class: "fa-uso" },
@@ -264,79 +265,79 @@ export async function renderFichaAtivo(root, id) {
           el("b", {}, texto)));
         const disco = [hw.disco_gb ? `${hw.disco_gb} GB` : null, hw.disco_tipo].filter(Boolean).join(" ");
         blocos.push(el("section", { class: "card fa-agente" },
-          el("div", { class: "fa-linha" }, el("h2", {}, "Coletado pelo agente"),
+          el("div", { class: "fa-linha" }, el("h2", {}, t("Coletado pelo agente")),
             el("span", { class: `fa-online ${hw.online ? "on" : hw.atrasado ? "atrasado" : ""}` },
-              hw.online ? `Online · reportou ${tempoAtras(hw.coletado_em)}` : `Última coleta ${tempoAtras(hw.coletado_em)}`)),
+              hw.online ? t("Online · reportou {coletado_em}", { coletado_em: tempoAtras(hw.coletado_em) }) : t("Última coleta {coletado_em}", { coletado_em: tempoAtras(hw.coletado_em) }))),
           el("div", { class: "fa-tiles" },
-            tile("Processador", hw.processador), tile("Memória", hw.memoria_gb ? `${hw.memoria_gb} GB` : null),
-            tile("Disco", disco), tile("Sistema", hw.sistema), tile("Hostname", hw.hostname),
-            tile("IP / MAC", hw.ip || hw.mac), tile("Usuário logado", hw.usuario_logado)),
+            tile(t("Processador"), hw.processador), tile(t("Memória"), hw.memoria_gb ? `${hw.memoria_gb} GB` : null),
+            tile(t("Disco"), disco), tile(t("Sistema"), hw.sistema), tile(t("Hostname"), hw.hostname),
+            tile("IP / MAC", hw.ip || hw.mac), tile(t("Usuário logado"), hw.usuario_logado)),
           (hw.disco_uso_pct != null || hw.bateria_saude_pct != null) ? el("div", { class: "fa-usos" },
-            barraUso("Disco", hw.disco_uso_pct, `${Math.round(hw.disco_uso_pct)}%`, hw.disco_uso_pct >= 90 ? "erro" : hw.disco_uso_pct >= 75 ? "aviso" : "ok"),
-            barraUso("Bateria", hw.bateria_saude_pct, `${Math.round(hw.bateria_saude_pct)}% saúde`, hw.bateria_saude_pct < 60 ? "aviso" : "ok")) : null,
+            barraUso(t("Disco"), hw.disco_uso_pct, `${Math.round(hw.disco_uso_pct)}%`, hw.disco_uso_pct >= 90 ? "erro" : hw.disco_uso_pct >= 75 ? "aviso" : "ok"),
+            barraUso(t("Bateria"), hw.bateria_saude_pct, t("{bateria_saude_pct}% saúde", { bateria_saude_pct: Math.round(hw.bateria_saude_pct) }), hw.bateria_saude_pct < 60 ? "aviso" : "ok")) : null,
           el("div", { class: "fa-rodape-agente" },
-            el("button", { type: "button", class: "fa-link", onclick: () => abrirDetalhes(ativo) }, "Ver coleta completa e mudanças de hardware"),
+            el("button", { type: "button", class: "fa-link", onclick: () => abrirDetalhes(ativo) }, t("Ver coleta completa e mudanças de hardware")),
             state.perms?.pode_acoes_agente ? botaoAcoesAgente(ativo.id, codigo) : null)));
       }
     } else {
       const imp = ativo.impressora || {};
       const tile = (rotulo, valor) => (valor || valor === 0 ? el("div", { class: "fa-tile" }, el("span", {}, rotulo), el("b", {}, String(valor))) : null);
       blocos.push(el("section", { class: "card fa-agente" },
-        el("div", { class: "fa-linha" }, el("h2", {}, "Impressora"),
-          state.podeModulo("monitor") ? el("a", { class: "fa-link", href: "#/monitor" }, "Abrir no monitor") : null),
+        el("div", { class: "fa-linha" }, el("h2", {}, t("Impressora")),
+          state.podeModulo("monitor") ? el("a", { class: "fa-link", href: "#/monitor" }, t("Abrir no monitor")) : null),
         el("div", { class: "fa-tiles" },
-          tile("IP", imp.ip), tile("Hostname", imp.hostname), tile("Tipo", imp.tipo_impressao),
-          tile("Cor", imp.colorida ? "Colorida" : "Monocromática"), tile("Conexão", imp.conectividade),
-          tile("Contador", imp.contador_paginas != null ? Number(imp.contador_paginas).toLocaleString(LOCALE_NUMEROS) : null),
-          tile("Driver", imp.driver))));
+          tile("IP", imp.ip), tile(t("Hostname"), imp.hostname), tile(t("Tipo"), TIPO_IMPRESSAO[imp.tipo_impressao]),
+          tile(t("Cor"), imp.colorida ? t("Colorida") : t("Monocromática")), tile(t("Conexão"), CONEXAO[imp.conectividade]),
+          tile(t("Contador"), imp.contador_paginas != null ? Number(imp.contador_paginas).toLocaleString(LOCALE_NUMEROS) : null),
+          tile(t("Driver"), imp.driver))));
       // Um erro aqui não pode esconder a ficha.
       blocos.push(await cartaoAvisosImpressora(id).catch(() => null));
     }
 
     const alertas = ficha.alertas;
-    const cartaoAlertas = el("section", { class: "card fa-alertas" }, el("h2", {}, "Alertas deste ativo"),
+    const cartaoAlertas = el("section", { class: "card fa-alertas" }, el("h2", {}, t("Alertas deste ativo")),
       alertas.length
         ? el("ul", {}, ...alertas.map((a) => el("li", { class: a.nivel },
           el("span", { class: "fa-alerta-ic", html: icon(a.icone, 18) }),
-          el("div", {}, el("b", {}, a.titulo), el("span", {}, a.detalhe)))))
-        : el("p", { class: "muted fa-vazio" }, "Nada pedindo atenção neste equipamento."));
+          el("div", {}, el("b", {}, tServidor(a.titulo)), el("span", {}, tServidor(a.detalhe))))))
+        : el("p", { class: "muted fa-vazio" }, t("Nada pedindo atenção neste equipamento.")));
 
-    const eventos = el("ul", { class: "fa-eventos" }, el("li", { class: "muted" }, "Carregando…"));
+    const eventos = el("ul", { class: "fa-eventos" }, el("li", { class: "muted" }, t("Carregando…")));
     const cartaoEventos = el("section", { class: "card fa-eventos-card" },
-      el("div", { class: "fa-linha" }, el("h2", {}, "Últimos eventos"),
-        el("button", { type: "button", class: "fa-link", onclick: () => selecionarAba("historico") }, "Ver tudo")),
+      el("div", { class: "fa-linha" }, el("h2", {}, t("Últimos eventos")),
+        el("button", { type: "button", class: "fa-link", onclick: () => selecionarAba("historico") }, t("Ver tudo"))),
       eventos);
     painel.replaceChildren(...blocos.filter(Boolean), el("div", { class: "fa-duas" }, cartaoAlertas, cartaoEventos));
     const lista = await api.get(`/ativos/${id}/historico`, { limite: 4 }).catch(() => []);
-    eventos.replaceChildren(...(lista.length ? lista.map(linhaEvento) : [el("li", { class: "muted" }, "Nada registrado ainda.")]));
+    eventos.replaceChildren(...(lista.length ? lista.map(linhaEvento) : [el("li", { class: "muted" }, t("Nada registrado ainda."))]));
   }
 
   function linhaEvento(ev) {
-    return el("li", {}, el("b", {}, ev.descricao),
+    return el("li", {}, el("b", {}, tServidor(ev.descricao)),
       el("span", {}, [dataCurta(ev.em), ev.por].filter(Boolean).join(" · ")));
   }
 
   // Software ----------------------------------------------------------------
   async function abaSoftware() {
     const dados = await api.get(`/ativos/${id}/software`);
-    const busca = el("input", { type: "search", placeholder: "Buscar programa", "aria-label": "Buscar programa" });
+    const busca = el("input", { type: "search", placeholder: t("Buscar programa"), "aria-label": t("Buscar programa") });
     const corpo = el("tbody");
     const desenhar = () => {
       const termo = busca.value.trim().toLowerCase();
       const linhas = dados.softwares.filter((s) => !termo || `${s.nome} ${s.fabricante || ""}`.toLowerCase().includes(termo));
       corpo.replaceChildren(...(linhas.length ? linhas.map((s) => el("tr", {},
         el("td", {}, s.nome), el("td", {}, s.versao || "—"), el("td", {}, s.fabricante || "—")))
-        : [el("tr", {}, el("td", { colspan: "3", class: "muted" }, "Nenhum programa encontrado."))]));
+        : [el("tr", {}, el("td", { colspan: "3", class: "muted" }, t("Nenhum programa encontrado.")))]));
     };
     busca.addEventListener("input", desenhar);
     painel.replaceChildren(el("section", { class: "card fa-lista" },
       el("div", { class: "fa-linha" },
-        el("h2", {}, `${dados.total} programa${dados.total === 1 ? "" : "s"}`),
-        el("span", { class: "muted" }, dados.coletado_em ? `coletado ${tempoAtras(dados.coletado_em)}` : "sem coleta")),
+        el("h2", {}, plural(dados.total, "{n} programa", "{n} programas")),
+        el("span", { class: "muted" }, dados.coletado_em ? t("coletado {coletado_em}", { coletado_em: tempoAtras(dados.coletado_em) }) : t("sem coleta"))),
       dados.total ? el("label", { class: "ativos-busca fa-busca" }, el("span", { html: icon("search", 18) }), busca) : null,
       dados.total ? el("div", { class: "table-wrap" }, el("table", { class: "data ativos-tabela fa-tabela" },
-        el("thead", {}, el("tr", {}, el("th", {}, "Programa"), el("th", {}, "Versão"), el("th", {}, "Fabricante"))), corpo))
-        : emptyState("software", "Nenhum programa coletado", "O agente envia a lista de programas junto com a coleta.")));
+        el("thead", {}, el("tr", {}, el("th", {}, t("Programa")), el("th", {}, t("Versão")), el("th", {}, t("Fabricante")))), corpo))
+        : emptyState("software", t("Nenhum programa coletado"), t("O agente envia a lista de programas junto com a coleta."))));
     desenhar();
   }
 
@@ -345,22 +346,22 @@ export async function renderFichaAtivo(root, id) {
     const pagina = await api.get("/manutencoes", { ativo_id: id, size: 100 });
     const itens = pagina.items || [];
     painel.replaceChildren(el("section", { class: "card fa-lista" },
-      el("div", { class: "fa-linha" }, el("h2", {}, "Manutenções"),
+      el("div", { class: "fa-linha" }, el("h2", {}, t("Manutenções")),
         podeEditar && state.podeModulo("manutencoes")
-          ? el("button", { type: "button", class: "btn outline small", html: icon("add", 16) + " Abrir manutenção",
+          ? el("button", { type: "button", class: "btn outline small", html: icon("add", 16) + " " + t("Abrir manutenção"),
             onclick: () => abrirManutencao(lookups, ativo) }) : null),
       itens.length ? el("ul", { class: "fa-itens" }, ...itens.map((m) => el("li", {},
-        el("div", {}, el("b", {}, m.descricao || "Manutenção"),
+        el("div", {}, el("b", {}, m.descricao || t("Manutenção")),
           el("span", { class: "muted" }, [dataCurta(m.data_abertura), m.tecnico, m.custo ? fmtMoney(m.custo) : null,
-            m.em_garantia ? "na garantia" : null].filter(Boolean).join(" · "))),
+            m.em_garantia ? t("na garantia") : null].filter(Boolean).join(" · "))),
         el("span", { class: `bd ${m.status === "concluida" ? "b-verde" : m.status === "cancelada" ? "b-cinza" : "b-amarelo"}` }, MANUT[m.status] || m.status))))
-        : emptyState("manutencoes", "Nenhuma manutenção", "Quando este equipamento for para o conserto, o registro aparece aqui.")),
+        : emptyState("manutencoes", t("Nenhuma manutenção"), t("Quando este equipamento for para o conserto, o registro aparece aqui."))),
     chamadosVinculados());
   }
 
   function chamadosVinculados() {
     const lista = el("div");
-    const secao = el("details", { class: "card fa-chamados" }, el("summary", {}, "Chamados vinculados"), lista);
+    const secao = el("details", { class: "card fa-chamados" }, el("summary", {}, t("Chamados vinculados")), lista);
     secao.addEventListener("toggle", async () => {
       if (!secao.open || lista.childElementCount) return;
       lista.replaceChildren(skeleton(2));
@@ -371,7 +372,7 @@ export async function renderFichaAtivo(root, id) {
             ? el("a", { href: ch.url, target: "_blank", rel: "noopener noreferrer" }, ch.referencia)
             : el("strong", {}, ch.referencia),
           el("div", { class: "list-sub" }, [ch.titulo, ch.situacao].filter(Boolean).join(" · ")))))
-          : [el("p", { class: "muted" }, "Nenhum chamado vinculado.")]));
+          : [el("p", { class: "muted" }, t("Nenhum chamado vinculado."))]));
       } catch (e) { lista.replaceChildren(el("p", { role: "alert" }, e.message)); }
     });
     return secao;
@@ -381,10 +382,10 @@ export async function renderFichaAtivo(root, id) {
   async function abaHistorico() {
     const lista = await api.get(`/ativos/${id}/historico`, { limite: 50 });
     painel.replaceChildren(el("section", { class: "card fa-lista" },
-      el("div", { class: "fa-linha" }, el("h2", {}, "Histórico"),
-        c.historico > lista.length ? el("span", { class: "muted" }, `últimos ${lista.length} de ${c.historico}`) : null),
+      el("div", { class: "fa-linha" }, el("h2", {}, t("Histórico")),
+        c.historico > lista.length ? el("span", { class: "muted" }, t("últimos {n} de {historico}", { n: lista.length, historico: c.historico })) : null),
       lista.length ? el("ul", { class: "fa-eventos" }, ...lista.map(linhaEvento))
-        : emptyState("historico", "Nada registrado ainda", "Cadastro, entregas, transferências e manutenções aparecem aqui.")));
+        : emptyState("historico", t("Nada registrado ainda"), t("Cadastro, entregas, transferências e manutenções aparecem aqui."))));
   }
 
   // Anexos -------------------------------------------------------------------
@@ -398,25 +399,25 @@ export async function renderFichaAtivo(root, id) {
       dados.append("file", f);
       try {
         await api.form("POST", `/ativos/${id}/anexos`, dados);
-        toast("Anexo enviado");
+        toast(t("Anexo enviado"));
         ficha.contagens.anexos += 1;
         selecionarAba("anexos");
-      } catch (e) { mostrarErro(e, "enviar o anexo"); }
+      } catch (e) { mostrarErro(e, t("enviar o anexo")); }
     });
     painel.replaceChildren(el("section", { class: "card fa-lista" },
-      el("div", { class: "fa-linha" }, el("h2", {}, "Anexos"),
-        podeEditar ? el("button", { type: "button", class: "btn outline small", html: icon("upload", 16) + " Enviar arquivo",
+      el("div", { class: "fa-linha" }, el("h2", {}, t("Anexos")),
+        podeEditar ? el("button", { type: "button", class: "btn outline small", html: icon("upload", 16) + " " + t("Enviar arquivo"),
           onclick: () => arquivo.click() }) : null, arquivo),
       anexos.length ? el("ul", { class: "fa-itens" }, ...anexos.map((a) => el("li", {},
         el("div", {}, el("button", { type: "button", class: "fa-link", onclick: () => baixar(`/ativos/${id}/anexos/${a.id}/download`, a.nome_arquivo) }, a.nome_arquivo),
           el("span", { class: "muted" }, [tamanho(a.tamanho), dataCurta(a.enviado_em), a.enviado_por].filter(Boolean).join(" · "))),
-        state.canDelete ? el("button", { type: "button", class: "iconbtn", title: "Excluir anexo", "aria-label": `Excluir ${a.nome_arquivo}`,
+        state.canDelete ? el("button", { type: "button", class: "iconbtn", title: t("Excluir anexo"), "aria-label": t("Excluir {nome_arquivo}", { nome_arquivo: a.nome_arquivo }),
           html: icon("trash", 18), onclick: async () => {
-            if (!await confirmSheet("Excluir anexo", `Excluir ${a.nome_arquivo}?`)) return;
+            if (!await confirmSheet(t("Excluir anexo"), t("Excluir {nome_arquivo}?", { nome_arquivo: a.nome_arquivo }))) return;
             try { await api.del(`/ativos/${id}/anexos/${a.id}`); ficha.contagens.anexos -= 1; selecionarAba("anexos"); }
-            catch (e) { mostrarErro(e, "excluir o anexo"); }
+            catch (e) { mostrarErro(e, t("excluir o anexo")); }
           } }) : null)))
-        : emptyState("arquivo", "Nenhum anexo", "Guarde aqui a nota fiscal, laudos e fotos do equipamento (PDF ou imagem).")));
+        : emptyState("arquivo", t("Nenhum anexo"), t("Guarde aqui a nota fiscal, laudos e fotos do equipamento (PDF ou imagem)."))));
   }
 
   root.replaceChildren(

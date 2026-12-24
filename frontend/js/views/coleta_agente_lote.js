@@ -1,24 +1,24 @@
 import { api } from "../api.js";
 import { el, fmtDate, icon } from "../ui.js";
-import { LOCALE_NUMEROS } from "../idioma.js";
+import { LOCALE_NUMEROS, t, tServidor } from "../idioma.js";
 
 const rota = "/acoes-agente/lotes";
 const totalPt = new Intl.NumberFormat(LOCALE_NUMEROS);
 const MOTIVOS = {
-  falhou: "O agente não conseguiu enviar o inventário.",
-  cancelada: "Vínculo ou acesso alterado.",
-  expirada: "Prazo esgotado sem retorno.",
+  falhou: t("O agente não conseguiu enviar o inventário."),
+  cancelada: t("Vínculo ou acesso alterado."),
+  expirada: t("Prazo esgotado sem retorno."),
 };
 
 export function abrirColetaAgenteLote(origem) {
   const janela = el("dialog", { class: "dialog coleta-agente-lote", "aria-labelledby": "coleta-lote-titulo" });
-  const fechar = el("button", { class: "iconbtn", type: "button", "aria-label": "Fechar",
+  const fechar = el("button", { class: "iconbtn", type: "button", "aria-label": t("Fechar"),
     autofocus: true, onclick: () => janela.close(), html: icon("close", 20) });
   const escopo = el("p", { class: "muted" });
-  const iniciar = el("button", { class: "btn filled", type: "button", disabled: true, onclick: solicitar }, "Iniciar coleta");
+  const iniciar = el("button", { class: "btn filled", type: "button", disabled: true, onclick: solicitar }, t("Iniciar coleta"));
   const mensagem = el("p", { class: "muted", role: "status", hidden: true });
-  const seletor = el("select", { class: "search-input", "aria-label": "Coletas recentes", onchange: () => selecionar() });
-  const selecao = el("label", { class: "coleta-lote-selecao", hidden: true }, "Coletas recentes", seletor);
+  const seletor = el("select", { class: "search-input", "aria-label": t("Coletas recentes"), onchange: () => selecionar() });
+  const selecao = el("label", { class: "coleta-lote-selecao", hidden: true }, t("Coletas recentes"), seletor);
   const progresso = el("div", { class: "coleta-lote-progresso" });
   let contexto;
   let timer;
@@ -31,7 +31,7 @@ export function abrirColetaAgenteLote(origem) {
 
   janela.append(
     el("header", { class: "row between coleta-lote-topo" },
-      el("h2", { id: "coleta-lote-titulo" }, "Coleta em lote"), fechar),
+      el("h2", { id: "coleta-lote-titulo" }, t("Coleta em lote")), fechar),
     escopo, iniciar, mensagem, selecao, progresso,
   );
   janela.addEventListener("close", () => {
@@ -52,8 +52,8 @@ export function abrirColetaAgenteLote(origem) {
     try {
       contexto = await api.get(rota);
       if (!janela.open) return;
-      const abrangencia = contexto.planta_id === null ? "Todas as plantas" : "Planta ativa";
-      escopo.textContent = `${abrangencia} · Computadores vinculados ao agente · Até ${contexto.coletas_por_minuto} por minuto`;
+      const abrangencia = contexto.planta_id === null ? t("Todas as plantas") : t("Planta ativa");
+      escopo.textContent = `${abrangencia} · ${t("Computadores vinculados ao agente")} · ${t("Até {n} por minuto", { n: contexto.coletas_por_minuto })}`;
       selecao.hidden = !contexto.lotes.length;
       seletor.replaceChildren(...contexto.lotes.map(lote => el("option", { value: lote.id },
         `#${lote.id} · ${fmtDate(lote.solicitada_em, true)} · ${lote.solicitante}`)));
@@ -61,7 +61,7 @@ export function abrirColetaAgenteLote(origem) {
       await selecionar();
       atualizarIniciar();
     } catch (e) {
-      if (janela.open) avisar(e.message);
+      if (janela.open) avisar(tServidor(e.message));
     }
   }
 
@@ -78,7 +78,7 @@ export function abrirColetaAgenteLote(origem) {
       const lote = await api.request("POST", rota, { enfileirar: false });
       await refrescarLotes(lote.id);
     } catch (e) {
-      if (janela.open) avisar(e.message);
+      if (janela.open) avisar(tServidor(e.message));
     } finally {
       enviando = false;
       atualizarIniciar();
@@ -111,7 +111,7 @@ export function abrirColetaAgenteLote(origem) {
         ultimoDesenho = desenho;
       }
     } catch (e) {
-      if (atual === revisao && janela.open) avisar(e.message);
+      if (atual === revisao && janela.open) avisar(tServidor(e.message));
     } finally {
       if (atual === revisao && janela.open && continuar) timer = setTimeout(carregarProgresso, 8000);
     }
@@ -120,26 +120,26 @@ export function abrirColetaAgenteLote(origem) {
   function desenharProgresso(lote) {
     const finalizadas = lote.concluidas + lote.total_falhas;
     const excluidos = [
-      lote.sem_agente ? `${totalPt.format(lote.sem_agente)} sem agente` : "",
-      lote.ja_solicitados ? `${totalPt.format(lote.ja_solicitados)} com coleta já solicitada` : "",
+      lote.sem_agente ? t("{sem_agente} sem agente", { sem_agente: totalPt.format(lote.sem_agente) }) : "",
+      lote.ja_solicitados ? t("{ja_solicitados} com coleta já solicitada", { ja_solicitados: totalPt.format(lote.ja_solicitados) }) : "",
     ].filter(Boolean).join(" · ");
-    const metricas = [["Na fila", lote.aguardando], ["Em execução", lote.em_execucao],
-      ["Concluídas", lote.concluidas], ["Falhas", lote.total_falhas]];
+    const metricas = [[t("Na fila"), lote.aguardando], [t("Em execução"), lote.em_execucao],
+      [t("Concluídas"), lote.concluidas], [t("Falhas"), lote.total_falhas]];
     progresso.replaceChildren(
-      el("p", { class: "coleta-lote-contagem" }, `${totalPt.format(finalizadas)} de ${totalPt.format(lote.total)} finalizadas`),
-      el("progress", { value: finalizadas, max: lote.total, "aria-label": "Progresso da coleta em lote" }),
+      el("p", { class: "coleta-lote-contagem" }, t("{finalizadas} de {total} finalizadas", { finalizadas: totalPt.format(finalizadas), total: totalPt.format(lote.total) })),
+      el("progress", { value: finalizadas, max: lote.total, "aria-label": t("Progresso da coleta em lote") }),
       el("dl", { class: "coleta-lote-metricas" }, ...metricas.map(([rotulo, valor]) => el("div", {},
         el("dt", { class: "muted" }, rotulo), el("dd", {}, totalPt.format(valor))))),
       excluidos ? el("p", { class: "muted" }, excluidos) : null,
-      lote.total_falhas ? el("section", { class: "coleta-lote-falhas", "aria-label": "Falhas da coleta" },
-        el("h3", {}, "Falhas"),
+      lote.total_falhas ? el("section", { class: "coleta-lote-falhas", "aria-label": t("Falhas da coleta") },
+        el("h3", {}, t("Falhas")),
         el("ul", {}, ...lote.falhas.map(f => el("li", {},
           el("strong", {}, f.ativo), el("span", { class: "muted" }, MOTIVOS[f.estado])))),
         el("div", { class: "row wrap coleta-lote-paginas" },
           paginaFalhas > 0 ? el("button", { class: "btn text small", type: "button",
-            onclick: () => mudarPagina(Math.max(0, paginaFalhas - 25)) }, "Anteriores") : null,
+            onclick: () => mudarPagina(Math.max(0, paginaFalhas - 25)) }, t("Anteriores")) : null,
           lote.proximo_offset != null ? el("button", { class: "btn text small", type: "button",
-            onclick: () => mudarPagina(lote.proximo_offset) }, "Próximas falhas") : null),
+            onclick: () => mudarPagina(lote.proximo_offset) }, t("Próximas falhas")) : null),
       ) : null,
     );
   }

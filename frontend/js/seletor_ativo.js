@@ -11,6 +11,7 @@
 import { api } from "./api.js";
 import { state } from "./state.js";
 import { el, icon } from "./ui.js";
+import { t } from "./idioma.js";
 
 /**
  * Linha de detalhe de um ativo na busca.
@@ -43,7 +44,7 @@ export function subtituloDoAtivo(a, termo = "") {
   if (a.marca) partes.push(el("span", {}, a.marca));
   if (a.planta_sigla) partes.push(el("span", {}, a.planta_sigla));
 
-  if (!partes.length) return el("span", { class: "seletor-item-sub" }, "sem detalhes");
+  if (!partes.length) return el("span", { class: "seletor-item-sub" }, t("sem detalhes"));
 
   // Junta com " · " sem transformar os separadores em texto solto.
   const conteudo = [];
@@ -71,7 +72,7 @@ export function seletorDeAtivo({ ativoFixo = null } = {}) {
 
   const campo = el("input", {
     class: "search-input",
-    placeholder: "Buscar por patrimônio, modelo ou nº de série…",
+    placeholder: t("Buscar por patrimônio, modelo ou nº de série…"),
     autocomplete: "off",
   });
 
@@ -93,10 +94,10 @@ export function seletorDeAtivo({ ativoFixo = null } = {}) {
       el("div", { class: "seletor-escolhido-info" },
         el("strong", {}, escolhido.patrimonio),
         el("span", { class: "muted" },
-          `${escolhido.modelo || "sem modelo"}${escolhido.planta_sigla ? ` · ${escolhido.planta_sigla}` : ""}`),
+          `${escolhido.modelo || t("sem modelo")}${escolhido.planta_sigla ? ` · ${escolhido.planta_sigla}` : ""}`),
       ),
       el("button", {
-        type: "button", class: "iconbtn", title: "Trocar de ativo",
+        type: "button", class: "iconbtn", title: t("Trocar de ativo"),
         onclick: () => { escolhido = null; mostrarEscolhido(); campo.value = ""; campo.focus(); },
         html: icon("edit", 18),
       }),
@@ -118,7 +119,7 @@ export function seletorDeAtivo({ ativoFixo = null } = {}) {
     resultados.innerHTML = "";
     if (!itens.length) {
       resultados.append(el("div", { class: "seletor-vazio" },
-        `Nenhum ativo encontrado para “${termo}”.`));
+        t("Nenhum ativo encontrado para “{termo}”.", { termo })));
     } else {
       itens.forEach((a) => {
         const linha = el("button", { type: "button", class: "seletor-item" },

@@ -5,7 +5,7 @@
 import { api } from "../api.js";
 import { state } from "../state.js";
 import { el, icon, toast, dialog, mostrarErro } from "../ui.js";
-import { LOCALE_NUMEROS } from "../idioma.js";
+import { LOCALE_NUMEROS, t } from "../idioma.js";
 
 const DIAS_SEMANA = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
 /** Situações com a mesma cor em toda tela e no PDF. */
@@ -65,10 +65,10 @@ let usados = [];
 const mesmo = (a, b) => a.toLowerCase() === b.toLowerCase();
 
 /** Os e-mails que a pessoa guardou: clicar escolhe quem recebe, o X tira da lista. */
-export function campoEmails(cat, marcados, rotulo = "Para") {
+export function campoEmails(cat, marcados, rotulo = t("Para")) {
   const escolhidos = new Set(marcados || (usados.some((e) => cat.emails.includes(e)) ? usados.filter((e) => cat.emails.includes(e)) : cat.emails.slice(0, 1)));
   const caixa = el("div", { class: "rm-emails" });
-  const novo = el("input", { type: "email", placeholder: "nome@empresa.com", "aria-label": "Adicionar e-mail", autocomplete: "off", maxlength: "160" });
+  const novo = el("input", { type: "email", placeholder: t("nome@empresa.com"), "aria-label": t("Adicionar e-mail"), autocomplete: "off", maxlength: "160" });
   const guardar = async (emails) => {
     try {
       cat.emails = (await api.request("PUT", "/avisos-email/emails", { body: { emails }, enfileirar: false })).emails;
@@ -79,9 +79,9 @@ export function campoEmails(cat, marcados, rotulo = "Para") {
     // Uma agenda pode usar um endereço que já saiu da lista.
     const todos = [...cat.emails, ...[...escolhidos].filter((e) => !cat.emails.some((x) => mesmo(x, e)))];
     caixa.replaceChildren(...todos.map((email) => el("span", { class: `rm-email${escolhidos.has(email) ? " sim" : ""}` },
-      el("button", { type: "button", class: "rm-email-nome", "aria-pressed": String(escolhidos.has(email)), title: escolhidos.has(email) ? "Vai receber. Clique para desmarcar." : "Clique para enviar a este e-mail",
+      el("button", { type: "button", class: "rm-email-nome", "aria-pressed": String(escolhidos.has(email)), title: escolhidos.has(email) ? t("Vai receber. Clique para desmarcar.") : t("Clique para enviar a este e-mail"),
         onclick: () => { if (!escolhidos.delete(email)) escolhidos.add(email); desenhar(); } }, el("span", { class: "rm-ic", html: escolhidos.has(email) ? icon("check", 15) : icon("plus", 15) }), el("span", {}, email)),
-      el("button", { type: "button", class: "rm-email-x", "aria-label": `Excluir ${email} da lista`, title: "Excluir da lista", html: icon("close", 14), onclick: async () => {
+      el("button", { type: "button", class: "rm-email-x", "aria-label": t("Excluir {email} da lista", { email }), title: t("Excluir da lista"), html: icon("close", 14), onclick: async () => {
         if (cat.emails.includes(email) && !await guardar(cat.emails.filter((x) => x !== email))) return;
         escolhidos.delete(email);
         desenhar();
@@ -103,7 +103,7 @@ export function campoEmails(cat, marcados, rotulo = "Para") {
   desenhar();
   return {
     elemento: el("div", { class: "field" }, rotulo ? el("label", {}, rotulo) : null, caixa,
-      el("div", { class: "rm-email-novo" }, novo, el("button", { type: "button", class: "btn outline", onclick: async () => { await adicionar(); novo.focus(); } }, "Adicionar"))),
+      el("div", { class: "rm-email-novo" }, novo, el("button", { type: "button", class: "btn outline", onclick: async () => { await adicionar(); novo.focus(); } }, t("Adicionar")))),
     /** O que ficou digitado sem clicar em Adicionar também vale. */
     async ler() {
       if (!await adicionar()) return null;
@@ -116,8 +116,8 @@ export function campoEmails(cat, marcados, rotulo = "Para") {
 
 /** O recado de quando ainda não há servidor de e-mail, com o atalho para quem pode configurar. */
 export const avisoSemSmtp = (texto) => el("div", { class: "rm-envio-aviso" }, el("span", { class: "rm-ic", html: icon("alerta", 18) }), el("span", {},
-  el("b", {}, "O SMTP ainda não está configurado em Administração. "), texto,
-  state.user.papel === "admin" ? el("a", { href: "#/admin?aba=notificacoes", onclick: () => document.querySelectorAll(".overlay").forEach((o) => o.remove()) }, "Configurar SMTP") : null));
+  el("b", {}, t("O SMTP ainda não está configurado em Administração. ")), texto,
+  state.user.papel === "admin" ? el("a", { href: "#/admin?aba=notificacoes", onclick: () => document.querySelectorAll(".overlay").forEach((o) => o.remove()) }, t("Configurar SMTP")) : null));
 
 /** Uma chave de ligar e desligar que mostra ou esconde `campos`. */
 export function chaveLiga(texto, ligado, campos, aoMudar = () => {}) {

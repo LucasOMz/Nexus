@@ -4,6 +4,7 @@
  */
 import { api } from "./api.js";
 import { state } from "./state.js";
+import { t } from "./idioma.js";
 
 let cache = null;
 
@@ -25,7 +26,7 @@ export async function loadLookups(force = false) {
   return dados;
 }
 
-export function optionsOf(list, { placeholder = "Selecione…", value = "id", label = "nome" } = {}) {
+export function optionsOf(list, { placeholder = t("Selecione…"), value = "id", label = "nome" } = {}) {
   let html = `<option value="">${placeholder}</option>`;
   for (const it of list) {
     html += `<option value="${it[value]}">${escapeHtml(String(it[label]))}</option>`;

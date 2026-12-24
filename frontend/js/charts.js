@@ -3,6 +3,7 @@
  * Todos retornam uma string de SVG pronta para injetar no DOM.
  * @module charts
  */
+import { t } from "./idioma.js";
 
 /** Paleta para séries categóricas (aquecida, coerente com o tema vermelho). */
 export const PALETA = [
@@ -19,7 +20,7 @@ export const PALETA = [
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
 function vazio() {
-  return '<p class="chart-empty">Sem dados para exibir</p>';
+  return `<p class="chart-empty">${t("Sem dados para exibir")}</p>`;
 }
 
 function limpar(data) {
@@ -41,7 +42,7 @@ export function donut(data, { size = 190, campo = "" } = {}) {
     .map((d, i) => {
       const len = (Number(d.valor) / total) * C;
       const seg = `<g class="drill" data-drill="${esc(campo)}" data-rotulo="${esc(d.rotulo)}">`
-        + `<title>${esc(d.rotulo)}: ${d.valor} — clique para ver a lista</title>`
+        + `<title>${esc(d.rotulo)}: ${d.valor} — ${t("clique para ver a lista")}</title>`
         + `<circle cx="50" cy="50" r="40" fill="none" stroke="${PALETA[i % PALETA.length]}"
         stroke-width="15" stroke-dasharray="${len.toFixed(2)} ${(C - len).toFixed(2)}"
         stroke-dashoffset="${(-offset).toFixed(2)}" transform="rotate(-90 50 50)" /></g>`;
@@ -101,7 +102,7 @@ export function barsH(data, { max, sufixo = "", campo = "" } = {}) {
       // O título guarda o valor COMPLETO: a barra mostra a versão curta.
       const completo = d.completo !== undefined ? d.completo : texto;
       return `<g class="drill" data-drill="${esc(campo)}" data-rotulo="${esc(d.rotulo)}">`
-        + `<title>${esc(d.rotulo)}: ${esc(completo)} — clique para ver a lista</title>`
+        + `<title>${esc(d.rotulo)}: ${esc(completo)} — ${t("clique para ver a lista")}</title>`
         + `<rect x="0" y="${y}" width="${largura}" height="28" fill="transparent"/>`
         + `<text x="0" y="${y + 15}" class="chart-label">${esc(String(d.rotulo).slice(0, 22))}</text>
         <rect x="${xBarra}" y="${y + 4}" width="${LARGURA_BARRA}" height="14" rx="7" fill="var(--md-sys-color-surface-container-high)"/>
@@ -128,7 +129,7 @@ export function barsV(data, { sufixo = "", campo = "" } = {}) {
       const x = i * largura + largura * 0.22;
       const w = largura * 0.56;
       return `<g class="drill" data-drill="${esc(campo)}" data-rotulo="${esc(d.rotulo)}">`
-        + `<title>${esc(d.rotulo)}: ${d.valor} — clique para ver a lista</title>`
+        + `<title>${esc(d.rotulo)}: ${d.valor} — ${t("clique para ver a lista")}</title>`
         + `<rect x="${(i * largura).toFixed(1)}" y="0" width="${largura.toFixed(1)}" height="130" fill="transparent"/>`
         + `<rect x="${x.toFixed(1)}" y="${(base - h).toFixed(1)}" width="${w.toFixed(1)}" height="${Math.max(h, 2).toFixed(1)}" rx="6" fill="${PALETA[i % PALETA.length]}"/>
         <text x="${(x + w / 2).toFixed(1)}" y="${(base - h - 6).toFixed(1)}" text-anchor="middle" class="chart-value">${d.texto !== undefined ? d.texto : d.valor}${sufixo}</text>
@@ -168,7 +169,7 @@ export function linhaMensal(data) {
       ${rotulos}
     </svg>
     <div class="chart-legend">
-      <span><i style="background:var(--md-sys-color-primary)"></i>Entradas</span>
-      <span><i style="background:var(--cor-saida)"></i>Saídas</span>
+      <span><i style="background:var(--md-sys-color-primary)"></i>${t("Entradas")}</span>
+      <span><i style="background:var(--cor-saida)"></i>${t("Saídas")}</span>
     </div>`;
 }

@@ -29,9 +29,12 @@ export const LOCALE = atual.datas;
 export const LOCALE_NUMEROS = atual.numeros;
 
 let textos = {};
+let frasesDoServidor = [];
 if (IDIOMA !== "pt") {
   try {
-    textos = (await import(`./idiomas/${IDIOMA}.js`)).default;
+    const dicionario = await import(`./idiomas/${IDIOMA}.js`);
+    textos = dicionario.default;
+    frasesDoServidor = Object.entries(dicionario.servidor).map(montarFrase).sort((a, b) => b.fixo - a.fixo);
   } catch (e) {
     console.error("Tradução indisponível; seguindo em português.", e);
   }
@@ -46,6 +49,45 @@ document.documentElement.lang = LOCALE;
 export function t(texto, valores) {
   const frase = Object.hasOwn(textos, texto) ? textos[texto] : texto;
   return valores ? frase.replace(/\{(\w+)\}/g, (marca, nome) => (nome in valores ? String(valores[nome]) : marca)) : frase;
+}
+
+/** Singular ou plural, com `{n}` no lugar do número. */
+export function plural(n, um, varios, valores = {}) {
+  return t(n === 1 ? um : varios, { n: typeof n === "number" ? n.toLocaleString(LOCALE_NUMEROS) : n, ...valores });
+}
+
+function montarFrase([modelo, traducao]) {
+  const nomes = [];
+  const partes = modelo.split(/\{(\w+)\}/);
+  const regra = partes.map((parte, i) => {
+    if (i % 2 === 0) return parte.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    nomes.push(parte);
+    return "([^]+?)";
+  }).join("");
+  return { nomes, traducao, regra: new RegExp(`^${regra}$`), fixo: partes.filter((_, i) => i % 2 === 0).join("").length };
+}
+
+function fraseDoServidor(texto) {
+  if (Object.hasOwn(textos, texto)) return textos[texto];
+  for (const { nomes, traducao, regra } of frasesDoServidor) {
+    const achado = regra.exec(texto);
+    if (!achado) continue;
+    // `{_nome}` também se traduz (situação, tipo); os outros são dado da empresa.
+    const valores = Object.fromEntries(nomes.map((nome, i) =>
+      [nome, nome.startsWith("_") ? tServidor(achado[i + 1]) : achado[i + 1]]));
+    return traducao.replace(/\{(\w+)\}/g, (_, nome) => valores[nome]);
+  }
+  return null;
+}
+
+/**
+ * Traduz uma frase que o servidor já mandou pronta, com nomes e números dentro.
+ * O que não estiver no dicionário continua em português.
+ */
+export function tServidor(texto) {
+  if (IDIOMA === "pt" || typeof texto !== "string" || !texto) return texto;
+  return fraseDoServidor(texto)
+    ?? texto.split(" · ").map((parte) => fraseDoServidor(parte) ?? parte).join(" · ");
 }
 
 export function guardarIdioma(valor) {
