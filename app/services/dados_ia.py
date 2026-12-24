@@ -417,10 +417,10 @@ def consultar_indicador(db: Session, consulta: ConsultaIndicadores, planta_id: i
             if linhas:
                 blocos = [_bloco("Garantias a vencer", *[(patrimonio or serie, data) for patrimonio, serie, data in linhas])]
         else:
-            from app.routers.financeiro import _montar
+            from app.routers.financeiro import CAMPOS_DO_PARQUE, _montar
             from app.services.financeiro import resumo_do_parque
 
-            dados = resumo_do_parque(_montar(db, base.all()))
+            dados = resumo_do_parque(_montar(db, base.with_entities(*CAMPOS_DO_PARQUE).all()))
             compra, locacao = dados["comprado"], dados["locado"]
             blocos = [
                 _bloco("Comprados", ("Quantidade", compra["ativos"]), ("Aquisição (R$)", compra["valor_aquisicao"]),

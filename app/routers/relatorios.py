@@ -8,7 +8,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import case, func, or_
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
 from app.core.permissoes import permissoes_efetivas, pode_inventario
@@ -17,7 +17,10 @@ from app.database import get_db
 from app.models.core import (
     Ativo,
     ConfiguracaoSistema,
+    Departamento,
     FiltroSalvo,
+    Fornecedor,
+    Localizacao,
     Manutencao,
     Movimentacao,
     Produto,
@@ -102,17 +105,13 @@ def relatorio_inventario(
     )
     if status:
         q = q.filter(Ativo.status == status)
-    ativos = q.options(selectinload(Ativo.localizacao), selectinload(Ativo.departamento)).order_by(Ativo.patrimonio).all()
+    # Só as colunas do arquivo, aqui e nos demais: montar cada ficha inteira era a parte lenta.
+    rows = (q.outerjoin(Ativo.localizacao).outerjoin(Ativo.departamento)
+            .with_entities(Ativo.patrimonio, Ativo.modelo, Ativo.marca, Ativo.numero_serie, Ativo.status,
+                           Localizacao.nome, Departamento.nome, Ativo.data_garantia, Ativo.valor)
+            .order_by(Ativo.patrimonio, Ativo.id).all())
 
     headers = ["Patrimônio", "Modelo", "Marca", "S/N", "Status", "Localização", "Departamento", "Garantia", "Valor"]
-    rows = []
-    for a in ativos:
-        rows.append([
-            a.patrimonio, a.modelo, a.marca, a.numero_serie, a.status.value,
-            a.localizacao.nome if a.localizacao else "",
-            a.departamento.nome if a.departamento else "",
-            a.data_garantia, a.valor,
-        ])
     return _deliver(formato, f"inventario_{dominio.value}.{formato}", "Inventário de Ativos", headers, rows,
                     "Impressoras" if dominio == Dominio.IMPRESSORA else "Equipamentos de TI", db=db, user=user)
 
@@ -153,10 +152,11 @@ def relatorio_movimentacoes(
     q = (
         db.query(Movimentacao)
         .outerjoin(Ativo, Ativo.id == Movimentacao.ativo_id)
+        .outerjoin(Produto, Produto.id == Movimentacao.produto_id)
         .filter(Movimentacao.deleted_at.is_(None))
     )
     if planta_id is None:
-        q = q.outerjoin(Produto, Produto.id == Movimentacao.produto_id).filter(
+        q = q.filter(
             or_(Ativo.dominio.in_(inventarios), Produto.dominio.in_(inventarios)),
         )
     else:
@@ -165,20 +165,11 @@ def relatorio_movimentacoes(
         q = q.filter(Movimentacao.data_mov >= data_inicio)
     if data_fim:
         q = q.filter(Movimentacao.data_mov <= data_fim)
-    # Em lote: sem isto cada linha buscava o ativo e o produto um por um
-    # (80 mil movimentações → 20 mil consultas e 17 s).
-    movs = (q.options(selectinload(Movimentacao.ativo), selectinload(Movimentacao.produto))
-            .order_by(Movimentacao.data_mov.desc()).all())
+    rows = (q.with_entities(
+        Movimentacao.data_mov, Movimentacao.tipo, Ativo.patrimonio, Produto.nome, Movimentacao.quantidade,
+        Movimentacao.origem_localizacao_id, Movimentacao.destino_localizacao_id, Movimentacao.observacoes,
+    ).order_by(Movimentacao.data_mov.desc(), Movimentacao.id.desc()).all())
     headers = ["Data", "Tipo", "Ativo", "Produto", "Qtd", "Origem", "Destino", "Observações"]
-    rows = []
-    for m in movs:
-        rows.append([
-            m.data_mov, m.tipo.value,
-            m.ativo.patrimonio if m.ativo else "",
-            m.produto.nome if m.produto else "",
-            m.quantidade,
-            m.origem_localizacao_id, m.destino_localizacao_id, m.observacoes,
-        ])
     return _deliver(formato, f"movimentacoes.{formato}", "Movimentações", headers, rows, db=db, user=user)
 
 
@@ -197,17 +188,11 @@ def relatorio_manutencoes(
             Ativo.dominio.in_(permissoes_efetivas(user)["inventarios"]),
         )
     )
-    manuts = (aplicar_filtro(q, Ativo, planta_id)
-              .options(selectinload(Manutencao.ativo), selectinload(Manutencao.fornecedor))
-              .order_by(Manutencao.data_abertura.desc()).all())
+    rows = (aplicar_filtro(q, Ativo, planta_id).outerjoin(Manutencao.fornecedor)
+            .with_entities(Ativo.patrimonio, Manutencao.status, Manutencao.data_abertura, Manutencao.data_conclusao,
+                           Fornecedor.nome, Manutencao.custo, Manutencao.tecnico)
+            .order_by(Manutencao.data_abertura.desc(), Manutencao.id.desc()).all())
     headers = ["Ativo", "Status", "Abertura", "Conclusão", "Fornecedor", "Custo", "Técnico"]
-    rows = [
-        [
-            m.ativo.patrimonio if m.ativo else m.ativo_id, m.status.value, m.data_abertura,
-            m.data_conclusao, m.fornecedor.nome if m.fornecedor else "", m.custo, m.tecnico,
-        ]
-        for m in manuts
-    ]
     return _deliver(formato, f"manutencoes.{formato}", "Manutenções", headers, rows, db=db, user=user)
 
 
@@ -231,7 +216,9 @@ def relatorio_garantias(
             Ativo.data_garantia <= limite,
         )
     )
-    ativos = aplicar_filtro(q, Ativo, planta_id).order_by(Ativo.data_garantia).all()
+    ativos = (aplicar_filtro(q, Ativo, planta_id)
+              .with_entities(Ativo.patrimonio, Ativo.modelo, Ativo.dominio, Ativo.data_garantia)
+              .order_by(Ativo.data_garantia, Ativo.id).all())
     headers = ["Patrimônio", "Modelo", "Domínio", "Garantia", "Dias restantes"]
     rows = [
         [a.patrimonio, a.modelo, a.dominio.value, a.data_garantia, (a.data_garantia - hoje).days] for a in ativos

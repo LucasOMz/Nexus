@@ -12,6 +12,7 @@ dependerem do relógio.
 from __future__ import annotations
 
 from datetime import date, datetime, timezone
+from functools import lru_cache
 from typing import Any
 
 # Taxa de depreciação linear ao ano, por tipo de bem.
@@ -30,6 +31,15 @@ TAXA_FALLBACK = 20.0
 VALOR_RESIDUAL_PADRAO = 0.0
 
 
+@lru_cache(maxsize=8192)
+def _do_texto(dia: str) -> date | None:
+    """Guardado porque o mesmo dia se repete em milhares de ativos do mesmo relatório."""
+    try:
+        return date.fromisoformat(dia)
+    except ValueError:
+        return None
+
+
 def _data(valor: Any) -> date | None:
     """Aceita date, datetime ou texto ISO."""
     if valor is None or valor == "":
@@ -38,10 +48,7 @@ def _data(valor: Any) -> date | None:
         return valor.date()
     if isinstance(valor, date):
         return valor
-    try:
-        return date.fromisoformat(str(valor)[:10])
-    except (ValueError, TypeError):
-        return None
+    return _do_texto(str(valor)[:10])
 
 
 def _hoje(agora: datetime | None) -> date:

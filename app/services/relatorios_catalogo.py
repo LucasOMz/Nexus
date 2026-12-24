@@ -23,8 +23,8 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import func
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy import Row, func
+from sqlalchemy.orm import Session, lazyload, selectinload
 
 from app.core.permissoes import eh_admin, permissoes_efetivas, pode_inventario, pode_modulo
 from app.core.planta import aplicar_filtro
@@ -34,6 +34,7 @@ from app.models.core import (
     Ativo,
     Categoria,
     Departamento,
+    Fornecedor,
     Localizacao,
     Manutencao,
     Movimentacao,
@@ -53,6 +54,8 @@ STATUS_ROTULO = {
 }
 STATUS_COR = {"em_uso": "azul", "estoque": "verde", "manutencao": "laranja", "emprestado": "roxo",
               "reservado": "cinza", "descartado": "vermelho"}
+
+SEM_GRUPO = {"departamento": "Sem departamento", "categoria": "Sem categoria", "localizacao": "Sem sala", "planta": "Sem planta"}
 
 
 @dataclass(frozen=True)
@@ -127,16 +130,23 @@ def _ativos(db: Session, user: Usuario, planta_id: int | None, params: dict, *, 
     return aplicar_filtro(q, Ativo, planta_id)
 
 
-def _grupo_ativo(a: Ativo, agrupar: str) -> str:
-    if agrupar == "departamento":
-        return a.departamento.nome if a.departamento else "Sem departamento"
-    if agrupar == "categoria":
-        return a.categoria.nome if a.categoria else "Sem categoria"
-    if agrupar == "localizacao":
-        return a.localizacao.nome if a.localizacao else "Sem sala"
-    if agrupar == "planta":
-        return a.planta.nome if a.planta else "Sem planta"
-    return "—"
+def _fichas(q) -> list:
+    """Só as colunas que os relatórios somam, com os nomes ligados ao ativo.
+
+    Montar a ficha inteira de cada equipamento era quase todo o tempo do relatório.
+    """
+    return (q.outerjoin(Ativo.departamento).outerjoin(Ativo.categoria).outerjoin(Ativo.localizacao).outerjoin(Ativo.planta)
+            .outerjoin(Ativo.emprestado_para)
+            .with_entities(
+                Ativo.id, Ativo.patrimonio, Ativo.numero_serie, Ativo.marca, Ativo.modelo, Ativo.status, Ativo.valor,
+                Ativo.data_aquisicao, Ativo.data_garantia, Ativo.created_at, Ativo.forma_aquisicao, Ativo.ultimo_usuario,
+                Usuario.nome.label("emprestado_para_nome"), Departamento.nome.label("departamento"),
+                Categoria.nome.label("categoria"), Localizacao.nome.label("localizacao"), Planta.nome.label("planta"))
+            .order_by(Ativo.id).all())
+
+
+def _grupo_ativo(a: Row, agrupar: str) -> str:
+    return getattr(a, agrupar) or SEM_GRUPO[agrupar]
 
 
 def _ranking(titulo: str, contagem: dict[str, float], *, moeda: bool = False, limite: int = 6) -> dict:
@@ -189,13 +199,11 @@ def _utc(d: datetime | date | None) -> datetime | None:
 def ativos_por_status(db, user, planta_id, params, rel) -> dict:
     dominio = _dominio(user, params)
     agrupar = _agrupar(rel, params)
-    q = _ativos(db, user, planta_id, params, dominio=dominio).options(
-        selectinload(Ativo.departamento), selectinload(Ativo.categoria),
-        selectinload(Ativo.localizacao), selectinload(Ativo.planta))
+    q = _ativos(db, user, planta_id, params, dominio=dominio)
     if params.get("inicio") or params.get("fim"):
         ini, fim = _periodo(params)
         q = q.filter(Ativo.data_aquisicao >= ini.date(), Ativo.data_aquisicao < fim.date())
-    ativos = q.all()
+    ativos = _fichas(q)
 
     status = Counter(_v(a.status) for a in ativos)
     grupos: dict[str, Counter] = defaultdict(Counter)
@@ -212,7 +220,7 @@ def ativos_por_status(db, user, planta_id, params, rel) -> dict:
     parados = [a for a in estoque if (_utc(ultimo.get(a.id)) or _utc(a.data_aquisicao) or _utc(a.created_at)) < limite]
     destaques = []
     if parados:
-        top = Counter(a.categoria.nome.lower() if a.categoria else "itens" for a in parados).most_common(1)[0]
+        top = Counter(a.categoria.lower() if a.categoria else "itens" for a in parados).most_common(1)[0]
         destaques.append({"icone": "parado", "tom": "aviso", "titulo": f"{len(parados)} em estoque há mais de 6 meses",
                           "texto": f"{_moeda(sum(float(a.valor or 0) for a in parados))} parados · {top[1]} {top[0]}"})
     hoje = date.today()
@@ -241,11 +249,10 @@ def ativos_por_status(db, user, planta_id, params, rel) -> dict:
 
 def ativos_por_departamento(db, user, planta_id, params, rel) -> dict:
     dominio = _dominio(user, params)
-    ativos = _ativos(db, user, planta_id, params, dominio=dominio).options(
-        selectinload(Ativo.departamento), selectinload(Ativo.categoria), selectinload(Ativo.emprestado_para)).all()
-    por_dep: dict[str, list[Ativo]] = defaultdict(list)
+    ativos = _fichas(_ativos(db, user, planta_id, params, dominio=dominio))
+    por_dep: dict[str, list[Row]] = defaultdict(list)
     for a in ativos:
-        por_dep[a.departamento.nome if a.departamento else "Sem departamento"].append(a)
+        por_dep[_grupo_ativo(a, "departamento")].append(a)
     hoje = date.today()
     linhas = []
     for dep, lista in sorted(por_dep.items(), key=lambda kv: -len(kv[1])):
@@ -267,7 +274,7 @@ def ativos_por_departamento(db, user, planta_id, params, rel) -> dict:
                _col("por_pessoa", "Ativos por pessoa", "numero"), _col("locados", "Locados", "numero"),
                _col("vencida", "Garantia vencida", "numero"), _col("valor", "Valor", "moeda")]
     return _base(rel.titulo, len(ativos), "ativos", _fonte_inventario(dominio),
-                 composicao=_composicao("Por categoria", Counter(a.categoria.nome if a.categoria else "Sem categoria" for a in ativos)),
+                 composicao=_composicao("Por categoria", Counter(_grupo_ativo(a, "categoria") for a in ativos)),
                  ranking=_ranking("Valor por departamento", {r["grupo"]: r["valor"] for r in linhas}, moeda=True),
                  destaques=destaques, tabela={"colunas": colunas, "linhas": linhas, "rodape": f"{len(linhas)} departamentos"})
 
@@ -279,10 +286,9 @@ def garantias(db, user, planta_id, params, rel) -> dict:
     except (TypeError, ValueError):
         raise HTTPException(422, "Janela de dias inválida.") from None
     hoje = date.today()
-    ativos = (_ativos(db, user, planta_id, params, dominio=dominio)
-              .filter(Ativo.data_garantia.isnot(None), Ativo.data_garantia <= hoje + timedelta(days=dias))
-              .options(selectinload(Ativo.departamento), selectinload(Ativo.categoria))
-              .order_by(Ativo.data_garantia).all())
+    ativos = _fichas(_ativos(db, user, planta_id, params, dominio=dominio)
+                     .filter(Ativo.data_garantia.isnot(None), Ativo.data_garantia <= hoje + timedelta(days=dias))
+                     .order_by(Ativo.data_garantia))
     faixas = Counter()
     linhas = []
     for a in ativos:
@@ -290,7 +296,7 @@ def garantias(db, user, planta_id, params, rel) -> dict:
         faixa = "Vencida" if resta < 0 else "Até 30 dias" if resta <= 30 else "31 a 60 dias" if resta <= 60 else "Mais de 60 dias"
         faixas[faixa] += 1
         linhas.append({"patrimonio": a.patrimonio or a.numero_serie, "modelo": " ".join(filter(None, [a.marca, a.modelo])),
-                       "departamento": a.departamento.nome if a.departamento else "—", "status": STATUS_ROTULO.get(_v(a.status), _v(a.status)),
+                       "departamento": a.departamento or "—", "status": STATUS_ROTULO.get(_v(a.status), _v(a.status)),
                        "garantia": a.data_garantia.isoformat(), "dias": resta})
     vencidas_uso = sum(1 for a in ativos if a.data_garantia < hoje and a.status == StatusAtivo.EM_USO)
     destaques = []
@@ -306,7 +312,7 @@ def garantias(db, user, planta_id, params, rel) -> dict:
                _col("status", "Status"), _col("garantia", "Garantia", "data"), _col("dias", "Dias restantes", "numero")]
     return _base(rel.titulo, len(ativos), "ativos", f"{_fonte_inventario(dominio)} · próximos {dias} dias",
                  composicao=_composicao("Por prazo", faixas, cores),
-                 ranking=_ranking("Por categoria", Counter(a.categoria.nome if a.categoria else "Sem categoria" for a in ativos)),
+                 ranking=_ranking("Por categoria", Counter(_grupo_ativo(a, "categoria") for a in ativos)),
                  destaques=destaques, tabela={"colunas": colunas, "linhas": linhas[:LIMITE_LINHAS], "rodape": f"{len(linhas)} ativos"})
 
 
@@ -319,17 +325,17 @@ def conferencias(db, user, planta_id, params, rel) -> dict:
     lidos = dict(db.query(ContagemItem.contagem_id, func.count(func.distinct(ContagemItem.codigo_lido)))
                  .filter(ContagemItem.contagem_id.in_([c.id for c in contagens] or [0]), ContagemItem.deleted_at.is_(None))
                  .group_by(ContagemItem.contagem_id).all())
-    fora_local = {}
-    for c in contagens:
-        ids = [i for (i,) in db.query(ContagemItem.ativo_id).filter(
-            ContagemItem.contagem_id == c.id, ContagemItem.ativo_id.isnot(None), ContagemItem.deleted_at.is_(None))]
-        fora_local[c.id] = db.query(func.count(Ativo.id)).filter(
-            Ativo.id.in_(ids or [0]), (Ativo.localizacao_id != c.localizacao_id) | Ativo.localizacao_id.is_(None)).scalar()
+    fora_local = dict(
+        db.query(ContagemItem.contagem_id, func.count(func.distinct(Ativo.id)))
+        .join(Contagem, Contagem.id == ContagemItem.contagem_id).join(Ativo, Ativo.id == ContagemItem.ativo_id)
+        .filter(Contagem.id.in_([c.id for c in contagens] or [0]), ContagemItem.deleted_at.is_(None),
+                (Ativo.localizacao_id != Contagem.localizacao_id) | Ativo.localizacao_id.is_(None))
+        .group_by(ContagemItem.contagem_id).all())
     situacao_rotulo = {"aberta": "Aberta", "em_contagem": "Em contagem", "finalizada": "Finalizada",
                        "aprovada": "Aprovada", "cancelada": "Cancelada"}
     linhas = [{"sala": c.localizacao.nome if c.localizacao else "—", "data": c.aberta_em.date().isoformat(),
                "situacao": situacao_rotulo.get(_v(c.status), _v(c.status)), "lidos": lidos.get(c.id, 0),
-               "fora": fora_local[c.id]} for c in contagens]
+               "fora": fora_local.get(c.id, 0)} for c in contagens]
     salas = aplicar_filtro(db.query(Localizacao).filter(Localizacao.deleted_at.is_(None)), Localizacao, planta_id).all()
     conferidas = {c.localizacao_id for c in contagens if c.status != StatusContagem.CANCELADA}
     nunca = [s for s in salas if s.id not in conferidas]
@@ -472,20 +478,22 @@ def manutencoes(db, user, planta_id, params, rel) -> dict:
     agrupar = _agrupar(rel, params)
     q = (db.query(Manutencao).join(Ativo, Ativo.id == Manutencao.ativo_id)
          .filter(Manutencao.deleted_at.is_(None), Manutencao.data_abertura >= ini, Manutencao.data_abertura < fim,
-                 Ativo.dominio.in_(permissoes_efetivas(user)["inventarios"]))
-         .options(selectinload(Manutencao.ativo).selectinload(Ativo.categoria), selectinload(Manutencao.fornecedor)))
+                 Ativo.dominio.in_(permissoes_efetivas(user)["inventarios"])))
     if cats := _ids(params.get("categorias")):
         q = q.filter(Ativo.categoria_id.in_(cats))
-    itens = aplicar_filtro(q, Ativo, planta_id).all()
+    itens = (aplicar_filtro(q, Ativo, planta_id).outerjoin(Ativo.categoria).outerjoin(Manutencao.fornecedor)
+             .with_entities(Manutencao.status, Manutencao.custo, Manutencao.em_garantia, Manutencao.data_abertura, Manutencao.tecnico,
+                            Ativo.patrimonio, Ativo.numero_serie, Categoria.nome.label("categoria"), Fornecedor.nome.label("fornecedor"))
+             .order_by(Manutencao.id).all())
 
-    def grupo(m: Manutencao) -> str:
+    def grupo(m: Row) -> str:
         if agrupar == "fornecedor":
-            return m.fornecedor.nome if m.fornecedor else (m.tecnico or "Equipe interna")
+            return m.fornecedor or m.tecnico or "Equipe interna"
         if agrupar == "categoria":
-            return m.ativo.categoria.nome if m.ativo.categoria else "Sem categoria"
-        return m.ativo.patrimonio or m.ativo.numero_serie
+            return m.categoria or "Sem categoria"
+        return m.patrimonio or m.numero_serie
 
-    grupos: dict[str, list[Manutencao]] = defaultdict(list)
+    grupos: dict[str, list[Row]] = defaultdict(list)
     for m in itens:
         grupos[grupo(m)].append(m)
     linhas = []
@@ -519,15 +527,14 @@ def paginas(db, user, planta_id, params, rel) -> dict:
     from app.routers.monitor_impressoras import _paginas, _series_de_contador
 
     ini, fim = _periodo(params, 30)
-    impressoras = (aplicar_filtro(db.query(Ativo).filter(Ativo.deleted_at.is_(None), Ativo.dominio == Dominio.IMPRESSORA), Ativo, planta_id)
-                   .options(selectinload(Ativo.localizacao), selectinload(Ativo.departamento)).all())
+    impressoras = _fichas(aplicar_filtro(db.query(Ativo).filter(Ativo.deleted_at.is_(None), Ativo.dominio == Dominio.IMPRESSORA), Ativo, planta_id))
     series = _series_de_contador(db, [a.id for a in impressoras], ini)
     dias = max((fim - ini).days, 1)
     linhas = []
     for a in impressoras:
         total = _paginas(series.get(a.id, []), ini, fim)
         linhas.append({"impressora": a.patrimonio or a.numero_serie, "modelo": " ".join(filter(None, [a.marca, a.modelo])),
-                       "local": a.localizacao.nome if a.localizacao else (a.departamento.nome if a.departamento else "—"),
+                       "local": a.localizacao or a.departamento or "—",
                        "paginas": total, "por_dia": round(total / dias) if total is not None else None})
     linhas.sort(key=lambda r: -(r["paginas"] or 0))
     sem_leitura = [linha for linha in linhas if linha["paginas"] is None]
@@ -553,11 +560,14 @@ def contratos(db, user, planta_id, params, rel) -> dict:
         raise HTTPException(422, "Janela de dias inválida.") from None
     hoje = date.today()
     q = (db.query(Contrato).filter(Contrato.deleted_at.is_(None))
-         .options(selectinload(Contrato.fornecedor), selectinload(Contrato.ativos)).order_by(Contrato.fim.is_(None), Contrato.fim))
+         .options(lazyload(Contrato.ativos)).order_by(Contrato.fim.is_(None), Contrato.fim))
     itens = [c for c in aplicar_filtro(q, Contrato, planta_id).all() if c.fim is None or c.fim <= hoje + timedelta(days=dias)]
+    cobertos = dict(db.query(Ativo.contrato_id, func.count(Ativo.id))
+                    .filter(Ativo.contrato_id.in_([c.id for c in itens] or [0]), Ativo.deleted_at.is_(None))
+                    .group_by(Ativo.contrato_id).all())
     linhas = [{"numero": c.numero, "fornecedor": c.fornecedor.nome if c.fornecedor else "—", "tipo": _v(c.tipo),
                "mensal": float(c.valor_mensal or 0), "fim": c.fim.isoformat() if c.fim else None,
-               "dias": (c.fim - hoje).days if c.fim else None, "ativos": len([a for a in c.ativos if a.deleted_at is None])}
+               "dias": (c.fim - hoje).days if c.fim else None, "ativos": cobertos.get(c.id, 0)}
               for c in itens]
     vencendo = [linha for linha in linhas if linha["dias"] is not None and 0 <= linha["dias"] <= 60]
     vencidos = [linha for linha in linhas if linha["dias"] is not None and linha["dias"] < 0]

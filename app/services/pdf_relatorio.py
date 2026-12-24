@@ -599,7 +599,7 @@ class Tabela(Flowable):
         """Colunas curtas ficam inteiras; o que faltar de espaço sai das compridas."""
         ideais = []
         for i, c in enumerate(self.colunas):
-            maior = max((stringWidth(str(linha[i]), self._fonte(c), self.tam) for linha in linhas), default=0)
+            maior = max((stringWidth(v, self._fonte(c), self.tam) for v in {str(linha[i]) for linha in linhas}), default=0)
             cab = max(stringWidth(p, NEGRITO, self.tam - .5) for p in c.rotulo.split() or [""])
             if len(self.colunas) <= 8:
                 cab = stringWidth(c.rotulo, NEGRITO, self.tam - .5)
@@ -651,6 +651,9 @@ class Tabela(Flowable):
     def _celulas(self, celulas: list[list[str]], topo: float, altura: float, cabecalho: bool = False) -> None:
         c, x = self.canv, 0.0
         tam = self.tam - .5 if cabecalho else self.tam
+        # Um bloco de texto por linha, que só troca de fonte e de cor quando precisa:
+        # abrir um por célula era metade do tempo de um relatório grande.
+        bloco, fonte_atual, cor_atual = c.beginText(), None, None
         for col, largura, partes in zip(self.colunas, self.larguras, celulas, strict=True):
             y = topo - (altura - len(partes) * self.entrelinha) / 2 - self.entrelinha + (self.entrelinha - tam) / 2 + tam * .14
             recuo = 0.0
@@ -663,15 +666,20 @@ class Tabela(Flowable):
                         recuo = self._bolinha(col)
                 elif col.direita and partes[0].startswith("-"):
                     cor = NEGATIVO
-            c.setFillColor(cor)
-            c.setFont(NEGRITO if cabecalho else self._fonte(col), tam)
+            fonte = NEGRITO if cabecalho else self._fonte(col)
+            if cor is not cor_atual:
+                bloco.setFillColor(cor)
+                cor_atual = cor
+            if fonte != fonte_atual:
+                bloco.setFont(fonte, tam)
+                fonte_atual = fonte
             for parte in partes:
-                if col.direita:
-                    c.drawRightString(x + largura - self.FOLGA, y, parte)
-                else:
-                    c.drawString(x + self.FOLGA + recuo, y, parte)
+                esquerda = x + largura - self.FOLGA - stringWidth(parte, fonte, tam) if col.direita else x + self.FOLGA + recuo
+                bloco.setTextOrigin(esquerda, y)
+                bloco.textOut(parte)
                 y -= self.entrelinha
             x += largura
+        c.drawText(bloco)
 
     def _faixa(self, faixa: Faixa, topo: float, altura: float) -> None:
         c = self.canv
