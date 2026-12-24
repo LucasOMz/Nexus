@@ -19,7 +19,7 @@
  * @module views/kanban_views
  */
 import { el, icon } from "../ui.js";
-import { LOCALE } from "../idioma.js";
+import { LOCALE, t } from "../idioma.js";
 
 // ---------------------------------------------------------------------------
 // Utilidades
@@ -73,7 +73,7 @@ function corDoAvatar(nome) {
 function circulo(a, aoConcluir) {
   return el("button", {
     class: "kb-tabela-circulo" + (a.concluida ? " feito" : ""),
-    title: a.concluida ? "Reabrir" : "Concluir",
+    title: a.concluida ? t("Reabrir") : t("Concluir"),
     onclick: (ev) => {
       ev.stopPropagation();
       aoConcluir(a);
@@ -84,14 +84,14 @@ function circulo(a, aoConcluir) {
 /** Nome da prioridade com a cor correspondente. */
 function rotuloPrioridade(prio) {
   const mapa = {
-    baixa: "Baixa",
-    normal: "Média",
-    alta: "Importante",
-    urgente: "Urgente",
+    baixa: t("Baixa"),
+    normal: t("Média"),
+    alta: t("Importante"),
+    urgente: t("Urgente"),
   };
   return el("span", { class: "kb-prio-rotulo " + prio },
     el("span", { class: "kb-prio-ponto" }),
-    el("span", {}, mapa[prio] || "Média"));
+    el("span", {}, mapa[prio] || t("Média")));
 }
 
 // ---------------------------------------------------------------------------
@@ -110,22 +110,22 @@ export function grade(dados, { aoAbrir, aoConcluir }) {
 
   if (!linhas.length) {
     return el("div", { class: "kb-nada" },
-      el("div", { class: "kb-nada-titulo" }, "Nenhuma tarefa"),
+      el("div", { class: "kb-nada-titulo" }, t("Nenhuma tarefa")),
       el("div", { class: "kb-nada-texto" },
-        "Crie atividades no quadro para vê-las aqui."));
+        t("Crie atividades no quadro para vê-las aqui.")));
   }
 
   const tabela = el("table", { class: "kb-tabela" });
 
   tabela.append(el("thead", {}, el("tr", {},
     el("th", { class: "col-status" }, ""),
-    el("th", { class: "col-nome" }, "Nome da tarefa"),
-    el("th", { class: "col-pessoa" }, "Atribuído a"),
-    el("th", { class: "col-data" }, "Início"),
-    el("th", { class: "col-data" }, "Vencimento"),
-    el("th", { class: "col-bucket" }, "Bucket"),
-    el("th", { class: "col-status-txt" }, "Status"),
-    el("th", { class: "col-prio" }, "Prioridade"))));
+    el("th", { class: "col-nome" }, t("Nome da tarefa")),
+    el("th", { class: "col-pessoa" }, t("Atribuído a")),
+    el("th", { class: "col-data" }, t("Início")),
+    el("th", { class: "col-data" }, t("Vencimento")),
+    el("th", { class: "col-bucket" }, t("Bucket")),
+    el("th", { class: "col-status-txt" }, t("Status")),
+    el("th", { class: "col-prio" }, t("Prioridade")))));
 
   const corpo = el("tbody", {});
 
@@ -160,7 +160,7 @@ export function grade(dados, { aoAbrir, aoConcluir }) {
       el("td", { class: "col-status-txt" },
         el("span", { class: "kb-status-txt" + (a.concluida ? " feito" : "") },
           el("span", { class: "kb-status-ponto" }),
-          el("span", {}, a.concluida ? "Concluída" : "Não iniciado"))),
+          el("span", {}, a.concluida ? t("Concluída") : t("Não iniciado")))),
       el("td", { class: "col-prio" }, rotuloPrioridade(a.prioridade || "normal")));
 
     corpo.append(linha);
@@ -206,7 +206,7 @@ export function calendario(dados, { aoAbrir, mes = null }) {
 
   const GRADE = el("div", { class: "kb-cal-grade" });
 
-  for (const nome of ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"]) {
+  for (const nome of [t("dom"), t("seg"), t("ter"), t("qua"), t("qui"), t("sex"), t("sáb")]) {
     GRADE.append(el("div", { class: "kb-cal-cabecalho" }, nome));
   }
 
@@ -240,14 +240,14 @@ export function calendario(dados, { aoAbrir, mes = null }) {
 
     if (tarefas.length > 3) {
       celula.append(el("div", { class: "kb-cal-mais" },
-        `+${tarefas.length - 3} mais`));
+        t("+{v} mais", { v: tarefas.length - 3 })));
     }
 
     GRADE.append(celula);
   }
 
   const painel = el("aside", { class: "kb-cal-lateral" },
-    el("div", { class: "kb-cal-lateral-titulo" }, "Tarefas não agendadas"),
+    el("div", { class: "kb-cal-lateral-titulo" }, t("Tarefas não agendadas")),
     ...semPrazo.slice(0, 12).map((a) => el("button", {
       class: "kb-cal-sem-data",
       onclick: () => aoAbrir(a),
@@ -256,18 +256,18 @@ export function calendario(dados, { aoAbrir, mes = null }) {
       el("span", { class: "kb-cal-texto" }, a.titulo))));
 
   if (!semPrazo.length) {
-    painel.append(el("p", { class: "kb-vazio" }, "Tudo tem data."));
+    painel.append(el("p", { class: "kb-vazio" }, t("Tudo tem data.")));
   }
 
   return el("div", { class: "kb-cal" },
-    el("div", { class: "kb-cal-mes" }, `${nomeDoMes(mesIdx)} de ${ano}`),
+    el("div", { class: "kb-cal-mes" }, t("{mes} de {ano}", { mes: nomeDoMes(mesIdx), ano })),
     el("div", { class: "kb-cal-corpo" }, GRADE, painel));
 }
 
 function nomeDoMes(i) {
   return [
-    "janeiro", "fevereiro", "março", "abril", "maio", "junho",
-    "julho", "agosto", "setembro", "outubro", "novembro", "dezembro",
+    t("janeiro"), t("fevereiro"), t("março"), t("abril"), t("maio"), t("junho"),
+    t("julho"), t("agosto"), t("setembro"), t("outubro"), t("novembro"), t("dezembro"),
   ][i];
 }
 
@@ -307,11 +307,11 @@ export function graficos(dados) {
   },
     el("div", { class: "kb-rosca-miolo" },
       el("div", { class: "kb-rosca-numero" }, String(abertas)),
-      el("div", { class: "kb-rosca-rotulo" }, "restantes")));
+      el("div", { class: "kb-rosca-rotulo" }, t("restantes"))));
 
   // --- barras por prioridade -------------------------------------------
   const prios = ["urgente", "alta", "normal", "baixa"];
-  const rotulos = { urgente: "Urgente", alta: "Importante", normal: "Média", baixa: "Baixa" };
+  const rotulos = { urgente: t("Urgente"), alta: t("Importante"), normal: t("Média"), baixa: t("Baixa") };
   const porPrio = Object.fromEntries(prios.map((p) => [p, 0]));
   for (const a of linhas) {
     const p = a.prioridade || "normal";
@@ -355,13 +355,13 @@ export function graficos(dados) {
     el("h3", { class: "kb-painel-titulo" }, titulo), conteudo);
 
   return el("div", { class: "kb-paineis" },
-    painel("Status", el("div", { class: "kb-rosca-wrap" }, rosca,
+    painel(t("Status"), el("div", { class: "kb-rosca-wrap" }, rosca,
       el("div", { class: "kb-legenda" },
-        legendaItem("var(--k-acento)", "Concluída", concluidas),
-        legendaItem("#a4262c", "Atrasada", atrasadas),
-        legendaItem("var(--k-linha)", "Em aberto", abertas)))),
-    painel("Prioridade", barrasPrio),
-    painel("Buckets", barrasBucket));
+        legendaItem("var(--k-acento)", t("Concluída"), concluidas),
+        legendaItem("#a4262c", t("Atrasada"), atrasadas),
+        legendaItem("var(--k-linha)", t("Em aberto"), abertas)))),
+    painel(t("Prioridade"), barrasPrio),
+    painel(t("Buckets"), barrasBucket));
 }
 
 function legendaItem(cor, rotulo, valor) {
@@ -387,10 +387,9 @@ export function linhaDoTempo(dados, { aoAbrir }) {
 
   if (!comData.length) {
     return el("div", { class: "kb-nada" },
-      el("div", { class: "kb-nada-titulo" }, "Nada com data"),
+      el("div", { class: "kb-nada-titulo" }, t("Nada com data")),
       el("div", { class: "kb-nada-texto" },
-        "A linha do tempo posiciona as tarefas pelo vencimento. "
-        + "Defina prazos para vê-las aqui."));
+        t("A linha do tempo posiciona as tarefas pelo vencimento. Defina prazos para vê-las aqui.")));
   }
 
   // Janela: do menor início/prazo ao maior, com uma semana de folga.
@@ -404,7 +403,7 @@ export function linhaDoTempo(dados, { aoAbrir }) {
   fim.setDate(fim.getDate() + 3);
 
   const span = Math.max(1, fim - inicio);
-  const posicao = (t) => ((new Date(t).getTime() - inicio.getTime()) / span) * 100;
+  const posicao = (quando) => ((new Date(quando).getTime() - inicio.getTime()) / span) * 100;
 
   const hoje = ((Date.now() - inicio.getTime()) / span) * 100;
 

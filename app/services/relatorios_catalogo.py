@@ -164,6 +164,10 @@ def _col(chave: str, rotulo: str, tipo: str = "texto", forte: bool = False) -> d
     return {"chave": chave, "rotulo": rotulo, "tipo": tipo, "forte": forte}
 
 
+def _plural(nome: str) -> str:
+    return nome + ("es" if nome.endswith("r") else "s")
+
+
 def _moeda(v: float) -> str:
     return "R$ " + f"{v:,.0f}".replace(",", ".")
 
@@ -244,7 +248,7 @@ def ativos_por_status(db, user, planta_id, params, rel) -> dict:
                  composicao=_composicao("Por status", status, STATUS_COR, STATUS_ROTULO),
                  ranking=_ranking(f"Por {rotulo_grupo}", {g: sum(c.values()) for g, c in grupos.items()}),
                  destaques=destaques,
-                 tabela={"colunas": colunas, "linhas": linhas, "rodape": f"{len(linhas)} {rotulo_grupo}s"})
+                 tabela={"colunas": colunas, "linhas": linhas, "rodape": f"{len(linhas)} {_plural(rotulo_grupo)}"})
 
 
 def ativos_por_departamento(db, user, planta_id, params, rel) -> dict:
@@ -362,6 +366,7 @@ TRANSF_ROTULO = {
     "aguardando_destino": "Aguardando destino", "aguardando_admin": "Aguardando administrador", "aprovada": "Aprovada",
     "em_transito": "Em trânsito", "recebida": "Recebida", "transferida_direta": "Direta", "recusada": "Recusada", "cancelada": "Cancelada",
 }
+MOTIVOS_TRANSF = {"emprestimo": "Empréstimo entre plantas", "transferencia": "Transferência definitiva do ativo", "outro": "Outro motivo"}
 
 
 def transferencias(db, user, planta_id, params, rel) -> dict:
@@ -377,7 +382,7 @@ def transferencias(db, user, planta_id, params, rel) -> dict:
     agora = datetime.now(timezone.utc)
     linhas = [{"data": t.created_at.date().isoformat(), "patrimonio": t.ativo.patrimonio or t.ativo.numero_serie,
                "origem": t.planta_origem.nome if t.planta_origem else "—", "destino": t.planta_destino.nome if t.planta_destino else "—",
-               "motivo": t.motivo, "situacao": TRANSF_ROTULO.get(t.status, t.status)} for t in itens]
+               "motivo": MOTIVOS_TRANSF.get(t.motivo, t.motivo), "situacao": TRANSF_ROTULO.get(t.status, t.status)} for t in itens]
     demoradas = [t for t in itens if t.status == "em_transito" and t.enviado_em and agora - _utc(t.enviado_em) > timedelta(days=7)]
     destaques = []
     if demoradas:
@@ -518,7 +523,7 @@ def manutencoes(db, user, planta_id, params, rel) -> dict:
     return _base(rel.titulo, len(itens), "ordens", "manutenções abertas no período",
                  composicao=_composicao("Por situação", Counter(_v(m.status) for m in itens), MANUT_COR, MANUT_ROTULO),
                  ranking=_ranking(f"Custo por {rotulo.lower()}", {linha["grupo"]: linha["custo"] for linha in linhas}, moeda=True),
-                 destaques=destaques, tabela={"colunas": colunas, "linhas": linhas, "rodape": f"{len(linhas)} {rotulo.lower()}s"})
+                 destaques=destaques, tabela={"colunas": colunas, "linhas": linhas, "rodape": f"{len(linhas)} {_plural(rotulo.lower())}"})
 
 
 def paginas(db, user, planta_id, params, rel) -> dict:

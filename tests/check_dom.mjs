@@ -392,7 +392,7 @@ verificar(
 
 // E a linha do relato usa o texto DENTRO do elemento.
 verificar("a linha do reporte monta o texto por dentro",
-  /\+ `\$\{r\.tela \? ` · tela: \$\{r\.tela\}` : ""\}`\)/.test(fonteReporte));
+  /\+ `\$\{r\.tela \? ` · \$\{t\("tela: \{tela\}", \{ tela: r\.tela \}\)\}` : ""\}`\)/.test(fonteReporte));
 
 console.log();
 

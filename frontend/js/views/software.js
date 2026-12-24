@@ -19,16 +19,16 @@ import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, skeleton, mostrarErro } from "../ui.js";
-import { LOCALE, LOCALE_NUMEROS } from "../idioma.js";
+import { LOCALE, LOCALE_NUMEROS, plural, t, tServidor } from "../idioma.js";
 
 const ABAS = [
-  ["conformidade", "Conformidade", "shield", null],
-  ["software", "Softwares", "produtos", "softwares"],
-  ["licencas", "Licenças", "certificado", "licencas"],
-  ["atribuicoes", "Atribuições", "user", "atribuicoes"],
+  ["conformidade", t("Conformidade"), "shield", null],
+  ["software", t("Softwares"), "produtos", "softwares"],
+  ["licencas", t("Licenças"), "certificado", "licencas"],
+  ["atribuicoes", t("Atribuições"), "user", "atribuicoes"],
   // Programas que os computadores reportam. Fica por último porque é
   // consulta, não cadastro — as outras abas é que alimentam o sistema.
-  ["instalados", "Instalados", "grade", "instalados"],
+  ["instalados", t("Instalados"), "grade", "instalados"],
 ];
 
 // Estado do módulo. Mantido entre trocas de aba para não recarregar tudo.
@@ -38,15 +38,15 @@ const estado = { aba: "conformidade", softwareId: null };
 const tela = { barra: null, conteudo: null, contagens: {} };
 
 const SITUACAO = {
-  excedente: { rotulo: "Excedente", tom: "danger", dica: "Instalado acima do licenciado — risco em auditoria" },
-  proibido: { rotulo: "Proibido", tom: "danger", dica: "Programa vetado pela empresa e encontrado instalado" },
-  sem_licenca: { rotulo: "Sem licença", tom: "danger", dica: "Instalado e nenhuma licença cadastrada" },
-  ocioso: { rotulo: "Ocioso", tom: "aviso", dica: "Licença comprada sem uso — dinheiro parado" },
-  conforme: { rotulo: "Conforme", tom: "ok", dica: "Instalado dentro do licenciado" },
-  nao_instalado: { rotulo: "Não instalado", tom: "", dica: "Cadastrado, sem uso e sem licença" },
+  excedente: { rotulo: t("Excedente"), tom: "danger", dica: t("Instalado acima do licenciado — risco em auditoria") },
+  proibido: { rotulo: t("Proibido"), tom: "danger", dica: t("Programa vetado pela empresa e encontrado instalado") },
+  sem_licenca: { rotulo: t("Sem licença"), tom: "danger", dica: t("Instalado e nenhuma licença cadastrada") },
+  ocioso: { rotulo: t("Ocioso"), tom: "aviso", dica: t("Licença comprada sem uso — dinheiro parado") },
+  conforme: { rotulo: t("Conforme"), tom: "ok", dica: t("Instalado dentro do licenciado") },
+  nao_instalado: { rotulo: t("Não instalado"), tom: "", dica: t("Cadastrado, sem uso e sem licença") },
 };
-const TIPO = { perpetua: "Perpétua", assinatura: "Assinatura", oem: "OEM", volume: "Volume",
-  open_source: "Open source", trial: "Trial" };
+const TIPO = { perpetua: t("Perpétua"), assinatura: t("Assinatura"), oem: "OEM", volume: t("Volume"),
+  open_source: t("Open source"), trial: t("Trial") };
 const CORES_GASTO = ["#2F6FDB", "var(--md-sys-color-primary)", "#E3A23A", "#9AA3A0"];
 
 const dinheiro = (v) => Number(v || 0).toLocaleString(LOCALE_NUMEROS, {
@@ -60,26 +60,26 @@ const numero = (n) => Number(n || 0).toLocaleString(LOCALE_NUMEROS);
 const dataBR = (iso) => (iso ? new Date(`${iso}T12:00:00`).toLocaleDateString(LOCALE) : "");
 
 export async function renderSoftware(root) {
-  ctx.setTitle("Software e licenças");
+  ctx.setTitle(t("Software e licenças"));
   ctx.setFab(null);
   root.innerHTML = "";
 
   const conteudo = el("div", { class: "conteudo-software" }, skeleton(5));
-  const barra = el("div", { class: "fa-abas sw-abas", role: "tablist", "aria-label": "Áreas de software" });
+  const barra = el("div", { class: "fa-abas sw-abas", role: "tablist", "aria-label": t("Áreas de software") });
   tela.barra = barra;
   tela.conteudo = conteudo;
   const podeEscrever = state.canWrite;
   root.append(
     el("div", { class: "sw-cab" },
       el("div", {},
-        el("h1", { class: "page-title" }, "Software e licenças"),
-        el("p", { class: "page-sub" }, "Conformidade, licenças e o que está instalado em cada máquina")),
+        el("h1", { class: "page-title" }, t("Software e licenças")),
+        el("p", { class: "page-sub" }, t("Conformidade, licenças e o que está instalado em cada máquina"))),
       el("div", { class: "sw-acoes" },
         podeEscrever && state.podeModulo("contratos")
-          ? el("button", { type: "button", class: "btn outline", html: icon("contract", 18) + " Importar contrato",
+          ? el("button", { type: "button", class: "btn outline", html: icon("contract", 18) + " " + t("Importar contrato"),
             onclick: importarContrato }) : null,
         podeEscrever
-          ? el("button", { type: "button", class: "btn filled", html: icon("add", 18) + " Nova licença",
+          ? el("button", { type: "button", class: "btn filled", html: icon("add", 18) + " " + t("Nova licença"),
             onclick: () => novaLicenca() }) : null)),
     barra,
     conteudo,
@@ -134,7 +134,7 @@ async function abrir(aba, conteudo) {
       el("button", {
         class: "btn tonal small", type: "button",
         onclick: () => abrir(aba, conteudo),
-      }, "Tentar novamente")));
+      }, t("Tentar novamente"))));
   }
 }
 
@@ -160,37 +160,37 @@ function cartaoIndice(ind) {
   const r = 46;
   const volta = 2 * Math.PI * r;
   return el("section", { class: `card sw-indice ${tom}` },
-    el("h2", {}, "Índice de conformidade"),
+    el("h2", {}, t("Índice de conformidade")),
     el("div", { class: "sw-rosca", role: "img",
-      "aria-label": pct == null ? "Sem títulos para avaliar" : `${pct}% dos títulos em dia` },
+      "aria-label": pct == null ? t("Sem títulos para avaliar") : t("{pct}% dos títulos em dia", { pct }) },
     el("span", { html: `<svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="${r}" class="trilho"/>`
       + `<circle cx="60" cy="60" r="${r}" class="arco" stroke-dasharray="${(volta * (pct || 0)) / 100} ${volta}"`
       + ' transform="rotate(-90 60 60)"/></svg>' }),
-    el("div", {}, el("b", {}, pct == null ? "—" : `${pct}%`), el("span", {}, "em dia"))),
+    el("div", {}, el("b", {}, pct == null ? "—" : `${pct}%`), el("span", {}, t("em dia")))),
     el("p", { class: "muted" }, ind.total
-      ? `${ind.em_dia} de ${ind.total} título${ind.total === 1 ? "" : "s"} sem excesso de uso e com licença vigente`
-      : "Cadastre softwares e licenças para medir a conformidade."));
+      ? plural(ind.total, "{em_dia} de {n} título sem excesso de uso e com licença vigente", "{em_dia} de {n} títulos sem excesso de uso e com licença vigente", { em_dia: ind.em_dia })
+      : t("Cadastre softwares e licenças para medir a conformidade.")));
 }
 
 function cartaoGasto(g) {
   const fatias = g.fabricantes || [];
   return el("section", { class: "card sw-gasto" },
-    el("h2", {}, "Gasto anual"),
+    el("h2", {}, t("Gasto anual")),
     el("b", { class: "sw-gasto-valor" }, dinheiro(g.anual)),
     el("p", { class: "sw-gasto-ocioso" }, ...(Number(g.ocioso) > 0
-      ? [el("b", {}, dinheiro(g.ocioso)), " em licenças ociosas"]
-      : ["Nenhuma licença paga parada"])),
+      ? [el("b", {}, dinheiro(g.ocioso)), " " + t("em licenças ociosas")]
+      : [t("Nenhuma licença paga parada")])),
     fatias.length ? el("div", { class: "sw-pilha", role: "img",
       "aria-label": fatias.map((f) => `${f.nome} ${f.pct}%`).join(", ") },
     ...fatias.map((f, i) => el("span", { style: `flex:${Math.max(f.pct, 2)};background:${CORES_GASTO[i]}`,
       title: `${f.nome}: ${dinheiro(f.valor)}` }))) : null,
     fatias.length ? el("ul", { class: "sw-legenda" }, ...fatias.map((f, i) => el("li", {},
       el("i", { style: `background:${CORES_GASTO[i]}` }), f.nome))) : null,
-    el("p", { class: "muted sw-nota" }, "Assinaturas vigentes × 12, mais compras dos últimos 12 meses."));
+    el("p", { class: "muted sw-nota" }, t("Assinaturas vigentes × 12, mais compras dos últimos 12 meses.")));
 }
 
-const BOTAO_RISCO = { resolver: ["Resolver", "filled"], renovar: ["Renovar", "outline"],
-  maquinas: ["Ver máquinas", "outline"], revisar: ["Revisar", "outline"] };
+const BOTAO_RISCO = { resolver: [t("Resolver"), "filled"], renovar: [t("Renovar"), "outline"],
+  maquinas: [t("Ver máquinas"), "outline"], revisar: [t("Revisar"), "outline"] };
 
 function cartaoRiscos(riscos) {
   const exportar = el("button", { type: "button", class: "fa-link", onclick: async () => {
@@ -199,23 +199,23 @@ function cartaoRiscos(riscos) {
       const a = el("a", { href: url, download: "conformidade.csv" });
       document.body.append(a); a.click(); a.remove();
       setTimeout(() => URL.revokeObjectURL(url), 1500);
-    } catch (e) { mostrarErro(e, "exportar o relatório"); }
-  } }, "Exportar relatório");
+    } catch (e) { mostrarErro(e, t("exportar o relatório")); }
+  } }, t("Exportar relatório"));
   const mostrar = riscos.slice(0, 5);
   return el("section", { class: "card sw-riscos" },
-    el("div", { class: "fa-linha" }, el("h2", {}, "Riscos numa auditoria"), exportar),
+    el("div", { class: "fa-linha" }, el("h2", {}, t("Riscos numa auditoria")), exportar),
     riscos.length
       ? el("ul", {}, ...mostrar.map((r) => {
-        const [rotulo, estilo] = BOTAO_RISCO[r.acao] || ["Ver", "outline"];
+        const [rotulo, estilo] = BOTAO_RISCO[r.acao] || [t("Ver"), "outline"];
         const podeAgir = r.acao === "maquinas" || state.canWrite;
         return el("li", { class: r.nivel },
           el("span", { class: "sw-risco-ic", html: icon(r.icone, 20) }),
-          el("div", {}, el("b", {}, r.titulo), el("span", {}, r.detalhe)),
+          el("div", {}, el("b", {}, tServidor(r.titulo)), el("span", {}, tServidor(r.detalhe))),
           podeAgir ? el("button", { type: "button", class: `btn ${estilo} small`, onclick: () => agirNoRisco(r) }, rotulo) : null);
       }))
-      : el("p", { class: "muted sw-vazio" }, "Nada que uma auditoria apontaria hoje."),
+      : el("p", { class: "muted sw-vazio" }, t("Nada que uma auditoria apontaria hoje.")),
     riscos.length > mostrar.length
-      ? el("p", { class: "muted sw-mais" }, `+${riscos.length - mostrar.length} outro${riscos.length - mostrar.length === 1 ? "" : "s"} no relatório exportado`)
+      ? el("p", { class: "muted sw-mais" }, plural(riscos.length - mostrar.length, "+{n} outro no relatório exportado", "+{n} outros no relatório exportado"))
       : null);
 }
 
@@ -223,29 +223,29 @@ function agirNoRisco(r) {
   if (r.acao === "renovar" || r.acao === "revisar") return renovarLicenca(r.licenca_id, r.acao === "revisar");
   if (r.acao === "maquinas") {
     return dialog({
-      title: r.titulo,
+      title: tServidor(r.titulo),
       body: el("div", { class: "sw-proibidos" },
-        el("p", { class: "muted", style: "margin:0 0 10px" }, "Escolha o programa para ver em quais máquinas ele está."),
+        el("p", { class: "muted", style: "margin:0 0 10px" }, t("Escolha o programa para ver em quais máquinas ele está.")),
         ...r.itens.map((it) => el("div", { class: "list-row" },
           el("div", { class: "list-main" }, el("strong", {}, it.software),
-            el("div", { class: "list-sub" }, `${it.instalado} máquina${it.instalado === 1 ? "" : "s"}`)),
+            el("div", { class: "list-sub" }, plural(it.instalado, "{n} máquina", "{n} máquinas"))),
           ...it.origens.slice(0, 3).map((nome) => el("button", { type: "button", class: "btn text small",
-            onclick: () => abrirDetalheSoftware(nome) }, it.origens.length > 1 ? nome : "Ver máquinas"))))),
-      actions: [{ label: "Fechar", variant: "text" }],
+            onclick: () => abrirDetalheSoftware(nome) }, it.origens.length > 1 ? nome : t("Ver máquinas")))))),
+      actions: [{ label: t("Fechar"), variant: "text" }],
     });
   }
   return dialog({
-    title: r.titulo,
+    title: tServidor(r.titulo),
     body: el("div", {},
-      r.explicacao ? el("p", { style: "margin:0 0 10px" }, r.explicacao.replaceAll("**", "")) : null,
-      r.acao_texto ? el("p", { class: "recado info", style: "margin:0" }, r.acao_texto.replaceAll("**", "")) : null,
+      r.explicacao ? el("p", { style: "margin:0 0 10px" }, tServidor(r.explicacao).replaceAll("**", "")) : null,
+      r.acao_texto ? el("p", { class: "recado info", style: "margin:0" }, tServidor(r.acao_texto).replaceAll("**", "")) : null,
       r.origens?.length ? el("div", { style: "margin-top:12px" },
-        el("span", { class: "muted" }, "Instalado como: "),
+        el("span", { class: "muted" }, t("Instalado como") + ": "),
         ...r.origens.slice(0, 4).map((nome) => el("button", { type: "button", class: "btn text small",
           onclick: () => abrirDetalheSoftware(nome) }, nome))) : null),
     actions: [
-      { label: "Fechar", variant: "text" },
-      { label: "Cadastrar licença", variant: "filled", onClick: (fechar) => { fechar(); novaLicenca({ software_id: r.software_id }); } },
+      { label: t("Fechar"), variant: "text" },
+      { label: t("Cadastrar licença"), variant: "filled", onClick: (fechar) => { fechar(); novaLicenca({ software_id: r.software_id }); } },
     ],
   });
 }
@@ -259,26 +259,26 @@ async function renovarLicenca(id, revisar) {
   const seats = el("input", { type: "number", min: "1", value: String(lic.seats) });
   const mensal = el("input", { type: "text", inputmode: "decimal", value: lic.valor_mensal ?? "" });
   dialog({
-    title: revisar ? "Revisar renovação" : "Renovar licença",
+    title: revisar ? t("Revisar renovação") : t("Renovar licença"),
     body: el("div", {},
       el("p", { class: "muted", style: "margin:0 0 12px" }, lic.validade
-        ? `Vigência atual até ${dataBR(lic.validade)} · ${lic.seats_usados} de ${lic.seats} seats atribuídos.`
-        : `${lic.seats_usados} de ${lic.seats} seats atribuídos.`),
-      el("div", { class: "field" }, el("label", {}, "Nova validade"), validade),
-      el("div", { class: "field" }, el("label", {}, "Seats"), seats,
-        revisar && lic.seats_livres ? el("span", { class: "dica" }, `${lic.seats_livres} sem uso hoje — dá para renovar menos.`) : null),
-      el("div", { class: "field" }, el("label", {}, "Valor mensal"), mensal)),
+        ? t("Vigência atual até {validade} · {seats_usados} de {seats} seats atribuídos.", { validade: dataBR(lic.validade), seats_usados: lic.seats_usados, seats: lic.seats })
+        : t("{seats_usados} de {seats} seats atribuídos.", { seats_usados: lic.seats_usados, seats: lic.seats })),
+      el("div", { class: "field" }, el("label", {}, t("Nova validade")), validade),
+      el("div", { class: "field" }, el("label", {}, t("Seats")), seats,
+        revisar && lic.seats_livres ? el("span", { class: "dica" }, t("{seats_livres} sem uso hoje — dá para renovar menos.", { seats_livres: lic.seats_livres })) : null),
+      el("div", { class: "field" }, el("label", {}, t("Valor mensal")), mensal)),
     actions: [
-      { label: "Cancelar", variant: "text" },
+      { label: t("Cancelar"), variant: "text" },
       {
-        label: "Salvar", variant: "filled",
+        label: t("Salvar"), variant: "filled",
         onClick: async (fechar) => {
           const corpo = { ...lic, situacao: "ativa", validade: validade.value || null, seats: Number(seats.value) || lic.seats,
             valor_mensal: valorDigitado(mensal.value) };
           for (const k of ["id", "created_at", "chave_mascarada", "tem_chave", "vencida", "dias_para_vencer", "seats_usados", "seats_livres"]) delete corpo[k];
           try {
             await api.put(`/licencas/${id}`, corpo);
-            toast("Licença atualizada");
+            toast(t("Licença atualizada"));
             fechar();
             await abrir(estado.aba, tela.conteudo);
           } catch (e) { mostrarErro(e); return false; }
@@ -307,35 +307,35 @@ function iconeSoftware(t) {
 function cartaoTabela(p) {
   if (!p.tabela.length) {
     return el("section", { class: "card sw-tabela" }, el("p", { class: "muted sw-vazio" },
-      "Nenhuma licença cadastrada ainda. Use \"Nova licença\" ou importe de um contrato."));
+      t("Nenhuma licença cadastrada ainda. Use \"Nova licença\" ou importe de um contrato.")));
   }
-  const linhas = p.tabela.map((t) => {
-    const pct = t.licencas ? Math.min(100, Math.round((t.em_uso / t.licencas) * 100)) : (t.em_uso ? 100 : 0);
-    const acima = t.em_uso > t.licencas;
-    const tom = acima ? "erro" : t.vencida ? "aviso" : "ok";
+  const linhas = p.tabela.map((linha) => {
+    const pct = linha.licencas ? Math.min(100, Math.round((linha.em_uso / linha.licencas) * 100)) : (linha.em_uso ? 100 : 0);
+    const acima = linha.em_uso > linha.licencas;
+    const tom = acima ? "erro" : linha.vencida ? "aviso" : "ok";
     return el("tr", {},
       el("td", {}, el("div", { class: "sw-nome" },
-        el("span", { class: "sw-nome-ic", html: icon(iconeSoftware(t), 18) }),
-        el("div", {}, el("b", {}, t.software),
-          el("span", {}, `${TIPO[t.tipo] || t.tipo} · por ${t.metrica === "usuario" ? "usuário" : "máquina"}`)))),
-      el("td", { class: "num" }, numero(t.licencas)),
-      el("td", { class: `num${acima ? " sw-acima" : ""}` }, numero(t.em_uso)),
-      el("td", {}, el("div", { class: `fa-barra ${tom}`, role: "progressbar", "aria-label": `Uso de ${t.software}`,
+        el("span", { class: "sw-nome-ic", html: icon(iconeSoftware(linha), 18) }),
+        el("div", {}, el("b", {}, linha.software),
+          el("span", {}, `${TIPO[linha.tipo] || linha.tipo} · ${linha.metrica === "usuario" ? t("por usuário") : t("por máquina")}`)))),
+      el("td", { class: "num" }, numero(linha.licencas)),
+      el("td", { class: `num${acima ? " sw-acima" : ""}` }, numero(linha.em_uso)),
+      el("td", {}, el("div", { class: `fa-barra ${tom}`, role: "progressbar", "aria-label": t("Uso de {software}", { software: linha.software }),
         "aria-valuenow": String(pct), "aria-valuemin": "0", "aria-valuemax": "100" }, el("span", { style: `width:${pct}%` }))),
-      el("td", {}, botaoChave({ id: t.licenca_chave_id, tem_chave: !!t.licenca_chave_id, chave_mascarada: t.chave_mascarada })),
-      el("td", { class: t.vencida ? "sw-vencida" : null },
-        !t.validade ? el("span", { class: "muted" }, "não vence")
-          : t.vencida ? `venceu ${dataBR(t.validade).slice(0, 5)}` : `até ${dataBR(t.validade)}`));
+      el("td", {}, botaoChave({ id: linha.licenca_chave_id, tem_chave: !!linha.licenca_chave_id, chave_mascarada: linha.chave_mascarada })),
+      el("td", { class: linha.vencida ? "sw-vencida" : null },
+        !linha.validade ? el("span", { class: "muted" }, t("não vence"))
+          : linha.vencida ? t("venceu {validade}", { validade: dataBR(linha.validade).slice(0, 5) }) : t("até {validade}", { validade: dataBR(linha.validade) })));
   });
   return el("section", { class: "card sw-tabela" },
     el("div", { class: "table-wrap" }, el("table", { class: "data ativos-tabela" },
-      el("thead", {}, el("tr", {}, el("th", {}, "Software"), el("th", { class: "num" }, "Licenças"),
-        el("th", { class: "num" }, "Em uso"), el("th", { class: "sw-col-uso" }, "Uso"), el("th", {}, "Chave"), el("th", {}, "Vigência"))),
+      el("thead", {}, el("tr", {}, el("th", {}, t("Software")), el("th", { class: "num" }, t("Licenças")),
+        el("th", { class: "num" }, t("Em uso")), el("th", { class: "sw-col-uso" }, t("Uso")), el("th", {}, t("Chave")), el("th", {}, t("Vigência")))),
       el("tbody", {}, ...linhas))),
     el("div", { class: "sw-rodape" },
-      el("span", {}, "A chave só aparece em \"Revelar\" · cada consulta fica na auditoria"),
+      el("span", {}, t("A chave só aparece em \"Revelar\" · cada consulta fica na auditoria")),
       el("button", { type: "button", class: "fa-link", onclick: () => irPara("licencas") },
-        `Ver todas as ${numero(p.contagens.licencas)} licença${p.contagens.licencas === 1 ? "" : "s"}`)));
+        plural(p.contagens.licencas, "Ver a {n} licença", "Ver todas as {n} licenças", { n: numero(p.contagens.licencas) }))));
 }
 
 function detalheTitulos(d) {
@@ -355,29 +355,27 @@ function detalheTitulos(d) {
   });
 
   return el("details", { class: "card sw-titulos" },
-    el("summary", {}, `Instalado × licenciado, título a título (${d.linhas.length})`),
-    el("p", { class: "chart-sub" }, "Ordenado pelo que preocupa primeiro."),
+    el("summary", {}, t("Instalado × licenciado, título a título ({n})", { n: d.linhas.length })),
+    el("p", { class: "chart-sub" }, t("Ordenado pelo que preocupa primeiro.")),
     el("div", { class: "table-wrap" },
       el("table", { class: "tabela-numeros" },
         el("thead", {}, el("tr", {},
-          el("th", {}, "Software"),
-          el("th", { class: "num" }, "Licenciado"),
-          el("th", { class: "num" }, "Instalado"),
-          el("th", { class: "num" }, "Diferença"),
-          el("th", {}, "Situação"))),
+          el("th", {}, t("Software")),
+          el("th", { class: "num" }, t("Licenciado")),
+          el("th", { class: "num" }, t("Instalado")),
+          el("th", { class: "num" }, t("Diferença")),
+          el("th", {}, t("Situação")))),
         el("tbody", {}, ...linhas))),
     el("p", { class: "muted", style: "font-size:12px;margin:12px 0 0" },
-      "O \"instalado\" vem da coleta do agente do Nexus. Se a taxa de reconhecimento "
-      + "estiver baixa, ajuste os padrões do software antes de concluir que "
-      + "há uso irregular."));
+      t("O \"instalado\" vem da coleta do agente do Nexus. Se a taxa de reconhecimento estiver baixa, ajuste os padrões do software antes de concluir que há uso irregular.")));
 }
 
 /** Cria a licença a partir de um contrato que já existe (assinatura, locação de software). */
 async function importarContrato() {
   let contratos;
   try { contratos = await api.get("/contratos", { apenas_abertos: true }); } catch (e) { mostrarErro(e); return; }
-  if (!contratos.length) { toast("Nenhum contrato em aberto para importar"); return; }
-  const busca = el("input", { type: "search", placeholder: "Buscar por número ou fornecedor", "aria-label": "Buscar contrato" });
+  if (!contratos.length) { toast(t("Nenhum contrato em aberto para importar")); return; }
+  const busca = el("input", { type: "search", placeholder: t("Buscar por número ou fornecedor"), "aria-label": t("Buscar contrato") });
   const lista = el("div", { class: "sw-contratos" });
   let fechar = () => {};
   const desenhar = () => {
@@ -391,19 +389,19 @@ async function importarContrato() {
           valor: c.valor_mensal ? null : c.valor_total, data_compra: c.inicio, observacoes: c.observacoes });
       } },
     el("div", { class: "list-main" }, el("strong", {}, c.numero),
-      el("div", { class: "list-sub" }, [c.fornecedor_nome, c.valor_mensal ? `${reais(c.valor_mensal)}/mês` : c.valor_total ? reais(c.valor_total) : null,
-        c.fim ? `até ${dataBR(c.fim)}` : null].filter(Boolean).join(" · ")))))
-      : [el("p", { class: "muted" }, "Nenhum contrato encontrado.")]));
+      el("div", { class: "list-sub" }, [c.fornecedor_nome, c.valor_mensal ? t("{valor}/mês", { valor: reais(c.valor_mensal) }) : c.valor_total ? reais(c.valor_total) : null,
+        c.fim ? t("até {fim}", { fim: dataBR(c.fim) }) : null].filter(Boolean).join(" · ")))))
+      : [el("p", { class: "muted" }, t("Nenhum contrato encontrado."))]));
   };
   busca.addEventListener("input", desenhar);
   desenhar();
   const d = dialog({
-    title: "Importar de um contrato",
+    title: t("Importar de um contrato"),
     body: el("div", {},
       el("p", { class: "muted", style: "margin:0 0 10px" },
-        "A licença nasce com fornecedor, vigência e valor do contrato. Você só escolhe o software, os seats e a métrica."),
+        t("A licença nasce com fornecedor, vigência e valor do contrato. Você só escolhe o software, os seats e a métrica.")),
       busca, lista),
-    actions: [{ label: "Cancelar", variant: "text" }],
+    actions: [{ label: t("Cancelar"), variant: "text" }],
   });
   fechar = d.close;
 }
@@ -429,8 +427,8 @@ async function importarContrato() {
 async function abaInstalados(caixa) {
   const campoBusca = el("input", {
     type: "search",
-    placeholder: "Buscar programa...",
-    "aria-label": "Buscar programa",
+    placeholder: t("Buscar programa..."),
+    "aria-label": t("Buscar programa"),
   });
 
   let debounce = null;
@@ -444,8 +442,8 @@ async function abaInstalados(caixa) {
   // Windows e Linux têm catálogos de programas sem nada em comum; misturados,
   // a lista do Windows some no meio de centenas de pacotes do Linux.
   let sistema = "";
-  const opcoesSistema = [["", "Todos"], ["windows", "Windows"], ["linux", "Linux"]];
-  const segmento = el("div", { class: "segmento", role: "group", "aria-label": "Sistema operacional" },
+  const opcoesSistema = [["", t("Todos")], ["windows", t("Windows")], ["linux", t("Linux")]];
+  const segmento = el("div", { class: "segmento", role: "group", "aria-label": t("Sistema operacional") },
     ...opcoesSistema.map(([valor, rotulo]) => el("button", {
       type: "button",
       class: valor === sistema ? "on" : "",
@@ -495,20 +493,18 @@ async function abaInstalados(caixa) {
 
     if (!itens.length && (sistema || campoBusca.value.trim())) {
       lista.append(vazio(
-        "Nenhum programa encontrado",
+        t("Nenhum programa encontrado"),
         sistema
-          ? "Nenhuma máquina " + (sistema === "linux" ? "Linux" : "Windows")
-            + " enviou um programa com esse filtro."
-          : "Nenhum programa com esse nome."
+          ? t("Nenhuma máquina {sistema} enviou um programa com esse filtro.", { sistema: sistema === "linux" ? t("Linux") : t("Windows") })
+          : t("Nenhum programa com esse nome.")
       ));
       return;
     }
 
     if (!itens.length) {
       lista.append(vazio(
-        "Nenhum programa coletado",
-        "O agente envia a lista junto com o inventário. Se acabou de "
-          + "instalar, use \"Atualizar agora\" no agente."
+        t("Nenhum programa coletado"),
+        t("O agente envia a lista junto com o inventário. Se acabou de instalar, use \"Atualizar agora\" no agente.")
       ));
       return;
     }
@@ -529,9 +525,9 @@ async function abaInstalados(caixa) {
 
     lista.append(el("table", { class: "data" },
       el("thead", {}, el("tr", {},
-        el("th", {}, "Programa"),
-        el("th", { style: "width:90px" }, "Vers\u00f5es"),
-        el("th", { style: "width:90px" }, "PCs"))),
+        el("th", {}, t("Programa")),
+        el("th", { style: "width:90px" }, t("Versões")),
+        el("th", { style: "width:90px" }, t("PCs")))),
       corpo));
   }
 
@@ -544,7 +540,7 @@ async function abaInstalados(caixa) {
         el("label", { class: "ativos-busca" }, el("span", { html: icon("search", 18) }), campoBusca),
         segmento),
       el("span", { class: "muted", style: "font-size:12.5px" },
-        "Coleta feita pelo agente Nexus")),
+        t("Coleta feita pelo agente Nexus"))),
     lista
   );
 
@@ -566,10 +562,10 @@ async function abrirDetalheSoftware(nome, sistema = "") {
   const corpo = el("div", {}, skeleton(3));
 
   const janela = dialog({
-    title: nome + (sistema ? (sistema === "linux" ? " · Linux" : " · Windows") : ""),
+    title: nome + (sistema ? (sistema === "linux" ? " · " + t("Linux") : " · " + t("Windows")) : ""),
     body: corpo,
     wide: true,
-    actions: [{ label: "Fechar", variant: "tonal", onClick: (fechar) => fechar() }],
+    actions: [{ label: t("Fechar"), variant: "tonal", onClick: (fechar) => fechar() }],
   });
 
   janela.dlg.classList.add("dialog-software");
@@ -588,14 +584,14 @@ async function abrirDetalheSoftware(nome, sistema = "") {
 
   if (!dados.versoes.length) {
     corpo.append(el("p", { class: "muted", style: "margin:0" },
-      "Sem versões registradas."));
+      t("Sem versões registradas.")));
     return;
   }
 
   for (const v of dados.versoes) {
     const bloco = el("div", { style: "margin-bottom:16px" },
       el("div", { style: "font-weight:600;font-size:13.5px;margin-bottom:6px" },
-        (v.versao || "sem versão") + " — " + v.pcs.length + " PC(s)"));
+        `${v.versao || t("sem versão")} — ${plural(v.pcs.length, "{n} PC", "{n} PCs")}`));
 
     // No máximo 40 por versão: uma versão do Windows pode estar em centenas
     // de máquinas, e despejar todas trava a janela.
@@ -612,7 +608,7 @@ async function abrirDetalheSoftware(nome, sistema = "") {
       bloco.append(el("div", {
         class: "muted",
         style: "font-size:12px;padding-left:10px;margin-top:4px",
-      }, "+" + (v.pcs.length - 40) + " outra(s)"));
+      }, plural(v.pcs.length - 40, "+{n} outra", "+{n} outras")));
     }
 
     corpo.append(bloco);
@@ -624,14 +620,13 @@ async function abaSoftware(caixa) {
   caixa.innerHTML = "";
 
   caixa.append(el("div", { class: "row between wrap", style: "gap:10px;align-items:center" },
-    el("p", { class: "muted", style: "margin:0" }, `${lista.length} software(s) cadastrado(s).`),
+    el("p", { class: "muted", style: "margin:0" }, plural(lista.length, "{n} software cadastrado.", "{n} softwares cadastrados.")),
     el("button", { class: "btn filled small", type: "button", onclick: () => formSoftware(caixa) },
-      "Novo software")));
+      t("Novo software"))));
 
   if (!lista.length) {
-    caixa.append(vazio("Nenhum software cadastrado",
-      "Cadastre o software e os padrões de reconhecimento — é por eles que o "
-      + "agente vai casar o que está instalado."));
+    caixa.append(vazio(t("Nenhum software cadastrado"),
+      t("Cadastre o software e os padrões de reconhecimento — é por eles que o agente vai casar o que está instalado.")));
     return;
   }
 
@@ -639,19 +634,19 @@ async function abaSoftware(caixa) {
     el("div", { class: "table-wrap" },
       el("table", { class: "tabela-numeros" },
         el("thead", {}, el("tr", {},
-          el("th", {}, "Nome"), el("th", {}, "Fabricante"),
-          el("th", {}, "Plataforma"), el("th", {}, "Padrões"))),
+          el("th", {}, t("Nome")), el("th", {}, t("Fabricante")),
+          el("th", {}, t("Plataforma")), el("th", {}, t("Padrões")))),
         el("tbody", {}, ...lista.map((s) => el("tr", {},
           el("td", { class: "col-nome" }, s.nome,
-            s.proibido ? el("span", { class: "chip danger", style: "margin-left:8px" }, "Proibido") : null,
-            s.obrigatorio ? el("span", { class: "chip", style: "margin-left:8px" }, "Obrigatório") : null),
+            s.proibido ? el("span", { class: "chip danger", style: "margin-left:8px" }, t("Proibido")) : null,
+            s.obrigatorio ? el("span", { class: "chip", style: "margin-left:8px" }, t("Obrigatório")) : null),
           el("td", {}, s.fabricante || "—"),
           el("td", {}, s.plataforma || "—"),
           // Sem padrão, o software nunca casa com o inventário — e apareceria como
           // "sem licença" para sempre. O aviso é aqui, não no relatório.
           el("td", {}, s.padroes
             ? el("code", { style: "font-size:11.5px" }, s.padroes)
-            : el("span", { class: "chip erro" }, "sem padrão")),
+            : el("span", { class: "chip erro" }, t("sem padrão"))),
         )))))));
 }
 
@@ -673,28 +668,26 @@ function formSoftware(caixa) {
   };
 
   dialog({
-    title: "Novo software",
+    title: t("Novo software"),
     body: el("div", {},
-      campo("nome", "Nome *", "Como você quer chamá-lo: Office 2021."),
-      campo("fabricante", "Fabricante", null),
-      campo("padroes", "Padrões de reconhecimento",
-        "Separados por ponto e vírgula. Use * para curinga. "
-        + "Ex.: microsoft office*2021; office ltsc*"),
+      campo("nome", t("Nome *"), t("Como você quer chamá-lo: Office 2021.")),
+      campo("fabricante", t("Fabricante"), null),
+      campo("padroes", t("Padrões de reconhecimento"),
+        t("Separados por ponto e vírgula. Use * para curinga. Ex.: microsoft office*2021; office ltsc*")),
       el("p", { class: "recado info", style: "margin:10px 0 0" },
-        "Os padrões são o que faz o reconhecimento do que o agente coleta funcionar. Sem eles, "
-        + "o software aparece como \"sem licença\" mesmo estando instalado."),
-      marcar("obrigatorio", "Obrigatório em toda máquina", "A ausência vira pendência na conformidade."),
-      marcar("proibido", "Proibido pela empresa", "Encontrado em qualquer máquina, vira risco de auditoria (ex.: uTorrent).")),
+        t("Os padrões são o que faz o reconhecimento do que o agente coleta funcionar. Sem eles, o software aparece como \"sem licença\" mesmo estando instalado.")),
+      marcar("obrigatorio", t("Obrigatório em toda máquina"), t("A ausência vira pendência na conformidade.")),
+      marcar("proibido", t("Proibido pela empresa"), t("Encontrado em qualquer máquina, vira risco de auditoria (ex.: uTorrent)."))),
     actions: [
-      { label: "Cancelar", variant: "text" },
+      { label: t("Cancelar"), variant: "text" },
       {
-        label: "Salvar", variant: "filled",
+        label: t("Salvar"), variant: "filled",
         onClick: async (fechar) => {
-          if (!campos.nome) { toast("Informe o nome"); return false; }
-          if (campos.obrigatorio && campos.proibido) { toast("Um software não pode ser obrigatório e proibido"); return false; }
+          if (!campos.nome) { toast(t("Informe o nome")); return false; }
+          if (campos.obrigatorio && campos.proibido) { toast(t("Um software não pode ser obrigatório e proibido")); return false; }
           try {
             await api.post("/softwares", campos);
-            toast("Software cadastrado");
+            toast(t("Software cadastrado"));
             fechar();
             await abrir("software", caixa);
           } catch (e) { mostrarErro(e); return false; }
@@ -717,13 +710,12 @@ async function abaLicencas(caixa) {
 
   caixa.append(el("div", { class: "row between wrap", style: "gap:10px;align-items:center" },
     el("p", { class: "muted", style: "margin:0" },
-      `${lista.length} licença(s). A chave aparece mascarada; revelar exige `
-      + "permissão e fica registrado."),
+      plural(lista.length, "{n} licença. A chave aparece mascarada; revelar exige permissão e fica registrado.", "{n} licenças. A chave aparece mascarada; revelar exige permissão e fica registrado.")),
     el("button", { class: "btn filled small", type: "button", onclick: () => formLicenca(caixa, softwares) },
-      "Nova licença")));
+      t("Nova licença"))));
 
   if (!lista.length) {
-    caixa.append(vazio("Nenhuma licença cadastrada", "Cadastre as licenças compradas."));
+    caixa.append(vazio(t("Nenhuma licença cadastrada"), t("Cadastre as licenças compradas.")));
     return;
   }
 
@@ -731,12 +723,12 @@ async function abaLicencas(caixa) {
     el("div", { class: "table-wrap" },
       el("table", { class: "tabela-numeros" },
         el("thead", {}, el("tr", {},
-          el("th", {}, "Software"), el("th", {}, "Tipo"),
-          el("th", { class: "num" }, "Seats"), el("th", { class: "num" }, "Em uso"),
-          el("th", {}, "Chave"), el("th", {}, "Validade"))),
+          el("th", {}, t("Software")), el("th", {}, t("Tipo")),
+          el("th", { class: "num" }, t("Seats")), el("th", { class: "num" }, t("Em uso")),
+          el("th", {}, t("Chave")), el("th", {}, t("Validade")))),
         el("tbody", {}, ...lista.map((l) => el("tr", {},
           el("td", { class: "col-nome" }, nome[l.software_id] || `#${l.software_id}`),
-          el("td", {}, l.tipo),
+          el("td", {}, TIPO[l.tipo] || l.tipo),
           el("td", { class: "num" }, String(l.seats)),
           el("td", { class: "num" }, String(l.seats_usados)),
           el("td", {}, botaoChave(l)),
@@ -756,44 +748,44 @@ function botaoChave(l) {
       mascara,
       el("span", {
         class: "muted", style: "font-size:11.5px",
-        title: "Peça a permissão licencas.ver_chave em Administração → Usuários",
-      }, "sem permissão"));
+        title: t("Peça a permissão licencas.ver_chave em Administração → Usuários"),
+      }, t("sem permissão")));
   }
 
   return el("span", { class: "row", style: "gap:6px;align-items:center" },
     mascara,
     el("button", {
-      class: "btn text small", type: "button", title: "A consulta fica na auditoria",
+      class: "btn text small", type: "button", title: t("A consulta fica na auditoria"),
       onclick: async (ev) => {
         const b = ev.currentTarget;
         b.disabled = true;
         try {
           const r = await api.get(`/licencas/${l.id}/revelar`);
           dialog({
-            title: "Chave da licença",
+            title: t("Chave da licença"),
             body: el("div", {},
               el("p", { class: "recado aviso", style: "margin:0 0 12px" }, r.aviso),
               el("code", { style: "display:block;padding:14px;font-size:15px;word-break:break-all;"
                 + "background:var(--md-sys-color-surface-container-high);border-radius:8px" },
                 r.chave)),
-            actions: [{ label: "Fechar", variant: "text" }],
+            actions: [{ label: t("Fechar"), variant: "text" }],
           });
         } catch (e) { mostrarErro(e); } finally { b.disabled = false; }
       },
-    }, "Revelar"));
+    }, t("Revelar")));
 }
 
 function validade(l) {
-  if (!l.validade) return el("span", { class: "muted" }, "não vence");
+  if (!l.validade) return el("span", { class: "muted" }, t("não vence"));
   const dias = l.dias_para_vencer;
   const tom = l.vencida ? "erro" : (dias !== null && dias <= 60 ? "aviso" : "");
-  const texto = l.vencida ? "vencida" : (dias !== null && dias <= 60 ? `${dias} dias` : l.validade);
+  const texto = l.vencida ? t("vencida") : (dias !== null && dias <= 60 ? plural(dias, "{n} dia", "{n} dias") : dataBR(l.validade));
   return el("span", { class: `chip ${tom}` }, texto);
 }
 
 function formLicenca(caixa, softwares, pre = {}) {
   if (!softwares?.length) {
-    toast("Cadastre um software primeiro");
+    toast(t("Cadastre um software primeiro"));
     return;
   }
   // `pre` traz o que já se sabe — de um contrato importado ou do software
@@ -806,20 +798,20 @@ function formLicenca(caixa, softwares, pre = {}) {
   selSoftware.value = String(campos.software_id);
 
   const selTipo = el("select", {},
-    el("option", { value: "perpetua" }, "Perpétua"),
-    el("option", { value: "assinatura" }, "Assinatura"),
-    el("option", { value: "volume" }, "Volume"),
-    el("option", { value: "oem" }, "OEM"),
-    el("option", { value: "open_source" }, "Open source"),
-    el("option", { value: "trial" }, "Trial"));
+    el("option", { value: "perpetua" }, t("Perpétua")),
+    el("option", { value: "assinatura" }, t("Assinatura")),
+    el("option", { value: "volume" }, t("Volume")),
+    el("option", { value: "oem" }, t("OEM")),
+    el("option", { value: "open_source" }, t("Open source")),
+    el("option", { value: "trial" }, t("Trial")));
   selTipo.addEventListener("change", () => { campos.tipo = selTipo.value; });
   selTipo.value = campos.tipo;
 
   // Sem opção marcada por padrão — ver o comentário no formulário.
   const selMetrica = el("select", {},
-    el("option", { value: "" }, "Escolha…"),
-    el("option", { value: "dispositivo" }, "Por máquina — o direito acompanha o computador"),
-    el("option", { value: "usuario" }, "Por pessoa — o direito acompanha o colaborador"));
+    el("option", { value: "" }, t("Escolha…")),
+    el("option", { value: "dispositivo" }, t("Por máquina — o direito acompanha o computador")),
+    el("option", { value: "usuario" }, t("Por pessoa — o direito acompanha o colaborador")));
   selMetrica.addEventListener("change", () => { campos.metrica = selMetrica.value; });
 
   const entrada = (chave, rotulo, tipo = "text", dica = null) => {
@@ -830,13 +822,13 @@ function formLicenca(caixa, softwares, pre = {}) {
   };
 
   dialog({
-    title: "Nova licença",
+    title: t("Nova licença"),
     body: el("div", {},
       campos.contrato_id ? el("p", { class: "recado info", style: "margin:0 0 12px" },
-        `Importada do contrato ${campos.numero_pedido || ""}: fornecedor, vigência e valor já vêm preenchidos.`) : null,
-      el("div", { class: "field" }, el("label", {}, "Software *"), selSoftware),
-      el("div", { class: "field" }, el("label", {}, "Tipo *"), selTipo),
-      entrada("seats", "Seats *", "number"),
+        t("Importada do contrato {numero_pedido}: fornecedor, vigência e valor já vêm preenchidos.", { numero_pedido: campos.numero_pedido || "" })) : null,
+      el("div", { class: "field" }, el("label", {}, t("Software *")), selSoftware),
+      el("div", { class: "field" }, el("label", {}, t("Tipo *")), selTipo),
+      entrada("seats", t("Seats *"), "number"),
 
       // --- Métrica: PERGUNTADA, não assumida ---------------------------
       //
@@ -845,33 +837,30 @@ function formLicenca(caixa, softwares, pre = {}) {
       // errado sem ninguém perceber, que é justamente o que a métrica existe
       // para evitar.
       el("div", { class: "field" },
-        el("label", {}, "Como esta licença é contada? *"),
+        el("label", {}, t("Como esta licença é contada? *")),
         selMetrica,
         el("span", { class: "dica" },
-          "Office LTSC, AutoCAD e OEM são por máquina. "
-          + "Microsoft 365 e Adobe CC são por pessoa.")),
+          t("Office LTSC, AutoCAD e OEM são por máquina. Microsoft 365 e Adobe CC são por pessoa."))),
       el("p", { class: "recado info", style: "margin:0" },
-        "Isto muda a conta. Uma pessoa pode usar dois computadores — se a "
-        + "licença for por pessoa, contar máquinas acusa excesso que não "
-        + "existe, e alguém compra licença que não falta."),
+        t("Isto muda a conta. Uma pessoa pode usar dois computadores — se a licença for por pessoa, contar máquinas acusa excesso que não existe, e alguém compra licença que não falta.")),
 
-      entrada("chave", "Chave", "text",
-        "Cifrada ao salvar. Não é devolvida em nenhuma listagem."),
-      entrada("validade", "Validade", "date", "Deixe vazio em perpétua."),
-      entrada("valor_mensal", "Valor mensal", "text", "Obrigatório em assinatura."),
-      entrada("valor", "Valor pago", "text", "Em perpétua, volume e OEM: entra no gasto do ano da compra.")),
+      entrada("chave", t("Chave"), "text",
+        t("Cifrada ao salvar. Não é devolvida em nenhuma listagem.")),
+      entrada("validade", t("Validade"), "date", t("Deixe vazio em perpétua.")),
+      entrada("valor_mensal", t("Valor mensal"), "text", t("Obrigatório em assinatura.")),
+      entrada("valor", t("Valor pago"), "text", t("Em perpétua, volume e OEM: entra no gasto do ano da compra."))),
     actions: [
-      { label: "Cancelar", variant: "text" },
+      { label: t("Cancelar"), variant: "text" },
       {
-        label: "Salvar", variant: "filled",
+        label: t("Salvar"), variant: "filled",
         onClick: async (fechar) => {
-          if (!campos.seats) { toast("Informe os seats"); return false; }
+          if (!campos.seats) { toast(t("Informe os seats")); return false; }
           // A métrica é obrigatória: sem ela a API recusa, e a mensagem
           // genérica de validação não diria qual campo faltou.
-          if (!campos.metrica) { toast("Escolha como a licença é contada"); return false; }
+          if (!campos.metrica) { toast(t("Escolha como a licença é contada")); return false; }
           try {
             await api.post("/licencas", campos);
-            toast("Licença cadastrada");
+            toast(t("Licença cadastrada"));
             fechar();
             await abrir("licencas", caixa);
           } catch (e) { mostrarErro(e); return false; }
@@ -897,16 +886,15 @@ async function abaAtribuicoes(caixa) {
 
   caixa.append(el("div", { class: "row between wrap", style: "gap:10px;align-items:center" },
     el("p", { class: "muted", style: "margin:0" },
-      `${atribuicoes.length} atribuição(ões). Cada uma liga uma licença a uma `
-      + "máquina ou a uma pessoa."),
+      plural(atribuicoes.length, "{n} atribuição. Cada uma liga uma licença a uma máquina ou a uma pessoa.", "{n} atribuições. Cada uma liga uma licença a uma máquina ou a uma pessoa.")),
     el("button", {
       class: "btn filled small", type: "button",
       onclick: () => formAtribuir(caixa, licencas, softwares),
-    }, "Atribuir")));
+    }, t("Atribuir"))));
 
   if (!comUso.length) {
-    caixa.append(vazio("Nenhuma licença cadastrada",
-      "Cadastre uma licença primeiro — é ela que tem os seats a distribuir."));
+    caixa.append(vazio(t("Nenhuma licença cadastrada"),
+      t("Cadastre uma licença primeiro — é ela que tem os seats a distribuir.")));
     return;
   }
 
@@ -918,54 +906,52 @@ async function abaAtribuicoes(caixa) {
     caixa.append(el("div", { class: "card", style: "margin-top:14px" },
       el("div", { class: "row between wrap", style: "gap:8px;align-items:center" },
         el("div", {},
-          el("b", {}, nome[l.software_id] || `Licença #${l.id}`),
+          el("b", {}, nome[l.software_id] || t("Licença #{id}", { id: l.id })),
           el("div", { class: "muted", style: "font-size:12px" },
-            `${l.tipo} · ${l.metrica === "usuario"
-              ? "contada por pessoa"
-              : "contada por máquina"}`)),
+            `${TIPO[l.tipo] || l.tipo} · ${l.metrica === "usuario"
+              ? t("contada por pessoa")
+              : t("contada por máquina")}`)),
         el("span", { class: `chip ${cheia ? "danger" : "ok"}` },
-          `${l.seats_usados}/${l.seats} em uso`)),
+          t("{usados}/{seats} em uso", { usados: l.seats_usados, seats: l.seats }))),
 
       minhas.length
         ? el("div", { class: "table-wrap", style: "margin-top:10px" },
             el("table", { class: "tabela-numeros" },
               el("thead", {}, el("tr", {},
-                el("th", {}, "Atribuída a"),
-                el("th", {}, "Versão"),
-                el("th", {}, "Origem"),
-                el("th", { class: "num" }, "Ações"))),
+                el("th", {}, t("Atribuída a")),
+                el("th", {}, t("Versão")),
+                el("th", {}, t("Origem")),
+                el("th", { class: "num" }, t("Ações")))),
               el("tbody", {}, ...minhas.map((a) => el("tr", {},
                 el("td", { class: "col-nome" },
                   a.ativo_patrimonio || a.usuario_nome || "—",
                   el("div", { class: "muted", style: "font-size:11.5px" },
-                    a.ativo_patrimonio ? "máquina" : "pessoa")),
+                    a.ativo_patrimonio ? t("máquina") : t("pessoa"))),
                 el("td", {}, a.versao_instalada || "—"),
-                el("td", {}, a.origem || "—"),
+                el("td", {}, a.origem ? tServidor(a.origem) : "—"),
                 el("td", { class: "num" },
                   el("button", {
                     class: "btn text small", type: "button",
                     onclick: () => liberar(caixa, l.id, a),
-                  }, "Liberar")))))))
+                  }, t("Liberar"))))))))
         : el("p", { class: "muted", style: "font-size:12.5px;margin:10px 0 0" },
             cheia
-              ? "Todos os seats em uso, mas nenhuma atribuição registrada — "
-                + "o número vem de outro caminho."
-              : "Nenhum seat atribuído ainda."),
+              ? t("Todos os seats em uso, mas nenhuma atribuição registrada — o número vem de outro caminho.")
+              : t("Nenhum seat atribuído ainda.")),
 
       cheia
         ? el("p", { class: "recado aviso", style: "margin:10px 0 0" },
-            "Todos os seats em uso. Atribuir outro seria uso acima do "
-            + "comprado — libere um ou adquira mais.")
+            t("Todos os seats em uso. Atribuir outro seria uso acima do comprado — libere um ou adquira mais."))
         : null));
   }
 }
 
 async function liberar(caixa, licencaId, a) {
-  const quem = a.ativo_patrimonio || a.usuario_nome || "este registro";
-  if (!window.confirm(`Liberar o seat de ${quem}?`)) return;
+  const quem = a.ativo_patrimonio || a.usuario_nome || t("este registro");
+  if (!window.confirm(t("Liberar o seat de {quem}?", { quem }))) return;
   try {
     await api.del(`/licencas/${licencaId}/atribuicoes/${a.id}`);
-    toast("Seat liberado");
+    toast(t("Seat liberado"));
     await abrir("atribuicoes", caixa);
   } catch (e) { mostrarErro(e); }
 }
@@ -975,14 +961,14 @@ function formAtribuir(caixa, licencas, softwares) {
   const disponiveis = licencas.filter((l) => l.seats_livres > 0);
 
   if (!disponiveis.length) {
-    toast("Nenhuma licença com seat livre");
+    toast(t("Nenhuma licença com seat livre"));
     return;
   }
 
   const campos = { licenca_id: disponiveis[0].id, tipoDono: "ativo" };
   const selLicenca = el("select", {}, ...disponiveis.map((l) => el("option", {
     value: l.id,
-  }, `${porNome[l.software_id] || `#${l.id}`} — ${l.seats_livres} livre(s)`)));
+  }, plural(l.seats_livres, "{nome} — {n} livre", "{nome} — {n} livres", { nome: porNome[l.software_id] || `#${l.id}` }))));
   selLicenca.addEventListener("change", () => {
     campos.licenca_id = Number(selLicenca.value);
   });
@@ -1001,7 +987,7 @@ function formAtribuir(caixa, licencas, softwares) {
   const entradaAtivo = el("input", {
     type: "text",
     list: "dl-ativos",
-    placeholder: "Buscar por patrimônio ou modelo…",
+    placeholder: t("Buscar por patrimônio ou modelo…"),
     autocomplete: "off",
   });
   entradaAtivo.addEventListener("input", () => {
@@ -1011,7 +997,7 @@ function formAtribuir(caixa, licencas, softwares) {
   const entradaUsuario = el("input", {
     type: "text",
     list: "dl-usuarios",
-    placeholder: "Buscar por nome ou e-mail…",
+    placeholder: t("Buscar por nome ou e-mail…"),
     autocomplete: "off",
   });
   entradaUsuario.addEventListener("input", () => {
@@ -1042,49 +1028,47 @@ function formAtribuir(caixa, licencas, softwares) {
   }).catch(() => { /* idem */ });
 
   const selDono = el("select", {},
-    el("option", { value: "ativo" }, "Máquina (ativo)"),
-    el("option", { value: "usuario" }, "Pessoa (usuário)"));
+    el("option", { value: "ativo" }, t("Máquina (ativo)")),
+    el("option", { value: "usuario" }, t("Pessoa (usuário)")));
   selDono.addEventListener("change", () => { campos.tipoDono = selDono.value; });
 
   const campoDono = el("div", { class: "field" },
-    el("label", {}, "Atribuir a *"), entradaAtivo);
+    el("label", {}, t("Atribuir a *")), entradaAtivo);
   selDono.addEventListener("change", () => {
     campoDono.innerHTML = "";
     campoDono.append(
-      el("label", {}, campos.tipoDono === "ativo" ? "Atribuir a — máquina *" : "Atribuir a — pessoa *"),
+      el("label", {}, campos.tipoDono === "ativo" ? t("Atribuir a — máquina *") : t("Atribuir a — pessoa *")),
       campos.tipoDono === "ativo" ? entradaAtivo : entradaUsuario);
   });
 
   dialog({
-    title: "Atribuir seat",
+    title: t("Atribuir seat"),
     body: el("div", {},
       // Os `datalist` vão no corpo, escondidos: é deles que sai a lista de
       // patrimônios e de pessoas para escolher no campo de atribuição.
       listaAtivos,
       listaUsuarios,
-      el("div", { class: "field" }, el("label", {}, "Licença *"), selLicenca),
-      el("div", { class: "field" }, el("label", {}, "Tipo *"), selDono),
+      el("div", { class: "field" }, el("label", {}, t("Licença *")), selLicenca),
+      el("div", { class: "field" }, el("label", {}, t("Tipo *")), selDono),
       campoDono,
       el("p", { class: "recado info", style: "margin:0" },
-        "Para licença contada **por pessoa**, atribua a um usuário — é assim "
-        + "que a contagem de seats por pessoa é feita. Para licença por "
-        + "máquina, atribua ao ativo.")),
+        t("Para licença contada **por pessoa**, atribua a um usuário — é assim que a contagem de seats por pessoa é feita. Para licença por máquina, atribua ao ativo."))),
     actions: [
-      { label: "Cancelar", variant: "text" },
+      { label: t("Cancelar"), variant: "text" },
       {
-        label: "Atribuir", variant: "filled",
+        label: t("Atribuir"), variant: "filled",
         onClick: async (fechar) => {
           const corpo = { licenca_id: campos.licenca_id };
           if (campos.tipoDono === "ativo") {
-            if (!campos.ativo_id) { toast("Informe o ID do ativo"); return false; }
+            if (!campos.ativo_id) { toast(t("Informe o ID do ativo")); return false; }
             corpo.ativo_id = campos.ativo_id;
           } else {
-            if (!campos.usuario_id) { toast("Informe o ID do usuário"); return false; }
+            if (!campos.usuario_id) { toast(t("Informe o ID do usuário")); return false; }
             corpo.usuario_id = campos.usuario_id;
           }
           try {
             await api.post(`/licencas/${corpo.licenca_id}/atribuicoes`, corpo);
-            toast("Seat atribuído");
+            toast(t("Seat atribuído"));
             fechar();
             await abrir("atribuicoes", caixa);
           } catch (e) { mostrarErro(e); return false; }

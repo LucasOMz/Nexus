@@ -24,7 +24,7 @@ import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, skeleton, emptyState, mostrarErro, dialog } from "../ui.js";
 import { grade, calendario, graficos, linhaDoTempo } from "./kanban_views.js";
-import { LOCALE } from "../idioma.js";
+import { LOCALE, plural, t } from "../idioma.js";
 
 let dados = [];
 let busca = "";
@@ -112,7 +112,7 @@ const CORES_PRIORIDADE = {
  * dominio na barra de titulo. 120 linhas de CSS ja existem — usar o
  * navegador para a pergunta mais destrutiva da tela e incoerente.
  */
-function confirmar(titulo, mensagem, { rotulo = "Excluir", perigo = true } = {}) {
+function confirmar(titulo, mensagem, { rotulo = t("Excluir"), perigo = true } = {}) {
   return new Promise((resolve) => {
     const fechar = (valor) => {
       fecharModal();
@@ -123,13 +123,13 @@ function confirmar(titulo, mensagem, { rotulo = "Excluir", perigo = true } = {})
       titulo,
       abas: [{
         id: "a",
-        rotulo: "Confirmar",
+        rotulo: t("Confirmar"),
         render: () => el("p", {
           style: "margin:0;font-size:14px;line-height:1.55;white-space:pre-wrap",
         }, mensagem),
       }],
       acoes: [
-        { label: "Cancelar", classe: "", onClick: () => fechar(false) },
+        { label: t("Cancelar"), classe: "", onClick: () => fechar(false) },
         {
           label: rotulo,
           classe: perigo ? "perigo" : "cheio",
@@ -196,7 +196,7 @@ function modal({ titulo, abas, acoes }) {
     el("div", { class: "kb-modal-topo" },
       el("h2", {}, titulo),
       el("button", {
-        class: "kb-fechar", title: "Fechar",
+        class: "kb-fechar", title: t("Fechar"),
         onclick: () => fecharModal(),
         html: icon("close", 20),
       })),
@@ -251,7 +251,7 @@ function campo(rotulo, entrada) {
 // ---------------------------------------------------------------------------
 
 export async function renderKanban(root) {
-  ctx.setTitle("Atividades da equipe");
+  ctx.setTitle(t("Atividades da equipe"));
   ctx.setFab(null);
 
   root.innerHTML = "";
@@ -266,7 +266,7 @@ export async function renderKanban(root) {
     usuarios = Array.isArray(lista) ? lista : [];
   } catch (e) {
     root.innerHTML = "";
-    root.append(emptyState("relatorios", "Não foi possível carregar", e.message));
+    root.append(emptyState("relatorios", t("Não foi possível carregar"), e.message));
     return;
   }
 
@@ -294,7 +294,7 @@ function dadosFiltrados() {
 function chipFiltro(rotulo, valor, opcoes, aoMudar) {
   const sel = el("select", { class: "kb-chip-filtro" + (valor ? " ativo" : ""), "aria-label": rotulo,
     onchange: (ev) => aoMudar(ev.target.value) },
-  el("option", { value: "" }, valor ? `${rotulo}: todas` : `+ ${rotulo}`),
+  el("option", { value: "" }, valor ? t("{filtro}: todas", { filtro: rotulo }) : `+ ${rotulo}`),
   ...opcoes.map(([v, r]) => el("option", { value: v }, `${rotulo}: ${r}`)));
   sel.value = valor;
   return sel;
@@ -309,44 +309,44 @@ function desenhar(root) {
 
   // --- cabeçalho --------------------------------------------------------
   const VISTAS_EXTRAS = [
-    { id: "grade", rotulo: "Grade", icone: "grade" },
-    { id: "graficos", rotulo: "Gráficos", icone: "graficos" },
-    { id: "timeline", rotulo: "Linha do tempo", icone: "timeline" },
+    { id: "grade", rotulo: t("Grade"), icone: "grade" },
+    { id: "graficos", rotulo: t("Gráficos"), icone: "graficos" },
+    { id: "timeline", rotulo: t("Linha do tempo"), icone: "timeline" },
   ];
   const mais = el("button", {
-    class: "kb-btn icone", title: "Mais opções", "aria-label": "Mais opções", "aria-haspopup": "menu",
+    class: "kb-btn icone", title: t("Mais opções"), "aria-label": t("Mais opções"), "aria-haspopup": "menu",
     html: icon("dotsV", 18),
     onclick: (ev) => abrirMenu(ev.currentTarget, [
       ...VISTAS_EXTRAS.filter((v) => v.id !== vista).map((v) => [v.rotulo, v.icone, () => { vista = v.id; desenhar(root); }]),
-      ["Exportar", "download", () => abrirExportar(dados)],
-      ["Nova coluna", "plus", () => criarBucket(root)],
+      [t("Exportar"), "download", () => abrirExportar(dados)],
+      [t("Nova coluna"), "plus", () => criarBucket(root)],
     ]),
   });
   const primeiraColuna = dados[0];
   wrap.append(el("div", { class: "kb-topo" },
     el("div", {},
-      el("h1", { class: "page-title" }, "Atividades da equipe"),
+      el("h1", { class: "page-title" }, t("Atividades da equipe")),
       el("p", { class: "page-sub" }, vista === "quadro"
-        ? "Quadro de tarefas de TI · arraste os cartões entre as colunas"
-        : `Vendo em ${{ calendario: "calendário", grade: "grade", graficos: "gráficos", timeline: "linha do tempo" }[vista]}`)),
+        ? t("Quadro de tarefas de TI · arraste os cartões entre as colunas")
+        : { calendario: t("Vendo em calendário"), grade: t("Vendo em grade"), graficos: t("Vendo em gráficos"), timeline: t("Vendo em linha do tempo") }[vista])),
     el("div", { class: "kb-acoes" },
       vista === "quadro"
         ? el("button", { class: "kb-btn", onclick: () => { vista = "calendario"; desenhar(root); } },
-          el("span", { html: icon("calendario", 17) }), el("span", {}, "Calendário"))
+          el("span", { html: icon("calendario", 17) }), el("span", {}, t("Calendário")))
         : el("button", { class: "kb-btn", onclick: () => { vista = "quadro"; desenhar(root); } },
-          el("span", { html: icon("kanban", 17) }), el("span", {}, "Quadro")),
-      el("button", { class: "kb-btn", title: "Colunas e atividades fora do quadro", onclick: () => abrirArquivados(root) },
-        el("span", { html: icon("arquivo", 17) }), el("span", {}, "Arquivados")),
+          el("span", { html: icon("kanban", 17) }), el("span", {}, t("Quadro"))),
+      el("button", { class: "kb-btn", title: t("Colunas e atividades fora do quadro"), onclick: () => abrirArquivados(root) },
+        el("span", { html: icon("arquivo", 17) }), el("span", {}, t("Arquivados"))),
       mais,
       el("button", { class: "kb-btn cheio",
         onclick: () => (primeiraColuna ? criarAtividade(root, primeiraColuna.id) : criarBucket(root)) },
-      el("span", { html: icon("plus", 18) }), el("span", {}, primeiraColuna ? "Nova tarefa" : "Nova coluna")))));
+      el("span", { html: icon("plus", 18) }), el("span", {}, primeiraColuna ? t("Nova tarefa") : t("Nova coluna"))))));
 
   // --- filtros ------------------------------------------------------------
   const campoBusca = el("input", {
     type: "search",
-    placeholder: "Buscar tarefas…",
-    "aria-label": "Buscar tarefas",
+    placeholder: t("Buscar tarefas…"),
+    "aria-label": t("Buscar tarefas"),
     value: busca,
     oninput: (ev) => {
       busca = ev.target.value.toLowerCase().trim();
@@ -366,13 +366,13 @@ function desenhar(root) {
   for (const a of todas) for (const e of a.etiquetas || []) etiquetas.set(e.toLowerCase(), e);
 
   const responsavel = el("select", {
-    class: "kb-chip-filtro destaque" + (filtroResponsavel ? " ativo" : ""), "aria-label": "Responsável",
+    class: "kb-chip-filtro destaque" + (filtroResponsavel ? " ativo" : ""), "aria-label": t("Responsável"),
     onchange: (ev) => { filtroResponsavel = ev.target.value; desenhar(root); },
   },
-  el("option", { value: "" }, "Responsável: todos"),
-  el("option", { value: "eu" }, "Responsável: eu"),
-  el("option", { value: "ninguem" }, "Responsável: ninguém"),
-  ...[...pessoas].sort((x, y) => x[1].localeCompare(y[1])).map(([id, nome]) => el("option", { value: id }, `Responsável: ${nome}`)));
+  el("option", { value: "" }, t("Responsável: todos")),
+  el("option", { value: "eu" }, t("Responsável: eu")),
+  el("option", { value: "ninguem" }, t("Responsável: ninguém")),
+  ...[...pessoas].sort((x, y) => x[1].localeCompare(y[1])).map(([id, nome]) => el("option", { value: id }, t("Responsável: {nome}", { nome }))));
   responsavel.value = filtroResponsavel;
 
   const visiveis = todas.filter(passaNoFiltro);
@@ -381,29 +381,28 @@ function desenhar(root) {
   wrap.append(el("div", { class: "kb-filtros" },
     el("label", { class: "kb-busca" }, el("span", { html: icon("search", 17) }), campoBusca),
     responsavel,
-    chipFiltro("Prioridade", filtroPrioridade,
-      [["urgente", "Urgente"], ["alta", "Alta"], ["normal", "Média"], ["baixa", "Baixa"]],
+    chipFiltro(t("Prioridade"), filtroPrioridade,
+      [["urgente", t("Urgente")], ["alta", t("Alta")], ["normal", t("Média")], ["baixa", t("Baixa")]],
       (v) => { filtroPrioridade = v; desenhar(root); }),
-    etiquetas.size ? chipFiltro("Etiqueta", filtroEtiqueta,
+    etiquetas.size ? chipFiltro(t("Etiqueta"), filtroEtiqueta,
       [...etiquetas].sort((x, y) => x[1].localeCompare(y[1])),
       (v) => { filtroEtiqueta = v; desenhar(root); }) : null,
     filtrando ? el("button", { class: "kb-limpar", onclick: () => {
       busca = ""; filtroPrioridade = ""; filtroEtiqueta = ""; filtroResponsavel = ""; desenhar(root);
-    } }, "Limpar filtros") : null,
+    } }, t("Limpar filtros")) : null,
     el("span", { class: "kb-espaco" }),
     el("span", { class: "kb-resumo" + (atrasadas ? " alerta" : "") },
-      `${visiveis.length} tarefa${visiveis.length === 1 ? "" : "s"}`,
-      atrasadas ? el("b", {}, ` · ${atrasadas} atrasada${atrasadas === 1 ? "" : "s"}`) : null)));
+      plural(visiveis.length, "{n} tarefa", "{n} tarefas"),
+      atrasadas ? el("b", {}, " · " + plural(atrasadas, "{n} atrasada", "{n} atrasadas")) : null)));
 
   // --- trilho -----------------------------------------------------------
   const trilho = el("div", { class: "kb-trilho" });
 
   if (!dados.length && vista === "quadro") {
     trilho.append(el("div", { class: "kb-nada" },
-      el("div", { class: "kb-nada-titulo" }, "Seu quadro está vazio"),
+      el("div", { class: "kb-nada-titulo" }, t("Seu quadro está vazio")),
       el("div", { class: "kb-nada-texto" },
-        "Crie a primeira coluna — “A fazer”, “Em andamento” e “Concluído” é "
-        + "um bom começo.")));
+        t("Crie a primeira coluna — “A fazer”, “Em andamento” e “Concluído” é um bom começo."))));
   }
 
   const filtrados = dadosFiltrados();
@@ -486,16 +485,16 @@ function abrirExportar(buckets) {
   });
 
   const selPor = el("select", { class: "field" },
-    el("option", { value: "prazo" }, "Pelo prazo (quando vence)"),
-    el("option", { value: "conclusao" }, "Pela conclusão (quando saiu)"));
+    el("option", { value: "prazo" }, t("Pelo prazo (quando vence)")),
+    el("option", { value: "conclusao" }, t("Pela conclusão (quando saiu)")));
 
   const selStatus = el("select", { class: "field" },
-    el("option", { value: "todas" }, "Todas"),
-    el("option", { value: "concluidas" }, "Somente concluídas"),
-    el("option", { value: "abertas" }, "Somente abertas"));
+    el("option", { value: "todas" }, t("Todas")),
+    el("option", { value: "concluidas" }, t("Somente concluídas")),
+    el("option", { value: "abertas" }, t("Somente abertas")));
 
   const selBucket = el("select", { class: "field" },
-    el("option", { value: "" }, "Todas as colunas"),
+    el("option", { value: "" }, t("Todas as colunas")),
     ...(buckets || []).map((b) => el("option", { value: String(b.id) }, b.nome)));
 
   // Atalhos: o caso comum em dois cliques.
@@ -513,11 +512,11 @@ function abrirExportar(buckets) {
   const marcadores = {};
   const caixaCampos = el("div", { style: "display:flex;flex-wrap:wrap;gap:14px" });
   for (const [chave, rotulo, padrao] of [
-    ["prazo", "Prazo", true],
-    ["prioridade", "Prioridade", true],
-    ["responsaveis", "Responsáveis", false],
-    ["checklist", "Checklist", false],
-    ["descricao", "Descrição", false],
+    ["prazo", t("Prazo"), true],
+    ["prioridade", t("Prioridade"), true],
+    ["responsaveis", t("Responsáveis"), false],
+    ["checklist", t("Checklist"), false],
+    ["descricao", t("Descrição"), false],
   ]) {
     const cx = el("label", {
       style: "display:flex;align-items:center;gap:6px;font-size:13px;cursor:pointer",
@@ -558,7 +557,7 @@ function abrirExportar(buckets) {
         a.remove();
         // Libera a memoria do blob — sem isto, cada exportacao fica residente.
         URL.revokeObjectURL(url);
-        toast("Exportacao gerada");
+        toast(t("Exportação gerada"));
       })
       .catch((e) => toast(e.message));
 
@@ -568,37 +567,37 @@ function abrirExportar(buckets) {
   const fechar = () => janela.close();
 
   const janela = dialog({
-    title: "Exportar atividades",
+    title: t("Exportar atividades"),
     body: el("div", {},
       el("div", { class: "row", style: "gap:8px;margin-bottom:10px;flex-wrap:wrap" },
-        atalho("Hoje", hoje, hoje),
-        atalho("Últimos 7 dias", seteDias, hoje),
-        atalho("Últimos 30 dias", trintaDias, hoje),
-        atalho("Este mês", inicioMes, hoje)),
+        atalho(t("Hoje"), hoje, hoje),
+        atalho(t("Últimos 7 dias"), seteDias, hoje),
+        atalho(t("Últimos 30 dias"), trintaDias, hoje),
+        atalho(t("Este mês"), inicioMes, hoje)),
 
       el("div", { class: "row", style: "gap:10px;margin-bottom:10px;flex-wrap:wrap" },
         el("div", { class: "field", style: "flex:1;min-width:150px" },
-          el("label", {}, "De"), campoDe),
+          el("label", {}, t("De")), campoDe),
         el("div", { class: "field", style: "flex:1;min-width:150px" },
-          el("label", {}, "Até"), campoAte)),
+          el("label", {}, t("Até")), campoAte)),
 
       el("div", { class: "row", style: "gap:10px;margin-bottom:10px;flex-wrap:wrap" },
         el("div", { class: "field", style: "flex:1;min-width:180px" },
-          el("label", {}, "Recortar por"), selPor),
+          el("label", {}, t("Recortar por")), selPor),
         el("div", { class: "field", style: "flex:1;min-width:150px" },
-          el("label", {}, "Situação"), selStatus)),
+          el("label", {}, t("Situação")), selStatus)),
 
       el("div", { class: "field", style: "margin-bottom:14px" },
-        el("label", {}, "Coluna"), selBucket),
+        el("label", {}, t("Coluna")), selBucket),
 
       el("label", { style: "display:block;margin-bottom:8px;font-size:13px" },
-        "O que incluir"),
+        t("O que incluir")),
       caixaCampos),
 
     actions: [
-      { label: "Cancelar", variant: "text", onClick: () => fechar() },
-      { label: "CSV", variant: "outlined", onClick: () => baixar("csv") },
-      { label: "PDF", variant: "tonal", onClick: () => baixar("pdf") },
+      { label: t("Cancelar"), variant: "text", onClick: () => fechar() },
+      { label: t("CSV"), variant: "outlined", onClick: () => baixar("csv") },
+      { label: t("PDF"), variant: "tonal", onClick: () => baixar("pdf") },
     ],
   });
 }
@@ -628,7 +627,7 @@ async function reordenarBuckets(root, todos, arrastadoId, alvoId) {
 // Faixa do topo quando a coluna não tem cor escolhida: cinza, azul, âmbar e
 // verde seguem a leitura natural do quadro (a fazer → feito).
 const CORES_PADRAO = ["#8a8f98", "#2F6FDB", "#E3A23A", "#1E8A4C"];
-const ROTULO_PRIO = { urgente: "Urgente", alta: "Alta", normal: "Média", baixa: "Baixa" };
+const ROTULO_PRIO = { urgente: t("Urgente"), alta: t("Alta"), normal: t("Média"), baixa: t("Baixa") };
 const DIA = 86400000;
 
 function coluna(root, bucket, todos, expandirConcluidas, indice = 0) {
@@ -665,7 +664,7 @@ function coluna(root, bucket, todos, expandirConcluidas, indice = 0) {
   const cabecalho = el("div", {
     class: "kb-cabecalho",
     draggable: "true",
-    title: "Arraste para reordenar",
+    title: t("Arraste para reordenar"),
     ondragstart: (ev) => {
       ev.dataTransfer.setData("application/x-bucket", String(bucket.id));
       ev.dataTransfer.effectAllowed = "move";
@@ -684,10 +683,10 @@ function coluna(root, bucket, todos, expandirConcluidas, indice = 0) {
 
   cabecalho.append(
     el("span", { class: "kb-titulo", title: bucket.nome, ondblclick: alternarRecolhida }, bucket.nome),
-    el("span", { class: "kb-contagem", title: "Atividades abertas" },
+    el("span", { class: "kb-contagem", title: t("Atividades abertas") },
       String(bucket.atividades.filter((a) => !a.concluida).length)),
     el("button", {
-      class: "kb-fechar", title: "Opções da coluna", "aria-label": `Opções da coluna ${bucket.nome}`,
+      class: "kb-fechar", title: t("Opções da coluna"), "aria-label": t("Opções da coluna {nome}", { nome: bucket.nome }),
       onclick: (ev) => {
         ev.stopPropagation();
         abrirMenuBucket(root, bucket, ev.currentTarget, { recolhida, alternarRecolhida });
@@ -698,7 +697,7 @@ function coluna(root, bucket, todos, expandirConcluidas, indice = 0) {
 
   col.append(cabecalho);
   if (recolhida) {
-    col.append(el("button", { class: "kb-expandir", onclick: alternarRecolhida }, "Mostrar"));
+    col.append(el("button", { class: "kb-expandir", onclick: alternarRecolhida }, t("Mostrar")));
     return col;
   }
 
@@ -706,7 +705,7 @@ function coluna(root, bucket, todos, expandirConcluidas, indice = 0) {
   const filtrando = busca || filtroPrioridade || filtroEtiqueta || filtroResponsavel;
 
   if (!bucket.atividades.length) {
-    lista.append(el("p", { class: "kb-vazio" }, filtrando ? "Nada encontrado." : "Nenhuma atividade."));
+    lista.append(el("p", { class: "kb-vazio" }, filtrando ? t("Nada encontrado.") : t("Nenhuma atividade.")));
   }
 
   // Como no Planner: as abertas em cima; as concluídas ficam na própria
@@ -720,7 +719,7 @@ function coluna(root, bucket, todos, expandirConcluidas, indice = 0) {
     const secao = el("details", { class: "kb-concluidas", "data-bucket": bucket.id, open: expandirConcluidas },
       el("summary", { class: "kb-concluidas-controle" },
         el("span", { class: "kb-concluidas-seta", html: icon("chevron", 16) }),
-        el("span", {}, "Concluídas"),
+        el("span", {}, t("Concluídas")),
         el("span", { class: "kb-concluidas-total" }, String(concluidas.length))),
       ...concluidas.map((a) => cartao(root, a)));
     secao.addEventListener("toggle", () => {
@@ -737,7 +736,7 @@ function coluna(root, bucket, todos, expandirConcluidas, indice = 0) {
     onclick: () => criarAtividade(root, bucket.id),
   },
   el("span", { html: icon("plus", 15) }),
-  el("span", {}, "Adicionar tarefa")));
+  el("span", {}, t("Adicionar tarefa"))));
   col.append(lista);
 
   return col;
@@ -756,7 +755,7 @@ function textoPrazo(iso, concluida) {
   if (concluida || d > 1 || d < -1) {
     return new Date(iso).toLocaleDateString(LOCALE, { day: "2-digit", month: "2-digit" });
   }
-  return d === 0 ? "hoje" : d === 1 ? "amanhã" : "ontem";
+  return d === 0 ? t("hoje") : d === 1 ? t("amanhã") : t("ontem");
 }
 
 function cartao(root, a) {
@@ -767,7 +766,7 @@ function cartao(root, a) {
     draggable: "true",
     tabindex: "0",
     role: "button",
-    "aria-label": `${a.titulo}. Abrir tarefa`,
+    "aria-label": t("{titulo}. Abrir tarefa", { titulo: a.titulo }),
     onclick: (ev) => { if (!ev.target.closest("button")) abrirAtividade(root, a); },
     onkeydown: (ev) => { if (ev.key === "Enter" && ev.target === card) abrirAtividade(root, a); },
     ondragstart: (ev) => {
@@ -804,8 +803,8 @@ function cartao(root, a) {
   // um botão que só aparecia ao passar o mouse).
   const check = el("input", {
     type: "checkbox", class: "kb-check",
-    title: a.concluida ? "Reabrir" : "Concluir",
-    "aria-label": a.concluida ? `Reabrir ${a.titulo}` : `Concluir ${a.titulo}`,
+    title: a.concluida ? t("Reabrir") : t("Concluir"),
+    "aria-label": a.concluida ? t("Reabrir {titulo}", { titulo: a.titulo }) : t("Concluir {titulo}", { titulo: a.titulo }),
     onclick: (ev) => ev.stopPropagation(),
     onchange: async (ev) => {
       try {
@@ -823,7 +822,7 @@ function cartao(root, a) {
   }
 
   if (a.progresso > 0 && !a.concluida) {
-    card.append(el("div", { class: "kb-progresso", role: "progressbar", "aria-label": "Progresso",
+    card.append(el("div", { class: "kb-progresso", role: "progressbar", "aria-label": t("Progresso"),
       "aria-valuenow": String(a.progresso), "aria-valuemin": "0", "aria-valuemax": "100" },
     el("span", { style: `width:${a.progresso}%` })));
   }
@@ -831,14 +830,14 @@ function cartao(root, a) {
   const icones = [];
   if (a.prazo) {
     const classe = a.concluida ? "" : d < 0 ? " atrasado" : d === 0 ? " hoje" : "";
-    icones.push(el("span", { class: "kb-selo" + classe, title: `Prazo: ${new Date(a.prazo).toLocaleDateString(LOCALE)}` },
+    icones.push(el("span", { class: "kb-selo" + classe, title: t("Prazo: {prazo}", { prazo: new Date(a.prazo).toLocaleDateString(LOCALE) }) },
       el("span", { html: icon("calendario", 14) }),
       el("span", {}, textoPrazo(a.prazo, a.concluida))));
   }
   if (a.total_itens) {
     icones.push(el("span", {
       class: "kb-selo" + (a.itens_feitos === a.total_itens ? " completo" : ""),
-      title: "Checklist",
+      title: t("Checklist"),
     },
     el("span", { html: icon("check", 14) }),
     el("span", {}, `${a.itens_feitos}/${a.total_itens}`)));
@@ -857,11 +856,11 @@ function cartao(root, a) {
   // Ações que aparecem ao passar o mouse (ou com o foco no cartão).
   card.append(el("div", { class: "kb-acoes-cartao" },
     el("button", {
-      class: "kb-acao-cartao perigo", title: "Excluir", "aria-label": `Excluir ${a.titulo}`,
+      class: "kb-acao-cartao perigo", title: t("Excluir"), "aria-label": t("Excluir {titulo}", { titulo: a.titulo }),
       onclick: async (ev) => {
         ev.stopPropagation();
-        if (!(await confirmar("Excluir atividade",
-          `"${a.titulo}" será removida do quadro.`, { rotulo: "Excluir" }))) return;
+        if (!(await confirmar(t("Excluir atividade"),
+          t("\"{titulo}\" será removida do quadro.", { titulo: a.titulo }), { rotulo: t("Excluir") }))) return;
         try {
           await api.del(`/kanban/atividades/${a.id}`);
           await recarregar(root);
@@ -926,13 +925,13 @@ async function mover(root, atividadeId, bucketId, { antesDeId = null, noFim = fa
 // ---------------------------------------------------------------------------
 
 const CORES = [
-  { valor: "", nome: "Sem cor" },
-  { valor: "#0f9d58", nome: "Verde" },
-  { valor: "#0a7ea4", nome: "Azul" },
-  { valor: "#7c5cff", nome: "Roxo" },
-  { valor: "#d9822b", nome: "Laranja" },
-  { valor: "#c43e6b", nome: "Rosa" },
-  { valor: "#8a8f98", nome: "Cinza" },
+  { valor: "", nome: t("Sem cor") },
+  { valor: "#0f9d58", nome: t("Verde") },
+  { valor: "#0a7ea4", nome: t("Azul") },
+  { valor: "#7c5cff", nome: t("Roxo") },
+  { valor: "#d9822b", nome: t("Laranja") },
+  { valor: "#c43e6b", nome: t("Rosa") },
+  { valor: "#8a8f98", nome: t("Cinza") },
 ];
 
 let menuAberto = null;
@@ -959,22 +958,22 @@ function abrirMenuBucket(root, bucket, ancora, { recolhida = false, alternarReco
     alternarRecolhida ? el("button", {
       class: "kb-menu-item",
       onclick: () => { fecharMenu(); alternarRecolhida(); },
-    }, el("span", { html: icon(recolhida ? "abrir" : "menos", 16) }), el("span", {}, recolhida ? "Expandir coluna" : "Recolher coluna")) : null,
+    }, el("span", { html: icon(recolhida ? "abrir" : "menos", 16) }), el("span", {}, recolhida ? t("Expandir coluna") : t("Recolher coluna"))) : null,
 
     el("button", {
       class: "kb-menu-item",
       onclick: () => { fecharMenu(); renomearBucket(root, bucket); },
-    }, el("span", { html: icon("edit", 16) }), el("span", {}, "Renomear")),
+    }, el("span", { html: icon("edit", 16) }), el("span", {}, t("Renomear"))),
 
     el("button", {
       class: "kb-menu-item",
       onclick: () => { fecharMenu(); alterarCor(root, bucket); },
-    }, el("span", { html: icon("paleta", 16) }), el("span", {}, "Alterar cor")),
+    }, el("span", { html: icon("paleta", 16) }), el("span", {}, t("Alterar cor"))),
 
     el("button", {
       class: "kb-menu-item perigo",
       onclick: () => { fecharMenu(); excluirBucket(root, bucket); },
-    }, el("span", { html: icon("trash", 16) }), el("span", {}, "Arquivar coluna")));
+    }, el("span", { html: icon("trash", 16) }), el("span", {}, t("Arquivar coluna"))));
 
   document.body.append(menu);
 
@@ -1021,20 +1020,20 @@ function alterarCor(root, bucket) {
   }
 
   modal({
-    titulo: "Cor da coluna",
+    titulo: t("Cor da coluna"),
     abas: [{
       id: "a",
-      rotulo: "Cor",
+      rotulo: t("Cor"),
       render: () => el("div", {},
         el("p", {
           style: "margin:0 0 14px;font-size:13px;color:var(--md-sys-color-on-surface-variant)",
-        }, "A cor aparece como contorno da coluna."),
+        }, t("A cor aparece como contorno da coluna.")),
         paleta),
     }],
     acoes: [
-      { label: "Cancelar", classe: "", onClick: (fechar) => fechar() },
+      { label: t("Cancelar"), classe: "", onClick: (fechar) => fechar() },
       {
-        label: "Aplicar",
+        label: t("Aplicar"),
         classe: "cheio",
         onClick: async (fechar) => {
           try {
@@ -1049,19 +1048,19 @@ function alterarCor(root, bucket) {
 }
 
 function criarBucket(root) {
-  const entrada = el("input", { placeholder: "Ex.: Em andamento" });
+  const entrada = el("input", { placeholder: t("Ex.: Em andamento") });
 
   modal({
-    titulo: "Nova coluna",
-    abas: [{ id: "a", rotulo: "Coluna", render: () => campo("Nome da coluna", entrada) }],
+    titulo: t("Nova coluna"),
+    abas: [{ id: "a", rotulo: t("Coluna"), render: () => campo(t("Nome da coluna"), entrada) }],
     acoes: [
-      { label: "Cancelar", classe: "", onClick: (fechar) => fechar() },
+      { label: t("Cancelar"), classe: "", onClick: (fechar) => fechar() },
       {
-        label: "Criar",
+        label: t("Criar"),
         classe: "cheio",
         onClick: async (fechar) => {
           const nome = entrada.value.trim();
-          if (!nome) { toast("Informe o nome."); return; }
+          if (!nome) { toast(t("Informe o nome.")); return; }
           try {
             await api.post("/kanban/buckets", { nome });
             fechar();
@@ -1078,16 +1077,16 @@ function renomearBucket(root, bucket) {
   const entrada = el("input", { value: bucket.nome });
 
   modal({
-    titulo: "Renomear coluna",
-    abas: [{ id: "a", rotulo: "Coluna", render: () => campo("Nome da coluna", entrada) }],
+    titulo: t("Renomear coluna"),
+    abas: [{ id: "a", rotulo: t("Coluna"), render: () => campo(t("Nome da coluna"), entrada) }],
     acoes: [
-      { label: "Cancelar", classe: "", onClick: (fechar) => fechar() },
+      { label: t("Cancelar"), classe: "", onClick: (fechar) => fechar() },
       {
-        label: "Salvar",
+        label: t("Salvar"),
         classe: "cheio",
         onClick: async (fechar) => {
           const nome = entrada.value.trim();
-          if (!nome) { toast("Informe o nome."); return; }
+          if (!nome) { toast(t("Informe o nome.")); return; }
           try {
             await api.patch(`/kanban/buckets/${bucket.id}`, { nome });
             fechar();
@@ -1103,13 +1102,12 @@ function renomearBucket(root, bucket) {
 async function excluirBucket(root, bucket) {
   const quantas = bucket.atividades.length;
   const aviso = quantas
-    ? `As ${quantas} atividade(s) dela vão junto para o arquivo.`
-    : "A coluna está vazia.";
+    ? plural(quantas, "A {n} atividade dela vai junto para o arquivo.", "As {n} atividades dela vão junto para o arquivo.")
+    : t("A coluna está vazia.");
 
-  const ok = await confirmar("Arquivar coluna",
-    `A coluna "${bucket.nome}" sai do quadro.\n\n${aviso}\n\n`
-    + "Nada é apagado: dá para restaurar em Arquivados.",
-    { rotulo: "Arquivar", perigo: false });
+  const ok = await confirmar(t("Arquivar coluna"),
+    [t("A coluna \"{nome}\" sai do quadro.", { nome: bucket.nome }), aviso, t("Nada é apagado: dá para restaurar em Arquivados.")].join("\n\n"),
+    { rotulo: t("Arquivar"), perigo: false });
 
   if (!ok) return;
 
@@ -1118,7 +1116,7 @@ async function excluirBucket(root, bucket) {
     // continua no banco. O caminho destrutivo existe, mas é explícito e
     // este botão não o usa.
     await api.del(`/kanban/buckets/${bucket.id}`);
-    toast("Coluna arquivada.");
+    toast(t("Coluna arquivada."));
     await recarregar(root);
   } catch (e) { mostrarErro(e); }
 }
@@ -1149,29 +1147,29 @@ async function abrirArquivados(root) {
   const corpo = el("div", {});
 
   // --- colunas ---------------------------------------------------------
-  corpo.append(el("h3", { class: "kb-secao-titulo" }, "Colunas arquivadas"));
+  corpo.append(el("h3", { class: "kb-secao-titulo" }, t("Colunas arquivadas")));
 
   if (!colunas.length) {
-    corpo.append(el("p", { class: "kb-vazio" }, "Nenhuma coluna arquivada."));
+    corpo.append(el("p", { class: "kb-vazio" }, t("Nenhuma coluna arquivada.")));
   } else {
     for (const b of colunas) {
       corpo.append(el("div", { class: "kb-arq-linha" },
         el("div", { class: "kb-arq-info" },
           el("div", { class: "kb-arq-nome" }, b.nome),
           el("div", { class: "kb-arq-data" },
-            `${b.atividades} atividade(s) · ${fmtPrazo(b.arquivado_em)}`)),
+            `${plural(b.atividades, "{n} atividade", "{n} atividades")} · ${fmtPrazo(b.arquivado_em)}`)),
         el("button", {
           class: "kb-btn pequeno tonal",
           onclick: async (ev) => {
             ev.stopPropagation();
             try {
               await api.post(`/kanban/buckets/${b.id}/restaurar`);
-              toast("Coluna restaurada.");
+              toast(t("Coluna restaurada."));
               fecharModal();
               await recarregar(root);
             } catch (e) { mostrarErro(e); }
           },
-        }, "Restaurar")));
+        }, t("Restaurar"))));
     }
   }
 
@@ -1179,10 +1177,10 @@ async function abrirArquivados(root) {
   corpo.append(el("h3", {
     class: "kb-secao-titulo",
     style: "margin-top:22px",
-  }, "Atividades arquivadas"));
+  }, t("Atividades arquivadas")));
 
   if (!atividades.length) {
-    corpo.append(el("p", { class: "kb-vazio" }, "Nenhuma atividade arquivada."));
+    corpo.append(el("p", { class: "kb-vazio" }, t("Nenhuma atividade arquivada.")));
   } else {
     for (const a of atividades) {
       corpo.append(el("div", { class: "kb-arq-linha" },
@@ -1196,19 +1194,19 @@ async function abrirArquivados(root) {
             ev.stopPropagation();
             try {
               await api.post(`/kanban/atividades/${a.id}/restaurar`);
-              toast("Atividade restaurada.");
+              toast(t("Atividade restaurada."));
               fecharModal();
               await recarregar(root);
             } catch (e) { mostrarErro(e); }
           },
-        }, "Restaurar")));
+        }, t("Restaurar"))));
     }
   }
 
   modal({
-    titulo: "Arquivados",
-    abas: [{ id: "a", rotulo: "Arquivados", render: () => corpo }],
-    acoes: [{ label: "Fechar", classe: "cheio", onClick: (fechar) => fechar() }],
+    titulo: t("Arquivados"),
+    abas: [{ id: "a", rotulo: t("Arquivados"), render: () => corpo }],
+    acoes: [{ label: t("Fechar"), classe: "cheio", onClick: (fechar) => fechar() }],
   });
 }
 
@@ -1228,37 +1226,37 @@ function separarEtiquetas(texto) {
 }
 
 function criarAtividade(root, bucketId) {
-  const entrada = el("input", { placeholder: "O que precisa ser feito?" });
+  const entrada = el("input", { placeholder: t("O que precisa ser feito?") });
   const prazo = el("input", { type: "date" });
   const prioridade = el("select", {},
-    el("option", { value: "baixa" }, "Baixa"), el("option", { value: "normal" }, "Média"),
-    el("option", { value: "alta" }, "Alta"), el("option", { value: "urgente" }, "Urgente"));
+    el("option", { value: "baixa" }, t("Baixa")), el("option", { value: "normal" }, t("Média")),
+    el("option", { value: "alta" }, t("Alta")), el("option", { value: "urgente" }, t("Urgente")));
   prioridade.value = "normal";
-  const etiquetas = el("input", { placeholder: "Rede, Onboarding…", list: "kb-etiquetas-usadas" });
+  const etiquetas = el("input", { placeholder: t("Rede, Onboarding…"), list: "kb-etiquetas-usadas" });
   const coluna = el("select", {}, ...dados.map((b) => el("option", { value: String(b.id) }, b.nome)));
   coluna.value = String(bucketId);
 
   modal({
-    titulo: "Nova atividade",
+    titulo: t("Nova atividade"),
     abas: [{
       id: "a",
-      rotulo: "Detalhes",
+      rotulo: t("Detalhes"),
       render: () => el("div", {},
-        campo("Título", entrada),
-        campo("Coluna", coluna),
-        campo("Prazo", prazo),
-        campo("Prioridade", prioridade),
-        campo("Etiquetas (separadas por vírgula)", etiquetas),
+        campo(t("Título"), entrada),
+        campo(t("Coluna"), coluna),
+        campo(t("Prazo"), prazo),
+        campo(t("Prioridade"), prioridade),
+        campo(t("Etiquetas (separadas por vírgula)"), etiquetas),
         listaEtiquetas()),
     }],
     acoes: [
-      { label: "Cancelar", classe: "", onClick: (fechar) => fechar() },
+      { label: t("Cancelar"), classe: "", onClick: (fechar) => fechar() },
       {
-        label: "Criar",
+        label: t("Criar"),
         classe: "cheio",
         onClick: async (fechar) => {
           const titulo = entrada.value.trim();
-          if (!titulo) { toast("Informe o título."); return; }
+          if (!titulo) { toast(t("Informe o título.")); return; }
           try {
             await api.post("/kanban/atividades", {
               bucket_id: Number(coluna.value) || bucketId,
@@ -1358,7 +1356,7 @@ function abrirAtividade(root, a) {
   const entradaTitulo = el("input", { value: a.titulo });
   const entradaDesc = el("textarea", {
     rows: "4",
-    placeholder: "Adicione uma descrição",
+    placeholder: t("Adicione uma descrição"),
   });
   entradaDesc.value = a.descricao || "";
 
@@ -1372,18 +1370,18 @@ function abrirAtividade(root, a) {
   });
   const campoEtiquetas = el("input", {
     value: (a.etiquetas || []).join(", "),
-    placeholder: "Rede, Onboarding…",
+    placeholder: t("Rede, Onboarding…"),
     list: "kb-etiquetas-usadas",
   });
   const campoAguardando = el("input", {
     value: a.aguardando || "",
-    placeholder: "Ex.: esperando 2 fornecedores",
+    placeholder: t("Ex.: esperando 2 fornecedores"),
     maxlength: "200",
   });
   const rotuloProgresso = el("b", {}, `${a.progresso || 0}%`);
   const campoProgresso = el("input", {
     type: "range", min: "0", max: "100", step: "10", value: String(a.progresso || 0),
-    "aria-label": "Progresso",
+    "aria-label": t("Progresso"),
     oninput: (ev) => { rotuloProgresso.textContent = `${ev.target.value}%`; },
   });
 
@@ -1395,10 +1393,10 @@ function abrirAtividade(root, a) {
     urgente: "#a4262c",
   };
   const seletorPrioridade = seletor(a.prioridade || "normal", [
-    { valor: "baixa", rotulo: "Baixa" },
-    { valor: "normal", rotulo: "Normal" },
-    { valor: "alta", rotulo: "Alta" },
-    { valor: "urgente", rotulo: "Urgente" },
+    { valor: "baixa", rotulo: t("Baixa") },
+    { valor: "normal", rotulo: t("Normal") },
+    { valor: "alta", rotulo: t("Alta") },
+    { valor: "urgente", rotulo: t("Urgente") },
   ], {
     icone: "bandeira",
     ponto: true,
@@ -1413,8 +1411,8 @@ function abrirAtividade(root, a) {
   // O status é derivado do que já existe: concluída ou não. Criar um campo
   // novo no banco só para repetir a mesma informação seria duplicação.
   const seletorStatus = seletor(a.concluida ? "concluida" : "aberta", [
-    { valor: "aberta", rotulo: "Em aberto" },
-    { valor: "concluida", rotulo: "Concluída" },
+    { valor: "aberta", rotulo: t("Em aberto") },
+    { valor: "concluida", rotulo: t("Concluída") },
   ], { icone: "check" });
 
   const seletorBucket = seletor(String(a.bucket_id),
@@ -1428,10 +1426,10 @@ function abrirAtividade(root, a) {
   const desenharItens = () => {
     listaItens.innerHTML = "";
     const feitos = itens.filter((i) => i.feito).length;
-    contador.textContent = `(${feitos} de ${itens.length} itens concluídos)`;
+    contador.textContent = t("({feitos} de {n} itens concluídos)", { feitos, n: itens.length });
 
     if (!itens.length) {
-      listaItens.append(el("p", { class: "kb-vazio" }, "Nenhum item ainda."));
+      listaItens.append(el("p", { class: "kb-vazio" }, t("Nenhum item ainda.")));
       return;
     }
 
@@ -1453,7 +1451,7 @@ function abrirAtividade(root, a) {
           item.texto),
         el("button", {
           class: "kb-remover",
-          title: "Remover",
+          title: t("Remover"),
           style: "position:static;opacity:0;width:22px;height:22px",
           onclick: async () => {
             try {
@@ -1471,7 +1469,7 @@ function abrirAtividade(root, a) {
 
   const novoItem = el("input", {
     class: "kb-add-item",
-    placeholder: "Adicionar um item",
+    placeholder: t("Adicionar um item"),
     onkeydown: async (ev) => {
       if (ev.key !== "Enter") return;
       ev.preventDefault();
@@ -1505,11 +1503,11 @@ function abrirAtividade(root, a) {
     if (podeAtribuir) {
       avatares.append(el("button", {
         class: "kb-add-membro",
-        title: "Adicionar responsável",
+        title: t("Adicionar responsável"),
         onclick: () => abrirResponsaveis(),
       }, "+"));
     } else if (!marcar.length) {
-      avatares.append(el("span", { class: "kb-vazio" }, "Sem responsável"));
+      avatares.append(el("span", { class: "kb-vazio" }, t("Sem responsável")));
     }
   };
   desenharAvatares();
@@ -1534,12 +1532,12 @@ function abrirAtividade(root, a) {
     }
 
     modal({
-      titulo: "Responsáveis",
-      abas: [{ id: "a", rotulo: "Pessoas", render: () => opcoes }],
+      titulo: t("Responsáveis"),
+      abas: [{ id: "a", rotulo: t("Pessoas"), render: () => opcoes }],
       acoes: [
-        { label: "Cancelar", classe: "", onClick: (fechar) => fechar() },
+        { label: t("Cancelar"), classe: "", onClick: (fechar) => fechar() },
         {
-          label: "Aplicar",
+          label: t("Aplicar"),
           classe: "cheio",
           onClick: async (fechar) => {
             try {
@@ -1564,7 +1562,7 @@ function abrirAtividade(root, a) {
   // Título grande com círculo de status.
   const circulo = el("button", {
     class: "kb-status-circulo" + (a.concluida ? " feito" : ""),
-    title: a.concluida ? "Reabrir" : "Concluir",
+    title: a.concluida ? t("Reabrir") : t("Concluir"),
     onclick: async () => {
       try {
         await concluir(a, !a.concluida);
@@ -1583,28 +1581,28 @@ function abrirAtividade(root, a) {
     })));
 
   corpo.append(el("p", { class: "kb-meta" },
-    a.criado_por ? `Criado por ${a.criado_por}` : "Atividade do quadro",
-    a.concluida_em ? " · concluída" : ""));
+    a.criado_por ? t("Criado por {criado_por}", { criado_por: a.criado_por }) : t("Atividade do quadro"),
+    a.concluida_em ? " · " + t("concluída") : ""));
   corpo.append(el("div", { class: "kb-membros-linha" }, avatares));
 
   // Campos em grelha.
   corpo.append(el("div", { class: "kb-grelha-campos" },
-    campoComIcone("check", "Status", seletorStatus.elemento),
-    campoComIcone("bandeira", "Prioridade", seletorPrioridade.elemento),
-    campoComIcone("calendario", "Data de início", campoInicio),
-    campoComIcone("calendario", "Data de conclusão", campoPrazo),
-    campoComIcone("kanban", "Bucket", seletorBucket.elemento, true),
-    campoComIcone("tag", "Etiquetas (separadas por vírgula)", el("div", {}, campoEtiquetas, listaEtiquetas()), true),
-    campoComIcone("historico", "Aguardando", campoAguardando, true),
-    campoComIcone("graficos", "Progresso", el("div", { class: "kb-faixa" }, campoProgresso, rotuloProgresso), true)));
+    campoComIcone("check", t("Status"), seletorStatus.elemento),
+    campoComIcone("bandeira", t("Prioridade"), seletorPrioridade.elemento),
+    campoComIcone("calendario", t("Data de início"), campoInicio),
+    campoComIcone("calendario", t("Data de conclusão"), campoPrazo),
+    campoComIcone("kanban", t("Bucket"), seletorBucket.elemento, true),
+    campoComIcone("tag", t("Etiquetas (separadas por vírgula)"), el("div", {}, campoEtiquetas, listaEtiquetas()), true),
+    campoComIcone("historico", t("Aguardando"), campoAguardando, true),
+    campoComIcone("graficos", t("Progresso"), el("div", { class: "kb-faixa" }, campoProgresso, rotuloProgresso), true)));
 
   corpo.append(el("div", { class: "kb-secao" },
-    el("h3", { class: "kb-secao-titulo" }, "Descrição"),
+    el("h3", { class: "kb-secao-titulo" }, t("Descrição")),
     entradaDesc));
 
   corpo.append(el("div", { class: "kb-secao" },
     el("h3", { class: "kb-secao-titulo" },
-      "Lista de verificação ", contador),
+      t("Lista de verificação") + " ", contador),
     listaItens,
     novoItem));
 
@@ -1615,10 +1613,10 @@ function abrirAtividade(root, a) {
 
   const caixa = el("div", { class: "kb-modal kb-modal-tarefa" },
     el("div", { class: "kb-tarefa-topo" },
-      el("span", { class: "kb-tarefa-plano" }, "Atividades da equipe"),
+      el("span", { class: "kb-tarefa-plano" }, t("Atividades da equipe")),
       el("span", { style: "flex:1" }),
       el("button", {
-        class: "kb-fechar", title: "Fechar",
+        class: "kb-fechar", title: t("Fechar"),
         onclick: () => fecharModal(),
         html: icon("close", 17),
       })),
@@ -1660,7 +1658,7 @@ function abrirAtividade(root, a) {
         },
       },
         el("span", { html: icon("check", 15) }),
-        el("span", {}, "Salvar"))));
+        el("span", {}, t("Salvar")))));
 
   const fundo = el("div", {
     class: "kb kb-fundo",

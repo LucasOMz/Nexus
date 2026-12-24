@@ -75,11 +75,17 @@ function fraseDoServidor(texto) {
     if (!achado) continue;
     // `{_nome}` também se traduz (situação, tipo); os outros são dado da empresa.
     const valores = Object.fromEntries(nomes.map((nome, i) =>
-      [nome, nome.startsWith("_") ? tServidor(achado[i + 1]) : achado[i + 1]]));
+      [nome, nome.startsWith("_") ? emPartes(achado[i + 1]) : achado[i + 1]]));
     return traducao.replace(/\{(\w+)\}/g, (_, nome) => valores[nome]);
   }
   return null;
 }
+
+const emPartes = (texto) => fraseDoServidor(texto)
+  ?? texto.split(" · ").map((parte) => fraseDoServidor(parte) ?? parte).join(" · ");
+
+/** "1.234,50" vira "1,234.50" onde os números se escrevem assim. */
+export const numeroDoServidor = (texto) => (LOCALE_NUMEROS === "pt-BR" ? texto : texto.replace(/[.,]/g, (c) => (c === "." ? "," : ".")));
 
 /**
  * Traduz uma frase que o servidor já mandou pronta, com nomes e números dentro.
@@ -87,8 +93,7 @@ function fraseDoServidor(texto) {
  */
 export function tServidor(texto) {
   if (IDIOMA === "pt" || typeof texto !== "string" || !texto) return texto;
-  return fraseDoServidor(texto)
-    ?? texto.split(" · ").map((parte) => fraseDoServidor(parte) ?? parte).join(" · ");
+  return emPartes(texto).replace(/R\$ \d[\d.,]*\d/g, numeroDoServidor);
 }
 
 export function guardarIdioma(valor) {
