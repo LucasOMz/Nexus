@@ -115,8 +115,9 @@ Seus dados continuam no lugar. **Nunca use `docker compose down -v`:** esse coma
 O agente lê o hardware e os programas de cada computador e envia ao Nexus. É opcional.
 
 1. Baixe o instalador na [versão 1.2.0](https://github.com/LucasOMz/Nexus/releases/tag/agente-v1.2.0): `.exe` para Windows ou `.deb` para Linux.
-2. No Nexus, gere um código em **Administração → Sistema → Agente Nexus**.
+2. No Nexus, gere um código em **Administração → Agente Nexus**.
 3. No Windows, abra o instalador e informe o endereço do Nexus e o código.
+4. Se a máquina não aparecer nos Ativos, aprove-a em **Administração → Agente Nexus → Fila de aprovação**.
 
 Para instalar em vários computadores sem abrir janela:
 
@@ -136,7 +137,8 @@ O comando redefine a senha e o MFA e mostra uma senha temporária **uma única v
 
 ## Documentação
 
-- [Operação](docs/operacao.md): HTTPS, impressão, etiquetas, backup e problemas comuns
+- [Operação](docs/operacao.md): HTTPS, backup, impressão e problemas comuns
+- [Agente](docs/agente.md): aprovação de máquinas, coleta e problemas comuns
 - [Banco de dados](docs/banco-setup.md): configuração, banco externo e troca de senha
 - [Software e licenças](docs/software.md)
 - [Contratos de locação](docs/locacao.md)

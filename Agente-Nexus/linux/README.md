@@ -29,7 +29,8 @@ JSON
 Substitua `servidor` pelo endereço base do seu Nexus, sem `/#/home`. Sem código,
 a máquina entra na **fila de aprovação** do Nexus e a coleta começa sozinha assim
 que a TI aprovar. Para aprovar direto, acrescente `"codigo":"AAAA-BBBB-CCCC"` com
-um código de instalação gerado em **Administração → Agente Nexus**.
+um código de instalação gerado em **Administração → Agente Nexus**. A regra que
+aprova por código precisa estar ligada em **Configurações**, na mesma tela.
 O `.deb` não recebe esses parâmetros pelo `apt`: o auxiliar configura o serviço
 depois da instalação e dispara a primeira coleta. Na atualização de uma máquina
 já vinculada, basta instalar o pacote; não repita a configuração.

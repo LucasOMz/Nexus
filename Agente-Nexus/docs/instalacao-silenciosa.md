@@ -10,7 +10,7 @@ Um único `.exe`: com dois cliques, abre a tela de instalação; com `--quiet`, 
 NexusAgente-Setup-1.2.0.exe --quiet --servidor http://nexus.empresa.local:4545 --codigo SEU-CODIGO-DE-INSTALACAO
 ```
 
-`--servidor` é o endereço base do Nexus, sem `/#/home`. `--codigo` é **opcional** (1.2): com um código de instalação válido, gerado em **Administração → Agente Nexus**, a máquina é aprovada direto; sem ele, entra na fila de aprovação do Nexus, ou é aprovada sozinha se estiver no domínio permitido e a política permitir.
+`--servidor` é o endereço base do Nexus, sem `/#/home`. `--codigo` é **opcional** (1.2): com um código de instalação válido, gerado em **Administração → Agente Nexus**, a máquina é aprovada direto **se a regra "Aprovar quem instalou com código de instalação válido" estiver ligada** na aba Configurações (vem desligada); sem ele, entra na fila de aprovação do Nexus, ou é aprovada sozinha se estiver no domínio permitido e a política permitir.
 
 Para atualizar um agente já vinculado, execute só `NexusAgente-Setup-1.2.0.exe --quiet`. O serviço faz o vínculo e o primeiro envio em segundo plano.
 
@@ -81,7 +81,7 @@ E criado:
 NexusAgente-Setup-1.2.0.exe --quiet --servidor https://nexus.empresa.local --codigo AAAA-BBBB-CCCC
 ```
 
-Gere o código em **Administração → Sistema → Agente Nexus**. Você pode usar um código de implantação para o lote e distribuir o mesmo comando. O serviço tenta vincular a máquina ao iniciar e envia o inventário assim que o vínculo é concluído. Se o Nexus estiver inacessível, o serviço tenta novamente.
+Gere o código em **Administração → Agente Nexus**. Você pode usar um código de implantação para o lote e distribuir o mesmo comando. O serviço tenta vincular a máquina ao iniciar e envia o inventário assim que o vínculo é concluído. Se o Nexus estiver inacessível, o serviço tenta novamente.
 
 Em estações já vinculadas, execute a atualização sem `--servidor` e `--codigo`. Em uma instalação nova sem os parâmetros, clique no ícone da bandeja: a janela do agente abre com a seção **Conexão** pronta para o endereço e o código (sem UAC).
 
@@ -114,7 +114,7 @@ painel, com validade e limite de usos.
 | Implantação em lote | número de máquinas + 10% | 7 dias |
 | Teste | 1 | 1 dia |
 
-> O código e o token da estação ficam cifrados na própria máquina. Use um canal de implantação restrito para distribuir o comando que contém o código.
+> A máquina não guarda senha: só a própria chave. Use um canal de implantação restrito para distribuir o comando que contém o código.
 
 **Exit code do registro:**
 
@@ -125,7 +125,7 @@ painel, com validade e limite de usos.
 | `3` | **pendente** — aguardando aprovação no Nexus (ou servidor fora do ar); o serviço continua sozinho e começa a coleta assim que for aprovada |
 
 **O código 3 não é erro.** A máquina entra em espera e se registra quando o
-servidor estiver acessível ou quando o ativo existir.
+servidor estiver acessível ou quando a TI aprovar.
 
 ---
 
@@ -166,7 +166,10 @@ rem Já tem esta versão? Não faz nada.
 for /f "tokens=3" %%v in ('reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NexusAgente" /v DisplayVersion 2^>nul') do if "%%v"=="1.2.0" exit /b 0
 
 rem Já vinculada? Só atualiza, sem gastar uso do código.
-if exist "%ProgramData%\Nexus\agente.json" (
+set VINCULADA=
+if exist "%ProgramData%\NexusAgente.Dados\agente.json" set VINCULADA=1
+if exist "%ProgramData%\Nexus\agente.json" set VINCULADA=1
+if defined VINCULADA (
     "%SETUP%" --quiet
 ) else (
     "%SETUP%" --quiet --servidor "%SERVIDOR%" --codigo "%CODIGO%"
@@ -269,17 +272,19 @@ msiexec /x "{GUID do produto}" /qn
 
 | | Por quê |
 |---|---|
-| `C:\ProgramData\Nexus\` (configuração e token) | o instalador não gerencia — o caminho tem `Permanent="yes"` |
+| `C:\ProgramData\NexusAgente.Dados\` (configuração) | mantém o vínculo se o agente for reinstalado |
+| `C:\ProgramData\Nexus\` (estado e registros) | o instalador não gerencia |
 
 **Para remover também:**
 
 ```powershell
+Remove-Item "C:\ProgramData\NexusAgente.Dados" -Recurse -Force
 Remove-Item "C:\ProgramData\Nexus" -Recurse -Force
 Remove-Item "$env:LOCALAPPDATA\Nexus" -Recurse -Force
 ```
 
 > **O ativo no servidor continua existindo.** Para o servidor parar de aceitar
-> a máquina, revogue o token em **Administração → Agente Nexus**.
+> a máquina, revogue a máquina em **Administração → Agente Nexus → Máquinas**.
 
 ### A senha do agente não bloqueia a desinstalação
 
@@ -361,13 +366,13 @@ administrador da máquina:
 ```mermaid
 graph LR
     A[Setup instalado<br/>serviço + bandeja] --> B[Registrar<br/>servidor + código]
-    B --> C[Token cifrado<br/>na máquina]
+    B --> C[Chave própria<br/>da máquina]
     C --> D[Coleta no intervalo<br/>definido no Nexus]
     D --> E[Servidor grava<br/>inventário]
 ```
 
-**O pacote é igual para todas as máquinas; o vínculo não — o token nasce por
-máquina, por isso cada uma usa o código uma vez.**
+**O pacote é igual para todas as máquinas; o vínculo não: cada uma cria a própria
+chave e usa o código uma vez.**
 
 ---
 

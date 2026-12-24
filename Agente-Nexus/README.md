@@ -14,7 +14,8 @@ um terminal administrativo:
 
 `--servidor` é o endereço base do Nexus. `--codigo` é **opcional**: sem ele, a
 máquina entra na fila de aprovação do Nexus (ou é aprovada sozinha, se a política
-permitir); com um código de instalação válido, é aprovada direto. Veja
+permitir); com um código de instalação
+válido, é aprovada direto **se a regra do código estiver ligada** no Nexus. Veja
 [Vínculo com o Nexus](#vínculo-com-o-nexus-12). O serviço faz a inscrição e o
 primeiro envio automaticamente. Para atualizar um
 agente já vinculado, rode só `.\NexusAgente-Setup-1.2.0.exe --quiet`.
@@ -24,7 +25,7 @@ Para Linux, consulte a [instalação e configuração pelo terminal](linux/READM
 
 ### Instalador de teste (sem serviço)
 
-`installer_nexus.exe`, nos mesmos assets, instala só para o usuário atual, sem
+`installer_nexus.exe` não vai na release: gere-o com `build-instalador-teste.ps1`. Ele instala só para o usuário atual, sem
 administrador e sem serviço: a própria bandeja coleta e envia enquanto o
 usuário está conectado. Serve para testar; para o parque, use o `NexusAgente-Setup`.
 
@@ -46,7 +47,7 @@ Sem `--quiet`, abre a janela de instalação. Outras opções: `--sem-inicializa
 powershell -ExecutionPolicy Bypass -File .\build.ps1
 ```
 
-Gera `bin\agente.exe` (~13 KB).
+Gera `bin\agente.exe`.
 
 **Sem SDK, sem NuGet, sem Runtime extra.** Usa o `csc.exe` do .NET Framework
 4.0, que existe em qualquer Windows 10. A limitação é **C# 5** — sem
@@ -67,9 +68,9 @@ interpolação de string, sem membros de expressão.
 
 # 3. envio: a partir daqui, e o que o servico vai rodar
 .\bin\agente.exe enviar
-`
+```
 
-**Onde ficam os dados**: veja [Vínculo com o Nexus](#vínculo-com-o-nexus-12).``
+**Onde ficam os dados**: veja [Vínculo com o Nexus](#vínculo-com-o-nexus-12).
 
 ---
 
@@ -104,8 +105,8 @@ interpolação de string, sem membros de expressão.
 | gpu | `Win32_VideoController` |
 | uptime_horas | `LastBootUpTime` |
 
-**1,2 KB** numa estação típica. Sem lista de software — decisão consciente:
-quadruplica o payload e envelhece rápido.
+A lista de **programas instalados** vai em um envio separado, com intervalo
+próprio.
 
 ---
 
@@ -121,8 +122,8 @@ Estes valores são tratados como **ausência de serial**:
 
 **Placa-mãe de montagem própria devolve `To Be Filled By O.E.M.`** — foi o
 que apareceu na primeira máquina de teste (ASRock B450M). Máquina que cair
-nisso **não tem identificador** e precisa entrar na **fila de cadastro** do
-painel, onde alguém escolhe MAC, hostname ou patrimônio.
+nisso **não tem identificador** e sempre vai para a **fila de aprovação** do
+Nexus, onde alguém escolhe o ativo.
 
 > **Sem esse filtro**, quarenta máquinas brancas casariam todas com o mesmo
 > serial e virariam uma só no inventário.
@@ -133,27 +134,22 @@ painel, onde alguém escolhe MAC, hostname ou patrimônio.
 
 **O agente nunca abre porta.** Só faz `POST` para fora.
 
-**Ele não aceita comando do servidor** — não há canal de entrada. Um impostor
-na rede não tem o que mandar esta máquina fazer.
+**Ele não executa comandos livres.** A cada minuto pergunta ao Nexus se há um
+pedido, e só aceita três: coletar agora, testar a comunicação e informar a
+situação do serviço.
 
-**Não acessa dado do usuário.** WMI e registro apenas.
+**Não lê documentos, navegador, teclado nem tela.** WMI e registro apenas. O nome
+do usuário conectado faz parte do inventário.
 
-### ⚠️ Dívida técnica conhecida: HTTP
+### HTTP ou HTTPS
 
-Hoje a comunicação é **HTTP** — para teste em rede controlada. A credencial de
-sessão viaja em texto claro.
+Use **HTTPS** em produção: é só informar o endereço com `https://`. O certificado
+precisa ser confiável para o Windows. Em HTTP, o inventário e a credencial da
+sessão passam abertos pela rede. Mesmo assim:
 
-**Mitigações em vigor**:
-
-- a chave privada nunca sai da máquina; a credencial na rede vale **1 hora**
-- cada desafio vale 2 minutos e só uma vez (captura e repetição não servem)
-- a credencial **só escreve** no ativo da máquina; não lê inventário, não lista ativos
-- o agente só envia — não há superfície de comando
-
-**Plano de migração**: quando o nginx subir, `SERVER` vira `https://` e o
-agente passa a validar o certificado. **A regra de validação será: aceita se
-(certificado válido no repositório do Windows) OU (impressão digital
-guardada na instalação)** — assim a troca não exige reinstalar a frota.
+- a chave privada nunca sai da máquina, e a credencial vale **1 hora**;
+- cada desafio vale 2 minutos e só uma vez;
+- a credencial **só grava** no ativo da máquina.
 
 ---
 
@@ -197,18 +193,6 @@ vez, o Nexus confere que o serial é o mesmo do vínculo e converte para a chave
 **Suspensão pelo AD:** com o AD configurado no Nexus, desativar a conta do
 computador suspende o vínculo; reativar a conta libera de novo. Cada máquina
 pode ser marcada como exceção na ficha do ativo.
-
----
-
-## Escala alvo
-
-**3.000 máquinas**, Windows 10+. Três ajustes que isso exige:
-
-| Ajuste | Por quê |
-|---|---|
-| **Jitter de ±30 min** no intervalo | senão 3.000 máquinas coletam às 8h em ponto |
-| **Código de frota** (1 código, N usos) | gerar 3.000 códigos é inviável |
-| **Backoff com jitter** no retry | servidor fora + 3.000 agentes batendo = negação de serviço |
 
 ---
 

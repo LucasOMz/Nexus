@@ -4,7 +4,7 @@ O que acontece quando o Nexus aponta para um banco vazio, o que ele cria
 sozinho, o que você precisa criar à mão, e o que conferir quando algo não
 bate.
 
-> **Quer só o passo a passo para subir?** Veja docs/banco-setup.md —
+> **Quer só o passo a passo para subir?** Veja [banco-setup.md](banco-setup.md):
 > curto, na ordem em que se faz. Este documento explica o *porquê* e o
 > que fazer **depois** do primeiro acesso.
 >
@@ -63,7 +63,7 @@ seed não repete.
 docker exec -it <container_db> psql -U estoque -d estoque -c '\dt'
 ```
 
-**Devem aparecer ~41 tabelas.** As principais:
+**Devem aparecer cerca de 70 tabelas.** Algumas delas:
 
 ```
 ativos            usuarios          emprestimos
@@ -84,7 +84,7 @@ Para saber o banco:
 
 ```bash
 docker exec -it <container_api> python -c \
-  "from app.config import settings; print(settings.database_url)"
+  "from app.config import settings; print(settings.database_url.split('@')[-1])"
 ```
 
 ---
@@ -190,10 +190,10 @@ docker exec -it <container_db> pg_dump -U estoque -Fc -d estoque > antes-da-atua
 
 O `-Fc` gera o formato comprimido, que o `pg_restore` lê.
 
-> O Nexus também faz backup automático antes de operações destrutivas
-> (exclusão em lote) e mantém `BACKUP_RETER` dias no volume `backups`.
-> **Mas isso não substitui um dump antes de trocar a imagem** — o backup
-> interno vive no mesmo host.
+> O Nexus já faz backup automático a cada 8 horas e também antes de importar,
+> excluir em lote ou restaurar. Os arquivos ficam na pasta `NEXUS_BACKUP_DIR`,
+> **no mesmo servidor**: copie-a para outro lugar. Veja
+> [Backup](operacao.md#backup).
 
 ---
 
@@ -223,18 +223,14 @@ Para não haver surpresa:
   `CREATE DATABASE` é seu.
 - **Não cria o usuário do banco** nem concede permissão.
 - **Não altera tipo de coluna.** Se `VARCHAR(80)` virar `VARCHAR(160)` numa
-  versão nova, `create_all` **não toca**. Isso é trabalho de migração
-  (`alembic`, presente no `requirements` mas **sem versões ainda**).
-- **Não apaga nada.** `AUTO_CREATE_TABLES=true` só acrescenta.
-
-> **A limitação de tipos é o achado nº 5 da auditoria de segurança.** Hoje
-> não dói — o sistema está começando. Vai doer na primeira mudança de tipo
-> que exigir migração de dados.
+  versão nova, o Nexus **não altera** a coluna. O projeto ainda não tem
+  migrações do Alembic: não rode `alembic upgrade`.
+- **Não apaga dados em uso.** `AUTO_CREATE_TABLES=true` só acrescenta. A única
+  remoção é a das sobras da antiga integração com o OCS.
 
 ---
 
 ## Veja também
 
 - **`.env.example`** — como escolher e configurar o banco
-- **`docs/operacao.md`** § 4 — produção com Docker Compose
-- **`docs/operacao.md`** § 12 — implantação pelo Portainer
+- [Operação](operacao.md): implantação, HTTPS, backup e problemas comuns

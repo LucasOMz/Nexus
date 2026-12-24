@@ -142,18 +142,18 @@ docker ps --filter name=api
 **b) Qual banco ele está usando?**
 ```bash
 docker exec <container_api> python -c \
-  "from app.config import settings; print(settings.database_url)"
+  "from app.config import settings; print(settings.database_url.split('@')[-1])"
 ```
 
-Deve imprimir **exatamente** o que você definiu. Se apontou para banco
-externo e apareceu `@db:5432`, a stack não pegou o `DATABASE_URL`.
+Mostra só o servidor e o nome do banco, sem a senha. Se apontou para banco
+externo e apareceu `db:5432`, a stack não pegou o `DATABASE_URL`.
 
 **c) As tabelas nasceram?**
 ```bash
 docker exec -it <container_db> psql -U estoque -d estoque -c '\dt'
 ```
 
-**~41 tabelas.** No log da API deve aparecer `Planta padrão criada`.
+Devem aparecer cerca de **70 tabelas**. No log da API deve aparecer `Planta padrão criada`.
 
 Acesse o Nexus e entre com `SEED_ADMIN_EMAIL`. Se `SEED_ADMIN_PASSWORD`
 estiver vazia, consulte `/app/segredos/seed_admin_password.txt` no volume de
@@ -180,7 +180,8 @@ antigo da configuração da stack antes de atualizar.
 | `database "nexus" does not exist` | o banco não foi criado | seção 1B |
 | `permission denied for schema public` | falta o `GRANT` | seção 1B, último comando |
 | `ModuleNotFoundError: psycopg2` | falta o `+psycopg` na URL | corrigir a URL |
-| `DATABASE_URL aponta para SQLite, mas ENV=production` | URL sem banco definido | seção 2, escolher A ou B |
+| `DATABASE_URL aponta para SQLite, mas ENV=production` | URL sem banco definido | seção 1, escolher A ou B |
+| `Defina POSTGRES_PASSWORD nas variaveis da stack` | a senha do banco não foi informada | seção 3 |
 | Reinicia em loop, log sem erro | banco inacessível | `docker logs <container_api> --tail 50` |
 
 ---
@@ -210,5 +211,6 @@ docker exec -it <container_db> psql -U estoque -d estoque -c \
 docker exec -it <container_db> pg_dump -U estoque -Fc -d estoque > antes.dump
 ```
 
-**O backup interno do Nexus vive no mesmo host** — não protege contra perder o
-volume nem contra trocar a imagem errada.
+Faça também uma cópia do volume `segredos`: o backup do banco não inclui as
+chaves. **O backup interno do Nexus fica no mesmo servidor**, então copie a pasta
+de backups para outro lugar.

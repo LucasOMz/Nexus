@@ -26,8 +26,7 @@ O Defender não acusa "coletar dados" por si só: o Gerenciador de Tarefas e o
 
 | Medida | Onde |
 |---|---|
-| **Removido** o `setup.exe` autoextraível (exe + PS1 embutidos). Distribuição só por **MSI** | `build.ps1`, `src/Instalador.cs` (apagado) |
-| **Removido** o código morto de manipulação de token de sessão | `src/BandejaNaSessao.cs` (apagado) |
+| O instalador é um `.exe` que traz o **MSI** e o entrega ao Windows Installer. Sem scripts embutidos | `build-setup.ps1`, `installer/Setup.cs` |
 | **Sem auto-elevação para configurar.** A bandeja pede ao serviço por named pipe local; só "Iniciar serviço" usa o UAC padrão | `src/CanalLocal.cs`, `src/Privilegio.cs` |
 | Metadados completos: título, descrição, empresa, produto, versão | `src/Program.cs` |
 | Manifesto `asInvoker`, compatível com Windows 10/11, DPI | `src/agente.manifest` |
@@ -41,7 +40,7 @@ O Defender não acusa "coletar dados" por si só: o Gerenciador de Tarefas e o
 
 ## 3. O que depende da empresa (em ordem de impacto)
 
-### 3.1 Assinar o agente e o MSI — o mais importante
+### 3.1 Assinar o agente e o instalador — o mais importante
 
 Compre um certificado de **assinatura de código** (OV ou EV) em uma AC
 reconhecida, em nome da empresa. EV ganha reputação no SmartScreen mais
@@ -53,9 +52,13 @@ Com o certificado instalado no repositório do usuário (ou um `.pfx`):
 .\build-msi.ps1 -CertificadoSha1 0123456789ABCDEF0123456789ABCDEF01234567
 # ou
 .\build-msi.ps1 -CertificadoPfx C:\certs\empresa.pfx    # pede a senha
+
+# depois, o instalador, com o mesmo certificado
+.\build-setup.ps1 -CertificadoSha1 0123456789ABCDEF0123456789ABCDEF01234567
 ```
 
-O build assina o `agente.exe` **antes** de empacotar e depois o MSI. Confira:
+O primeiro assina o `agente.exe` **antes** de empacotar e depois o MSI. O segundo
+assina o `NexusAgente-Setup`. Confira:
 
 ```powershell
 Get-AuthenticodeSignature "C:\Program Files\Nexus\Agente\agente.exe" | Format-List Status, SignerCertificate
@@ -69,8 +72,8 @@ que está no certificado: os três devem bater.
 
 Se uma versão já assinada ainda for detectada:
 <https://www.microsoft.com/wdsi/filesubmission>, escolha **Software
-developer**, envie o `agente.exe` e o MSI e descreva: "agente de inventário de
-TI interno, distribuído por MSI, coleta hardware via WMI". A análise costuma
+developer**, envie o `agente.exe` e o `NexusAgente-Setup` e descreva: "agente de inventário de
+TI interno, coleta hardware via WMI". A análise costuma
 levar de 1 a 3 dias úteis, e vale para a assinatura (hash) enviada.
 
 Reenvie a cada versão nova até o certificado ter reputação própria.
