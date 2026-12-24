@@ -27,6 +27,7 @@ _ROTAS = (
     (re.compile(r"/api/v1/manutencoes/[^/]+/anexos"), MAX_ANEXO),
     (re.compile(r"/api/v1/admin/termo-entrega(?:/previa)?"), 8 * MIB),
     (re.compile(r"/api/v1/termo-entrega/assinar"), MIB),
+    (re.compile(r"/api/v1/notificacoes-email/assinatura(?:/previa)?"), MIB),
 )
 MIME_IMAGENS = {
     "PNG": ("image/png", ".png"),

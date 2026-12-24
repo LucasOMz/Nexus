@@ -69,6 +69,7 @@ ROTULO_ACAO = {
     "aviso_email_falhou": "Não conseguiu avisar por e-mail:",
     "avisos_email": "Alterou os avisos por e-mail:",
     "mensagem_padrao": "Alterou a mensagem padrão dos e-mails:",
+    "assinatura_email": "Alterou a assinatura dos e-mails:",
     "ativar_mfa": "Ativou o MFA",
     "desativar_mfa": "Desativou o MFA",
     "cancelar": "Cancelou",

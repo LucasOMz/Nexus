@@ -756,6 +756,8 @@ CREATE TABLE IF NOT EXISTS config_smtp (
     hora_fim          INTEGER NOT NULL DEFAULT 19,
     saudacao          VARCHAR(200),
     assinatura        TEXT,
+    assinatura_email  JSON,
+    assinatura_logo   BYTEA,
     atualizado_em     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     atualizado_por_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL
 );

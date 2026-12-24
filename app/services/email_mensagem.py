@@ -9,6 +9,7 @@ import re
 from html import escape
 
 from app.models.notificacao import ConfiguracaoSMTP
+from app.services import email_assinatura
 
 SAUDACAO = "Olá, {nome}."
 ASSINATURA = "Mensagem automática do Nexus."
@@ -43,10 +44,16 @@ def tabela(linhas: list[tuple[str, str]]) -> str:
 def vestir(cfg: ConfiguracaoSMTP | None, nome: str | None, texto: str, html: str | None = None) -> tuple[str, str]:
     """Põe a saudação antes e a assinatura depois. Devolve o e-mail em texto e em HTML."""
     ola, fim = saudacao(cfg, nome), assinatura(cfg)
+    if email_assinatura.ativa(cfg):
+        # O texto de fábrica repetiria o rodapé da assinatura.
+        fim = email_assinatura.DESPEDIDA if fim == ASSINATURA else fim
+        rodape = (paragrafos(fim) if fim else "") + email_assinatura.em_html(cfg)
+        fim = "\n\n".join(p for p in (fim, email_assinatura.em_texto(cfg)) if p)
+    else:
+        rodape = f'<div style="border-top:1px solid #e3e8e6;margin-top:16px;padding-top:12px;color:#55615d;font-size:12px">{paragrafos(fim)}</div>' if fim else ""
     corpo_texto = "\n\n".join(p for p in (ola, texto.strip(), fim) if p) + "\n"
     corpo_html = (
         '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;color:#1c2422;border-top:4px solid #0b7a4b;padding:20px">'
         + (paragrafos(ola) if ola else "") + (html or paragrafos(texto))
-        + (f'<div style="border-top:1px solid #e3e8e6;margin-top:16px;padding-top:12px;color:#55615d;font-size:12px">{paragrafos(fim)}</div>' if fim else "")
-        + "</div>")
+        + rodape + "</div>")
     return corpo_texto, corpo_html

@@ -1,5 +1,5 @@
 /**
- * Administração → Notificações: o servidor de e-mail e a mensagem padrão.
+ * Administração → Notificações: o servidor de e-mail, a mensagem padrão e a assinatura.
  *
  * Quem recebe cada aviso, e quando, fica na tela do empréstimo, da
  * transferência, do contrato ou da impressora (`avisos_email.js`).
@@ -15,9 +15,11 @@ const campo = (rotulo, entrada, ajuda) => el("div", { class: "field" }, el("labe
 export async function renderNotificacoes(root) {
   root.replaceChildren(skeleton(4));
   try {
-    const [cfg, mensagem] = await Promise.all([api.get("/notificacoes-email/smtp"), api.get("/notificacoes-email/mensagem")]);
+    const [cfg, mensagem, assinatura] = await Promise.all(
+      ["smtp", "mensagem", "assinatura"].map((parte) => api.get(`/notificacoes-email/${parte}`)));
     const servidor = el("div");
-    root.replaceChildren(servidor, cartaoMensagem(mensagem));
+    const padrao = cartaoMensagem(mensagem);
+    root.replaceChildren(servidor, padrao.cartao, cartaoAssinatura(assinatura, padrao.pintar));
     servidor.append(cartaoServidor(cfg, servidor));
   } catch (e) {
     root.replaceChildren(el("p", { class: "text-error" }, e.message));
@@ -101,8 +103,7 @@ function cartaoMensagem(m) {
   const assinatura = el("textarea", { rows: "4", maxlength: "2000" }, m.assinatura);
   const aviso = el("select", {}, ...m.avisos.map((a) => el("option", { value: a.chave }, a.nome)));
   const assunto = el("b");
-  const folha = el("iframe", { title: "Prévia do e-mail", sandbox: "allow-same-origin" });
-  folha.addEventListener("load", () => { folha.style.height = `${folha.contentDocument.documentElement.offsetHeight}px`; });
+  const folha = folhaDePrevia("Prévia do e-mail");
   const valores = () => ({ assunto_prefixo: prefixo.value, saudacao: saudacao.value, assinatura: assinatura.value });
 
   let espera = null;
@@ -113,18 +114,18 @@ function cartaoMensagem(m) {
       const r = await api.request("POST", "/notificacoes-email/mensagem/previa", { body: { ...valores(), aviso: aviso.value }, enfileirar: false });
       if (minha !== vez) return;
       assunto.textContent = r.assunto;
-      folha.srcdoc = `<!doctype html><style>html{background:#fff}body{margin:0}</style>${r.html}`;
+      folha.srcdoc = papel(r.html);
     } catch (e) { if (minha === vez) assunto.textContent = e.message; }
   }
   for (const c of [prefixo, saudacao, assinatura]) c.addEventListener("input", () => { clearTimeout(espera); espera = setTimeout(pintar, 300); });
   aviso.addEventListener("change", pintar);
   pintar();
 
-  return el("section", { class: "card nt-cartao" },
+  const cartao = el("section", { class: "card nt-cartao" },
     el("h2", {}, "Mensagem padrão"),
     el("p", { class: "muted" }, "Vale para todos os e-mails. O sistema preenche o meio conforme o aviso."),
     el("div", { class: "nt-mensagem" },
-      el("div", {}, campo("Começo do assunto", prefixo), campo("Saudação", saudacao, "{nome} vira o nome de quem recebe."), campo("Despedida e assinatura", assinatura),
+      el("div", {}, campo("Começo do assunto", prefixo), campo("Saudação", saudacao, "{nome} vira o nome de quem recebe."), campo("Despedida", assinatura, "Fica acima da assinatura de e-mail. Com ela ligada, o texto de fábrica vira \"Atenciosamente,\"."),
         el("button", { type: "button", class: "btn filled", onclick: async () => {
           try {
             await api.request("PUT", "/notificacoes-email/mensagem", { body: valores(), enfileirar: false });
@@ -134,4 +135,83 @@ function cartaoMensagem(m) {
       el("div", {}, campo("Ver como fica em", aviso),
         el("div", { class: "nt-previa" }, el("p", {}, el("span", {}, "Assunto"), assunto), folha))),
     el("p", { class: "muted nt-onde" }, "Quem recebe e quando: escolha em cada empréstimo, transferência, contrato e na ficha da impressora. O que já foi enviado aparece em Auditoria."));
+  return { cartao, pintar };
+}
+
+const papel = (html, margem = "0") => `<!doctype html><style>html{background:#fff}body{margin:${margem}}</style>${html}`;
+
+function folhaDePrevia(titulo) {
+  const folha = el("iframe", { title: titulo, sandbox: "allow-same-origin" });
+  folha.addEventListener("load", () => { folha.style.height = `${folha.contentDocument.documentElement.offsetHeight}px`; });
+  return folha;
+}
+
+/**
+ * A assinatura com logo, uma só para todos os e-mails do sistema.
+ * @param {object} a o que está salvo
+ * @param {() => void} aoSalvar atualiza a prévia da mensagem padrão
+ */
+function cartaoAssinatura(a, aoSalvar) {
+  const texto = (chave, limite, extra = {}) => el("input", { maxlength: String(limite), value: a[chave] || "", ...extra });
+  const entradas = {
+    nome: texto("nome", 80), setor: texto("setor", 120), telefone: texto("telefone", 60, { type: "tel" }),
+    email: texto("email", 200, { type: "email", placeholder: "ti@empresa.com" }), site: texto("site", 200, { placeholder: "www.empresa.com" }),
+    rodape: texto("rodape", 400),
+  };
+  // undefined = manter o salvo; "" = o do Nexus; texto = a imagem escolhida.
+  let logo;
+  const folha = folhaDePrevia("Prévia da assinatura");
+  const erro = el("p", { class: "dica text-error", role: "status" });
+  const valores = () => ({ ativa: chave.checked, logo, ...Object.fromEntries(Object.entries(entradas).map(([k, e]) => [k, e.value])) });
+
+  let espera = null;
+  let vez = 0;
+  async function pintar() {
+    const minha = ++vez;
+    try {
+      const r = await api.request("POST", "/notificacoes-email/assinatura/previa", { body: valores(), enfileirar: false });
+      if (minha === vez) { folha.srcdoc = papel(r.html, "0 18px 18px"); erro.textContent = ""; }
+    } catch (e) { if (minha === vez) erro.textContent = e.message; }
+  }
+  for (const e of Object.values(entradas)) e.addEventListener("input", () => { clearTimeout(espera); espera = setTimeout(pintar, 300); });
+
+  const arquivo = el("input", { type: "file", accept: "image/png,image/jpeg", hidden: true });
+  const voltar = el("button", { type: "button", class: "btn text", onclick: () => { logo = ""; voltar.classList.add("hidden"); pintar(); } }, "Usar o do Nexus");
+  voltar.classList.toggle("hidden", !a.tem_logo);
+  arquivo.addEventListener("change", () => {
+    const [imagem] = arquivo.files;
+    arquivo.value = "";
+    if (!imagem) return;
+    if (!["image/png", "image/jpeg"].includes(imagem.type) || imagem.size > 1024 * 1024) { toast("Escolha uma imagem PNG ou JPG de até 1 MB"); return; }
+    const leitor = new FileReader();
+    leitor.addEventListener("load", () => { logo = leitor.result; voltar.classList.remove("hidden"); pintar(); });
+    leitor.addEventListener("error", () => toast("Não foi possível ler a imagem"));
+    leitor.readAsDataURL(imagem);
+  });
+
+  const campos = el("div", {}, el("div", { class: "nt-mensagem" },
+    el("div", {},
+      campo("Nome", entradas.nome), campo("Setor ou descrição", entradas.setor),
+      el("div", { class: "nt-campos duas" }, campo("Telefone", entradas.telefone), campo("E-mail", entradas.email)),
+      campo("Site", entradas.site),
+      el("div", { class: "field" }, el("label", {}, "Logo"),
+        el("div", { class: "row wrap", style: "gap:8px" }, el("button", { type: "button", class: "btn outline", onclick: () => arquivo.click() }, "Trocar imagem"), voltar, arquivo),
+        el("p", { class: "dica" }, "PNG ou JPG, até 1 MB.")),
+      campo("Texto pequeno do final", entradas.rodape)),
+    el("div", {}, el("div", { class: "field" }, el("label", {}, "Como fica no e-mail"), el("div", { class: "nt-previa" }, folha), erro))));
+  const { chave, elemento: linha } = chaveLiga("Assinatura de e-mail", a.ativa, campos, (ligada) => { if (ligada) setTimeout(pintar); });
+
+  const salvar = el("button", { type: "button", class: "btn filled", style: "margin-top:12px", onclick: async () => {
+    salvar.disabled = true;
+    try {
+      await api.request("PUT", "/notificacoes-email/assinatura", { body: valores(), enfileirar: false });
+      logo = undefined;
+      toast(chave.checked ? "Assinatura salva. Ela já vale para os próximos e-mails." : "Assinatura desligada");
+      aoSalvar();
+    } catch (e) { mostrarErro(e, "salvar a assinatura"); } finally { salvar.disabled = false; }
+  } }, "Salvar");
+
+  return el("section", { class: "card nt-cartao" }, linha,
+    el("p", { class: "muted" }, "Vai no fim de todos os e-mails enviados pelo Nexus. O que ficar em branco não aparece."),
+    campos, salvar);
 }
