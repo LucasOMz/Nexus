@@ -3140,6 +3140,9 @@ button.gw-kpi:hover { border-color: var(--md-sys-color-primary); }
 .sel-numeros > div { display: flex; flex-direction: column; gap: 2px; }
 .sel-numeros strong { font-size: 1.65rem; font-weight: 720; font-variant-numeric: tabular-nums; }
 .sel-numeros span { font-size: .95rem; color: var(--md-sys-color-on-surface-variant); }
+/* Mesmo tamanho dos números que vão chegar: o cartão não muda de altura. */
+.sel-numeros .sel-espera { min-width: 84px; border-radius: 6px; background: var(--md-sys-color-surface-container-high); }
+.sel-numeros strong.sel-espera { min-width: 56px; align-self: flex-start; }
 .sel-abrir { width: 100%; min-height: 48px; margin-top: auto; font-size: 1.02rem; gap: 8px; }
 .sel-abrir.outline { background: transparent; border: 1px solid var(--md-sys-color-outline-variant); color: var(--md-sys-color-on-surface); }
 .sel-abrir.outline:hover { background: var(--md-sys-color-surface-container-low); }

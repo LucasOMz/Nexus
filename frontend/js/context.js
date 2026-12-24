@@ -12,6 +12,8 @@ export const ctx = {
   navigate: () => {},
   /** Liga/desliga o shell (topbar + rail + bottom nav). */
   setChrome: () => {},
+  /** Abre o sistema depois do login, sem recarregar a página. */
+  entrar: async () => {},
   /** Volta ao menu inicial do inventário atual. */
   goHome: () => {},
   /** Re-renderiza a rota atual. */

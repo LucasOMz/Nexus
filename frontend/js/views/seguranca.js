@@ -228,8 +228,7 @@ function mostrarCodigos(codigos, root, primeiroAcesso) {
         close();
         toast("Verificação em duas etapas ativada");
         if (primeiroAcesso) {
-          location.hash = "#/selecao";
-          location.reload();
+          await ctx.entrar("selecao");
           return;
         }
         await carregar(document.getElementById("view"), root);

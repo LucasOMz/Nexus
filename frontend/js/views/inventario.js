@@ -69,7 +69,8 @@ export function renderSelecao(root, { recarregar = false } = {}) {
 
   const cards = permitidos.map((d) => {
     const meta = INVENTARIOS[d] || { titulo: d, icone: "ativos", tom: "ti", desc: "" };
-    const linha = el("div", { class: "sel-numeros" }, skeleton(1));
+    const linha = el("div", { class: "sel-numeros", "aria-busy": "true" },
+      ...[1, 2].map(() => el("div", {}, el("strong", { class: "sel-espera" }, "\u00a0"), el("span", { class: "sel-espera" }, "\u00a0"))));
     numeros.set(d, linha);
     const principal = d === atual;
     const card = el("article", { class: `sel-card${principal ? " atual" : ""}` },
@@ -107,6 +108,7 @@ export function renderSelecao(root, { recarregar = false } = {}) {
     for (const inv of dados.inventarios || []) {
       const alvo = numeros.get(inv.dominio);
       if (!alvo) continue;
+      alvo.removeAttribute("aria-busy");
       alvo.replaceChildren(...inv.numeros.map((n) => el("div", {},
         el("strong", {}, n.valor == null ? "—" : numero.format(n.valor)),
         el("span", {}, n.rotulo))));
