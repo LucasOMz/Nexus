@@ -234,6 +234,10 @@ class TestFilaCompartilhadaNoLinux:
 
         def falso_run(cmd, **_kw):
             capturado["cmd"] = list(cmd)
+            capturado["arquivo"] = cmd[cmd.index("-A") + 1]
+            capturado["modo"] = os.stat(capturado["arquivo"]).st_mode & 0o077
+            with open(capturado["arquivo"], encoding="utf-8") as fh:
+                capturado["conta"] = fh.read()
             return subprocess.CompletedProcess(cmd, 0, "", "")
 
         _sem_janelas(monkeypatch)
@@ -245,13 +249,19 @@ class TestFilaCompartilhadaNoLinux:
         resp = _via_compartilhamento("\\\\DTAT7777\\SATO", "zpl", b"^XA^XZ", 1, "j3")
 
         assert resp["status"] == "ok", resp
-        assert "-U" in capturado["cmd"]
-        assert "DOMINIO\\svc_impressao%segredo" in capturado["cmd"]
-        assert "-N" not in capturado["cmd"]
+        assert capturado["conta"].splitlines() == ["username = svc_impressao", "password = segredo", "domain = DOMINIO"]
+        # A senha não aparece na linha de comando, e o arquivo some depois do envio.
+        assert "segredo" not in " ".join(capturado["cmd"]) and "-N" not in capturado["cmd"]
+        assert not os.path.exists(capturado["arquivo"])
+        if os.name != "nt":
+            assert capturado["modo"] == 0
 
     def test_erro_do_smbclient_aparece_na_mensagem(self, monkeypatch):
+        chamadas = []
+
         def falso_run(cmd, **_kw):
-            return subprocess.CompletedProcess(cmd, 1, "", "NT_STATUS_LOGON_FAILURE")
+            chamadas.append(cmd)
+            return subprocess.CompletedProcess(cmd, 1, "session setup failed: NT_STATUS_LOGON_FAILURE", "")
 
         _sem_janelas(monkeypatch)
         monkeypatch.setattr(print_service.shutil, "which", lambda _n: "smbclient")
@@ -262,6 +272,32 @@ class TestFilaCompartilhadaNoLinux:
         assert resp["status"] == "error"
         assert "NT_STATUS_LOGON_FAILURE" in resp["detail"]
         assert "PRINT_SMB_USUARIO" in resp["detail"]  # orienta a conferir credencial
+        # Insistir com a senha errada bloquearia a conta no Windows.
+        assert len(chamadas) == 1 and resp["retryable"] is False
+
+    def test_queda_de_rede_tenta_de_novo_e_demora_nao(self, monkeypatch):
+        """Sem conexão nada foi impresso; na demora a etiqueta pode ter saído."""
+        chamadas = []
+
+        def sem_rede(cmd, **_kw):
+            chamadas.append(cmd)
+            return subprocess.CompletedProcess(cmd, 1, "do_connect: Connection to x failed (Error NT_STATUS_IO_TIMEOUT)", "")
+
+        def demora(cmd, **_kw):
+            chamadas.append(cmd)
+            raise subprocess.TimeoutExpired(cmd, 90)
+
+        _sem_janelas(monkeypatch)
+        monkeypatch.setattr(print_service.shutil, "which", lambda _n: "smbclient")
+        monkeypatch.setattr(print_service.time, "sleep", lambda _s: None)
+        monkeypatch.setattr(print_service.subprocess, "run", sem_rede)
+        resp = _via_compartilhamento("\\\\DTAT7777\\SATO", "zpl", b"^XA^XZ", 1, "j7")
+        assert len(chamadas) == 3 and "445" in resp["detail"]
+
+        chamadas.clear()
+        monkeypatch.setattr(print_service.subprocess, "run", demora)
+        resp = _via_compartilhamento("\\\\DTAT7777\\SATO", "zpl", b"^XA^XZ", 1, "j8")
+        assert len(chamadas) == 1 and "Confira a fila" in resp["detail"]
 
     def test_endereco_invalido_no_linux(self, monkeypatch):
         _sem_janelas(monkeypatch)

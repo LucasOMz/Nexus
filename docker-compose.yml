@@ -142,6 +142,9 @@ services:
       AUTO_CREATE_TABLES: "true"
       PRINT_AGENT_URL: ${PRINT_AGENT_URL:-https://raspberry:9100}
       PRINT_AGENT_TOKENS: ${PRINT_AGENT_TOKENS:-null}
+      # Conta que imprime na fila compartilhada do Windows.
+      PRINT_SMB_USUARIO: ${PRINT_SMB_USUARIO:-}
+      PRINT_SMB_SENHA: ${PRINT_SMB_SENHA:-}
       SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL:-admin@empresa.com}
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD:-}
       # Backups: pasta persistente DENTRO do container (volume abaixo).

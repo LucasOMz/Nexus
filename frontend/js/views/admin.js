@@ -531,7 +531,7 @@ async function abrirDispositivo(disp) {
       </div>
       <div class="field span-2"><label>Compartilhamento</label>
         <input name="compartilhamento" value="${esc(d.compartilhamento)}" placeholder="\\\\DTAT7777\\SATO">
-        <span class="hint">Fila compartilhada no formato <code>\\\\servidor\\impressora</code> — ex.: <code>\\\\DTAT7777\\SATO</code>. Funciona nos dois sistemas: <b>no Windows</b> o sistema grava os bytes crus na fila (spooler); <b>no Linux</b> envia pelo <code>smbclient</code> (instale o pacote <code>smbclient</code>). Use formato ZPL ou TSPL.</span>
+        <span class="hint">Fila compartilhada no formato <code>\\\\servidor\\impressora</code> — ex.: <code>\\\\DTAT7777\\SATO</code>. Se o nome do computador não funcionar, use o IP. A conta que imprime fica nas variáveis <code>PRINT_SMB_USUARIO</code> e <code>PRINT_SMB_SENHA</code> do servidor. Use formato ZPL ou TSPL.</span>
       </div>
       <div class="field"><label>URL do agente</label><input name="agente_url" value="${esc(d.agente_url)}" placeholder="https://impressao.exemplo.com:9100"></div>
       <div class="field"><label>Fila no CUPS</label><input name="fila_cups" value="${esc(d.fila_cups)}" placeholder="sip"></div>

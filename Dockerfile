@@ -33,8 +33,11 @@ WORKDIR /app
 # (bookworm) traz a 15; por isso o `docker-compose.yml` usa `postgres:15`.
 # Se um dia subir o servidor para 16, o cliente também precisa subir — e aí
 # é repositório PGDG, não o pacote do Debian.
+#
+# `smbclient`: envia etiquetas à impressora compartilhada de um Windows
+# (Administração → Impressão, tipo "Windows — fila compartilhada").
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends postgresql-client \
+    && apt-get install -y --no-install-recommends postgresql-client smbclient \
     && rm -rf /var/lib/apt/lists/*
 
 # Camada de dependências (cacheável).
