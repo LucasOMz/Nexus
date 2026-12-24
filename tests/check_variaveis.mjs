@@ -1,196 +1,121 @@
 /**
- * Toda variável usada numa view está declarada?
+ * Toda variável usada no frontend está declarada?
  *
- * ⚠️ **EM AJUSTE. NÃO É TRAVA — não está ligado em nenhum `check_*.mjs`.**
+ * `financeiro.js` já usou `sw.titulos` sem nunca ter declarado `sw`: é
+ * JavaScript válido, `node --check` e os outros testes passaram, e a tela
+ * quebrou com `sw is not defined`.
  *
- * ## O erro que ele existe para pegar
- *
- * `financeiro.js` usava `sw.titulos` sem nunca ter declarado `const sw`. O
- * `node --check` passou (é JavaScript válido), o guard de CSS passou, os 1187
- * testes passaram — e a tela quebrou com `sw is not defined`.
- *
- * ## Por que ainda não pode virar trava
- *
- * A varredura é textual, não é um analisador de escopo. Hoje ela acusa ~25
- * falsos positivos, quase todos no mesmo lugar: **getters e métodos de
- * objeto** (`get perms() { ... }`) e templates com interpolação aninhada.
- *
- * Um guard que acusa o que está certo é pior que guard nenhum: alguém o
- * desliga, ou passa a ignorá-lo — e ele deixa de pegar o erro de verdade.
- *
- * Para virar trava, falta tratar:
- *   1. `get nome()` / `set nome()` / `async nome()` em objeto literal
- *   2. template literal que contém `${}` com outra crase dentro
- *   3. `admin.js:229` e `cadastros.js:18` — ainda por diagnosticar
- *
- * ## Uso, enquanto isso
+ * A primeira versão procurava por texto e acusava o que estava certo. Esta lê
+ * a árvore do código com o analisador que já vem no Node (acorn), então
+ * respeita escopo, desestruturação e template — sem instalar nada.
  *
  *     node tests/check_variaveis.mjs
- *
- * Serve como consulta manual: o ruído é conhecido, e um nome NOVO na lista
- * merece olhada.
- *
- * ## Como funciona
- *
- * Para cada arquivo, junta os nomes que existem (imports, declarações, 
- * parâmetros, laços, métodos) e compara com os usados como `nome.` ou
- * `nome(`. Falsos positivos são tratados por lista explícita, nunca
- * afrouxando a regra.
  */
+import { spawnSync } from "node:child_process";
 import { readFileSync, readdirSync, statSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join, relative } from "node:path";
+import { fileURLToPath } from "node:url";
 
-const RAIZ = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
-const DIR = join(RAIZ, "frontend", "js");
+// O analisador interno só é visível com esta opção: o script se chama de novo com ela.
+if (!process.execArgv.includes("--expose-internals")) {
+  const r = spawnSync(process.execPath, ["--expose-internals", fileURLToPath(import.meta.url)], { stdio: "inherit" });
+  process.exit(r.status ?? 1);
+}
+const require = createRequire(import.meta.url);
+const acorn = require("internal/deps/acorn/acorn/dist/acorn");
+const { ancestor } = require("internal/deps/acorn/acorn-walk/dist/walk");
 
-/** Palavras da linguagem: aparecem antes de `(` mas não são variáveis. */
-const PALAVRAS = new Set([
-  "if", "for", "while", "switch", "catch", "return", "typeof", "instanceof",
-  "new", "delete", "void", "in", "of", "do", "else", "try", "finally", "throw",
-  "case", "break", "continue", "yield", "await", "async", "function", "class",
-  "const", "let", "var", "import", "export", "default", "from", "super", "with",
-  // Métodos chamados por engano quando o `nome.` é a própria propriedade
-  "then", "catch", "map", "filter", "forEach", "find", "some", "every", "join",
-]);
+const RAIZ = fileURLToPath(new URL("..", import.meta.url));
 
-/** Nomes que existem sem declaração: linguagem e navegador. */
-const GLOBAIS = new Set([
-  // Linguagem
-  "Math", "JSON", "Object", "Array", "String", "Number", "Boolean", "Date",
-  "Promise", "Map", "Set", "RegExp", "Error", "TypeError", "Symbol", "BigInt",
-  "Intl", "Reflect", "Proxy", "WeakMap", "WeakSet", "parseInt", "parseFloat",
-  "isNaN", "isFinite", "encodeURIComponent", "decodeURIComponent", "structuredClone",
-  "Infinity", "NaN", "undefined", "globalThis", "arguments",
-  // Navegador
-  "window", "document", "console", "localStorage", "sessionStorage", "navigator",
-  "location", "history", "fetch", "Request", "Response", "Headers", "FormData",
-  "URL", "URLSearchParams", "Blob", "File", "FileReader", "Image", "Audio",
-  "HTMLElement", "Element", "Node", "Event", "CustomEvent", "AbortController",
-  "setTimeout", "clearTimeout", "setInterval", "clearInterval",
-  "requestAnimationFrame", "cancelAnimationFrame", "queueMicrotask",
-  "matchMedia", "getComputedStyle", "alert", "confirm", "prompt", "print",
-  "crypto", "performance", "indexedDB", "Notification", "ServiceWorker",
-  "MediaRecorder", "BarcodeDetector", "CanvasRenderingContext2D",
-  "TextEncoder", "TextDecoder", "DOMException", "CSS", "this", "self",
-]);
+/** O que o navegador oferece e o Node não. O resto vem de `globalThis`. */
+const NAVEGADOR = new Set(`window document localStorage sessionStorage location history self alert confirm prompt
+  FileReader Image Audio HTMLElement Element Node NodeFilter matchMedia getComputedStyle requestAnimationFrame
+  cancelAnimationFrame IntersectionObserver MutationObserver ResizeObserver DOMPoint DOMParser XMLSerializer
+  indexedDB Notification BarcodeDetector ClipboardItem CSS caches clients skipWaiting registration arguments`.split(/\s+/));
+
+const ehFuncao = (n) => /Function/.test(n.type);
+const ehEscopo = (n) => ehFuncao(n) || /^(Program|BlockStatement|For\w*Statement|SwitchStatement|CatchClause|Class\w+)$/.test(n.type);
+
+/** Nomes criados por um padrão: `a`, `{ a, b: c = 1 }`, `[a, ...b]`. */
+function nomesDe(p) {
+  if (!p) return [];
+  if (p.type === "Identifier") return [p.name];
+  if (p.type === "ObjectPattern") return p.properties.flatMap((x) => nomesDe(x.value || x.argument));
+  if (p.type === "ArrayPattern") return p.elements.flatMap(nomesDe);
+  if (p.type === "AssignmentPattern") return nomesDe(p.left);
+  if (p.type === "RestElement") return nomesDe(p.argument);
+  return [];
+}
+
+/** `[nome, linha]` de cada variável lida ou atribuída sem declaração ao alcance. */
+export function soltas(fonte) {
+  const arvore = acorn.parse(fonte, { ecmaVersion: "latest", sourceType: "module", locations: true });
+  const escopos = new Map();
+  const declarar = (no, nomes) => {
+    if (!escopos.has(no)) escopos.set(no, new Set());
+    nomes.forEach((n) => escopos.get(no).add(n));
+  };
+  const acima = (pais, teste) => pais.slice(0, -1).reverse().find(teste);
+  const funcao = (n, _s, pais) => {
+    declarar(n, n.params.flatMap(nomesDe));
+    if (n.id) declarar(n.type === "FunctionDeclaration" ? acima(pais, ehEscopo) : n, [n.id.name]);
+  };
+  ancestor(arvore, {
+    ImportDeclaration(n) { declarar(arvore, n.specifiers.map((s) => s.local.name)); },
+    VariableDeclaration(n, _s, pais) {
+      const dono = acima(pais, n.kind === "var" ? (x) => ehFuncao(x) || x.type === "Program" : ehEscopo);
+      declarar(dono, n.declarations.flatMap((d) => nomesDe(d.id)));
+    },
+    FunctionDeclaration: funcao, FunctionExpression: funcao, ArrowFunctionExpression: funcao,
+    ClassDeclaration(n, _s, pais) { declarar(acima(pais, ehEscopo), [n.id.name]); },
+    ClassExpression(n) { if (n.id) declarar(n, [n.id.name]); },
+    CatchClause(n) { declarar(n, nomesDe(n.param)); },
+  });
+  const achadas = [];
+  const conferir = (n, _s, pais) => {
+    if (pais.some((p) => escopos.get(p)?.has(n.name)) || n.name in globalThis || NAVEGADOR.has(n.name)) return;
+    // `typeof x` é o jeito certo de perguntar se x existe.
+    if (pais.at(-2)?.type === "UnaryExpression" && pais.at(-2).operator === "typeof") return;
+    achadas.push([n.name, n.loc.start.line]);
+  };
+  ancestor(arvore, { Identifier: conferir, VariablePattern: conferir });
+  return achadas;
+}
+
+// O próprio verificador precisa acusar o erro que existe para pegar, e só ele.
+const EXEMPLOS = [
+  ["export function f() { return sw.titulos; }", ["sw"]],
+  ["function f() { { const a = 1; } return a; }", ["a"]],
+  ["x = 1;", ["x"]],
+  ["const o = { get perms() { return 1; }, async b(q) { return `${q} ${`${q}`}`; } }; o.b();", []],
+  ["const f = ({ a, b: [c] = [] }, ...d) => a + c + d.length; f({});", []],
+  ["for (const i of []) i.x; try { g(); } catch (e) { e.x; } function g() {}", []],
+];
+for (const [fonte, esperado] of EXEMPLOS) {
+  const obtido = soltas(fonte).map(([n]) => n);
+  if (JSON.stringify(obtido) !== JSON.stringify(esperado)) {
+    console.log(`O verificador está errado em: ${fonte}\n  esperado [${esperado}], obtido [${obtido}]`);
+    process.exit(1);
+  }
+}
 
 function arquivosJs(dir) {
-  const saida = [];
-  for (const nome of readdirSync(dir)) {
+  return readdirSync(dir).flatMap((nome) => {
     const caminho = join(dir, nome);
-    if (statSync(caminho).isDirectory()) saida.push(...arquivosJs(caminho));
-    else if (nome.endsWith(".js")) saida.push(caminho);
-  }
-  return saida;
+    if (statSync(caminho).isDirectory()) return arquivosJs(caminho);
+    return nome.endsWith(".js") && !nome.endsWith(".min.js") ? [caminho] : [];
+  });
 }
 
-/** Remove comentários e strings, para não confundir texto com código.
- *
- * ## Por que troca por espaços, e não apaga
- *
- * Apagar muda a contagem de linhas e de colunas — e aí o número de linha
- * reportado aponta para outro lugar do arquivo. Foi o que aconteceu na
- * primeira versão: `reporte.js:26` era acusado, e a linha 26 é `};`.
- *
- * Trocando cada caractere por espaço (menos `\n`), o texto some para a
- * análise e a posição continua exata.
- */
-function limpar(fonte) {
-  const esconder = (m) => m.replace(/[^\n]/g, " ");
-  // Mantém os DELIMITADORES e esconde só o conteúdo. Sem isso, `from "x.js"`
-  // vira `from      ` e o padrão de import não encontra mais nada — foi o que
-  // fez o contador saltar de 93 para 395.
-  const esconderMiolo = (abre, fecha) => (m) =>
-    abre + " ".repeat(Math.max(0, m.length - 2)) + fecha;
-
-  return fonte
-    .replace(/\/\*[\s\S]*?\*\//g, esconder)
-    .replace(/\/\/[^\n]*/g, esconder)
-    .replace(/`(?:[^`\\]|\\.)*`/g, esconderMiolo("`", "`"))
-    .replace(/"(?:[^"\\\n]|\\.)*"/g, esconderMiolo('"', '"'))
-    .replace(/'(?:[^'\\\n]|\\.)*'/g, esconderMiolo("'", "'"));
-}
-
-/** Nomes que passam a existir no arquivo. */
-function declarados(codigo) {
-  const nomes = new Set();
-
-  const juntar = (texto) => {
-    if (!texto) return;
-    for (const m of texto.matchAll(/[A-Za-z_$][\w$]*/g)) nomes.add(m[0]);
-  };
-
-  // import { a, b as c } from ... / import x from ...
-  //
-  // O caminho entre aspas já virou `""` em `limpar()` — por isso o padrão
-  // aceita string VAZIA. Exigir conteúdo fazia todos os imports passarem
-  // despercebidos, e o script acusava `el`, `api`, `ctx` como soltos.
-  for (const m of codigo.matchAll(/import\s+([\s\S]*?)\s+from\s*["'][^"']*["']/g)) {
-    juntar(m[1].replace(/\bas\b/g, " "));
-  }
-  // const/let/var — inclusive desestruturação
-  for (const m of codigo.matchAll(/\b(?:const|let|var)\s+([\s\S]*?)(?:=|;|\))/g)) {
-    juntar(m[1]);
-  }
-  // function nome(...) e (a, b) => 
-  for (const m of codigo.matchAll(/function\s*\*?\s*([\w$]*)\s*\(([^)]*)\)/g)) {
-    nomes.add(m[1]);
-    juntar(m[2]);
-  }
-  for (const m of codigo.matchAll(/\(([^()]*)\)\s*=>/g)) juntar(m[1]);
-  for (const m of codigo.matchAll(/([\w$]+)\s*=>/g)) nomes.add(m[1]);
-  // for (const x of ...) / catch (e)
-  for (const m of codigo.matchAll(/\bfor\s*\(\s*(?:const|let|var)?\s*([\w$]+)/g)) nomes.add(m[1]);
-  for (const m of codigo.matchAll(/\bcatch\s*\(\s*([\w$]+)/g)) nomes.add(m[1]);
-  // class/atribuição simples de topo
-  for (const m of codigo.matchAll(/\bclass\s+([\w$]+)/g)) nomes.add(m[1]);
-  // Método de objeto: `{ logout() { ... } }` — o nome existe sem `const`.
-  //
-  // `nome(...)  {` é específico o bastante: chamada de função é seguida de
-  // `;`, `,` ou `)`, nunca de um bloco. As palavras da linguagem já estão
-  // fora, então `if (...) {` não entra.
-  for (const m of codigo.matchAll(/(?:^|[{,;\n])\s*(?:async\s+)?([\w$]+)\s*\([^()]*\)\s*\{/g)) {
-    nomes.add(m[1]);
-  }
-
-  nomes.delete("");
-  return nomes;
-}
-
-/** Nomes usados como `nome.` ou `nome(` — os que precisam existir. */
-function usados(codigo) {
-  const nomes = new Map();
-  const padrao = /(?<![\w$.])([A-Za-z_$][\w$]*)\s*(\.|\(|\[)/g;
-  for (const m of codigo.matchAll(padrao)) {
-    if (!nomes.has(m[1])) {
-      const linha = codigo.slice(0, m.index).split("\n").length;
-      nomes.set(m[1], linha);
-    }
-  }
-  return nomes;
-}
-
+const arquivos = [...arquivosJs(join(RAIZ, "frontend", "js")), join(RAIZ, "frontend", "sw.js")];
 let problemas = 0;
-let checados = 0;
-
-for (const arquivo of arquivosJs(DIR)) {
-  const bruto = readFileSync(arquivo, "utf8");
-  const codigo = limpar(bruto);
-  const existem = declarados(codigo);
-  const rel = relative(RAIZ, arquivo).replace(/\\/g, "/");
-
-  for (const [nome, linha] of usados(codigo)) {
-    if (existem.has(nome) || GLOBAIS.has(nome) || PALAVRAS.has(nome)) continue;
-    console.log(`  FALHA  ${rel}:${linha}  '${nome}' é usado mas não foi declarado`);
+for (const arquivo of arquivos) {
+  for (const [nome, linha] of soltas(readFileSync(arquivo, "utf8"))) {
+    console.log(`  FALHA  ${relative(RAIZ, arquivo)}:${linha}  '${nome}' é usado mas não foi declarado`);
     problemas++;
   }
-  checados++;
 }
-
-console.log("");
-if (problemas === 0) {
-  console.log(`  ${checados} arquivo(s) verificados, nenhuma variável solta.`);
-  process.exit(0);
-}
-console.log(`  ${problemas} variável(is) não declarada(s) em ${checados} arquivo(s).`);
-process.exit(1);
+console.log(problemas ? `\n  ${problemas} variável(is) não declarada(s) em ${arquivos.length} arquivo(s).`
+  : `  ${arquivos.length} arquivo(s) verificados, nenhuma variável solta.`);
+process.exit(problemas ? 1 : 0);

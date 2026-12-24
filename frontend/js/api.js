@@ -112,6 +112,18 @@ export function detalheDoErro(status, data) {
   return `O servidor não conseguiu atender ao pedido (erro ${status}).`;
 }
 
+/** Carregada só quando precisa: `ui.js` não pode ser dependência fixa do cliente HTTP. */
+async function avisarManutencao(mensagem) {
+  const { mostrarManutencao } = await import("./aviso_manutencao.js");
+  mostrarManutencao(mensagem, {
+    voltou: async () => {
+      const r = await fetch(`${BASE}/auth/me`, { headers: { Authorization: "Bearer " + state.access } });
+      return r.status !== 503 && r.status < 500;
+    },
+    sair: encerrarSessao,
+  });
+}
+
 export const api = {
   base: BASE,
 
@@ -195,11 +207,13 @@ export const api = {
       erro.detail = detalhe;
       erro.campos = camposComErro(detalhe);
 
-      // 503 = modo manutenção. Mostra a tela do administrador em vez de um
-      // erro genérico: a pessoa precisa entender que não é problema dela, e
-      // a mensagem é escrita por quem ligou o modo.
-      if (res.status === 503) {
-        mostrarManutencao(typeof detalhe === "string" ? detalhe : null);
+      // 503 com `Retry-After` = modo manutenção. Mostra a tela do administrador
+      // em vez de um erro genérico: a pessoa precisa entender que não é
+      // problema dela, e a mensagem é escrita por quem ligou o modo. Sem o
+      // cabeçalho é outra indisponibilidade (banco ocupado, chat sem
+      // configurar) e vale a mensagem normal.
+      if (res.status === 503 && state.isAuthed && res.headers.has("Retry-After")) {
+        void avisarManutencao(typeof detalhe === "string" ? detalhe : null);
       }
 
       throw erro;

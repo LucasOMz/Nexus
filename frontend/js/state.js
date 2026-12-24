@@ -296,6 +296,8 @@ export const state = {
   get canDelete() { return this.isAdmin || Boolean(this.perms.pode_excluir); },
   get isAuditor() { return this.user?.papel === "auditor"; },
   get dominioLabel() { return ROTULO_INVENTARIO[this.dominio] || this.dominio; },
+  /** Para o meio de uma frase: "inventário de TI" (a sigla continua maiúscula). */
+  get dominioNaFrase() { return this.dominioLabel.charAt(0).toLowerCase() + this.dominioLabel.slice(1); },
 
   /** Módulos que este usuário pode acessar. */
   modulosPermitidos() {

@@ -21,7 +21,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import text
-from sqlalchemy.exc import IntegrityError
+from sqlalchemy.exc import DataError, IntegrityError
 from sqlalchemy.exc import TimeoutError as SQLAlchemyTimeout
 from starlette.concurrency import run_in_threadpool
 
@@ -290,6 +290,15 @@ async def tratar_integridade(request: Request, exc: IntegrityError) -> JSONRespo
     else:
         detalhe = "Não foi possível salvar o registro por uma restrição do banco de dados."
     return JSONResponse(status_code=409, content={"detail": detalhe})
+
+
+@app.exception_handler(DataError)
+async def tratar_valor_invalido(request: Request, exc: DataError) -> JSONResponse:
+    """O banco recusou o valor (número grande demais, caractere nulo, texto
+    longo demais): é o que foi enviado que está errado, não o servidor."""
+    logging.getLogger("app").warning("Valor recusado pelo banco em %s %s (%s)",
+                                    request.method, request.url.path, type(exc.orig).__name__)
+    return JSONResponse(status_code=400, content={"detail": "Um dos valores enviados não é válido. Confira e tente de novo."})
 
 
 @app.exception_handler(SQLAlchemyTimeout)

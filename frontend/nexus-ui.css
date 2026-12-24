@@ -439,12 +439,23 @@ dialog.coleta-agente-lote { width: min(590px, calc(100% - 24px)); max-height: 86
 @media (max-width: 640px) {
   .admin-grade-opcoes { grid-template-columns: minmax(0, 1fr); }
 }
+/* Modo manutenção: cobre a tela inteira. */
+.manut-tela { position: fixed; inset: 0; z-index: 9999; display: grid; place-items: center; padding: 20px; overflow: auto;
+  background: var(--md-sys-color-background); }
+.manut-cartao { width: min(460px, 100%); padding: 32px 28px; text-align: center; }
+.manut-cartao h1 { margin: 14px 0 8px; font-size: 1.35rem; }
+.manut-cartao p { margin: 0; color: var(--md-sys-color-on-surface-variant); white-space: pre-line; overflow-wrap: anywhere; }
+.manut-cartao .manut-situacao:not(:empty) { margin-top: 12px; font-size: .88rem; }
+.manut-icone { display: inline-grid; place-items: center; width: 64px; height: 64px; border-radius: 50%;
+  background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+.manut-acoes { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 22px; }
+
 @media print {
   #app:has(> .shell), #app > .shell { display: block; }
   #app #view { width: 100%; padding: 0; }
   .nexus-lateral { display: none; }
   .admin-layout { display: block; }
-  .admin-destinos, .admin-busca, .admin-caminho { display: none; }
+  .admin-destinos, .admin-busca, .admin-caminho, .adm-lado { display: none; }
 }
 .inicio-tour {
   display: flex;
@@ -767,8 +778,9 @@ table.data.ativos-lista td.actions { position: sticky; right: 0; z-index: 1; dis
 @media (max-width: 900px) {
   .mon-barra { flex-wrap: wrap; border-bottom: 0; }
   .mon-barra .mon-abas { flex-basis: 100%; border-bottom: 1px solid var(--md-sys-color-outline-variant); }
-  .mon-barra-direita { flex: 1; padding-bottom: 0; }
-  .mon-busca { flex: 1; min-width: 0; }
+  .mon-barra-direita { flex: 1; min-width: 0; padding-bottom: 0; }
+  .mon-barra-direita .mon-busca { flex: 1; min-width: 0; }
+  .mon-busca input { min-width: 0; }
 }
 @media (max-width: 480px) {
   .mon-kpis > .mon-kpi { padding: 12px; }
@@ -945,7 +957,8 @@ table.data.cons-tabela td:first-child { white-space: normal; min-width: 150px; }
 .tr-filtros { flex-wrap: nowrap; }
 .tr-filtro { display: inline-flex; align-items: center; gap: 6px; padding: 0 6px 0 12px; height: 38px; border-radius: 999px;
   border: 1px dashed var(--md-sys-color-outline-variant); color: var(--md-sys-color-on-surface-variant); }
-.tr-filtro select { border: 0; background: transparent; color: inherit; font: inherit; font-size: .88rem; padding: 0 4px; cursor: pointer; }
+/* Largura limitada: um fornecedor de nome longo cobria as abas ao lado. */
+.tr-filtro select { max-width: 190px; text-overflow: ellipsis; border: 0; background: transparent; color: inherit; font: inherit; font-size: .88rem; padding: 0 4px; cursor: pointer; }
 .tr-filtro.ativo { border-style: solid; border-color: var(--md-sys-color-primary); background: var(--md-sys-color-primary-container);
   color: var(--md-sys-color-on-primary-container); font-weight: 600; }
 .tr-quadro { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
@@ -1004,7 +1017,7 @@ table.data.cons-tabela td:first-child { white-space: normal; min-width: 150px; }
 @media (max-width: 700px) {
   .tr-filtros { flex-wrap: wrap; }
   .tr-filtro { flex: 1 1 140px; min-width: 0; }
-  .tr-filtro select { flex: 1; min-width: 0; }
+  .tr-filtro select { flex: 1; min-width: 0; max-width: none; }
   .tr-filtros .mon-busca { flex: 1 1 100%; }
 }
 
@@ -1039,7 +1052,7 @@ table.data.mt-tabela tbody tr.selecionada td { background: color-mix(in srgb, va
 .mt-alerta-icone { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 10px; flex: none;
   background: var(--md-sys-color-surface); color: #a15c00; }
 :root[data-theme="dark"] .mt-alerta-icone { color: #f2b766; }
-.mt-ordem-acoes { display: flex; gap: 8px; align-items: center; margin-top: 14px; }
+.mt-ordem-acoes { display: flex; gap: 6px; align-items: center; margin-top: 14px; }
 .mt-ordem-acoes .btn.filled { flex: 1; justify-content: center; }
 .mt-ordem-acoes .iconbtn { margin-left: auto; }
 .mt-laudo { margin: 10px 0 0; font-size: .84rem; }
@@ -1050,11 +1063,13 @@ table.data.mt-tabela tbody tr.selecionada td { background: color-mix(in srgb, va
 }
 @media (min-width: 1201px) { .mt-layout { grid-template-columns: minmax(0, 1fr) 340px; } }
 .mt-layout .ct-lateral > * { min-width: 0; }
-.mt-ordem-acoes .btn { white-space: nowrap; }
+.mt-ordem-acoes .btn { white-space: nowrap; padding-inline: 14px; }
 table.data.mt-tabela td.mt-problema { min-width: 150px; }
 @media (min-width: 701px) {
   .mt-layout .mon-barra .mon-abas { flex: 0 0 auto; }
-  .mt-layout .mon-barra-direita { flex: 1; justify-content: flex-end; min-width: 0; }
+  /* Sem espaço para tudo numa linha, filtro e busca descem: antes passavam por cima das abas. */
+  .mt-layout .mon-barra { flex-wrap: wrap; row-gap: 4px; }
+  .mt-layout .mon-barra-direita { flex: 1 1 370px; justify-content: flex-end; min-width: 0; }
   .mt-layout .mon-barra-direita .mon-busca { flex: 1 1 200px; min-width: 120px; }
 }
 .mt-layout .ct-lateral { scroll-margin-top: 80px; }
