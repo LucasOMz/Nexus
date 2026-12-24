@@ -1739,7 +1739,7 @@ export async function renderAtivos(root) {
       const planta = state.plantaAtiva == null
         ? "todas as plantas"
         : (plantas.find(p => p.id === state.plantaAtiva)?.sigla || "planta selecionada");
-      const inventario = state.dominioLabel.charAt(0).toLowerCase() + state.dominioLabel.slice(1);
+      const inventario = state.dominioNaFrase;
       subtitulo.textContent = `${resposta.total} equipamento${resposta.total === 1 ? "" : "s"} no ${inventario} · ${planta}`
         + (filtrado ? " · com filtros" : "");
     } catch {

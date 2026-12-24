@@ -301,7 +301,7 @@ export async function renderManutencoes(root) {
   root.append(
     el("div", { class: "ativos-topo row between wrap" },
       el("div", {}, el("h1", { class: "page-title" }, "Manutenções"),
-        el("p", { class: "page-sub" }, `Ordens de serviço, garantia e custo de reparo · ${state.dominioLabel.toLowerCase()}`)),
+        el("p", { class: "page-sub" }, `Ordens de serviço, garantia e custo de reparo · ${state.dominioNaFrase}`)),
       el("div", { class: "row wrap ativos-topo-acoes" }, exportar,
         state.canWrite ? el("button", { class: "btn filled", type: "button", onclick: () => lookups && openForm(lookups),
           html: icon("add", 18) + " Abrir chamado" }) : null)),

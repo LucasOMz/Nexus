@@ -88,21 +88,32 @@ def main() -> int:
     print()
     print("2. Criando o backup")
     try:
-        meta = backup_service.criar_backup(motivo="verificacao")
+        meta = backup_service.criar_backup(
+            motivo="verificacao",
+            # Este arquivo é descartável: não pode empurrar um backup de verdade para fora.
+            aplicar_retencao=False,
+        )
     except Exception as e:  # noqa: BLE001
         print(f"   FALHA ao criar: {type(e).__name__}: {e}")
         return 1
 
-    arquivo = Path(meta.get("arquivo") or meta.get("caminho") or "")
-    if not arquivo.exists():
-        # O serviço pode devolver só o nome; procura na pasta.
-        candidatos = [f for f in backup_service.pasta_backups().glob("*") if f.is_file()]
-        if candidatos:
-            arquivo = max(candidatos, key=lambda f: f.stat().st_mtime)
-    if not arquivo.exists():
+    # O serviço devolve só o nome do arquivo; ao lado fica o `.json` com os dados dele.
+    arquivo = backup_service.pasta_backups() / meta["arquivo"]
+    if not arquivo.is_file():
         print(f"   FALHA: nenhum arquivo gerado em {backup_service.pasta_backups()}")
         return 1
 
+    try:
+        return _conferir(arquivo, enviado, args.manter)
+    finally:
+        if not args.manter:
+            arquivo.unlink(missing_ok=True)
+            arquivo.with_suffix(".json").unlink(missing_ok=True)
+            print("   arquivo de teste descartado")
+
+
+def _conferir(arquivo: Path, enviado: bool, manter: bool) -> int:
+    falhas: list[str] = []
     tamanho = arquivo.stat().st_size
     print(f"   OK    {arquivo.name} — {tamanho / 1024:.1f} KB")
     if tamanho < 1024:
@@ -126,7 +137,7 @@ def main() -> int:
         falhas.append(f"a validação recusou o próprio backup: {v.get('mensagem')}")
         print(f"   FALHA {v.get('mensagem')}")
 
-    if falhas and not args.manter:
+    if falhas and not manter:
         for f in falhas:
             print(f"\n  ! {f}")
         return 1
@@ -191,12 +202,11 @@ def main() -> int:
             else:
                 falhas.append("a tabela `ativos` não existe no banco restaurado")
     finally:
-        if args.manter:
+        if manter:
             print(f"   banco `{nome}` MANTIDO (--manter)")
         else:
             _rodar(["dropdb", "--if-exists", nome], env=env)
-            arquivo.unlink(missing_ok=True)
-            print(f"   banco `{nome}` e arquivo descartados")
+            print(f"   banco `{nome}` descartado")
 
     print()
     if falhas:

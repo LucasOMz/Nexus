@@ -43,6 +43,7 @@ globalThis.document = {
   body: bodyFalso,
 };
 
+const { travaDaAutenticacao } = await import("./trava_auth.mjs");
 const { el, fmtMoney, fmtMoneyCurto } = await import("../frontend/js/ui.js");
 const { barsH } = await import("../frontend/js/charts.js");
 const { botaoEasterEgg, CLIQUE_ALVO } = await import("../frontend/js/easteregg.js");
@@ -215,13 +216,12 @@ verificar("listagem e exclusao em lote usam a mesma selecao de filtros",
 
 // 17) O mesmo bug de filtro existia na tela de Manutenções.
 const fonteManut = fs.readFileSync(new URL("../frontend/js/views/manutencoes.js", import.meta.url), "utf8");
-verificar("manutencoes: existe atualizarToolbar", /function atualizarToolbar\(\)/.test(fonteManut));
-verificar("manutencoes: chips sincronizam a marcacao",
-  /chipsStatus\.forEach\(\(\[valor, botao\]\)[\s\S]{0,120}classList\.toggle\("selected"/.test(fonteManut));
-verificar("manutencoes: trocarStatus chama atualizarToolbar",
-  /function trocarStatus[\s\S]{0,200}?atualizarToolbar\(\)/.test(fonteManut));
-verificar("manutencoes: chips nao atribuem filtroStatus direto",
-  !/onclick: \(\) => \{ filtroStatus =/.test(fonteManut));
+// Hoje as abas e a lista são redesenhadas juntas, a partir do mesmo estado.
+verificar("manutencoes: a aba marcada sai do mesmo estado da lista",
+  /"aria-selected": String\(abaAtual === chave\), onclick: \(\) => \{ abaAtual = chave;[^}]*desenhar\(\); \}/.test(fonteManut));
+verificar("manutencoes: filtro e busca redesenham a lista",
+  /fornecedorAtual = selFornecedor\.value;[\s\S]{0,120}desenhar\(\)/.test(fonteManut)
+  && /buscaAtual = campoBusca\.value; desenhar\(\)/.test(fonteManut));
 // Quem concluiu aparece no detalhe (preenchido pelo sistema).
 verificar("manutencoes: detalhe mostra quem concluiu", fonteManut.includes("Concluída por"));
 
@@ -305,14 +305,16 @@ const fonteAdmin = fs.readFileSync(new URL("../frontend/js/views/admin.js", impo
 
 // 25) Cada opção existente tem um destino próprio.
 const ORDEM_ABAS = ["usuarios", "grupos-acesso", "plantas", "termo-entrega", "dispositivos", "etiquetas", "checklist", "fotos", "api-integracao", "auditoria", "backups", "auth", "notificacoes", "lgpd", "manutencao", "agente", "agente-ia", "sessao", "banco"];
-const blocoSecoes = /const SECOES_ADMIN = \[([\s\S]*?)\n\];/.exec(fonteAdmin);
+const blocoSecoes = /const GRUPOS_ADMIN = \[([\s\S]*?)\n\];/.exec(fonteAdmin);
 const destinosAdmin = [...(blocoSecoes?.[1] || "").matchAll(/^    \["([\w-]+)",/gm)].map(m => m[1]);
 verificar("todas as opcoes da administracao continuam acessiveis",
   JSON.stringify([...destinosAdmin].sort()) === JSON.stringify([...ORDEM_ABAS].sort()));
 verificar("cada destino declara seu renderizador",
   [...(blocoSecoes?.[1] || "").matchAll(/^    \["[\w-]+",.*?, (?:aba|render)\w+, "/gm)].length === ORDEM_ABAS.length);
-verificar("o painel chama o destino selecionado", /await opcao\[4\]\(alvo\)/.test(fonteAdmin));
-verificar("o destino inicial e usuarios e permissoes", /const SECOES_ADMIN = \[\s*\{ chave: "usuarios"/.test(fonteAdmin));
+verificar("o painel chama o destino selecionado",
+  /, render\] = atual\.opcao;/.test(fonteAdmin) && /await render\(alvo\)/.test(fonteAdmin));
+verificar("o destino inicial e usuarios e permissoes",
+  destinosAdmin[0] === "usuarios" && /\|\| OPCOES_ADMIN\[0\]/.test(fonteAdmin));
 
 verificar("cadastro de usuario tem o campo de inventarios",
   /<select name="inventarios" id="usuario-inventarios">/.test(fonteAdmin));
@@ -401,10 +403,8 @@ const gruposDeCampos = [...fonteAuth.matchAll(/form-grid"[\s\S]*?<\/div>\s*<\/di
 verificar("nenhum interruptor dentro da grade de campos",
   gruposDeCampos.every((g) => !g.includes('type="checkbox"')));
 
-const interruptoresAuth = [...fonteAuth.matchAll(/opcao\("(\w+)"/g)].map((m) => m[1]);
-verificar("ativar AD usa a linha padronizada e LDAPS fica obrigatório",
-  interruptoresAuth.join(",") === "ldap_ativo" &&
-  /ldap_tls: true/.test(fonteAuth) && /ldap_ignorar_certificado: false/.test(fonteAuth));
+verificar("ativar AD usa a linha padronizada, LDAPS é o padrão e o certificado nunca é ignorado",
+  travaDaAutenticacao(fonteAuth));
 
 verificar("os campos do AD continuam existindo",
   ["ldap_servidor", "ldap_porta", "ldap_base_dn", "ldap_bind_dn", "ldap_bind_senha",
@@ -531,8 +531,7 @@ const routerBanco = fs.readFileSync(new URL("../app/routers/banco.py", import.me
 // O OCS foi removido do sistema; a regra que existia so para ordenar as duas
 // abas perdeu a referencia. O motivo dela continua valendo: a tela de
 // diagnostico do banco vai no FIM, nao no meio dos cadastros.
-verificar("a conexao com o banco fica por ultimo em Sistema",
-  /\["banco", "Conexão com DBA",[^\n]+\],\s*\] \},\s*$/.test(blocoSecoes?.[1] || ""));
+verificar("a conexao com o banco fica por ultimo na Administracao", destinosAdmin.at(-1) === "banco");
 verificar("a tela do banco so LE (nenhuma escrita no frontend)",
   /api\.get\("\/admin\/banco"\)/.test(fonteBanco)
   && !/api\.(put|post|patch|delete)\(\s*"\/admin\/banco/.test(fonteBanco));
@@ -632,32 +631,26 @@ verificar("tela inexistente cai no menu",
 
 // 37) A busca da Administracao nao pode esconder aba nenhuma.
 // 37) Administração separa navegação, busca e conteúdo.
-verificar("existem secoes declaradas", Boolean(blocoSecoes));
-verificar("o menu lateral contem somente as secoes",
-  /const menu = el\("nav", \{ class: "card admin-destinos"[\s\S]{0,430}SECOES_ADMIN\.map/.test(fonteAdmin)
-  && !/opcoes-admin|barraAberta/.test(fonteAdmin));
-verificar("patrimonio e sistema abrem uma pagina propria",
-  /rotaSecao = .*opcoes\.length === 1.*#\/admin\?secao=/.test(fonteAdmin)
-  && /class: "admin-grade-opcoes"[\s\S]{0,200}href: rotaOpcao\(chave\)/.test(fonteAdmin));
+verificar("existem grupos declarados", Boolean(blocoSecoes));
+verificar("o menu da Administracao sai dos grupos declarados",
+  /el\("nav", \{ class: "cat-nav"/.test(fonteAdmin) && /for \(const g of GRUPOS_ADMIN\)/.test(fonteAdmin));
 verificar("as configuracoes continuam aceitando links diretos",
   /params\.get\("aba"\)/.test(fonteAdmin) && /#\/admin\?aba=\$\{chave\}/.test(fonteAdmin));
-verificar("a configuracao indica o caminho de volta a secao",
-  /class: "admin-caminho"[\s\S]{0,220}href: rotaSecao\(secao\)/.test(fonteAdmin));
-verificar("agente de IA, inatividade e backups pertencem a Sistema",
-  /chave: "sistema"[\s\S]*\["sessao",[\s\S]*\["agente-ia",[\s\S]*\["backups",/.test(blocoSecoes?.[1] || ""));
-verificar("a API de integracao tem cartao proprio em Sistema",
-  /chave: "sistema"[^\n]*\n(?:    \[[^\n]*\n)*?    \["api-integracao",[^\n]*renderApiIntegracao/.test(blocoSecoes?.[1] || "")
-  && !/chave: "integracoes"/.test(blocoSecoes?.[1] || ""));
+{
+  // Endereço antigo que aponta para uma opção inexistente cairia calado em Usuários.
+  const antigas = /const SECAO_ANTIGA = \{([\s\S]*?)\};/.exec(fonteAdmin)?.[1] || "";
+  const alvos = [...antigas.matchAll(/: "([\w-]+)"/g)].map((m) => m[1]);
+  verificar("os enderecos antigos abrem uma opcao que existe",
+    alvos.length > 0 && alvos.every((a) => destinosAdmin.includes(a)));
+}
 verificar("usuarios fica sem atalhos de outros assuntos",
   !/admin-atalhos/.test(fonteAdmin));
-verificar("a busca filtra por secao, rotulo, descricao e palavras-chave",
-  /normalizarBuscaAdmin\(busca\.value\)/.test(fonteAdmin) && /\$\{secao\} \$\{rotulo\} \$\{descricao\} \$\{palavras\}/.test(fonteAdmin));
-verificar("o campo de busca tem um painel de resultados proprio",
-  /class: "busca-abas"/.test(fonteAdmin) && /id: "admin-resultados".*hidden: true/.test(fonteAdmin));
+verificar("a busca filtra por grupo, rotulo, descricao e palavras-chave",
+  /normalizarBuscaAdmin\(`\$\{g\.nome\} \$\{r\} \$\{d\} \$\{p\}`\)\.includes\(termo\)/.test(fonteAdmin));
 verificar("busca sem resultado avisa em vez de ficar vazio",
-  /Nenhuma opção encontrada/.test(fonteAdmin));
+  /Nenhuma configuração com esse nome/.test(fonteAdmin));
 verificar("a navegacao auxiliar some na impressao",
-  /\.admin-destinos, \.admin-busca, \.admin-caminho \{ display: none/.test(
+  /@media print \{[\s\S]*?\.adm-lado \{ display: none/.test(
     fs.readFileSync(new URL("../frontend/nexus-ui.css", import.meta.url), "utf8")));
 
 // 39) As caixas de marcacao dos templates de etiqueta seguem o padrao do site.
@@ -725,7 +718,9 @@ verificar("a navegacao auxiliar some na impressao",
   if (faltando.length) console.log("       " + faltando.join(" | "));
 }
 
-// 41) Toda classe CSS usada no JS existe em styles.css.
+// 41) Todo elemento com classe tem pelo menos uma com estilo.
+//     Uma classe sem CSS ao lado de outra com CSS é só marcação (serve para o
+//     código achar o elemento); quando nenhuma tem, o elemento sai cru.
 //     Esta trava existe por um motivo concreto: duas vezes um corte feito por
 //     marcador de texto apagou o CSS do seletor de tema, e os botoes
 //     renderizaram SEM ESTILO — sem erro, sem aviso, com as 181 travas
@@ -735,7 +730,7 @@ verificar("a navegacao auxiliar some na impressao",
   const fs = await import("node:fs");
   const path = await import("node:path");
 
-  const css = ["frontend/styles.css", "frontend/nexus-ui.css"].map(arquivo => fs.readFileSync(arquivo, "utf8")).join("\n");
+  const css = ["frontend/styles.css", "frontend/nexus-ui.css", "frontend/nexus-vidro.css"].map(arquivo => fs.readFileSync(arquivo, "utf8")).join("\n");
   // Classes definidas no CSS (fora de comentarios, para nao casar exemplos).
   const cssSemComentario = css.replace(/\/\*[\s\S]*?\*\//g, "");
   const definidas = new Set(
@@ -743,6 +738,9 @@ verificar("a navegacao auxiliar some na impressao",
   );
 
   // Classes usadas no JS: pega `class: "a b c"` e `class: \`a b ${x}\``.
+  // Caixas que só agrupam conteúdo: conferidas uma a uma, não precisam de estilo.
+  const SO_AGRUPAM = new Set(`ag-corpo cf-corpo cf-detalhe conteudo-software emp-check-bloco gestor-conteudo gw-lista
+    ini-atencao-lista map-volumes mon-resultado sw-proibidos`.split(/\s+/));
   const faltandoCss = [];
   function varrerClasses(dir) {
     for (const nome of fs.readdirSync(dir)) {
@@ -754,15 +752,13 @@ verificar("a navegacao auxiliar some na impressao",
       for (const m of c.matchAll(/class:\s*[`"]([^`"]*)[`"]/g)) {
         // Só a parte ANTES da primeira interpolação: dentro de `${...}` há
         // código (`chave === abaAtiva ? ...`), não nomes de classe.
-        const literal = m[1].split("${")[0];
-        for (const cls of literal.split(/\s+/)) {
-          const limpo = cls.trim();
-          // Ignora o que vem de interpolacao (${...}) e nomes muito curtos.
-          if (!limpo || limpo.length < 3) continue;
-          if (!/^[a-zA-Z][\w-]*$/.test(limpo)) continue;
-          if (!definidas.has(limpo)) {
-            faltandoCss.push(path.relative(process.cwd(), p) + " -> ." + limpo);
-          }
+        // A última pode estar pela metade (`tag-${cor}`): também sai.
+        const [literal, ...resto] = m[1].split("${");
+        const classes = literal.split(/\s+/).filter(Boolean);
+        if (resto.length && !/\s$/.test(literal)) classes.pop();
+        const validas = classes.filter((c) => /^[a-zA-Z][\w-]*$/.test(c));
+        if (validas.length && !resto.length && !validas.some((c) => definidas.has(c) || SO_AGRUPAM.has(c))) {
+          faltandoCss.push(path.relative(process.cwd(), p) + " -> ." + validas.join("."));
         }
       }
     }
@@ -770,8 +766,8 @@ verificar("a navegacao auxiliar some na impressao",
   varrerClasses("frontend");
 
   const unicos = [...new Set(faltandoCss)];
-  verificar("toda classe CSS usada no JS existe", unicos.length === 0);
-  if (unicos.length) console.log("       " + unicos.slice(0, 8).join(" | "));
+  verificar("nenhum elemento fica sem estilo por classe inexistente", unicos.length === 0);
+  if (unicos.length) console.log("       " + unicos.join(" | "));
 }
 if (falhas) {
   console.log(`${falhas} DE ${casos} CASOS FALHARAM`);

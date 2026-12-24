@@ -91,7 +91,7 @@ export async function renderFinanceiro(root) {
   if (!caixa.isConnected) return;
   const planta = state.plantaAtiva == null ? "todas as plantas"
     : (plantas.find(p => p.id === state.plantaAtiva)?.sigla || "planta selecionada");
-  const inventario = state.dominioLabel.charAt(0).toLowerCase() + state.dominioLabel.slice(1);
+  const inventario = state.dominioNaFrase;
   subtitulo.textContent = `Valor do parque, custo mensal e garantias · ${inventario} · ${planta}`;
 
   const abrir = chave => { aba = chave; renderFinanceiro(root); };

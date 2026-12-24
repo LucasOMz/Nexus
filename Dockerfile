@@ -62,6 +62,8 @@ COPY frontend ./frontend
 COPY ["Apresentação/index.html", "/app/Apresentação/index.html"]
 COPY alembic ./alembic
 COPY alembic.ini .
+# `docker compose exec api python scripts/verificar_backup.py` prova que o backup restaura.
+COPY scripts/verificar_backup.py ./scripts/verificar_backup.py
 
 RUN groupadd --gid 10001 nexus \
     && useradd --uid 10001 --gid 10001 --home-dir /tmp --no-create-home --shell /usr/sbin/nologin nexus \

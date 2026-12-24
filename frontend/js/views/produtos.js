@@ -324,7 +324,7 @@ export async function renderProdutos(root) {
   root.append(
     el("div", { class: "ativos-topo row between wrap" },
       el("div", {}, el("h1", { class: "page-title" }, "Consumíveis"),
-        el("p", { class: "page-sub" }, `Toner, cabos e periféricos · estoque, consumo e reposição · ${state.dominioLabel.toLowerCase()}`)),
+        el("p", { class: "page-sub" }, `Toner, cabos e periféricos · estoque, consumo e reposição · ${state.dominioNaFrase}`)),
       state.canWrite ? el("div", { class: "row wrap ativos-topo-acoes" },
         el("button", { class: "btn text", type: "button", onclick: () => openForm(null, lookupsCache), html: icon("add", 18) + " Novo consumível" }),
         el("button", { class: "btn outline", type: "button", onclick: () => mover("entrada"), html: icon("down", 18) + " Entrada" }),
