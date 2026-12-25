@@ -62,6 +62,7 @@ from app.routers import (
     emprestimos,
     etiquetas,
     financeiro,
+    funcionarios,
     graficos,
     ia,
     importacao_ativos,
@@ -398,6 +399,7 @@ app.include_router(relatorios_envios.router, prefix=API)
 app.include_router(graficos.router, prefix=API)
 app.include_router(admin.router, prefix=API)
 app.include_router(admin_painel.router, prefix=API)
+app.include_router(funcionarios.router, prefix=API)
 app.include_router(emprestimos.router, prefix=API, dependencies=[Depends(require_module("emprestimos")), INVENTARIOS_DA_CONTA])
 app.include_router(etiquetas.router, prefix=API)
 app.include_router(mfa.router, prefix=API)

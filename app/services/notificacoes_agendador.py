@@ -104,6 +104,12 @@ def _laco() -> None:
             db.rollback()
             log.exception("Relatórios: falha no ciclo de envio")
         try:
+            from app.services import funcionarios_ad
+            funcionarios_ad.verificar(db)
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            log.exception("Funcionários: falha no ciclo de sincronização")
+        try:
             resultado = notificacoes_email.despachar(db)
             if resultado.enviados or resultado.falhas:
                 log.info(

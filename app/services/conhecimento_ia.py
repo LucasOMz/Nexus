@@ -8,7 +8,7 @@ TelaNexus = Literal[
     "ativos", "produtos", "movimentacoes", "manutencoes", "scanner", "contagens",
     "financeiro", "contratos", "descarte", "software", "emprestimos", "monitor",
     "seguranca", "relatorios", "calendario", "kanban", "mapa", "impressao",
-    "cadastros", "reporte", "avisos", "admin", "admin_usuarios", "admin_plantas",
+    "cadastros", "reporte", "avisos", "admin", "admin_usuarios", "admin_funcionarios", "admin_plantas",
     "admin_ollama", "admin_agente", "admin_backups", "admin_auditoria",
 ]
 
@@ -43,6 +43,7 @@ TELAS = {
     "avisos": ("Avisos", "Consulte as notificações recebidas pela sua conta."),
     "admin": ("Administração", "Use os grupos e a busca para abrir a área administrativa que deseja configurar."),
     "admin_usuarios": ("Usuários e permissões", "Em Administração, abra Usuários e permissões. No cadastro da pessoa, escolha a planta e o perfil de cada linha: a lista de acessos se preenche sozinha e pode ser ajustada só para ela. Para atender mais de uma planta, use Adicionar planta. Os modelos ficam na aba Perfis de acesso. Para redefinir o MFA, abra a pessoa e use Redefinir MFA no fim da página.", "usuarios"),
+    "admin_funcionarios": ("Funcionários", "Em Administração, abra Funcionários para procurar uma pessoa por nome, login, matrícula ou e-mail e ver os equipamentos no nome dela. A lista é copiada do AD e não dá acesso ao Nexus. As OUs de cada planta e o horário ficam na aba Sincronização com o AD.", "funcionarios"),
     "admin_plantas": ("Plantas e localidades", "Em Administração, abra Plantas. Edite a unidade para associar os códigos de localidade usados nos hostnames do agente.", "plantas"),
     "admin_ollama": ("Configuração do Ollama", "Informe o endereço do servidor Ollama, teste a conexão, selecione um modelo e salve.", "ollama"),
     "admin_agente": ("Agente Nexus", "Gerencie a instalação do agente, os registros pendentes e as opções de coleta.", "agente"),

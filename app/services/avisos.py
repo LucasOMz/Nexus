@@ -47,6 +47,7 @@ TIPOS: dict[str, tuple[str, str]] = {
     "suprimento": ("Suprimentos", "estoque"),
     "contagem": ("Contagens", "contagens"),
     "agente": ("Agente", "ativos"),
+    "funcionario": ("Funcionários", "user"),
 }
 
 
@@ -326,12 +327,54 @@ def _backup(user: Usuario) -> list[dict]:
     return []
 
 
+def _funcionarios(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
+    """Quem saiu e ainda tem equipamento no nome; e a leitura do AD que não deu certo."""
+    from app.models.funcionario import Funcionario, OuFuncionarios, SincronizacaoFuncionarios
+    from app.services import funcionarios_ad
+
+    if db.scalar(select(Funcionario.id).limit(1)) is None and not eh_admin(user):
+        return []
+    admin, saida = eh_admin(user), []
+    if admin or pode_nivel(user, "ativos", EDITAR):
+        dominios = None if admin else [d for d in ("ti", "impressora") if pode_inventario(user, d)]
+        pendentes = funcionarios_ad.saiu_com_equipamento(db, escopo, dominios)
+        if pendentes:
+            # Um aviso só; quem sair depois muda a chave e volta como não lido.
+            ultima = max(funcionarios_ad.utc(f.situacao_em) for f, _ in pendentes)
+            n, (pessoa, itens) = len(pendentes), pendentes[0]
+            nomes = ", ".join(f.nome for f, _ in pendentes[:3]) + (f" e mais {n - 3}" if n > 3 else "")
+            rota = "#/admin?aba=funcionarios&situacao=pendente" if admin else f"#/ativos?id={itens[0][0]}"
+            saida.append({
+                "chave": f"funcionario:pendente:{int(ultima.timestamp())}", "tipo": "funcionario", "nivel": "urgente",
+                "titulo": f"Falta recolher o equipamento de {pessoa.nome if n == 1 else f'{n} pessoas'}",
+                "detalhe": (", ".join(p for _, p in itens[:4]) if n == 1 else nomes)[:200],
+                "rota": rota, "acao": "Ver funcionários" if admin else "Ver equipamento", "pede_acao": True})
+    if not admin:
+        return saida
+    ous = list(db.scalars(select(OuFuncionarios).order_by(OuFuncionarios.id)))
+    if not ous:
+        return saida
+    rota = "#/admin?aba=funcionarios&ver=sincronizacao"
+    est = db.get(SincronizacaoFuncionarios, 1)
+    if est is not None and est.erro:
+        saida.append({"chave": "funcionario:erro", "tipo": "funcionario", "nivel": "erro",
+                      "titulo": "A sincronização dos funcionários falhou", "detalhe": est.erro[:200],
+                      "rota": rota, "acao": "Ver sincronização", "pede_acao": True})
+    for ou in ous:
+        if ou.situacao in (*funcionarios_ad.RETIDAS, "erro"):
+            saida.append({"chave": f"funcionario:ou:{ou.id}", "tipo": "funcionario", "nivel": "aviso",
+                          "titulo": "Confira uma OU do AD: nada foi mudado nela", "detalhe": ou.caminho[:200],
+                          "rota": rota, "acao": "Ver sincronização", "pede_acao": True})
+    return saida
+
+
 def atuais(db: Session, user: Usuario) -> list[dict]:
     escopo = _escopo(user)
     if escopo is None and not acessa_todas_as_plantas(user):
         return []
     return [*_emprestimos(db, user, escopo), *_transferencias(db, user), *_contratos(db, user, escopo),
-            *_impressoras(db, user, escopo), *_contagens(db, user, escopo), *_agente(db, user), *_backup(user)]
+            *_impressoras(db, user, escopo), *_contagens(db, user, escopo), *_agente(db, user), *_backup(user),
+            *_funcionarios(db, user, escopo)]
 
 
 # ---------------------------------------------------------------------------
