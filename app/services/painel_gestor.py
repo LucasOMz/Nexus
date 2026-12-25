@@ -7,7 +7,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import case, func, null, or_, select
 from sqlalchemy.orm import Session
 
-from app.core.permissoes import eh_admin, pode_inventario, pode_modulo
+from app.core.permissoes import pode_inventario, pode_modulo, so_dados_basicos
 from app.models.agente import TokenAgente
 from app.models.contrato import Contrato
 from app.models.core import Ativo, Categoria, Departamento, Movimentacao, Planta, Termo, Usuario
@@ -39,7 +39,7 @@ class PainelGestor:
         self.agora = agora or agora_utc()
         self.hoje = self.agora.astimezone(ZoneInfo("America/Sao_Paulo")).date()
         self.financeiro = pode_modulo(usuario, "financeiro")
-        self.planta_delegada = not eh_admin(usuario) and planta_id != usuario.planta_id
+        self.planta_delegada = so_dados_basicos(usuario)
         dominios = [d for d in Dominio if pode_inventario(usuario, d.value)]
         self.ativos = (
             select(Ativo.id.label("ativo_id"), Ativo.planta_id, Ativo.dominio, Ativo.status,

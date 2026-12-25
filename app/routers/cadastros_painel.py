@@ -17,7 +17,7 @@ from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, require_escrita, require_exclusao, require_module
-from app.core.permissoes import eh_admin
+from app.core.permissoes import pode_modulo
 from app.core.planta import aplicar_filtro, planta_ativa
 from app.database import get_db
 from app.models.contrato import Contrato
@@ -211,7 +211,7 @@ def painel(
         "contagens": _contagens(db, planta_id),
         "atencao": _atencao(db, planta_id),
         "alteracoes": _alteracoes(db, planta_id),
-        "pode_auditoria": eh_admin(user) or getattr(user.papel, "value", user.papel) == "auditor",
+        "pode_auditoria": pode_modulo(user, "auditoria"),
         "ad": {"ativo": bool(cfg and cfg.ldap_ativo and cfg.ldap_servidor),
                "sincronizado_em": _iso(cfg.ldap_sincronizado_em) if cfg else None},
     }

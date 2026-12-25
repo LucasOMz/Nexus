@@ -293,6 +293,7 @@ def importar_zip(db: Session, conteudo: bytes, dry_run: bool = True, atualizar: 
             contar("usuarios", "novos")
             if not dry_run:
                 from app.models.enums import PapelUsuario
+                from app.services.conversao_acessos import converter_conta
 
                 papel = (linha.get("papel") or "leitor").strip().lower()
                 obj = Usuario(
@@ -303,6 +304,7 @@ def importar_zip(db: Session, conteudo: bytes, dry_run: bool = True, atualizar: 
                 )
                 db.add(obj)
                 db.flush()
+                converter_conta(db, obj)
                 users[email] = obj
 
         # Imagens (metadados; os arquivos vêm na pasta media/).

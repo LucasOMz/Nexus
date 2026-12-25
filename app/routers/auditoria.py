@@ -1,4 +1,4 @@
-"""Auditoria — consulta do histórico (somente administrador).
+"""Auditoria — consulta do histórico (administrador e quem tem o módulo).
 
 A tabela `logs_auditoria` é **append-only**: o sistema só grava, nunca altera
 nem apaga. Esta tela apenas lê. Cada registro guarda quem fez, o que fez,
@@ -14,12 +14,25 @@ from pydantic import ConfigDict
 from sqlalchemy import String, cast, func, or_, select, true
 from sqlalchemy.orm import Session, aliased
 
-from app.core.deps import require_admin
+from app.core.deps import require_admin, require_module
+from app.core.permissoes import acessa_todas_as_plantas, planta_em_uso
 from app.database import get_db
 from app.models.core import Ativo, LogAuditoria, Usuario
 from app.schemas.datas import DatasComFuso
 
 router = APIRouter(prefix="/admin/auditoria", tags=["auditoria"])
+
+_ler = require_module("auditoria")
+
+
+def _no_alcance(consulta, user: Usuario):
+    """O registro não guarda a planta. Quem não vê todas recebe o que foi feito
+    pelas pessoas da planta em uso."""
+    if acessa_todas_as_plantas(user):
+        return consulta
+    pessoas = select(Usuario.id).where(Usuario.planta_id == planta_em_uso(user))
+    return consulta.filter(LogAuditoria.usuario_id.in_(pessoas))
+
 
 # Nome amigável de cada ação registrada.
 ROTULO_ACAO = {
@@ -59,6 +72,9 @@ ROTULO_ACAO = {
     "alterar_grupo_acesso": "Alterou",
     "arquivar_grupo_acesso": "Arquivou",
     "ajustar_acesso_usuario": "Ajustou o acesso de",
+    "criar_perfil_acesso": "Criou",
+    "alterar_perfil_acesso": "Alterou",
+    "excluir_perfil_acesso": "Excluiu",
     "gerar_credencial_integracao": "Criou credencial de integração",
     "revogar_credencial_integracao": "Revogou credencial de integração",
     "vincular_chamado_integracao": "Vinculou chamado ao",
@@ -150,6 +166,7 @@ ROTULO_ENTIDADE = {
     "licenca": "Licença",
     "manutencao": "Manutenção",
     "grupo_acesso": "Grupo de acesso",
+    "perfil_acesso": "Perfil de acesso",
     "integracao": "Integração",
     "cadastro": "Cadastro",
     "campo_extra": "Campo da empresa",
@@ -217,10 +234,11 @@ def listar(
     pagina: int = Query(default=1, ge=1),
     por_pagina: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
-    _: Usuario = Depends(require_admin),
+    user: Usuario = Depends(_ler),
 ) -> dict:
     """Lista o histórico de auditoria, do mais recente para o mais antigo."""
-    consulta = db.query(LogAuditoria).outerjoin(Usuario, Usuario.id == LogAuditoria.usuario_id)
+    consulta = _no_alcance(
+        db.query(LogAuditoria).outerjoin(Usuario, Usuario.id == LogAuditoria.usuario_id), user)
 
     if usuario_id is not None:
         consulta = consulta.filter(LogAuditoria.usuario_id == usuario_id)
@@ -280,13 +298,16 @@ def listar(
 
 
 @router.get("/filtros")
-def opcoes_de_filtro(db: Session = Depends(get_db), _: Usuario = Depends(require_admin)) -> dict:
+def opcoes_de_filtro(db: Session = Depends(get_db), user: Usuario = Depends(_ler)) -> dict:
     """Ações e usuários que aparecem no histórico, para montar os filtros."""
-    acoes = [a for (a,) in db.query(LogAuditoria.acao).distinct().order_by(LogAuditoria.acao).all()]
-    entidades = [e for (e,) in db.query(LogAuditoria.entidade).distinct().order_by(LogAuditoria.entidade).all()]
+    acoes = [a for (a,) in _no_alcance(db.query(LogAuditoria.acao), user).distinct().order_by(LogAuditoria.acao).all()]
+    entidades = [e for (e,) in _no_alcance(db.query(LogAuditoria.entidade), user).distinct().order_by(LogAuditoria.entidade).all()]
+    contas = db.query(Usuario)
+    if not acessa_todas_as_plantas(user):
+        contas = contas.filter(Usuario.planta_id == planta_em_uso(user))
     usuarios = [
         {"id": u.id, "nome": u.nome, "email": u.email}
-        for u in db.query(Usuario).order_by(Usuario.nome).all()
+        for u in contas.order_by(Usuario.nome).all()
     ]
     return {
         "acoes": [{"valor": a, "rotulo": ROTULO_ACAO.get(a, a)} for a in acoes],
@@ -296,12 +317,13 @@ def opcoes_de_filtro(db: Session = Depends(get_db), _: Usuario = Depends(require
 
 
 @router.get("/resumo")
-def resumo(db: Session = Depends(get_db), _: Usuario = Depends(require_admin)) -> dict:
+def resumo(db: Session = Depends(get_db), user: Usuario = Depends(_ler)) -> dict:
     """Números do topo da tela: total de registros e atividade recente."""
-    total = db.query(LogAuditoria).count()
-    ultimos = db.query(LogAuditoria).order_by(LogAuditoria.id.desc()).first()
+    base = _no_alcance(db.query(LogAuditoria), user)
+    total = base.count()
+    ultimos = base.order_by(LogAuditoria.id.desc()).first()
     desde = datetime.now(timezone.utc) - timedelta(days=7)
-    recentes = db.query(LogAuditoria).filter(LogAuditoria.created_at >= desde).count()
+    recentes = base.filter(LogAuditoria.created_at >= desde).count()
     return {
         "total": total,
         "ultimos_7_dias": recentes,

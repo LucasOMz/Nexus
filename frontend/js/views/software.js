@@ -68,7 +68,7 @@ export async function renderSoftware(root) {
   const barra = el("div", { class: "fa-abas sw-abas", role: "tablist", "aria-label": t("Áreas de software") });
   tela.barra = barra;
   tela.conteudo = conteudo;
-  const podeEscrever = state.canWrite;
+  const podeEscrever = state.podeEditar("software");
   root.append(
     el("div", { class: "sw-cab" },
       el("div", {},
@@ -207,7 +207,7 @@ function cartaoRiscos(riscos) {
     riscos.length
       ? el("ul", {}, ...mostrar.map((r) => {
         const [rotulo, estilo] = BOTAO_RISCO[r.acao] || [t("Ver"), "outline"];
-        const podeAgir = r.acao === "maquinas" || state.canWrite;
+        const podeAgir = r.acao === "maquinas" || state.podeEditar("software");
         return el("li", { class: r.nivel },
           el("span", { class: "sw-risco-ic", html: icon(r.icone, 20) }),
           el("div", {}, el("b", {}, tServidor(r.titulo)), el("span", {}, tServidor(r.detalhe))),

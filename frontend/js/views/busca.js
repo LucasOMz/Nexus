@@ -44,9 +44,9 @@ let TELAS = {};
  */
 const ACOES = [
   { id: "novo-ativo", titulo: t("Novo ativo"), icone: "add", rota: "#/ativos?novo=1",
-    palavras: "cadastrar criar equipamento incluir", pode: () => state.podeModulo("ativos") && state.canWrite },
+    palavras: "cadastrar criar equipamento incluir", pode: () => state.podeEditar("ativos") },
   { id: "manutencao", titulo: t("Abrir manutenção"), icone: "manutencoes", rota: "#/manutencoes?novo=1",
-    palavras: "chamado conserto reparo defeito os", pode: () => state.podeModulo("manutencoes") && state.canWrite },
+    palavras: "chamado conserto reparo defeito os", pode: () => state.podeEditar("manutencoes") },
   { id: "ler", titulo: t("Ler etiqueta (QR)"), icone: "qr", rota: "#/scanner",
     palavras: "scanner leitura camera conferir", pode: () => state.podeModulo("scanner") },
   { id: "relatorio-status", titulo: t("Relatório · Ativos por status"), icone: "relatorios", rota: "#/relatorios",
@@ -241,7 +241,7 @@ export function abrirBusca() {
     const meu = ++geracao;
     try {
       let dados = null;
-      if (!state.acessoDelegado && (!state.escopoAcesso || state.podeModulo("ativos"))) {
+      if (!state.soDadosBasicos && (!state.escopoAcesso || state.podeModulo("ativos"))) {
         dados = await api.get("/busca", { q: termo });
       } else if (state.podeModulo("ativos")) {
         const ativos = await api.get("/ativos", { dominio: state.dominio, search: termo, size: 5 });

@@ -8,7 +8,7 @@ import { fotoProtegida } from "../fotos.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, skeleton, emptyState, mostrarErro } from "../ui.js";
-import { loadLookups, optionsOf } from "../lookups.js";
+import { loadLookups } from "../lookups.js";
 import { erroDeResposta } from "../erros.js";
 import { renderTemplates } from "./admin_etiquetas.js";
 import { renderBackups } from "./admin_backups.js";
@@ -24,308 +24,19 @@ import { renderSessao } from "./admin_sessao.js";
 import { renderManutencao } from "./admin_manutencao.js";
 import { renderAgente } from "./admin_agente.js";
 import { renderPlantas } from "./admin_plantas.js";
-import { abrirAcessoUsuario, renderAcessoUsuario, renderGruposAcesso } from "./admin_grupos_acesso.js";
+import { abasDeAcesso, chipsDeAcesso, renderEditorPerfil, renderEditorUsuario, renderPerfis } from "./admin_usuarios.js";
 import { renderApiIntegracao } from "./admin_integracao.js";
 import { LOCALE, plural, t, tServidor } from "../idioma.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
-let meta = { modulos: [], inventarios: [] };
-
 // ---------------------------------------------------------------------------
-// Usuários & permissões
+// Usuários & permissões (o cadastro e os perfis ficam em admin_usuarios.js)
 // ---------------------------------------------------------------------------
-function blocoPermissoes(usuario, lookups) {
-  const perms = usuario?.permissoes_efetivas || {};
-  const modAtuais = perms.modulos || [];
-
-  const modHtml = meta.modulos.map((m) => `
-    <label class="perm-item ${modAtuais.includes(m.chave) ? "checked" : ""}">
-      <input type="checkbox" name="mod_${m.chave}" ${modAtuais.includes(m.chave) ? "checked" : ""}>
-      <span>${esc(m.rotulo)}</span>
-    </label>`).join("");
-
-  const inventarios = perms.inventarios || ["ti", "impressora"];
-  const acessoTodos = inventarios.includes("ti") && inventarios.includes("impressora");
-  const acessoValor = acessoTodos ? "ambos" : (inventarios[0] || "ambos");
-
-  return `
-    <div class="form-section">
-      <h4>${t("Acesso aos inventários")}</h4>
-      <p class="muted" style="margin:0 0 10px;font-size:13px">
-        ${t("Define {quais} este usuário enxerga. A escolha vale para as telas de Ativos, Consumíveis, Relatórios, Leitura e Calendário.", { quais: `<b>${t("quais inventários")}</b>` })}
-      </p>
-      <div class="field">
-        <select name="inventarios" id="usuario-inventarios">
-          <option value="ambos" ${acessoValor === "ambos" ? "selected" : ""}>${t("Ambos — TI e Impressoras")}</option>
-          <option value="ti" ${acessoValor === "ti" ? "selected" : ""}>${t("Somente TI")}</option>
-          <option value="impressora" ${acessoValor === "impressora" ? "selected" : ""}>${t("Somente Impressoras")}</option>
-        </select>
-      </div>
-    </div>
-    <div class="form-section">
-      <h4>${t("Módulos liberados")}</h4>
-      <div class="perm-grid">${modHtml}</div>
-    </div>
-    <div class="form-section">
-      <h4>${t("Assistente do Nexus")}</h4>
-      <label class="perm-item">
-        <input type="checkbox" name="chat_ia_ativo" ${usuario?.chat_ia_ativo !== false ? "checked" : ""}>
-        <span>${t("Permitir acesso ao assistente e ao histórico pessoal")}</span>
-      </label>
-    </div>
-    <div class="form-section">
-      <h4>${t("Ações permitidas")}</h4>
-      <div class="perm-grid">
-        <label class="perm-item ${perms.pode_escrever ? "checked" : ""}">
-          <input type="checkbox" name="pode_escrever" ${perms.pode_escrever ? "checked" : ""}>
-          <span>${t("Criar / editar")}</span>
-        </label>
-        <label class="perm-item ${perms.pode_excluir ? "checked" : ""}">
-          <input type="checkbox" name="pode_excluir" ${perms.pode_excluir ? "checked" : ""}>
-          <span>${t("Excluir")}</span>
-        </label>
-        <label class="perm-item ${perms.pode_acoes_agente ? "checked" : ""}">
-          <input type="checkbox" name="pode_acoes_agente" ${perms.pode_acoes_agente ? "checked" : ""}>
-          <span>${t("Ações remotas do agente")}</span>
-        </label>
-      </div>
-    </div>`;
-}
-
-const PAPEIS = { admin: t("Administrador"), ti: "TI", leitor: t("Consulta"), auditor: t("Auditor") };
-
-function abrirUsuario(usuario, lookups) {
-  const isEdit = Boolean(usuario);
-  const u = usuario || {};
-  const form = el("form", { html: `
-    <div class="form-section" id="bloco-ad">
-      <h4>${t("Conta de rede (Active Directory)")}</h4>
-      <p class="muted" style="margin:0 0 12px;font-size:13px">
-        ${t("Digite o {usuario} da pessoa e clique em Buscar: o nome e o e-mail vêm preenchidos do diretório. A senha dela é a {senha} — não é cadastrada aqui. O acesso só existe depois que você salvar.", { usuario: `<b>${t("usuário de logon")}</b>`, senha: `<b>${t("senha de rede")}</b>` })}
-      </p>
-      <div class="form-grid">
-        <div class="field span-2"><label>${t("Usuário de rede")}</label>
-          <div class="row" style="gap:8px;align-items:flex-start">
-            <input name="login_ad" id="usuario-login-ad" style="flex:1"
-                   placeholder="${t("ex.: 20110030")}" value="${esc(u.login_ad)}">
-            <button type="button" class="btn outlined" id="usuario-buscar-ad"
-                    style="white-space:nowrap">${t("Buscar no AD")}</button>
-          </div>
-          <span class="hint" id="usuario-ad-resultado">${t("Em branco = conta local, com senha do próprio sistema.")}</span>
-        </div>
-      </div>
-    </div>
-    <div class="form-grid">
-      <div class="field"><label>${t("Nome *")}</label><input name="nome" required value="${esc(u.nome)}"></div>
-      <div class="field"><label>${t("E-mail *")}</label><input type="email" name="email" required value="${esc(u.email)}"></div>
-      <div class="field"><label>${t("Perfil")}</label>
-        <select name="papel">${["admin", "ti", "leitor", "auditor"].map((p) => `<option value="${p}" ${u.papel === p ? "selected" : ""}>${PAPEIS[p]}</option>`).join("")}</select>
-        <span class="hint">${t("O perfil define as permissões padrão; ajuste abaixo se quiser.")}</span>
-      </div>
-      <div class="field"><label>${t("Departamento")}</label><select name="departamento_id">${optionsOf(lookups.departamentos, { placeholder: t("Sem departamento") })}</select></div>
-      <div class="field"><label>${t("Planta")}</label>
-        <select name="planta_id">
-          <option value="">${t("Acesso a TODAS as plantas")}</option>
-          ${(lookups.plantas || []).map((p) => `<option value="${p.id}" ${u.planta_id === p.id ? "selected" : ""}>${esc(p.sigla)} — ${esc(p.nome)}</option>`).join("")}
-        </select>
-        <span class="hint">${t("Tudo o que este usuário cadastrar ficará nesta planta. Em {todas}, ele escolhe a planta no seletor do topo e vê todas, sempre com as permissões do perfil.", { todas: `<b>${t("TODAS")}</b>` })}</span>
-      </div>
-      <div class="field span-2"><label>${isEdit ? t("Nova senha (deixe vazio para manter)") : t("Senha (contas locais)")}</label>
-        <input type="password" name="senha">
-        <span class="hint">${t("Para conta de {rede} deixe vazio — a senha validada é a do AD.", { rede: `<b>${t("rede")}</b>` })}</span></div>
-      <div class="field span-2" id="usuario-modo-conta"></div>
-    </div>
-    ${blocoPermissoes(usuario, lookups)}
-  ` });
-  if (u.departamento_id) form.querySelector('[name="departamento_id"]').value = u.departamento_id;
-  if (u.planta_id) form.querySelector('[name="planta_id"]').value = u.planta_id;
-
-  // Busca no AD: preenche nome e e-mail a partir do usuário de logon.
-  // É só uma conveniência — nada é liberado aqui; quem libera é o "Salvar".
-  const campoLoginAd = form.querySelector("#usuario-login-ad");
-  const resultadoAd = form.querySelector("#usuario-ad-resultado");
-  const campoSenha = form.querySelector('[name="senha"]');
-  const avisoModo = form.querySelector("#usuario-modo-conta");
-
-  // Deixa EXPLÍCITO qual tipo de conta será criada.
-  //
-  // Antes, bastava o campo de rede ter qualquer conteúdo para a conta nascer
-  // como conta de AD — e a senha digitada era descartada em silêncio. Ao
-  // tentar entrar com ela, a resposta era "senha incorreta", sem que nada
-  // estivesse quebrado: aquela senha nunca chegou a ser gravada.
-  function pintarModo(loginAd, nomeAd) {
-    const ehRede = Boolean((loginAd || "").trim());
-    if (!avisoModo) return;
-
-    if (ehRede) {
-      avisoModo.innerHTML = `<div class="recado info" style="margin:0">
-        <b>${t("Conta de rede (AD)")}</b>${nomeAd ? ` — ${esc(nomeAd)}` : ""}<br>
-        ${t("A senha abaixo {nao}: quem valida é o diretório, com a senha de rede da pessoa. Deixe o campo de senha em branco.", { nao: `<b>${t("não será usada")}</b>` })}
-      </div>`;
-    } else {
-      avisoModo.innerHTML = `<div class="recado" style="margin:0">
-        <b>${t("Conta local")}</b><br>
-        ${t("A senha abaixo é a que a pessoa vai usar no primeiro acesso — e o sistema vai {troca} assim que ela entrar.", { troca: `<b>${t("exigir a troca")}</b>` })}
-      </div>`;
-    }
-    if (campoSenha) {
-      // Com conta de rede o campo fica desabilitado: evita digitar uma senha
-      // que seria ignorada.
-      campoSenha.disabled = ehRede;
-      if (ehRede) campoSenha.value = "";
-    }
-  }
-  pintarModo(campoLoginAd.value);
-  campoLoginAd.addEventListener("input", () => pintarModo(campoLoginAd.value));
-
-  form.querySelector("#usuario-buscar-ad")?.addEventListener("click", async () => {
-    const login = campoLoginAd.value.trim();
-    if (!login) { toast(t("Digite o usuário de rede")); return; }
-
-    resultadoAd.textContent = t("Consultando o diretório…");
-    try {
-      const r = await api.post("/admin/config/buscar-ad", { usuario: login });
-      if (!r.ok) {
-        resultadoAd.textContent = r.mensagem;
-        toast(r.mensagem);
-        return;
-      }
-      const d = r.dados || {};
-      form.querySelector('[name="nome"]').value = d.nome || "";
-      form.querySelector('[name="email"]').value = d.email || "";
-      campoLoginAd.value = d.login || login;
-
-      let texto = t("Encontrado: {nome}", { nome: d.nome });
-      if (d.departamento) texto += ` · ${d.departamento}`;
-      resultadoAd.textContent = texto;
-      if (r.ja_cadastrado) {
-        resultadoAd.textContent = t("{texto} — ATENÇÃO: já cadastrado como \"{nome}\".", { texto, nome: r.ja_cadastrado.nome });
-        resultadoAd.style.color = "var(--md-sys-color-error)";
-      } else {
-        resultadoAd.style.color = "";
-      }
-    } catch (e) {
-      resultadoAd.textContent = t("Não foi possível consultar o AD.");
-      mostrarErro(e, t("buscar no AD"));
-    }
-  });
-
-  // Marca visualmente os itens ao alternar.
-  form.querySelectorAll(".perm-item input").forEach((inp) => {
-    inp.addEventListener("change", () => inp.closest(".perm-item").classList.toggle("checked", inp.checked));
-  });
-
-  if (isEdit) form.prepend(secaoMfaUsuario(u));
-  const grupos = isEdit && u.papel !== "admin" ? el("div", { class: "usuario-grupos-editor" }) : null;
-  if (isEdit) form.prepend(el("section", { class: "card usuario-grupos-acesso" },
-    el("strong", {}, t("Grupos de acesso")), grupos || el("p", { class: "muted" },
-      t("O perfil Administrador tem acesso global. A atribuição de grupos está disponível para os demais perfis."))));
-
-  dialog({
-    title: isEdit ? t("Editar usuário: {nome}", { nome: u.nome }) : t("Novo usuário"),
-    body: form,
-    wide: true,
-    actions: [
-      { label: t("Cancelar"), variant: "text" },
-      { label: t("Salvar"), variant: "filled", onClick: async (close) => {
-        const fd = new FormData(form);
-        const modulos = meta.modulos.map((m) => m.chave).filter((k) => fd.get(`mod_${k}`));
-        // "ambos" vira a lista completa; a escolha única garante que NUNCA
-        // fique sem inventário (os dois checkboxes antigos permitiam isso).
-        const escolhaInv = fd.get("inventarios") || "ambos";
-        const inventarios = escolhaInv === "ambos" ? ["ti", "impressora"] : [escolhaInv];
-        const payload = {
-          nome: fd.get("nome"),
-          email: fd.get("email"),
-          papel: fd.get("papel"),
-          departamento_id: fd.get("departamento_id") ? Number(fd.get("departamento_id")) : null,
-          planta_id: fd.get("planta_id") ? Number(fd.get("planta_id")) : null,
-          ativo: true,
-          chat_ia_ativo: Boolean(fd.get("chat_ia_ativo")),
-          // Usuário de logon no AD. Preenchido = conta de rede (sem senha local).
-          login_ad: (fd.get("login_ad") || "").trim() || null,
-          permissoes: {
-            inventarios,
-            modulos,
-            pode_escrever: Boolean(fd.get("pode_escrever")),
-            pode_excluir: Boolean(fd.get("pode_excluir")),
-            pode_acoes_agente: Boolean(fd.get("pode_acoes_agente")),
-            permissoes_extra: usuario?.permissoes?.permissoes_extra || [],
-          },
-        };
-        const senha = fd.get("senha");
-        const contaDeRede = Boolean(payload.login_ad);
-
-        if (!contaDeRede && !senha && !isEdit) {
-          toast(t("Informe uma senha (conta local) ou busque o usuário no AD"));
-          return;
-        }
-        try {
-          // A senha entra no corpo **nos dois caminhos**.
-          //
-          // Antes ela só era anexada no cadastro novo: ao editar, o campo era
-          // lido, o formulário aceitava, a tela dizia "Usuário salvo" — e a
-          // senha nunca chegava ao servidor. Quem tentasse entrar recebia
-          // "senha incorreta", sem nada estar quebrado.
-          const corpo = senha ? { ...payload, senha } : payload;
-          if (isEdit) await api.put(`/usuarios/${u.id}`, corpo);
-          else await api.post("/usuarios", corpo);
-          if (u.id === state.user?.id) ctx.atualizarChat();
-          close();
-          toast(t("Usuário salvo"));
-          renderAdmin(document.getElementById("view"));
-        } catch (e) { mostrarErro(e, isEdit ? t("salvar as alterações do usuário") : t("cadastrar o usuário")); }
-      } },
-    ],
-  });
-  if (grupos) void renderAcessoUsuario(u, grupos);
-}
-
-function secaoMfaUsuario(usuario) {
-  const titulo = el("h4", {}, t("Verificação em duas etapas (MFA)"));
-  if (usuario.id === state.user?.id) {
-    return el("section", { class: "usuario-seguranca" }, titulo,
-      el("p", { class: "muted" }, t("Se perdeu o acesso ao autenticador, peça a outro administrador para redefinir seu MFA nesta tela.")));
-  }
-  const redefinir = el("button", { type: "button", class: "btn outlined", onclick: () => {
-    redefinir.hidden = true;
-    confirmacao.hidden = false;
-    cancelar.focus();
-  } }, t("Redefinir MFA"));
-  const cancelar = el("button", { type: "button", class: "btn text", onclick: () => {
-    recolherConfirmacao();
-    redefinir.focus();
-  } }, t("Cancelar redefinição"));
-  const confirmar = el("button", { type: "button", class: "btn danger", onclick: async () => {
-    confirmar.disabled = cancelar.disabled = true;
-    try {
-      await api.request("POST", `/usuarios/${usuario.id}/mfa/redefinir`, { enfileirar: false });
-      recolherConfirmacao();
-      redefinir.focus();
-      toast(t("MFA redefinido. O usuário deve cadastrar um autenticador no próximo login."));
-    } catch (e) {
-      mostrarErro(e, t("redefinir o MFA"));
-    } finally {
-      confirmar.disabled = cancelar.disabled = false;
-    }
-  } }, t("Confirmar redefinição do MFA"));
-  const confirmacao = el("div", { class: "recado erro", hidden: true },
-    el("p", {}, t("Redefinir o MFA de {nome} ({email})? As sessões serão encerradas. No próximo login, essa pessoa precisará cadastrar um autenticador.", { nome: usuario.nome, email: usuario.email })),
-    el("div", { class: "row wrap" }, cancelar, confirmar));
-  function recolherConfirmacao() {
-    confirmacao.hidden = true;
-    redefinir.hidden = false;
-  }
-
-  return el("section", { class: "usuario-seguranca" },
-    el("div", { class: "row between wrap" }, titulo, redefinir), confirmacao);
-}
-
 async function abaUsuarios(root, contexto = {}) {
-  const [usuarios, lookups, painel] = await Promise.all([
-    api.get("/usuarios").catch(() => []),
-    loadLookups(),
+  const [usuarios, acessos, perfis, lookups, painel] = await Promise.all([
+    api.get("/usuarios"), api.get("/acessos/usuarios"), api.get("/acessos/perfis").then((r) => r.perfis),
+    loadLookups(true),
     contexto.painel ? Promise.resolve(contexto.painel) : api.get("/admin/painel").catch(() => null),
   ]);
   if (!root.isConnected) return;
@@ -333,30 +44,25 @@ async function abaUsuarios(root, contexto = {}) {
   const contas = painel?.contas || {};
   const parados = new Set(painel?.parados || []);
   const diasSemAcesso = painel?.dias_sem_acesso || 30;
-  const rotuloModulo = Object.fromEntries((meta.modulos || []).map((m) => [m.chave, tServidor(m.rotulo)]));
-  // Nomes curtos, na ordem em que as pessoas reconhecem o acesso.
-  const CURTO = { ativos: t("Ativos"), monitor: t("Monitor"), contratos: t("Contratos"), financeiro: t("Financeiro"),
-    scanner: t("Leitura"), emprestimos: t("Empréstimos"), relatorios: t("Relatórios"), movimentacoes: t("Transferências"),
-    manutencoes: t("Manutenções"), produtos: t("Consumíveis"), contagens: t("Contagens"), mapa: t("Mapa 3D"),
-    software: t("Software"), descarte: t("Descarte"), seguranca: t("Segurança"), calendario: t("Calendário"),
-    impressao: t("Impressão"), reporte: t("Avisos") };
-  const ORDEM = Object.keys(CURTO);
-  const PERFIS = [
-    ["", t("Todos")], ["admin", t("Administradores")], ["ti", "TI"], ["auditor", t("Auditores")], ["leitor", t("Consulta")],
-  ];
-  const ROTULO_PERFIL = { admin: t("Administrador"), ti: "TI", auditor: t("Auditor"), leitor: t("Consulta") };
-  const filtro = { perfil: "", semMfa: contexto.filtro === "sem-mfa", parados: false, termo: "" };
+  const filtro = { perfil: "", planta: "", semMfa: contexto.filtro === "sem-mfa", parados: false, termo: "" };
 
-  const abas = el("div", { class: "vistas adm-abas", role: "tablist", "aria-label": t("Perfis") });
+  const plantas = lookups.plantas || [];
+  const seletor = (chave, rotulo, opcoes) => {
+    const s = el("select", { "aria-label": rotulo, onchange: () => { filtro[chave] = s.value; desenhar(); } },
+      ...opcoes.map(([v, r]) => el("option", { value: v }, r)));
+    return s;
+  };
+  const selPlanta = seletor("planta", t("Planta"), [["", t("Todas as plantas")], ...plantas.map((p) => [p.id, p.nome])]);
+  const selPerfil = seletor("perfil", t("Perfil de acesso"), [["", t("Todos os perfis")], ["admin", t("Administrador")], ...perfis.map((p) => [p.id, tServidor(p.nome)])]);
   const chipMfa = el("button", { type: "button", class: "rl-chip", onclick: () => { filtro.semMfa = !filtro.semMfa; desenhar(); } });
   const busca = el("input", { type: "search", placeholder: t("Nome ou login"), "aria-label": t("Buscar por nome ou login"),
     oninput: () => { filtro.termo = normalizarBuscaAdmin(busca.value); desenhar(); } });
   const tabela = el("div", { class: "tw adm-tabela" });
-  const nota = el("p", { class: "muted adm-nota", html: icon("historico", 16) + " " + t("Toda mudança de perfil, planta ou módulo fica registrada na auditoria, com quem fez e o antes e depois.") });
+  const nota = el("p", { class: "muted adm-nota", html: icon("historico", 16) + " " + t("Toda mudança de perfil, planta ou permissão fica registrada na auditoria, com quem fez e o antes e depois.") });
 
   root.append(
-    el("div", { class: "adm-filtros" }, abas, el("div", { class: "adm-filtros-dir" }, chipMfa,
-      el("label", { class: "ativos-busca adm-busca" }, el("span", { html: icon("search", 18) }), busca))),
+    el("div", { class: "adm-filtros" }, el("label", { class: "ativos-busca adm-busca" }, el("span", { html: icon("search", 18) }), busca),
+      el("div", { class: "adm-filtros-dir" }, selPlanta, selPerfil, chipMfa)),
     tabela, nota);
 
   const semMfa = (u) => u.ativo && contas[u.id] && !contas[u.id].mfa_ativo;
@@ -374,26 +80,10 @@ async function abaUsuarios(root, contexto = {}) {
     return d === 1 ? t("ontem") : t("há {n} dias", { n: d });
   }
 
-  function modulos(u) {
-    const perms = u.permissoes_efetivas || {};
-    const chips = [];
-    if (u.papel === "admin") chips.push(el("span", { class: "adm-mod" }, t("Todos os módulos")));
-    else {
-      const chaves = [...(perms.modulos || [])].sort((x, y) => (ORDEM.indexOf(x) + 1 || 99) - (ORDEM.indexOf(y) + 1 || 99));
-      const lista = chaves.map((m) => CURTO[m] || rotuloModulo[m] || m);
-      chips.push(...lista.slice(0, 3).map((m, i) => el("span", { class: "adm-mod", title: rotuloModulo[chaves[i]] || m }, m)));
-      if (lista.length > 3) chips.push(el("span", { class: "adm-mod mais", title: chaves.slice(3).map((k) => rotuloModulo[k] || k).join(", ") }, `+${lista.length - 3}`));
-      if (!lista.length) chips.push(el("span", { class: "muted" }, t("nenhum")));
-    }
-    if (u.chat_ia_ativo === false) chips.push(el("span", { class: "adm-mod bloq" }, t("IA bloqueada")));
-    return el("div", { class: "adm-mods" }, ...chips);
-  }
-
   function menuConta(ancora, u) {
     document.querySelector(".rl-menu")?.remove();
     const opcoes = [
-      [t("Editar"), "edit", () => abrirUsuario(u, lookups)],
-      u.papel !== "admin" ? [t("Grupos de acesso"), "cadastros", () => abrirAcessoUsuario(u)] : null,
+      [t("Editar"), "edit", () => { location.hash = `#/admin?aba=usuarios&usuario=${u.id}`; }],
       u.id !== state.user?.id ? [u.ativo ? t("Desativar") : t("Reativar"), u.ativo ? "close" : "check", () => alternarAtivo([u], !u.ativo)] : null,
       u.id !== state.user?.id ? [t("Excluir"), "trash", async () => {
         if (!await confirmSheet(t("Excluir usuário"), t("Excluir {nome}? Prefira desativar: a conta some, mas o histórico dela continua.", { nome: u.nome }))) return;
@@ -425,15 +115,14 @@ async function abaUsuarios(root, contexto = {}) {
 
   function linha(u) {
     const c = contas[u.id] || {};
-    const planta = (lookups.plantas || []).find((p) => p.id === u.planta_id);
     const parado = parados.has(u.id);
     return el("tr", { class: u.ativo ? null : "adm-inativo" },
       el("td", {}, el("div", { class: "pes" }, el("span", { class: "a" }, iniciais(u.nome)),
-        el("div", { class: "pt", title: `${u.nome} · ${u.email}` }, el("b", {}, u.nome), el("span", {}, login(u))))),
-      el("td", {}, el("span", { class: `bd adm-perfil ${u.papel}` }, ROTULO_PERFIL[u.papel] || u.papel),
-        u.ativo ? null : el("span", { class: "bd b-cinza", style: "margin-left:6px" }, t("Inativa"))),
-      el("td", {}, planta?.nome || u.planta_sigla || t("Todas")),
-      el("td", {}, modulos(u)),
+        el("div", { class: "pt", title: `${u.nome} · ${u.email}` },
+          el("a", { href: `#/admin?aba=usuarios&usuario=${u.id}` }, el("b", {}, u.nome)), el("span", {}, login(u)),
+          u.ativo ? null : el("span", { class: "bd b-cinza" }, t("Inativa"))))),
+      el("td", {}, chipsDeAcesso(u, acessos[u.id] || [], plantas),
+        u.chat_ia_ativo === false && u.papel === "admin" ? el("span", { class: "adm-mod bloq" }, t("IA bloqueada")) : null),
       el("td", {}, c.mfa_ativo
         ? el("span", { class: "adm-mfa ok", html: icon("shield", 16) + " " + t("Ativado") })
         : el("span", { class: "adm-mfa nao", html: icon("shield", 16) + " " + t("Sem MFA") })),
@@ -444,19 +133,13 @@ async function abaUsuarios(root, contexto = {}) {
   }
 
   function desenhar() {
-    abas.replaceChildren(...PERFIS.map(([papel, rotulo]) => {
-      const n = usuarios.filter((u) => !papel || u.papel === papel).length;
-      if (papel && !n) return null;
-      return el("button", { type: "button", role: "tab", class: filtro.perfil === papel ? "on" : null,
-        "aria-selected": String(filtro.perfil === papel), onclick: () => { filtro.perfil = papel; desenhar(); } },
-      rotulo, el("em", {}, String(n)));
-    }).filter(Boolean));
     const nMfa = usuarios.filter(semMfa).length;
     chipMfa.className = `rl-chip${filtro.semMfa ? " ativo" : ""}`;
     chipMfa.innerHTML = filtro.semMfa ? `${t("Sem MFA")} ${icon("close", 14)}` : `${icon("plus", 15)} ${t("Sem MFA")}${nMfa ? ` · ${nMfa}` : ""}`;
     chipMfa.setAttribute("aria-pressed", String(filtro.semMfa));
 
-    const lista = usuarios.filter((u) => (!filtro.perfil || u.papel === filtro.perfil)
+    const lista = usuarios.filter((u) => (!filtro.perfil || (u.papel === "admin" ? filtro.perfil === "admin" : (acessos[u.id] || []).some((a) => String(a.perfil_id) === filtro.perfil)))
+      && (!filtro.planta || u.papel === "admin" || (acessos[u.id] || []).some((a) => a.planta_id == null || String(a.planta_id) === filtro.planta))
       && (!filtro.semMfa || semMfa(u)) && (!filtro.parados || parados.has(u.id))
       && (!filtro.termo || normalizarBuscaAdmin(`${u.nome} ${u.email} ${u.login_ad || ""}`).includes(filtro.termo)));
     if (!lista.length) {
@@ -476,7 +159,7 @@ async function abaUsuarios(root, contexto = {}) {
         : null;
     tabela.replaceChildren(
       el("div", { class: "table-wrap" }, el("table", { class: "data ativos-tabela adm-usuarios" },
-        el("thead", {}, el("tr", {}, ...[t("Usuário"), t("Perfil"), t("Plantas"), t("Módulos"), "MFA", t("Último acesso"), ""].map((r) =>
+        el("thead", {}, el("tr", {}, ...[t("Usuário"), t("Planta e perfil"), "MFA", t("Último acesso"), ""].map((r) =>
           el("th", { scope: "col" }, r)))),
         el("tbody", {}, ...lista.map(linha)))),
       el("div", { class: "rl-rodape" },
@@ -745,8 +428,7 @@ async function abaFotos(root) {
 // [chave, rótulo, ícone, descrição, render, palavras de busca]
 const GRUPOS_ADMIN = [
   { nome: t("Acesso"), opcoes: [
-    ["usuarios", t("Usuários e permissões"), "user", t("Contas, perfis, permissões e verificação em duas etapas."), abaUsuarios, "pessoas acesso login papel senha mfa"],
-    ["grupos-acesso", t("Grupos de acesso"), "cadastros", t("Regras reutilizáveis com escopo por planta."), renderGruposAcesso, "grupo perfil delegar acesso efetivo"],
+    ["usuarios", t("Usuários e permissões"), "user", t("Contas, perfis, permissões e verificação em duas etapas."), abaUsuarios, "pessoas acesso login perfil grupo planta permissão senha mfa"],
     ["auth", t("Autenticação (AD)"), "shield", t("Configure o acesso com as contas de rede."), renderAuth, "active directory ldap senha domínio login de rede"],
     ["sessao", t("Sessão e inatividade"), "historico", t("Defina quando o Nexus deve solicitar um novo login."), renderSessao, "sessão expiração login timeout segurança minutos"],
   ] },
@@ -838,15 +520,21 @@ export async function renderAdmin(root) {
   }
 
   const params = new URLSearchParams(location.hash.split("?")[1] || "");
+  // O cadastro da pessoa e o do perfil usam a página inteira.
+  const editor = params.get("usuario") ? () => renderEditorUsuario(root, params.get("usuario"))
+    : params.get("perfil") ? () => renderEditorPerfil(root, params.get("perfil"), params.get("base")) : null;
+  if (editor) {
+    root.replaceChildren(skeleton(5));
+    try { await editor(); } catch (e) { mostrarErro(e, t("abrir o cadastro")); }
+    return;
+  }
+  const verPerfis = params.get("aba") === "perfis";
   const pedida = params.get("aba") === "ollama" ? "agente-ia"
     : params.get("aba") || SECAO_ANTIGA[params.get("secao")] || "usuarios";
   const atual = OPCOES_ADMIN.find((o) => o.opcao[0] === pedida) || OPCOES_ADMIN[0];
   const [chave, rotulo, , descricao, render] = atual.opcao;
 
-  const [painel] = await Promise.all([
-    api.get("/admin/painel").catch(() => null),
-    chave === "usuarios" ? api.get("/admin/metadados").then((m) => { meta = m; }).catch(() => {}) : null,
-  ]);
+  const painel = await api.get("/admin/painel").catch(() => null);
   if (!root.isConnected) return;
 
   const busca = el("input", { type: "search", placeholder: t("Buscar configuração"), "aria-label": t("Buscar configuração") });
@@ -878,10 +566,7 @@ export async function renderAdmin(root) {
     acoes.push(b);
   }
   acoes.push(el("button", { type: "button", class: "btn filled", html: icon("add", 18) + " " + t("Novo usuário"),
-    onclick: async () => {
-      if (!meta.modulos.length) meta = await api.get("/admin/metadados").catch(() => meta);
-      abrirUsuario(null, await loadLookups());
-    } }));
+    onclick: () => { location.hash = "#/admin?aba=usuarios&usuario=novo"; } }));
 
   // Em tela estreita o menu vira um seletor recolhido, para a configuração aberta vir primeiro.
   const lado = el("aside", { class: "card rl-lado adm-lado" });
@@ -911,7 +596,9 @@ export async function renderAdmin(root) {
   const carregando = el("div", {}, skeleton(5));
   alvo.append(carregando);
   try {
-    if (chave === "usuarios") await abaUsuarios(alvo, { painel, filtro: params.get("filtro") });
+    if (chave === "usuarios") alvo.prepend(abasDeAcesso(verPerfis ? "perfis" : "usuarios"));
+    if (verPerfis) await renderPerfis(alvo);
+    else if (chave === "usuarios") await abaUsuarios(alvo, { painel, filtro: params.get("filtro") });
     else await render(alvo);
   } finally {
     carregando.remove();

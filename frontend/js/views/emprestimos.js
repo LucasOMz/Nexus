@@ -92,7 +92,7 @@ export async function renderEmprestimos(root) {
         el("p", { class: "page-sub" }, t("Equipamentos de reserva · retirada, devolução e vistoria"))),
       el("div", { class: "row wrap ativos-topo-acoes" },
         el("button", { class: "btn outline", type: "button", onclick: verChecklist, html: icon("contagens", 18) + " " + t("Checklist") }),
-        state.canWrite ? el("button", { class: "btn filled", type: "button", onclick: () => abrirReserva(),
+        state.podeEditar("emprestimos") ? el("button", { class: "btn filled", type: "button", onclick: () => abrirReserva(),
           html: icon("add", 18) + " " + t("Novo empréstimo") }) : null)),
     corpo,
   );
@@ -212,7 +212,7 @@ function agenda(dados) {
       el("div", { class: "emp-nome" }, el("b", {}, eq.nome), el("span", { class: "muted" }, eq.patrimonio || "—")));
     dias.forEach((d, i) => {
       const livre = !eq.faixas.some((f) => f.inicio <= d && d <= f.fim);
-      const celula = el(state.canWrite && livre && d >= hoje ? "button" : "div", {
+      const celula = el(state.podeEditar("emprestimos") && livre && d >= hoje ? "button" : "div", {
         class: "emp-celula" + (i === colHoje ? " hoje" : ""), style: `grid-column:${i + 2}`,
       });
       if (celula.tagName === "BUTTON") {
@@ -234,14 +234,14 @@ function agenda(dados) {
       el("span", { class: "emp-chave reservado" }, t("Reservado")),
       el("span", { class: "emp-chave atrasado" }, t("Atrasado")),
       el("span", { class: "emp-chave devolvido" }, t("Devolvido")),
-      state.canWrite ? el("span", { class: "muted emp-legenda-dica" }, t("Arraste para remarcar uma reserva · clique num dia livre para reservar")) : null));
+      state.podeEditar("emprestimos") ? el("span", { class: "muted emp-legenda-dica" }, t("Arraste para remarcar uma reserva · clique num dia livre para reservar")) : null));
 }
 
 function faixa(f, dias, linha) {
   const ini = Math.max(0, diasEntre(dias[0], f.inicio));
   const fim = Math.min(6, diasEntre(dias[0], f.fim));
   const tom = f.atrasado ? "atrasado" : TOM[f.situacao] || "";
-  const arrasta = state.canWrite && f.situacao === "reservado";
+  const arrasta = state.podeEditar("emprestimos") && f.situacao === "reservado";
   const b = el("button", {
     type: "button",
     class: `emp-faixa ${tom}` + (f.inicio < dias[0] ? " corta-ini" : "") + (f.fim > dias[6] ? " corta-fim" : "") + (arrasta ? " arrasta" : ""),
@@ -315,7 +315,7 @@ function listaAbertos(dados) {
         el("td", { class: "emp-col-data" + (i.atrasado ? " ativos-erro" : "") },
           i.situacao === "devolvido" ? t("devolvido") : i.devolucao_prevista ? fmtDate(i.devolucao_prevista) : t("sem prazo"),
           i.situacao === "retirado" && i.devolucao_prevista ? el("div", { class: "muted mon-tabela-sub" }, quandoVolta(i, hoje)) : null),
-        el("td", { class: "emp-col-acao" }, state.canWrite ? el("button", { type: "button", class: "icon-btn emp-mais", "aria-label": t("Ações"),
+        el("td", { class: "emp-col-acao" }, state.podeEditar("emprestimos") ? el("button", { type: "button", class: "icon-btn emp-mais", "aria-label": t("Ações"),
           html: icon("dotsV", 18), onclick: (ev) => menuDeAcoes(ev.currentTarget, acoesDe(i)) }) : null))))));
 }
 
@@ -373,7 +373,7 @@ function painelAtrasados(dados) {
         el("button", { type: "button", class: "ct-decidir-nome", onclick: () => abrirDetalhe(i) }, `${i.patrimonio}${i.modelo ? " · " + i.modelo : ""}`),
         el("div", { class: "muted" }, `${i.pessoa} · ${quandoVolta(i, hoje)}`),
         i.ultima_cobranca_em ? el("div", { class: "muted emp-cobrado" }, t("cobrado em {ultima_cobranca_em}", { ultima_cobranca_em: fmtDate(i.ultima_cobranca_em, true) })) : null,
-        state.canWrite ? el("div", { class: "ct-decidir-acoes" },
+        state.podeEditar("emprestimos") ? el("div", { class: "ct-decidir-acoes" },
           el("button", { type: "button", class: "btn filled small", onclick: () => cobrar(i), html: icon("enviar", 16) + " " + t("Cobrar") }),
           el("button", { type: "button", class: "btn outline small", onclick: () => mudarDatas(i) }, t("Estender")),
           el("button", { type: "button", class: "btn outline small", onclick: () => receber(i) }, t("Receber"))) : null)))
@@ -393,7 +393,7 @@ function painelHoje(dados, checklist) {
       el("div", { class: "ct-decidir-texto" },
         el("button", { type: "button", class: "ct-decidir-nome", onclick: () => abrirDetalhe(i) }, `${i.patrimonio}${i.modelo ? " · " + i.modelo : ""}`),
         el("div", { class: "muted" }, `${i.pessoa} · ${i.situacao === "devolvido" ? t("já devolveu, falta vistoriar") : quandoVolta(i, hoje)}`)),
-      state.canWrite ? el("button", { type: "button", class: "btn outline small emp-hoje-acao",
+      state.podeEditar("emprestimos") ? el("button", { type: "button", class: "btn outline small emp-hoje-acao",
         onclick: () => (i.situacao === "devolvido" ? vistoriar(i) : receber(i)) }, t("Vistoriar")) : null))
       : [el("p", { class: "muted emp-vazio" }, t("Nada para receber hoje."))]),
     el("p", { class: "muted ct-painel-nota emp-nota", html: icon("contagens", 16) },
@@ -407,7 +407,7 @@ async function abrirDetalhe(item) {
   try { e = await api.get(`/emprestimos/${item.id}`); } catch (err) { mostrarErro(err); return; }
   const linha = (rotulo, valor) => valor ? el("div", { class: "emp-det-linha" }, el("span", { class: "muted" }, rotulo), el("span", {}, valor)) : null;
   const alerta = e.alerta || {};
-  const passos = state.canWrite ? acoesDe({ ...item, situacao: e.situacao }).filter(([r]) => r !== t("Ver detalhes")) : [];
+  const passos = state.podeEditar("emprestimos") ? acoesDe({ ...item, situacao: e.situacao }).filter(([r]) => r !== t("Ver detalhes")) : [];
   const d = dialog({
     title: `${item.patrimonio || e.ativo_patrimonio}${item.modelo ? " · " + item.modelo : ""}`,
     body: el("div", {},
@@ -426,7 +426,7 @@ async function abrirDetalhe(item) {
       ...passos.map(([rotulo, , acao, perigo], n) => ({
         label: rotulo, variant: perigo ? "text" : n === 0 ? "filled" : "outline", onClick: (close) => { close(); acao(); },
       })),
-      state.canWrite && ["reservado", "retirado"].includes(e.situacao)
+      state.podeEditar("emprestimos") && ["reservado", "retirado"].includes(e.situacao)
         ? { label: t("Avisos por e-mail"), variant: "text", onClick: (close) => { close(); editarAvisos("emprestimo", item.id, t("Avisos por e-mail — {patrimonio}", { patrimonio: item.patrimonio || e.ativo_patrimonio })); } } : null,
       { label: t("Fechar"), variant: "text" },
     ].filter(Boolean),

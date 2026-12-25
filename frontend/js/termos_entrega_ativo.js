@@ -22,7 +22,7 @@ export function abrirTermoEntrega(ativoId, prepararAgora = false) {
       const enviar = el("button", { type: "button", class: "btn filled" }, atual ? t("Preparar novo envio") : t("Preparar envio"));
       const status = el("p", { role: "status", class: "muted" });
       const envio = el("div");
-      const podeEnviar = state.canWrite && dados.termo_atual &&
+      const podeEnviar = state.podeEditar("ativos") && dados.termo_atual &&
         (!atual || ["expirado", "falha_envio", "enviando"].includes(atual.estado));
       corpo.replaceChildren(
         el("p", { class: "muted" }, atual ? estados[atual.estado] : dados.termo_atual ? t("Termo ainda não enviado.") : t("Atribua o computador a um colaborador primeiro.")),

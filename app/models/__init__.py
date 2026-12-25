@@ -1,5 +1,11 @@
 """Exporta todos os modelos e a Base para o SQLAlchemy."""
-from app.models.acesso import AjusteAcessoUsuario, GrupoAcesso, UsuarioGrupoAcesso
+from app.models.acesso import (
+    AcessoUsuario,
+    AjusteAcessoUsuario,
+    GrupoAcesso,
+    PerfilAcesso,
+    UsuarioGrupoAcesso,
+)
 from app.models.agente import (
     CodigoInstalacao,
     DesafioAgente,
@@ -88,8 +94,10 @@ from app.models.usuario_ativo import UsuarioDoAtivo
 __all__ = [
     "ChamadoIntegracao",
     "CredencialIntegracao",
+    "AcessoUsuario",
     "AjusteAcessoUsuario",
     "GrupoAcesso",
+    "PerfilAcesso",
     "UsuarioGrupoAcesso",
     "Anexo",
     "Ativo",

@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user
 from app.core.inventarios import TODOS
-from app.core.permissoes import acessa_todas_as_plantas
+from app.core.permissoes import EDITAR, acessa_todas_as_plantas, eh_admin, planta_em_uso, pode_nivel
 from app.core.planta import aplicar_filtro, planta_ativa
 from app.database import get_db
 from app.models.core import Ativo, Usuario
@@ -191,7 +191,7 @@ def _contratos_vencendo(db: Session, user: Usuario) -> list[dict]:
             Contrato.tipo.in_([TipoContrato.LOCACAO, TipoContrato.COMODATO]),
         )
     )
-    q = aplicar_filtro(q, Contrato, user.planta_id)
+    q = aplicar_filtro(q, Contrato, planta_em_uso(user))
 
     contratos = q.order_by(Contrato.fim).all()
     # Uma contagem agrupada, em vez de uma consulta por contrato.
@@ -252,7 +252,6 @@ def _transferencias_pendentes(db: Session, user: Usuario) -> list[dict]:
     from app.models.core import Transferencia
     from app.routers.transferencias import MOTIVOS
 
-    papel = getattr(user.papel, "value", user.papel)
     base = db.query(Transferencia).options(
         selectinload(Transferencia.ativo),
         selectinload(Transferencia.planta_origem),
@@ -260,14 +259,14 @@ def _transferencias_pendentes(db: Session, user: Usuario) -> list[dict]:
         selectinload(Transferencia.solicitado_por),
     )
 
-    if papel == "admin":
+    if eh_admin(user):
         pendentes = base.filter(Transferencia.status == "aguardando_admin").all()
         acao = "Aprovar como administrador"
-    elif papel in ("ti", "admin"):
+    elif pode_nivel(user, "movimentacoes", EDITAR):
         # Sem planta = acesso a todas as plantas: recebe por qualquer uma.
         pendentes = base.filter(Transferencia.status == "aguardando_destino")
-        if user.planta_id is not None:
-            pendentes = pendentes.filter(Transferencia.planta_destino_id == user.planta_id)
+        if planta_em_uso(user) is not None:
+            pendentes = pendentes.filter(Transferencia.planta_destino_id == planta_em_uso(user))
         pendentes = pendentes.all()
         acao = "Aprovar chegada"
     else:

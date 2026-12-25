@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, require_module, require_write
-from app.core.permissoes import permissoes_efetivas
+from app.core.permissoes import permissoes_efetivas, so_dados_basicos
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.core.rate_limit import scan_limiter
 from app.database import get_db
@@ -82,9 +82,8 @@ def get_qr(
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     achados = _ao_alcance(db, [ativo_id], planta_id, user)
-    # No acesso delegado a outra planta o payload fica oculto, como na ficha.
-    delegado = user.planta_id is not None and getattr(user, "_planta_acesso", user.planta_id) != user.planta_id
-    if not achados or delegado:
+    # Para quem só vê os dados básicos, o payload fica oculto, como na ficha.
+    if not achados or so_dados_basicos(user):
         raise HTTPException(404, "Ativo não encontrado")
     return _generate(db, achados[0])
 

@@ -200,7 +200,7 @@ def test_falha_aparece_na_situacao_e_no_sino(pastas, monkeypatch):
     sit = backup_agendamento.situacao()
     assert "disco cheio" in sit["falha_mensagem"]
 
-    monkeypatch.setattr("app.core.permissoes.eh_admin", lambda u: True)
+    monkeypatch.setattr("app.services.avisos.eh_admin", lambda u: True)
     itens = avisos._backup(object())
     assert itens and itens[0]["nivel"] == "erro" and "disco cheio" in itens[0]["detalhe"]
 

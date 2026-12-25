@@ -246,17 +246,16 @@ export const state = {
   // ------------------------------------------------------------------
   get perms() {
     const base = this.user?.permissoes_efetivas || { inventarios: ["ti", "impressora"], modulos: [], pode_escrever: false, pode_excluir: false };
-    const escopo = this.escopoAcesso;
-    if (!escopo) return base;
-    return { ...base, ...escopo };
+    return { ...base, ...this.escopoAcesso };
   },
 
   get plantasAcesso() { return this._plantasAcesso || []; },
   get escopoAcesso() { return this.plantasAcesso.find(planta => planta.id === this.plantaAtiva); },
-  get acessoDelegado() { return !this.acessaTodasPlantas && this.plantaAtiva !== this.plantaId; },
+  /** Na planta em uso, a pessoa vê só os dados básicos dos ativos. */
+  get soDadosBasicos() { return !this.isAdmin && Boolean(this.perms.dados_basicos); },
   definirPlantasAcesso(plantas) {
     this._plantasAcesso = plantas;
-    if (!plantas.some(planta => planta.id === this._plantaDelegada)) this._plantaDelegada = null;
+    if (!plantas.some(planta => planta.id === this._plantaEscolhida)) this._plantaEscolhida = null;
   },
   get isAuthed() { return Boolean(this.access); },
   get isAdmin() { return this.user?.papel === "admin"; },
@@ -270,11 +269,11 @@ export const state = {
    * Planta que a tela está mostrando agora.
    *
    * Usa a planta do cadastro por padrão. A administração pode escolher uma
-   * planta ou consolidar todas. O acesso delegado permite escolher entre as
-   * plantas concedidas pelo servidor.
+   * planta ou consolidar todas. Quem atua em mais de uma planta escolhe entre
+   * as suas.
    */
   get plantaAtiva() {
-    if (!this.acessaTodasPlantas) return this._plantaDelegada ?? this.plantaId;
+    if (!this.acessaTodasPlantas) return this._plantaEscolhida ?? this.plantaId;
     const escolhida = this._plantaAtiva;
     if (escolhida !== undefined) return escolhida || null;
     return this.user?.planta_id ?? null;
@@ -282,7 +281,7 @@ export const state = {
 
   set plantaAtiva(valor) {
     if (!this.acessaTodasPlantas) {
-      this._plantaDelegada = this.plantasAcesso.some(planta => planta.id === Number(valor)) ? Number(valor) : null;
+      this._plantaEscolhida = this.plantasAcesso.some(planta => planta.id === Number(valor)) ? Number(valor) : null;
       return;
     }
     this._plantaAtiva = valor === null || valor === undefined ? null : Number(valor);
@@ -293,9 +292,10 @@ export const state = {
 
   /** Id da planta do usuário (null = acesso a todas, caso do administrador). */
   get plantaId() { return this.user?.planta_id ?? null; },
-  get canWrite() { return this.isAdmin || Boolean(this.perms.pode_escrever); },
-  get canDelete() { return this.isAdmin || Boolean(this.perms.pode_excluir); },
-  get isAuditor() { return this.user?.papel === "auditor"; },
+  /** Nível no módulo: 0 não acessa, 1 vê, 2 edita, 3 exclui. */
+  nivel(modulo) { return this.isAdmin ? 3 : (this.perms.niveis?.[modulo] || 0); },
+  podeEditar(modulo) { return this.nivel(modulo) >= 2; },
+  podeApagar(modulo) { return this.nivel(modulo) >= 3; },
   get dominioLabel() { return ROTULO_INVENTARIO[this.dominio] || this.dominio; },
   /** Para o meio de uma frase: "inventário de TI" (a sigla continua maiúscula). */
   get dominioNaFrase() { return /^\p{Lu}{2}/u.test(this.dominioLabel) ? this.dominioLabel : this.dominioLabel.charAt(0).toLowerCase() + this.dominioLabel.slice(1); },

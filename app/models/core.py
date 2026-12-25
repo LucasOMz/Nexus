@@ -5,6 +5,7 @@ from datetime import date, datetime
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
+    from app.models.acesso import AcessoUsuario
     from app.models.contrato import Contrato
     from app.models.impressora import AtivoImpressora, SuprimentoImpressora
     from app.models.ti import AtivoTI
@@ -65,6 +66,8 @@ class Planta(BaseModel, Base):
     uf: Mapped[str | None] = mapped_column(String(2))
     observacoes: Mapped[str | None] = mapped_column(Text)
     ativa: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    # Planta sem TI local, atendida por outra. É só uma etiqueta: o acesso é por pessoa.
+    satelite: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     localidades_hostname: Mapped[list[PlantaLocalidade]] = relationship(
         back_populates="planta", cascade="all, delete-orphan", order_by="PlantaLocalidade.codigo",
     )
@@ -282,6 +285,10 @@ class Usuario(BaseModel, Base):
     forcar_logout_em: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     departamento: Mapped[Departamento | None] = relationship(back_populates="usuarios", foreign_keys=[departamento_id])
+    # Uma linha por planta em que a pessoa atua (vazio no administrador).
+    acessos: Mapped[list[AcessoUsuario]] = relationship(
+        "AcessoUsuario", order_by="AcessoUsuario.id", cascade="all, delete-orphan", passive_deletes=True,
+    )
 
     @property
     def permissoes_efetivas(self) -> dict:

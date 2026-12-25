@@ -33,6 +33,7 @@ from app.core.rate_limit import api_limiter, chave_do_cliente, redis_contadores
 from app.core.uploads import LimiteDeUpload
 from app.database import SessionLocal, init_db
 from app.routers import (
+    acessos,
     acoes_agente,
     admin,
     admin_painel,
@@ -62,7 +63,6 @@ from app.routers import (
     etiquetas,
     financeiro,
     graficos,
-    grupos_acesso,
     ia,
     importacao_ativos,
     inicio,
@@ -366,7 +366,7 @@ INVENTARIOS_DA_CONTA = Depends(limitar_inventarios)
 # `require_module` protege o módulo inteiro; o frontend respeita as mesmas chaves.
 app.include_router(auth.router, prefix=API)
 app.include_router(auth_senha.router, prefix=API)
-app.include_router(grupos_acesso.router, prefix=API)
+app.include_router(acessos.router, prefix=API)
 app.include_router(integracao.router, prefix=API)
 app.include_router(cadastros.router, prefix=API)
 app.include_router(cadastros_painel.router, prefix=API)
@@ -431,7 +431,7 @@ app.include_router(descarte_lotes.router, prefix=API, dependencies=[INVENTARIOS_
 app.include_router(software_instalado.router, prefix=API)
 app.include_router(software.router, prefix=API, dependencies=[INVENTARIOS_DA_CONTA])
 # Transferências são a tela de Movimentações no frontend (mesma chave em
-# `grupos_acesso._PREFIXOS`).
+# `acesso_usuario._MODULOS_DA_ROTA`).
 app.include_router(transferencias.router, prefix=API, dependencies=[Depends(require_module("movimentacoes")), INVENTARIOS_DA_CONTA])
 
 

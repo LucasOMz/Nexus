@@ -62,14 +62,14 @@ const atrasada = (transf) => transf.status === "em_transito" && diasDesde(transf
 const chegadaEm = (transf) => transf.recebido_em || (transf.status === "transferida_direta" ? transf.criado_em : transf.aprovado_admin_em) || transf.criado_em;
 
 function podeDecidir(transf) {
-  if (transf.status === "aguardando_destino") return state.acessaTodasPlantas || state.plantaId === transf.planta_destino_id;
+  if (transf.status === "aguardando_destino") return state.acessaTodasPlantas || state.plantaAtiva === transf.planta_destino_id;
   if (transf.status === "aguardando_admin") return state.isAdmin;
   return false;
 }
-const naOrigem = (transf) => state.acessaTodasPlantas || state.plantaId === transf.planta_origem_id;
-const noDestino = (transf) => state.acessaTodasPlantas || state.plantaId === transf.planta_destino_id;
-const podeEnviar = (transf) => state.canWrite && transf.status === "aprovada" && transf.requer_envio && naOrigem(transf);
-const podeReceber = (transf) => state.canWrite && (transf.status === "em_transito" || (transf.status === "aprovada" && transf.requer_envio)) && noDestino(transf);
+const naOrigem = (transf) => state.acessaTodasPlantas || state.plantaAtiva === transf.planta_origem_id;
+const noDestino = (transf) => state.acessaTodasPlantas || state.plantaAtiva === transf.planta_destino_id;
+const podeEnviar = (transf) => state.podeEditar("movimentacoes") && transf.status === "aprovada" && transf.requer_envio && naOrigem(transf);
+const podeReceber = (transf) => state.podeEditar("movimentacoes") && (transf.status === "em_transito" || (transf.status === "aprovada" && transf.requer_envio)) && noDestino(transf);
 const podeCancelar = (transf) => PENDENTES.includes(transf.status) && (state.isAdmin || transf.solicitado_por_id === state.user?.id);
 
 // ---------------------------------------------------------------------------
@@ -90,7 +90,7 @@ export async function renderMovimentacoes(root) {
       el("div", {}, el("h1", { class: "page-title" }, t("Transferências entre plantas")),
         el("p", { class: "page-sub" }, t("Envio, trânsito e recebimento de equipamentos · com conferência por QR"))),
       el("div", { class: "row wrap ativos-topo-acoes" }, exportar,
-        state.canWrite ? el("button", { class: "btn filled", type: "button", onclick: () => novaTransferencia(itens, recarregar),
+        state.podeEditar("movimentacoes") ? el("button", { class: "btn filled", type: "button", onclick: () => novaTransferencia(itens, recarregar),
           html: icon("add", 18) + " " + t("Nova transferência") }) : null)),
     corpo,
   );
@@ -291,7 +291,7 @@ function cartao(transf, lotes, recarregar) {
   if (podeReceber(transf)) acoes.push(el("button", { type: "button", class: "btn filled small", onclick: () => receber(transf, recarregar) }, t("Conferir chegada")));
   const avaria = transf.avaria_pendente ? [
     el("p", { class: "tr-avaria", html: icon("reporte", 16) }, t("Recebida com avaria: {avaria}", { avaria: transf.avaria })),
-    noDestino(transf) && state.canWrite ? el("div", { class: "tr-acoes" },
+    noDestino(transf) && state.podeEditar("movimentacoes") ? el("div", { class: "tr-acoes" },
       el("button", { type: "button", class: "btn filled small", onclick: () => tratarAvaria(transf, "manutencao", recarregar) }, t("Abrir manutenção")),
       el("button", { type: "button", class: "btn outline small", onclick: () => tratarAvaria(transf, "ignorar", recarregar) }, t("Ignorar"))) : null,
   ] : [];
@@ -340,7 +340,7 @@ function detalhe(transf, recarregar) {
     transf.status === "recusada" ? [t("Recusada: {motivo_recusa}", { motivo_recusa: transf.motivo_recusa || "" }), transf.recusado_por, "x"] : null,
   ].filter(Boolean);
   const menu = [
-    state.canWrite && emAndamento(transf) ? [t("Avisos por e-mail"), "email", () => { fechar(); editarAvisos("transferencia", transf.id, t("Avisos por e-mail — {patrimonio}", { patrimonio: transf.patrimonio })); }] : null,
+    state.podeEditar("movimentacoes") && emAndamento(transf) ? [t("Avisos por e-mail"), "email", () => { fechar(); editarAvisos("transferencia", transf.id, t("Avisos por e-mail — {patrimonio}", { patrimonio: transf.patrimonio })); }] : null,
     podeCancelar(transf) ? [t("Cancelar pedido"), "close", () => cancelar(transf, fechar, recarregar), true] : null,
     transf.manutencao_id ? [t("Ver manutenção"), "manutencoes", () => { fechar(); location.hash = "#/manutencoes"; }] : null,
   ].filter(Boolean);

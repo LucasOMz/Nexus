@@ -860,7 +860,7 @@ export async function abrirTransferencia(ativos, lookups, plantas, aoConcluir) {
 
   const origens = new Set(ativos.map(a => a.planta_id));
   const destinos = (plantas || []).filter(p => !(origens.size === 1 && origens.has(p.id)));
-  const podeOutraPlanta = state.canWrite && destinos.length > 0;
+  const podeOutraPlanta = state.podeEditar("movimentacoes") && destinos.length > 0;
   const destino = el("select", {}, ...destinos.map(p => el("option", { value: p.id }, `${p.sigla} — ${p.nome}`)));
   const motivo = el("select", {},
     el("option", { value: "transferencia" }, t("Transferência definitiva do ativo")),
@@ -1276,7 +1276,7 @@ function montarPainel(painel, ativo, lookups, plantas, aoFechar) {
     type: "button", class: `btn outline small ${extra}`, onclick, title: rotulo, "aria-label": rotulo,
     html: icon(nomeIcone, 17) + (extra.includes("so-icone") ? "" : ` ${rotulo}`),
   });
-  const podeManutencao = state.canWrite && state.podeModulo("manutencoes");
+  const podeManutencao = state.podeEditar("manutencoes");
   const historico = el("div", { class: "ativos-historico" }, el("p", { class: "muted" }, t("Carregando…")));
 
   painel.replaceChildren(
@@ -1291,7 +1291,7 @@ function montarPainel(painel, ativo, lookups, plantas, aoFechar) {
       ? fotoProtegida(ativo.foto_id, { class: "ativos-painel-foto", alt: t("Foto do ativo") })
       : el("div", { class: "ativos-painel-foto vazia",
         html: icon(ativo.dominio === "impressora" ? "printerMonitor" : "ativos", 40) }),
-    state.canWrite ? el("div", { class: "ativos-painel-acoes" },
+    state.podeEditar("ativos") ? el("div", { class: "ativos-painel-acoes" },
       acao(t("Atribuir"), "user", () => atribuir(ativo, lookups, () => {})),
       podeManutencao ? acao(t("Manutenção"), "manutencoes", () => abrirManutencao(lookups, ativo)) : null,
       acao(t("QR Code"), "qr", () => acaoQR(ativo), "so-icone"),
@@ -1368,7 +1368,7 @@ async function renderList(root, lookups, contexto) {
   }
 
   // Marcar serve para agir em lote (quem edita) e excluir (administrador).
-  const podeEditar = state.canWrite;
+  const podeEditar = state.podeEditar("ativos");
   const podeExcluir = state.isAdmin;
   const podeLote = podeEditar || podeExcluir;
   const idsDaPagina = data.items.map((a) => a.id);
@@ -1464,7 +1464,7 @@ async function renderList(root, lookups, contexto) {
       podeEditar && [t("QR Code"), "qr", () => acaoQR(a)],
       podeEditar && [t("Imprimir etiqueta"), "print", () => escolherDispositivo([a])],
       [t("Termo de entrega"), "contract", () => abrirTermoEntrega(a.id)],
-      state.canDelete && [t("Excluir"), "trash", () => excluirAtivo(a), true],
+      state.podeApagar("ativos") && [t("Excluir"), "trash", () => excluirAtivo(a), true],
     ]);
   }
 
@@ -1971,7 +1971,7 @@ export async function renderAtivos(root) {
         state.isAdmin ? el("button", { class: "btn outline", id: "ativos-importar",
           onclick: () => importarAtivos(refresh), html: icon("upload", 18) + " " + t("Importar") }) : null,
         botaoExportar,
-        state.canWrite ? el("button", { class: "btn filled ativos-novo", type: "button", disabled: true,
+        state.podeEditar("ativos") ? el("button", { class: "btn filled ativos-novo", type: "button", disabled: true,
           onclick: () => openForm(null, lookups), html: icon("add", 18) + " " + t("Novo ativo") }) : null)),
     abas,
     filtros,
@@ -1998,11 +1998,11 @@ export async function renderAtivos(root) {
   if (!existe(lookups.localizacoes, filtroLocalizacao)) filtroLocalizacao = "";
   const novo = root.querySelector(".ativos-novo");
   if (novo) novo.disabled = false;
-  ctx.setFab(state.canWrite ? { label: t("Novo Ativo"), icon: "add", onClick: () => openForm(null, lookups) } : null);
+  ctx.setFab(state.podeEditar("ativos") ? { label: t("Novo Ativo"), icon: "add", onClick: () => openForm(null, lookups) } : null);
   // Vindo da busca (Ctrl+K → "Novo ativo"): abre o cadastro uma vez e limpa o endereço.
   if (/[?&]novo=1/.test(location.hash)) {
     history.replaceState(null, "", "#/ativos");
-    if (state.canWrite) openForm(null, lookups);
+    if (state.podeEditar("ativos")) openForm(null, lookups);
   }
   carregarVisoes();
   refresh();

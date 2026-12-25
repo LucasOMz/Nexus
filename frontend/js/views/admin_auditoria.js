@@ -4,6 +4,8 @@
  * @module views/admin_auditoria
  */
 import { api } from "../api.js";
+import { state } from "../state.js";
+import { ctx } from "../context.js";
 import { el, icon, toast, dialog, emptyState, fmtDate, mostrarErro } from "../ui.js";
 import { plural, t, tServidor } from "../idioma.js";
 
@@ -137,6 +139,15 @@ async function renderLista(root, opcoes) {
   }
 }
 
+/** A mesma consulta, como tela própria, para quem não é administrador. */
+export async function renderHistorico(root) {
+  ctx.setTitle(t("Histórico de alterações"));
+  ctx.setFab(null);
+  const alvo = el("div");
+  root.replaceChildren(el("h1", { class: "page-title" }, t("Histórico de alterações")), alvo);
+  await renderAuditoria(alvo);
+}
+
 export async function renderAuditoria(root) {
   pagina = 1;
   root.innerHTML = "";
@@ -178,7 +189,7 @@ export async function renderAuditoria(root) {
       el("p", { style: "margin:14px 0 0;font-weight:600" },
         plural(resumo.total ?? 0, "{n} registro", "{n} registros") + " · " + t("{n} nos últimos 7 dias", { n: resumo.ultimos_7_dias ?? 0 })
         + (resumo.ultimo_em ? " · " + t("último em {data}", { data: fmtDate(resumo.ultimo_em, true) }) : "")),
-      painelIntegridade(),
+      state.isAdmin ? painelIntegridade() : null,
     ),
     el("div", { class: "card" },
       el("div", { class: "form-grid" },

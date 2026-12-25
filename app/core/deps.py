@@ -21,7 +21,7 @@ from app.database import get_db
 from app.models.core import Usuario
 from app.models.enums import PapelUsuario
 from app.services import sessoes
-from app.services.grupos_acesso import aplicar_requisicao
+from app.services.acesso_usuario import aplicar_requisicao
 
 # tokenUrl é usado apenas pelo Swagger UI ("Authorize").
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl="/api/v1/auth/login", auto_error=False)

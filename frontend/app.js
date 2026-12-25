@@ -38,6 +38,7 @@ import { renderScanner, stopScanner } from "./js/views/scanner.js";
 import { renderRelatorios } from "./js/views/relatorios.js";
 import { renderCadastros } from "./js/views/cadastros.js";
 import { renderAdmin } from "./js/views/admin.js";
+import { renderHistorico } from "./js/views/admin_auditoria.js";
 import { renderAvisos } from "./js/views/avisos.js";
 import { botaoEasterEgg } from "./js/easteregg.js";
 import * as barraLateral from "./js/barra_lateral.js";
@@ -67,6 +68,7 @@ const MODULOS = {
   mapa: { rotulo: t("Mapa 3D"), icone: "cube3d" },
   impressao: { rotulo: t("Impressão"), icone: "print" },
   cadastros: { rotulo: t("Cadastros"), icone: "cadastros" },
+  auditoria: { rotulo: t("Histórico de alterações"), icone: "historico" },
   reporte: { rotulo: t("Reporte de Erro"), icone: "reporte" },
   avisos: { rotulo: t("Avisos"), icone: "bell" },
   admin: { rotulo: t("Administração"), icone: "settings" },
@@ -75,6 +77,7 @@ const MODULOS = {
 const VIEWS = {
   home: renderHome,
   ativos: renderAtivos,
+  auditoria: renderHistorico,
   produtos: renderProdutos,
   movimentacoes: renderMovimentacoes,
   manutencoes: renderManutencoes,
@@ -127,11 +130,11 @@ function buildShell() {
 /**
  * Seletor da planta que a tela está mostrando.
  *
- * Administradores podem consolidar todas as plantas. No acesso delegado,
- * o seletor carrega as plantas autorizadas para a conta.
+ * Administradores podem consolidar todas as plantas. Quem atua em mais de uma
+ * planta escolhe entre as suas.
  */
 function seletorDePlanta() {
-  if (!state.acessaTodasPlantas && state.plantasAcesso.length < 2 && !state.plantasAcesso.some(p => p.id !== state.plantaId)) return state.user?.planta_sigla
+  if (!state.acessaTodasPlantas && state.plantasAcesso.length < 2) return state.user?.planta_sigla
     ? el("span", { class: "nexus-planta-fixa", title: t("Planta da sua conta") }, state.user.planta_sigla)
     : null;
 
@@ -240,7 +243,7 @@ async function atualizarChat({ seVencido = false } = {}) {
   }
   chatConsultadoEm = Date.now();
   const consulta = ++consultaChat;
-  const dados = state.acessoDelegado ? null : await api.get("/ia/disponibilidade").catch(() => null);
+  const dados = state.soDadosBasicos ? null : await api.get("/ia/disponibilidade").catch(() => null);
   if (!shellBuilt || consulta !== consultaChat) return;
   if (!dados?.disponivel) {
     chatIa?.elemento.remove();

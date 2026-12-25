@@ -10,14 +10,16 @@ import re
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from sqlalchemy import func
+from sqlalchemy import func, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, require_admin
 from app.core.permissoes import acessa_todas_as_plantas
 from app.database import get_db
+from app.models.acesso import AcessoUsuario
 from app.models.core import Ativo, Planta, PlantaLocalidade, QRZerado, Usuario
+from app.services import acesso_usuario
 from app.services.audit_service import audit
 
 router = APIRouter(tags=["plantas"])
@@ -34,6 +36,7 @@ class PlantaBase(BaseModel):
     uf: str | None = Field(default=None, max_length=2)
     observacoes: str | None = None
     ativa: bool = True
+    satelite: bool = False
     codigos_localidade: list[str] = Field(default_factory=list, max_length=100)
 
     @field_validator("codigos_localidade")
@@ -67,10 +70,16 @@ def _serializar(db: Session, planta: Planta) -> PlantaOut:
     dados.total_ativos = db.query(func.count(Ativo.id)).filter(
         Ativo.planta_id == planta.id, Ativo.deleted_at.is_(None)
     ).scalar() or 0
-    dados.total_usuarios = db.query(func.count(Usuario.id)).filter(
-        Usuario.planta_id == planta.id, Usuario.deleted_at.is_(None)
-    ).scalar() or 0
+    dados.total_usuarios = _pessoas_da_planta(db, planta.id)
     return dados
+
+
+def _pessoas_da_planta(db: Session, planta_id: int) -> int:
+    """Contas com esta planta no acesso, principal ou não."""
+    return db.query(func.count(Usuario.id)).filter(
+        or_(Usuario.planta_id == planta_id, Usuario.acessos.any(AcessoUsuario.planta_id == planta_id)),
+        Usuario.deleted_at.is_(None),
+    ).scalar() or 0
 
 
 def _atribuir_localidades(db: Session, planta: Planta, codigos: list[str]) -> None:
@@ -166,9 +175,7 @@ def excluir(
     ativos = db.query(func.count(Ativo.id)).filter(
         Ativo.planta_id == planta_id, Ativo.deleted_at.is_(None)
     ).scalar() or 0
-    usuarios = db.query(func.count(Usuario.id)).filter(
-        Usuario.planta_id == planta_id, Usuario.deleted_at.is_(None)
-    ).scalar() or 0
+    usuarios = _pessoas_da_planta(db, planta_id)
 
     if ativos or usuarios:
         raise HTTPException(
@@ -207,13 +214,12 @@ def minhas(db: Session = Depends(get_db), user: Usuario = Depends(get_current_us
     """Plantas que o usuário pode escolher no seletor do topo.
 
     Administrador e conta com acesso a todas as plantas recebem todas as
-    ativas (e a tela ainda oferece "Todas"). Os demais recebem só a deles.
+    ativas (e a tela ainda oferece "Todas"). Os demais recebem só as deles.
     """
     if acessa_todas_as_plantas(user):
         plantas = db.query(Planta).filter(Planta.ativa.is_(True)).order_by(Planta.nome).all()
         return [_serializar(db, p) for p in plantas]
 
-    if user.planta_id is None:
-        return []
-    planta = db.get(Planta, user.planta_id)
-    return [_serializar(db, planta)] if planta is not None and planta.ativa else []
+    ids = [linha.planta_id for linha in acesso_usuario.carregar(db, user.id)] or [user.planta_id]
+    plantas = db.query(Planta).filter(Planta.id.in_(ids), Planta.ativa.is_(True)).order_by(Planta.nome).all()
+    return [_serializar(db, p) for p in plantas]

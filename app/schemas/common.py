@@ -7,6 +7,7 @@ from typing import Generic, Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from app.core.permissoes import ESPECIAIS, NIVEL_MAXIMO
 from app.models.enums import Dominio, PapelUsuario
 from app.schemas.datas import DatasComFuso
 
@@ -151,6 +152,39 @@ class Permissoes(BaseModel):
     permissoes_extra: list[str] = []
 
 
+class MudancasAcesso(BaseModel):
+    """O que a pessoa tem de diferente do perfil."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    niveis: dict[str, int] | None = None
+    especiais: dict[str, bool] | None = None
+    inventarios: list[Literal["ti", "impressora"]] | None = Field(default=None, min_length=1, max_length=2)
+
+    @field_validator("niveis")
+    @classmethod
+    def _niveis(cls, valor: dict[str, int] | None) -> dict[str, int] | None:
+        for modulo, nivel in (valor or {}).items():
+            if not 0 <= nivel <= NIVEL_MAXIMO.get(modulo, -1):
+                raise ValueError("Permissão desconhecida ou acima do que o módulo oferece.")
+        return valor
+
+    @field_validator("especiais")
+    @classmethod
+    def _especiais(cls, valor: dict[str, bool] | None) -> dict[str, bool] | None:
+        if set(valor or {}) - set(ESPECIAIS):
+            raise ValueError("Permissão desconhecida.")
+        return valor
+
+
+class AcessoIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    planta_id: int | None = Field(gt=0)  # None = todas as plantas
+    perfil_id: int = Field(gt=0)
+    mudancas: MudancasAcesso = Field(default_factory=MudancasAcesso)
+
+
 class UsuarioBase(SemVazios):
     model_config = ConfigDict(extra="forbid")
 
@@ -164,6 +198,9 @@ class UsuarioBase(SemVazios):
     ativo: bool = True
     chat_ia_ativo: bool = True
     permissoes: Permissoes | None = None
+    # Uma linha por planta; a primeira é a principal. Com ela, `papel`,
+    # `planta_id` e `permissoes` são ignorados (formato anterior).
+    acessos: list[AcessoIn] | None = Field(default=None, max_length=200)
     # Usuário de logon no AD (`sAMAccountName`), quando a conta é de rede.
     # É por ele que a pessoa entra — o e-mail costuma ser diferente.
     login_ad: str | None = Field(default=None, max_length=120)
@@ -195,6 +232,7 @@ class UsuarioUpdate(SemVazios):
     chat_ia_ativo: bool = True
     senha: str | None = Field(default=None, min_length=6, max_length=128)
     permissoes: Permissoes | None = None
+    acessos: list[AcessoIn] | None = Field(default=None, max_length=200)
     login_ad: str | None = Field(default=None, max_length=120)
 
 

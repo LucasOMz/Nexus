@@ -310,7 +310,7 @@ function importarPlanilha(secao, existentes) {
 // ---------------------------------------------------------------------------
 // As listas
 // ---------------------------------------------------------------------------
-const podeEscrever = () => state.canWrite;
+const podeEscrever = () => state.podeEditar("cadastros");
 
 function menuAcoes(itens) {
   const botao = el("button", { type: "button", class: "iconbtn cad-mais", title: t("Mais ações"), "aria-label": t("Mais ações"), html: icon("dotsV", 18) });
@@ -500,7 +500,7 @@ function painelAtencao(painel) {
 function painelAlteracoes(painel) {
   return el("section", { class: "card cad-painel" },
     el("div", { class: "cad-painel-titulo" }, el("h2", { class: "section-title" }, t("Últimas alterações")),
-      painel.pode_auditoria ? el("button", { type: "button", class: "btn text", onclick: () => { location.hash = "#/admin?aba=auditoria"; } }, t("Auditoria")) : null),
+      painel.pode_auditoria ? el("button", { type: "button", class: "btn text", onclick: () => { location.hash = "#/auditoria"; } }, t("Auditoria")) : null),
     painel.alteracoes.length
       ? el("ol", { class: "cad-linha-tempo" }, ...painel.alteracoes.map((a) => el("li", {},
         el("b", {}, tServidor(a.titulo)), el("small", {}, [quandoCurto(a.quando), a.quem, tServidor(a.detalhe)].filter(Boolean).join(" · ")))))

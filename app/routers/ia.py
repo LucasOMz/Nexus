@@ -17,12 +17,13 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core.deps import get_current_user, require_module
-from app.core.permissoes import eh_admin, permissoes_efetivas
+from app.core.permissoes import eh_admin, permissoes_efetivas, so_dados_basicos
 from app.core.planta import planta_ativa_obrigatoria
 from app.core.rate_limit import SlidingWindowLimiter, redis_contadores
 from app.database import get_db
 from app.models.chat_ia import ChatInventarioMensagem as MensagemChat
 from app.models.core import Usuario
+from app.services.acesso_usuario import aplicar_requisicao, chat_permitido
 from app.services.conhecimento_ia import ConsultaTelas, orientar
 from app.services.dados_ia import (
     ConsultaConsumiveis,
@@ -34,7 +35,6 @@ from app.services.dados_ia import (
     informacoes,
 )
 from app.services.filtros_ia import FUSO_INVENTARIO, numero_legivel
-from app.services.grupos_acesso import aplicar_requisicao, chat_permitido
 from app.services.ia_externa import DestinoExterno, destino_externo
 from app.services.inventario_ia import (
     ATRIBUTOS_TI,
@@ -379,8 +379,8 @@ def chat(
 
 
 def _dados_reservados_visiveis(user: Usuario) -> bool:
-    """A tela de Ativos oculta valor e pessoas para quem consulta uma planta que não é a sua."""
-    return user.planta_id is None or getattr(user, "_planta_acesso", user.planta_id) == user.planta_id
+    """A tela de Ativos oculta valor e pessoas de quem só vê os dados básicos."""
+    return not so_dados_basicos(user)
 
 
 _NOME_DO_ACESSO = {"software": "ao inventário de software instalado", "monitor": "ao monitor de impressoras",
@@ -392,7 +392,7 @@ def _recusa_inventario(consulta: ConsultaInventario, user: Usuario, modulos: fro
     if faltam:
         return f"Sua conta não tem acesso {' e '.join(faltam)}."
     if consulta.campos_usados() & CAMPOS_RESERVADOS and not _dados_reservados_visiveis(user):
-        return "Essa informação só está disponível para equipamentos da sua planta."
+        return "Essa informação só está disponível para quem vê os dados completos dos ativos."
     return None
 
 

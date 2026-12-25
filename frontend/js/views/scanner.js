@@ -33,9 +33,9 @@ let conferencia = null;         // painel da contagem de sala em andamento
 let raiz = null;
 let caixaCamera = null;          // o quadro da câmera sobrevive aos redesenhos
 
-const chaveConferencia = () => `nexus.leitura.conferencia.${state.plantaId ?? "todas"}`;
+const chaveConferencia = () => `nexus.leitura.conferencia.${state.plantaAtiva ?? "todas"}`;
 const podeContar = () => state.podeModulo("contagens");
-const podeEscrever = () => state.canWrite;
+const podeEscrever = () => state.podeEditar("scanner");
 
 // ===========================================================================
 // Câmera
@@ -374,7 +374,7 @@ async function lerNaConferencia(texto) {
 
 /** Etiqueta em branco lida: leva o operador direto para o cadastro do equipamento. */
 function abrirCadastroDeEtiqueta(zerado) {
-  if (!state.podeModulo("ativos") || !state.canWrite) {
+  if (!state.podeEditar("ativos")) {
     dialog({
       title: t("Etiqueta em branco {codigo}", { codigo: zerado.codigo }),
       body: el("p", { style: "margin:0" },

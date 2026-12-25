@@ -31,6 +31,7 @@ const TILES = [
   // Quadro de tarefas. Liberado por usuário, como as demais telas.
   { path: "kanban", modulo: "kanban", rotulo: t("Atividades da equipe"), icone: "kanban", desc: t("Tarefas em colunas, com checklist e prazos") },
   { path: "mapa", modulo: "mapa", rotulo: t("Mapa 3D"), icone: "cube3d", desc: t("Encontre equipamentos na planta da unidade") },
+  { path: "auditoria", modulo: "auditoria", rotulo: t("Histórico de alterações"), icone: "historico", desc: t("Quem fez, o que mudou e quando") },
   { path: "cadastros", modulo: "cadastros", rotulo: t("Cadastros"), icone: "cadastros", desc: t("Departamentos, locais e fornecedores") },
   // Canal de retorno da implantação — some do menu quando desativado.
   { path: "reporte", modulo: "reporte", rotulo: t("Reporte de Erro"), icone: "reporte", desc: t("Encontrou um problema? Avise a equipe de TI") },
@@ -232,7 +233,7 @@ function painelAtividade(dados) {
   const lista = dados.atividade || [];
   return el("section", { class: "card ini-atividade" },
     el("div", { class: "ini-titulo" }, el("h2", { class: "section-title" }, t("Atividade recente")),
-      dados.pode_auditoria ? el("button", { type: "button", class: "btn text", onclick: () => { location.hash = "#/admin?aba=auditoria"; } }, t("Auditoria")) : null),
+      dados.pode_auditoria ? el("button", { type: "button", class: "btn text", onclick: () => { location.hash = "#/auditoria"; } }, t("Auditoria")) : null),
     lista.length ? el("ul", {}, ...lista.map(a => el("li", {},
       el("button", { type: "button", class: "ini-atividade-item", onclick: () => { location.hash = `#/ativos?id=${a.ativo_id}`; } },
         el("span", { class: "ini-atividade-ic", html: icon(ICONE_ATIVIDADE[a.acao] || "edit", 17) }),
@@ -345,7 +346,7 @@ function renderVisaoGeral(root) {
 
   const disponiveis = TILES.filter((tela) => state.podeModulo(tela.modulo));
   const resumo = el("div", { class: "ini-resumo" }, skeleton(3));
-  const podeCadastrar = state.podeModulo("ativos") && state.canWrite;
+  const podeCadastrar = state.podeEditar("ativos");
 
   const tiles = disponiveis.map((tela) => el("button", { class: "home-tile", type: "button", onclick: () => ctx.navigate(tela.path) },
     el("div", { class: "tile-icon", html: icon(tela.icone === "settings" ? "cadastros" : tela.icone, 26) }),

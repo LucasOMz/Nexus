@@ -15,7 +15,7 @@ from pydantic import BaseModel, Field, field_validator
 from sqlalchemy.orm import Session
 
 from app.core.deps import require_module
-from app.core.permissoes import acessa_todas_as_plantas, eh_admin
+from app.core.permissoes import acessa_todas_as_plantas, eh_admin, planta_em_uso
 from app.core.planta import planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import FiltroSalvo, Usuario
@@ -210,4 +210,4 @@ def agendar(
 
 def planta_do_agendamento(user: Usuario, f: FiltroSalvo) -> int | None:
     """A planta salva vale só para quem enxerga todas; os demais ficam na própria."""
-    return f.filtros.get("planta_id") if acessa_todas_as_plantas(user) else user.planta_id
+    return f.filtros.get("planta_id") if acessa_todas_as_plantas(user) else planta_em_uso(user)

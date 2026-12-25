@@ -13,7 +13,7 @@ const GRUPOS = [
   [t("Inventário"), ["ativos", "produtos", "movimentacoes", "contagens", "scanner", "mapa"]],
   [t("Dia a dia"), ["manutencoes", "emprestimos", "monitor", "impressao", "calendario", "kanban"]],
   [t("Gestão"), ["relatorios", "financeiro", "contratos", "software", "descarte"]],
-  [t("Sistema"), ["cadastros", "avisos", "seguranca", "reporte", "admin"]],
+  [t("Sistema"), ["cadastros", "auditoria", "avisos", "seguranca", "reporte", "admin"]],
 ];
 
 /** Separa os módulos por assunto. Um módulo novo, sem grupo, cai em t("Outros"). */

@@ -50,7 +50,7 @@ export async function renderContagens(root) {
       el("div", { class: "cf-acoes" },
         el("button", { type: "button", class: "btn outline", html: icon("calendario", 18) + " " + t("Agenda de contagens"),
           onclick: () => abrirAgenda(root) }),
-        state.canWrite ? el("button", { type: "button", class: "btn filled", html: icon("plus", 18) + " " + t("Nova contagem"),
+        state.podeEditar("contagens") ? el("button", { type: "button", class: "btn filled", html: icon("plus", 18) + " " + t("Nova contagem"),
           onclick: () => abrirNova(root) }) : null)),
     el("div", { class: "cf-corpo" }, skeleton(5)),
   );
@@ -234,7 +234,7 @@ async function abrirConferencia(root, l) {
   try { c = await api.get(`/contagens/${l.id}`); } catch (e) { mostrarErro(e); return; }
   const titulo = l.titulo || c.nome;
   const botoes = [];
-  if (aberta(c) && state.canWrite) {
+  if (aberta(c) && state.podeEditar("contagens")) {
     botoes.push(el("button", { type: "button", class: "btn filled", html: icon("scanner", 17) + " " + t("Ler equipamentos"),
       onclick: () => { fecharTudo(); iniciarLeitura(c, root); } }));
     botoes.push(el("button", { type: "button", class: "btn outline", html: icon("check", 17) + " " + t("Finalizar leitura"),
@@ -246,7 +246,7 @@ async function abrirConferencia(root, l) {
   }
   botoes.push(el("button", { type: "button", class: "btn outline", html: icon("relatorios", 17) + " " + t("Divergências"),
     onclick: () => { fecharTudo(); verDivergencias(c.id); } }));
-  if ((aberta(c) || c.status === "finalizada") && state.canWrite) {
+  if ((aberta(c) || c.status === "finalizada") && state.podeEditar("contagens")) {
     botoes.push(el("button", { type: "button", class: "btn text", onclick: () => { fecharTudo(); cancelar(c, root); } }, t("Cancelar contagem")));
   }
   const total = c.esperados || 0;
@@ -276,21 +276,21 @@ function itemDivergencia(root, dv) {
       el("span", { class: "cf-ico aviso", html: icon("mapPin", 18) }),
       el("div", { class: "cf-item-texto" }, el("b", {}, t("{patrimonio} · fora do lugar", { patrimonio: dv.patrimonio })),
         el("span", {}, t("cadastro: {cadastro} · lido no {lido}", { cadastro: tServidor(dv.cadastro), lido: dv.lido }))),
-      dv.pode_mover && state.canWrite ? el("button", { type: "button", class: "btn outline small", onclick: () => mover(root, dv) }, t("Mover")) : null);
+      dv.pode_mover && state.podeEditar("contagens") ? el("button", { type: "button", class: "btn outline small", onclick: () => mover(root, dv) }, t("Mover")) : null);
   }
   if (dv.tipo === "ausente") {
     return el("div", { class: "cf-item" },
       el("span", { class: "cf-ico erro", html: icon("semSinal", 18) }),
       el("div", { class: "cf-item-texto" }, el("b", {}, t("{patrimonio} · não encontrado", { patrimonio: dv.patrimonio })),
         el("span", {}, dv.extraviado ? t("marcado como extraviado · baixa na aprovação") : t("esperado no {esperado}", { esperado: dv.esperado }))),
-      state.canWrite ? el("button", { type: "button", class: "btn outline small" + (dv.extraviado ? " on" : ""),
+      state.podeEditar("contagens") ? el("button", { type: "button", class: "btn outline small" + (dv.extraviado ? " on" : ""),
         "aria-pressed": String(dv.extraviado), onclick: () => extraviar(root, dv) }, dv.extraviado ? t("Desfazer") : t("Extraviado")) : null);
   }
   return el("div", { class: "cf-item" },
     el("span", { class: "cf-ico info", html: icon("plus", 18) }),
     el("div", { class: "cf-item-texto" }, el("b", {}, plural(dv.quantidade, "{n} item sem cadastro", "{n} itens sem cadastro")),
       el("span", {}, t("etiquetas lidas sem patrimônio · {lido}", { lido: dv.lido }))),
-    state.canWrite ? el("button", { type: "button", class: "btn outline small", onclick: () => cadastrar(root, dv) }, t("Cadastrar")) : null);
+    state.podeEditar("contagens") ? el("button", { type: "button", class: "btn outline small", onclick: () => cadastrar(root, dv) }, t("Cadastrar")) : null);
 }
 
 function painelDivergencias(root) {
@@ -366,10 +366,10 @@ function painelAtrasadas(root) {
   const salas = quadro.salas_atrasadas;
   return el("section", { class: "card ct-painel cf-painel" },
     el("div", { class: "cf-painel-topo" }, el("h2", { class: "ct-painel-titulo" }, t("Salas atrasadas")),
-      state.canWrite ? el("button", { type: "button", class: "btn text small", onclick: () => abrirAgenda(root) }, t("Agendar")) : null),
+      state.podeEditar("contagens") ? el("button", { type: "button", class: "btn text small", onclick: () => abrirAgenda(root) }, t("Agendar")) : null),
     salas.length ? el("div", { class: "cf-itens" }, ...salas.slice(0, 5).map((s) => el("button", {
-      type: "button", class: "cf-item cf-sala", title: state.canWrite ? t("Abrir contagem desta sala") : null,
-      disabled: !state.canWrite, onclick: () => abrirNova(root, { sala: s.id }) },
+      type: "button", class: "cf-item cf-sala", title: state.podeEditar("contagens") ? t("Abrir contagem desta sala") : null,
+      disabled: !state.podeEditar("contagens"), onclick: () => abrirNova(root, { sala: s.id }) },
     el("span", { class: `cf-ico ${s.dias == null || s.dias > 120 || s.alto_valor ? "erro" : "aviso"}`, html: icon("porta", 18) }),
     el("div", { class: "cf-item-texto" }, el("b", {}, [s.nome, s.andar].filter(Boolean).join(" · ")),
       el("span", {}, textoAtraso(s))))))
@@ -397,11 +397,11 @@ async function abrirAgenda(root) {
       atrasadas.length ? el("div", { class: "cf-itens" }, ...atrasadas.map((s) => el("div", { class: "cf-item" },
         el("span", { class: "cf-ico erro", html: icon("porta", 18) }),
         el("div", { class: "cf-item-texto" }, el("b", {}, [s.nome, s.andar].filter(Boolean).join(" · ")), el("span", {}, textoAtraso(s))),
-        state.canWrite ? el("button", { type: "button", class: "btn outline small",
+        state.podeEditar("contagens") ? el("button", { type: "button", class: "btn outline small",
           onclick: () => { fecharDialogos(); abrirNova(root, { sala: s.id, agendar: true }); } }, t("Agendar")) : null))) : null),
     actions: [
       { label: t("Fechar"), variant: "text" },
-      ...(state.canWrite ? [{ label: t("Agendar contagem"), variant: "filled", onClick: (close) => { close(); abrirNova(root, { agendar: true }); } }] : []),
+      ...(state.podeEditar("contagens") ? [{ label: t("Agendar contagem"), variant: "filled", onClick: (close) => { close(); abrirNova(root, { agendar: true }); } }] : []),
     ],
   });
 }

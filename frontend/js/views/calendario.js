@@ -64,7 +64,7 @@ function mover(delta) {
 }
 
 const acoes = () => acoesDeEmprestimo(() => renderCalendario(raiz));
-const podeAgir = () => state.canWrite && state.podeModulo("emprestimos");
+const podeAgir = () => state.podeEditar("emprestimos");
 
 // --- detalhe ---------------------------------------------------------------
 function verEvento(ev) {

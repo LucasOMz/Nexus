@@ -40,6 +40,9 @@ let vista = "quadro";
 let mesCalendario = null;
 
 /** Colunas recolhidas — guardado no navegador, nao no servidor. */
+/** Quem só pode "Ver" abre as tarefas, mas não cria, move nem altera. */
+const podeEditar = () => state.podeEditar("kanban");
+
 function colunasRecolhidas() {
   try {
     return new Set(JSON.parse(localStorage.getItem("nexus.kanban.recolhidas") || "[]"));
@@ -319,7 +322,7 @@ function desenhar(root) {
     onclick: (ev) => abrirMenu(ev.currentTarget, [
       ...VISTAS_EXTRAS.filter((v) => v.id !== vista).map((v) => [v.rotulo, v.icone, () => { vista = v.id; desenhar(root); }]),
       [t("Exportar"), "download", () => abrirExportar(dados)],
-      [t("Nova coluna"), "plus", () => criarBucket(root)],
+      ...(podeEditar() ? [[t("Nova coluna"), "plus", () => criarBucket(root)]] : []),
     ]),
   });
   const primeiraColuna = dados[0];
@@ -327,7 +330,7 @@ function desenhar(root) {
     el("div", {},
       el("h1", { class: "page-title" }, t("Atividades da equipe")),
       el("p", { class: "page-sub" }, vista === "quadro"
-        ? t("Quadro de tarefas de TI · arraste os cartões entre as colunas")
+        ? podeEditar() ? t("Quadro de tarefas de TI · arraste os cartões entre as colunas") : t("Quadro de tarefas de TI")
         : { calendario: t("Vendo em calendário"), grade: t("Vendo em grade"), graficos: t("Vendo em gráficos"), timeline: t("Vendo em linha do tempo") }[vista])),
     el("div", { class: "kb-acoes" },
       vista === "quadro"
@@ -335,12 +338,12 @@ function desenhar(root) {
           el("span", { html: icon("calendario", 17) }), el("span", {}, t("Calendário")))
         : el("button", { class: "kb-btn", onclick: () => { vista = "quadro"; desenhar(root); } },
           el("span", { html: icon("kanban", 17) }), el("span", {}, t("Quadro"))),
-      el("button", { class: "kb-btn", title: t("Colunas e atividades fora do quadro"), onclick: () => abrirArquivados(root) },
-        el("span", { html: icon("arquivo", 17) }), el("span", {}, t("Arquivados"))),
+      podeEditar() ? el("button", { class: "kb-btn", title: t("Colunas e atividades fora do quadro"), onclick: () => abrirArquivados(root) },
+        el("span", { html: icon("arquivo", 17) }), el("span", {}, t("Arquivados"))) : null,
       mais,
-      el("button", { class: "kb-btn cheio",
+      podeEditar() ? el("button", { class: "kb-btn cheio",
         onclick: () => (primeiraColuna ? criarAtividade(root, primeiraColuna.id) : criarBucket(root)) },
-      el("span", { html: icon("plus", 18) }), el("span", {}, primeiraColuna ? t("Nova tarefa") : t("Nova coluna"))))));
+      el("span", { html: icon("plus", 18) }), el("span", {}, primeiraColuna ? t("Nova tarefa") : t("Nova coluna"))) : null)));
 
   // --- filtros ------------------------------------------------------------
   const campoBusca = el("input", {
@@ -415,6 +418,7 @@ function desenhar(root) {
     const acoes = {
       aoAbrir: (a) => abrirAtividade(root, a),
       aoConcluir: async (a) => {
+        if (!podeEditar()) { toast(t("Seu usuário não tem permissão para criar/editar")); desenhar(root); return; }
         try {
           await concluir(a, !a.concluida);
           await recarregar(root);
@@ -663,8 +667,8 @@ function coluna(root, bucket, todos, expandirConcluidas, indice = 0) {
   // arrastaria o cartão junto.
   const cabecalho = el("div", {
     class: "kb-cabecalho",
-    draggable: "true",
-    title: t("Arraste para reordenar"),
+    draggable: String(podeEditar()),
+    title: podeEditar() ? t("Arraste para reordenar") : null,
     ondragstart: (ev) => {
       ev.dataTransfer.setData("application/x-bucket", String(bucket.id));
       ev.dataTransfer.effectAllowed = "move";
@@ -731,7 +735,7 @@ function coluna(root, bucket, todos, expandirConcluidas, indice = 0) {
     lista.append(secao);
   }
 
-  lista.append(el("button", {
+  if (podeEditar()) lista.append(el("button", {
     class: "kb-add",
     onclick: () => criarAtividade(root, bucket.id),
   },
@@ -763,7 +767,7 @@ function cartao(root, a) {
   const prio = a.prioridade || "normal";
   const card = el("div", {
     class: "kb-cartao" + (a.concluida ? " concluida" : ""),
-    draggable: "true",
+    draggable: String(podeEditar()),
     tabindex: "0",
     role: "button",
     "aria-label": t("{titulo}. Abrir tarefa", { titulo: a.titulo }),
@@ -802,7 +806,7 @@ function cartao(root, a) {
   // Círculo de concluir, como no Planner. Fica no próprio cartão (antes era
   // um botão que só aparecia ao passar o mouse).
   const check = el("input", {
-    type: "checkbox", class: "kb-check",
+    type: "checkbox", class: "kb-check", disabled: !podeEditar(),
     title: a.concluida ? t("Reabrir") : t("Concluir"),
     "aria-label": a.concluida ? t("Reabrir {titulo}", { titulo: a.titulo }) : t("Concluir {titulo}", { titulo: a.titulo }),
     onclick: (ev) => ev.stopPropagation(),
@@ -854,7 +858,7 @@ function cartao(root, a) {
     extras > 0 ? el("span", { class: "kb-avatar extra" }, `+${extras}`) : null));
 
   // Ações que aparecem ao passar o mouse (ou com o foco no cartão).
-  card.append(el("div", { class: "kb-acoes-cartao" },
+  if (podeEditar()) card.append(el("div", { class: "kb-acoes-cartao" },
     el("button", {
       class: "kb-acao-cartao perigo", title: t("Excluir"), "aria-label": t("Excluir {titulo}", { titulo: a.titulo }),
       onclick: async (ev) => {
@@ -960,7 +964,7 @@ function abrirMenuBucket(root, bucket, ancora, { recolhida = false, alternarReco
       onclick: () => { fecharMenu(); alternarRecolhida(); },
     }, el("span", { html: icon(recolhida ? "abrir" : "menos", 16) }), el("span", {}, recolhida ? t("Expandir coluna") : t("Recolher coluna"))) : null,
 
-    el("button", {
+    ...(podeEditar() ? [el("button", {
       class: "kb-menu-item",
       onclick: () => { fecharMenu(); renomearBucket(root, bucket); },
     }, el("span", { html: icon("edit", 16) }), el("span", {}, t("Renomear"))),
@@ -973,7 +977,7 @@ function abrirMenuBucket(root, bucket, ancora, { recolhida = false, alternarReco
     el("button", {
       class: "kb-menu-item perigo",
       onclick: () => { fecharMenu(); excluirBucket(root, bucket); },
-    }, el("span", { html: icon("trash", 16) }), el("span", {}, t("Arquivar coluna"))));
+    }, el("span", { html: icon("trash", 16) }), el("span", {}, t("Arquivar coluna")))] : []));
 
   document.body.append(menu);
 
@@ -1351,7 +1355,7 @@ function seletor(inicial, opcoes, { icone = null, ponto = false, aoMudar = null 
 function abrirAtividade(root, a) {
   let itens = a.itens || [];
   const escolhidos = new Set((a.responsaveis || []).map((r) => r.usuario_id));
-  const podeAtribuir = state.papel === "admin";
+  const podeAtribuir = state.isAdmin;
 
   const entradaTitulo = el("input", { value: a.titulo });
   const entradaDesc = el("textarea", {
@@ -1621,7 +1625,7 @@ function abrirAtividade(root, a) {
         html: icon("close", 17),
       })),
     el("div", { class: "kb-modal-corpo" }, corpo),
-    el("div", { class: "kb-modal-pe" },
+    podeEditar() ? el("div", { class: "kb-modal-pe" },
       // Só Salvar neste rodapé.
       //
       // Concluir saiu: é o checkbox do cartão, e o botão fechava o modal
@@ -1658,7 +1662,8 @@ function abrirAtividade(root, a) {
         },
       },
         el("span", { html: icon("check", 15) }),
-        el("span", {}, t("Salvar")))));
+        el("span", {}, t("Salvar")))) : null);
+  corpo.inert = !podeEditar();
 
   const fundo = el("div", {
     class: "kb kb-fundo",

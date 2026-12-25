@@ -13,7 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, require_write
-from app.core.permissoes import acessa_todas_as_plantas, eh_admin, pode_modulo
+from app.core.permissoes import acessa_todas_as_plantas, eh_admin, planta_em_uso, pode_modulo
 from app.core.planta import planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import Ativo, Usuario
@@ -48,7 +48,7 @@ def _objeto(db: Session, tipo: str, id_: int, user: Usuario, planta_id: int | No
         return contratos._carregar(db, id_, planta_id)
     if tipo == "transferencia":
         t = transferencias._carregar(db, id_)
-        if not acessa_todas_as_plantas(user) and user.planta_id not in (t.planta_origem_id, t.planta_destino_id):
+        if not acessa_todas_as_plantas(user) and planta_em_uso(user) not in (t.planta_origem_id, t.planta_destino_id):
             raise HTTPException(404, "Transferência não encontrada")
         return t
     ativo = ativo_ficha._ativo(db, id_, planta_id, user)

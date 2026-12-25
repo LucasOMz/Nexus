@@ -18,7 +18,15 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.inventarios import TODOS
-from app.core.permissoes import acessa_todas_as_plantas, pode_inventario, pode_modulo
+from app.core.permissoes import (
+    EDITAR,
+    acessa_todas_as_plantas,
+    eh_admin,
+    planta_em_uso,
+    pode_inventario,
+    pode_modulo,
+    pode_nivel,
+)
 from app.core.planta import aplicar_filtro
 from app.models.aviso import AvisoUsuario
 from app.models.core import Ativo, Usuario
@@ -53,7 +61,7 @@ def _utc(dt: datetime | None) -> datetime | None:
 
 
 def _escopo(user: Usuario) -> int | None:
-    return None if acessa_todas_as_plantas(user) else user.planta_id
+    return None if acessa_todas_as_plantas(user) else planta_em_uso(user)
 
 
 def _tempo(delta: timedelta) -> str:
@@ -106,15 +114,14 @@ def _transferencias(db: Session, user: Usuario) -> list[dict]:
         return []
     from app.models.core import Transferencia
 
-    papel = getattr(user.papel, "value", user.papel)
     base = db.query(Transferencia).options(selectinload(Transferencia.ativo), selectinload(Transferencia.planta_origem),
                                            selectinload(Transferencia.planta_destino))
-    if papel == "admin":
+    if eh_admin(user):
         pendentes = base.filter(Transferencia.status.in_(("aguardando_admin", "aguardando_destino"))).all()
-    elif papel == "ti":
+    elif pode_nivel(user, "movimentacoes", EDITAR):
         q = base.filter(Transferencia.status == "aguardando_destino")
-        if user.planta_id is not None:
-            q = q.filter(Transferencia.planta_destino_id == user.planta_id)
+        if planta_em_uso(user) is not None:
+            q = q.filter(Transferencia.planta_destino_id == planta_em_uso(user))
         pendentes = q.all()
     else:
         return []
@@ -250,7 +257,6 @@ def _agente(db: Session, user: Usuario) -> list[dict]:
     recém-formatados não pode virar 40 linhas no sino. A chave carrega o
     maior id da fila, então uma máquina nova reabre o aviso como não lido.
     """
-    from app.core.permissoes import eh_admin
 
     if not eh_admin(user):
         return []
@@ -296,7 +302,6 @@ def _backup(user: Usuario) -> list[dict]:
     A chave carrega a data da falha (ou do último sucesso): uma falha nova
     reabre o aviso como não lido; resolvida, ele some sozinho.
     """
-    from app.core.permissoes import eh_admin
 
     if not eh_admin(user):
         return []
