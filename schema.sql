@@ -1342,6 +1342,61 @@ CREATE INDEX IF NOT EXISTS ix_eventos_monitor_impressoras_ativo_id ON eventos_mo
 CREATE INDEX IF NOT EXISTS ix_eventos_monitor_impressoras_planta_id ON eventos_monitor_impressoras (planta_id);
 CREATE INDEX IF NOT EXISTS ix_eventos_monitor_impressoras_momento ON eventos_monitor_impressoras (momento);
 
+-- Funcionários copiados do AD (só consulta; não são contas do Nexus).
+CREATE TABLE IF NOT EXISTS ous_funcionarios (
+    id SERIAL PRIMARY KEY,
+    caminho VARCHAR(500) NOT NULL,
+    tipo VARCHAR(12) NOT NULL,
+    planta_id INTEGER REFERENCES plantas(id),
+    pessoas INTEGER NOT NULL DEFAULT 0,
+    situacao VARCHAR(12) NOT NULL DEFAULT 'nova',
+    mensagem TEXT,
+    pessoas_lidas INTEGER,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_ous_funcionarios_planta_id ON ous_funcionarios (planta_id);
+
+CREATE TABLE IF NOT EXISTS funcionarios (
+    id SERIAL PRIMARY KEY,
+    guid VARCHAR(36) NOT NULL UNIQUE,
+    nome VARCHAR(200) NOT NULL,
+    login VARCHAR(120) NOT NULL,
+    matricula VARCHAR(60),
+    email VARCHAR(200),
+    departamento VARCHAR(200),
+    busca TEXT NOT NULL DEFAULT '',
+    planta_id INTEGER REFERENCES plantas(id),
+    ou_id INTEGER REFERENCES ous_funcionarios(id) ON DELETE SET NULL,
+    situacao VARCHAR(16) NOT NULL DEFAULT 'ativo',
+    situacao_em TIMESTAMPTZ NOT NULL,
+    ja_desligado BOOLEAN NOT NULL DEFAULT FALSE,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_funcionarios_nome ON funcionarios (nome);
+CREATE INDEX IF NOT EXISTS ix_funcionarios_login ON funcionarios (login);
+CREATE INDEX IF NOT EXISTS ix_funcionarios_matricula ON funcionarios (matricula);
+CREATE INDEX IF NOT EXISTS ix_funcionarios_planta_id ON funcionarios (planta_id);
+CREATE INDEX IF NOT EXISTS ix_funcionarios_ou_id ON funcionarios (ou_id);
+CREATE INDEX IF NOT EXISTS ix_funcionarios_situacao ON funcionarios (situacao);
+
+CREATE TABLE IF NOT EXISTS sincronizacao_funcionarios (
+    id SERIAL PRIMARY KEY,
+    frequencia VARCHAR(10) NOT NULL DEFAULT 'diaria',
+    hora VARCHAR(5) NOT NULL DEFAULT '03:00',
+    agendada_desde TIMESTAMPTZ,
+    rodando_desde TIMESTAMPTZ,
+    tentativa_em TIMESTAMPTZ,
+    sucesso_em TIMESTAMPTZ,
+    duracao_s DOUBLE PRECISION,
+    novos INTEGER NOT NULL DEFAULT 0,
+    atualizados INTEGER NOT NULL DEFAULT 0,
+    desligados INTEGER NOT NULL DEFAULT 0,
+    nao_encontrados INTEGER NOT NULL DEFAULT 0,
+    erro TEXT
+);
+
 -- A integração com o OCS Inventory saiu: o inventário vem só do agente do Nexus.
 -- Instalações antigas apagam o que sobrou dela (inclusive a senha guardada).
 DROP TABLE IF EXISTS ocs_sincronizacoes;

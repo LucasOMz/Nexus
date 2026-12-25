@@ -23,6 +23,7 @@ import { renderAgenteIA } from "./admin_ollama.js";
 import { renderSessao } from "./admin_sessao.js";
 import { renderManutencao } from "./admin_manutencao.js";
 import { renderAgente } from "./admin_agente.js";
+import { renderFuncionarios } from "./admin_funcionarios.js";
 import { renderPlantas } from "./admin_plantas.js";
 import { abasDeAcesso, chipsDeAcesso, renderEditorPerfil, renderEditorUsuario, renderPerfis } from "./admin_usuarios.js";
 import { renderApiIntegracao } from "./admin_integracao.js";
@@ -429,6 +430,7 @@ async function abaFotos(root) {
 const GRUPOS_ADMIN = [
   { nome: t("Acesso"), opcoes: [
     ["usuarios", t("Usuários e permissões"), "user", t("Contas, perfis, permissões e verificação em duas etapas."), abaUsuarios, "pessoas acesso login perfil grupo planta permissão senha mfa"],
+    ["funcionarios", t("Funcionários"), "user", t("Pessoas da empresa, copiadas do AD."), renderFuncionarios, "colaboradores matrícula ou espelho active directory sincronização desligados rh"],
     ["auth", t("Autenticação (AD)"), "shield", t("Configure o acesso com as contas de rede."), renderAuth, "active directory ldap senha domínio login de rede"],
     ["sessao", t("Sessão e inatividade"), "historico", t("Defina quando o Nexus deve solicitar um novo login."), renderSessao, "sessão expiração login timeout segurança minutos"],
   ] },
@@ -560,13 +562,16 @@ export async function renderAdmin(root) {
   desenharMenu();
 
   const acoes = [];
-  if (painel?.saude?.ad?.ativo) {
+  const emFuncionarios = chave === "funcionarios";
+  if (painel?.saude?.ad?.ativo && !emFuncionarios) {
     const b = el("button", { type: "button", class: "btn outline", html: icon("refresh", 18) + " " + t("Sincronizar com AD") });
     b.addEventListener("click", () => sincronizarAd(b));
     acoes.push(b);
   }
-  acoes.push(el("button", { type: "button", class: "btn filled", html: icon("add", 18) + " " + t("Novo usuário"),
-    onclick: () => { location.hash = "#/admin?aba=usuarios&usuario=novo"; } }));
+  if (!emFuncionarios) {
+    acoes.push(el("button", { type: "button", class: "btn filled", html: icon("add", 18) + " " + t("Novo usuário"),
+      onclick: () => { location.hash = "#/admin?aba=usuarios&usuario=novo"; } }));
+  }
 
   // Em tela estreita o menu vira um seletor recolhido, para a configuração aberta vir primeiro.
   const lado = el("aside", { class: "card rl-lado adm-lado" });
@@ -580,7 +585,7 @@ export async function renderAdmin(root) {
   lado.append(alternar, el("label", { class: "ativos-busca rl-busca" }, el("span", { html: icon("search", 18) }), busca), lista);
   const alvo = el("div", { class: "admin-conteudo" });
   const area = el("section", { class: "admin-area", "aria-label": rotulo }, alvo);
-  if (chave !== "usuarios") {
+  if (chave !== "usuarios" && !emFuncionarios) {
     alvo.before(el("div", { class: "adm-area-cab" }, el("h2", { class: "rl-titulo" }, rotulo), el("p", { class: "muted rl-meta" }, descricao)));
   }
   root.replaceChildren(

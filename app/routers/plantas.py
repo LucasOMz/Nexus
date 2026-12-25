@@ -19,6 +19,7 @@ from app.core.permissoes import acessa_todas_as_plantas
 from app.database import get_db
 from app.models.acesso import AcessoUsuario
 from app.models.core import Ativo, Planta, PlantaLocalidade, QRZerado, Usuario
+from app.models.funcionario import Funcionario, OuFuncionarios
 from app.services import acesso_usuario
 from app.services.audit_service import audit
 
@@ -184,6 +185,10 @@ def excluir(
             "Transfira ou remova esses registros antes, ou desmarque 'Ativa' para "
             "tirá-la de circulação sem perder o histórico.",
         )
+
+    if db.query(OuFuncionarios).filter(OuFuncionarios.planta_id == planta_id).count():
+        raise HTTPException(409, "Esta planta é usada em Administração → Funcionários. Tire a OU dela de lá antes.")
+    db.query(Funcionario).filter(Funcionario.planta_id == planta_id).update({"planta_id": None})
 
     if db.query(QRZerado).filter(QRZerado.planta_id == planta_id).count():
         db.query(QRZerado).filter(QRZerado.planta_id == planta_id).delete()

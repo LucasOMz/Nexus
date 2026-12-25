@@ -63,6 +63,7 @@ from app.models.enums import (
     TipoMov,
     TipoSuprimento,
 )
+from app.models.funcionario import Funcionario, OuFuncionarios, SincronizacaoFuncionarios
 from app.models.historico_inventario import HistoricoInventario
 from app.models.impressora import AtivoImpressora, LeituraContador, SuprimentoImpressora
 from app.models.integracao import ChamadoIntegracao, CredencialIntegracao
@@ -139,6 +140,9 @@ __all__ = [
     "Dominio",
     "FiltroSalvo",
     "Fornecedor",
+    "Funcionario",
+    "OuFuncionarios",
+    "SincronizacaoFuncionarios",
     "HistoricoInventario",
     "Imagem",
     "LeituraContador",

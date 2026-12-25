@@ -38,7 +38,7 @@ const PRONTAS = ["frontend/app.js", "frontend/js/ui.js", "frontend/js/state.js",
     "views/relatorios", "views/relatorios_calculado", "views/relatorios_comum", "views/relatorios_filtros", "views/relatorios_inicio",
     "views/relatorios_montador", "views/relatorios_resumo", "views/relatorios_idioma",
     "views/admin", "views/admin_agente", "views/admin_auditoria", "views/admin_auth", "views/admin_backups", "views/admin_banco", "views/admin_checklist",
-    "views/admin_etiquetas", "views/admin_usuarios", "views/admin_integracao", "views/admin_lgpd", "views/admin_manutencao", "views/admin_notificacoes",
+    "views/admin_etiquetas", "views/admin_funcionarios", "views/admin_usuarios", "views/admin_integracao", "views/admin_lgpd", "views/admin_manutencao", "views/admin_notificacoes",
     "views/admin_ollama", "views/admin_plantas", "views/admin_sessao", "views/admin_termo_entrega", "views/cadastros", "views/dashboard", "views/seguranca",
     "views/tour_novidades", "api", "erros", "chat_ia", "aviso_manutencao", "router"].map((tela) => `frontend/js/${tela}.js`)];
 
@@ -87,7 +87,7 @@ const EM_PORTUGUES = {
     "inventário vistoria", "entrega aceite assinatura checklist pdf", "imagem galeria mídia anexo", "histórico trilha quem fez rastro logs",
     "dados retenção anonimização expurgo", "cópia restaurar segurança dump salvar", "sessão derrubar logado online bloqueio", "instalação serial token pendente coleta",
     "ollama openai openrouter token modelo inteligência artificial", "api token chamados credencial integração", "email smtp aviso alerta toner devolução",
-    "postgresql servidor sqlite mysql dba"],
+    "postgresql servidor sqlite mysql dba", "colaboradores matrícula ou espelho active directory sincronização desligados rh"],
   "frontend/js/views/admin_backups.js": ["America/"],
   "frontend/js/views/admin_etiquetas.js": ["80 × 40 mm", "60 × 40 mm", "50 × 30 mm", "40 × 25 mm", "30 × 20 mm"],
   "frontend/js/views/admin_integracao.js": ["Notebook sem rede", "Aberto", "card row between"],

@@ -14,12 +14,14 @@ from __future__ import annotations
 import logging
 import re
 import ssl
+import uuid
 from dataclasses import dataclass, field
 from time import monotonic
 
 from ldap3 import NONE, SUBTREE, Connection, Server, Tls
 from ldap3.core.exceptions import LDAPException
 from ldap3.utils.conv import escape_filter_chars
+from ldap3.utils.dn import parse_dn
 
 from app.config import settings
 from app.core.cripto import decifrar
@@ -483,3 +485,95 @@ def buscar_computador(cfg: ConfiguracaoSistema, nome: str) -> str | None:
                 conn.unbind()
             except Exception:  # noqa: BLE001
                 pass
+
+
+# ---------------------------------------------------------------------------
+# Leitura de OUs (espelho de funcionários)
+# ---------------------------------------------------------------------------
+_PAGINA = 500
+_CONTROLE_PAGINA = "1.2.840.113556.1.4.319"
+_FILTRO_PESSOAS = "(&(objectCategory=person)(objectClass=user))"
+_ATRIBUTOS_PESSOA = ["objectGUID", "sAMAccountName", "displayName", "cn", "employeeID", "mail", "department"]
+
+
+def partes_dn(caminho: str) -> tuple[tuple[str, str], ...]:
+    """O DN em partes comparáveis: maiúsculas e espaços não importam."""
+    return tuple((tipo.strip().lower(), valor.strip().lower()) for tipo, valor, _ in parse_dn(caminho, strip=True))
+
+
+def _ler_paginas(conn: Connection, base: str, filtro: str, atributos: list[str]) -> list[dict]:
+    """Busca completa em blocos. Leitura cortada no meio é erro, nunca lista menor."""
+    saida, cookie = [], None
+    while True:
+        conn.search(base, filtro, search_scope=SUBTREE, attributes=atributos,
+                    paged_size=_PAGINA, paged_cookie=cookie)
+        resultado = conn.result or {}
+        if resultado.get("result") != 0:
+            if resultado.get("result") == 32:
+                raise LDAPException("a OU não existe ou a conta de serviço não tem acesso a ela")
+            raise LDAPException(_descricao_erro(conn))
+        saida += [r for r in conn.response or [] if r.get("type") == "searchResEntry"]
+        cookie = (resultado.get("controls") or {}).get(_CONTROLE_PAGINA, {}).get("value", {}).get("cookie")
+        if not cookie:
+            return saida
+
+
+def _pessoa(entrada: dict) -> dict | None:
+    brutos = {k.lower(): v for k, v in (entrada.get("raw_attributes") or {}).items()}
+
+    def texto(nome: str) -> str | None:
+        valor = (brutos.get(nome.lower()) or [b""])[0]
+        return valor.decode("utf-8", "replace").replace("\x00", "").strip() or None
+
+    guid, login = (brutos.get("objectguid") or [b""])[0], texto("sAMAccountName")
+    if len(guid) != 16 or not login:
+        return None
+    return {"guid": str(uuid.UUID(bytes_le=guid)), "login": login, "nome": texto("displayName"), "cn": texto("cn"),
+            "matricula": texto("employeeID"), "email": texto("mail"), "departamento": texto("department"),
+            "dn": entrada.get("dn") or ""}
+
+
+def _com_conexao(cfg: ConfiguracaoSistema, tarefa):
+    """`(ok, mensagem, resultado)` de uma tarefa feita com a conta de serviço."""
+    conn = None
+    try:
+        conn = _conectar(cfg)
+        if not conn.bind():
+            return False, f"Falha na conta de serviço: {_descricao_erro(conn)}", None
+        return True, "", tarefa(conn)
+    except LDAPException as exc:
+        return False, f"Erro de LDAP: {exc}", None
+    except OSError as exc:
+        return False, f"Não foi possível conectar ao servidor LDAP ({exc})", None
+    finally:
+        if conn is not None:
+            try:
+                conn.unbind()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def ler_ous(cfg: ConfiguracaoSistema, caminhos: list[str]) -> tuple[bool, str, dict[str, list[dict] | str]]:
+    """Lê as pessoas de cada OU numa conexão só. Não altera nada no AD.
+
+    `achados[caminho]` é a lista de pessoas ou, se só aquela OU falhou, o texto do erro.
+    """
+    def tarefa(conn: Connection) -> dict:
+        achados: dict[str, list[dict] | str] = {}
+        for caminho in caminhos:
+            try:
+                linhas = _ler_paginas(conn, caminho, _FILTRO_PESSOAS, _ATRIBUTOS_PESSOA)
+                achados[caminho] = [p for p in map(_pessoa, linhas) if p]
+            except LDAPException as exc:
+                achados[caminho] = str(exc)
+        return achados
+
+    ok, mensagem, achados = _com_conexao(cfg, tarefa)
+    return ok, mensagem, achados or {}
+
+
+def listar_ous(cfg: ConfiguracaoSistema) -> tuple[bool, str, list[str]]:
+    """Os caminhos de todas as OUs abaixo da Base DN, para escolher numa lista."""
+    ok, mensagem, linhas = _com_conexao(
+        cfg, lambda conn: _ler_paginas(conn, cfg.ldap_base_dn, "(objectClass=organizationalUnit)", ["ou"]))
+    return ok, mensagem, sorted((r["dn"] for r in linhas or []), key=lambda dn: [v for _, v in reversed(partes_dn(dn))])
