@@ -59,7 +59,7 @@ export async function renderMapa(root) {
   const pagina = el("section", { class: "mapa-workspace" }, skeleton(5));
   root.replaceChildren(pagina);
 
-  let planta = state.acessaTodasPlantas ? state.plantaAtiva : state.plantaId;
+  let planta = state.plantaAtiva;
   const opcoes = api.get("/plantas/opcoes").catch(() => []);
   // "Ver no mapa" com "Todas as plantas": abre direto a planta do ativo.
   const pedidoAtivo = Number(new URLSearchParams(location.hash.split("?")[1] || "").get("ativo")) || null;

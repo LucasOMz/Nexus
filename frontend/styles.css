@@ -464,11 +464,6 @@ form > .form-section:first-child { border-top: 0; margin-top: 0; padding-top: 0;
 /* O último campo de uma linha não encolhe a margem: senão desalinha do vizinho e cola no campo de baixo. */
 :is(.form-grid, .form-grid-3, .row, .emp-datas) > .field:last-child { margin-bottom: 18px; }
 .form-section > h4 { margin: 0 0 16px; font-size: 14px; color: var(--md-sys-color-primary); font-weight: 600; }
-.usuario-seguranca { margin-bottom: 18px; padding: 12px 14px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 12px; }
-.usuario-seguranca h4 { margin: 0; font-size: 14px; font-weight: 600; }
-.usuario-seguranca > p { margin: 8px 0 0; }
-.usuario-seguranca [hidden] { display: none; }
-.usuario-seguranca .recado p { margin: 0 0 12px; }
 
 /* ------------------------------------------------------------------ */
 /* Segmented / Tabs                                                   */

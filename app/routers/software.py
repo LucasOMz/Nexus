@@ -241,8 +241,10 @@ def _planta_do_corpo(planta: int | None, user: Usuario) -> int | None:
     if papel == "admin":
         return planta
 
+    from app.core.permissoes import planta_em_uso
+
     # Conta com acesso a todas as plantas cria na planta escolhida no seletor.
-    if planta is not None and user.planta_id is not None and planta != user.planta_id:
+    if planta is not None and planta_em_uso(user) not in (None, planta):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             "Você só pode criar registros na sua própria planta.",

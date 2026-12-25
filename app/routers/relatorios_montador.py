@@ -10,7 +10,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
-from app.core.permissoes import acessa_todas_as_plantas, eh_admin
+from app.core.permissoes import acessa_todas_as_plantas, eh_admin, planta_em_uso
 from app.core.planta import planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import FiltroSalvo, Usuario
@@ -145,7 +145,7 @@ def _da_equipe(acesso: montador.Acesso, tipo: str) -> list[tuple[FiltroSalvo, Us
     consulta = acesso.db.query(FiltroSalvo, Usuario).join(Usuario, Usuario.id == FiltroSalvo.usuario_id).filter(
         FiltroSalvo.tipo == tipo, FiltroSalvo.deleted_at.is_(None))
     if not acessa_todas_as_plantas(user):
-        consulta = consulta.filter(or_(Usuario.id == user.id, Usuario.planta_id == user.planta_id, Usuario.planta_id.is_(None)))
+        consulta = consulta.filter(or_(Usuario.id == user.id, Usuario.planta_id == planta_em_uso(user), Usuario.planta_id.is_(None)))
     return [(f, dono) for f, dono in consulta.order_by(FiltroSalvo.nome, FiltroSalvo.id)
             if dono.id == user.id or (f.filtros or {}).get("compartilhado") is True]
 

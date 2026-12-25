@@ -29,12 +29,12 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.config import settings
 from app.core.deps import require_module
-from app.core.permissoes import permissoes_efetivas, pode_acao
+from app.core.permissoes import EDITAR, eh_admin, permissoes_efetivas, pode_nivel
 from app.core.planta import planta_ativa_obrigatoria
 from app.core.uploads import MAX_PLANTA, ler_arquivo, validar_imagem
 from app.database import get_db
 from app.models.core import Ativo, Departamento, Planta, Usuario
-from app.models.enums import Dominio, PapelUsuario, TipoItem
+from app.models.enums import Dominio, TipoItem
 from app.models.mapa import MapaProjeto
 from app.services.tipo_equipamento import tipo_do_ativo
 
@@ -148,7 +148,7 @@ def _ativos_autorizados(db: Session, user: Usuario, planta_id: int | None):
 
 
 def _pode_editar(user: Usuario) -> bool:
-    return user.papel in (PapelUsuario.ADMIN, PapelUsuario.TI) and pode_acao(user, "pode_escrever")
+    return pode_nivel(user, "mapa", EDITAR)
 
 
 def _exigir_edicao(user: Usuario = Depends(_usuario_mapa)) -> Usuario:
@@ -158,13 +158,15 @@ def _exigir_edicao(user: Usuario = Depends(_usuario_mapa)) -> Usuario:
 
 
 def departamentos_visiveis(db: Session, user: Usuario, planta_id: int) -> list[Departamento] | None:
-    """Os departamentos que o perfil de consulta enxerga no mapa. ``None`` = todos.
+    """Os departamentos que a pessoa enxerga no mapa e no painel do gestor. ``None`` = todos.
+
+    Vale para quem tem "Só o próprio departamento" no acesso.
 
     O próprio departamento da pessoa e **os que ela gere** (``Departamento.gestor``):
     o gestor da área entra no sistema e vê o parque do seu setor, sem editar.
-    A equipe de TI (e o auditor) continua vendo a planta inteira.
+    Os demais veem a planta inteira.
     """
-    if user.papel != PapelUsuario.LEITOR:
+    if eh_admin(user) or not permissoes_efetivas(user)["so_departamento"]:
         return None
     lista = (
         db.query(Departamento)

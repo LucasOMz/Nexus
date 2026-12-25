@@ -79,7 +79,7 @@ export async function renderFichaAtivo(root, id) {
   ctx.setTitle(codigo);
   const recarregar = () => renderFichaAtivo(root, id);
   const ehTI = ativo.dominio === "ti";
-  const podeEditar = state.canWrite;
+  const podeEditar = state.podeEditar("ativos");
   const c = ficha.contagens;
 
   // --- Cabeçalho ----------------------------------------------------------
@@ -92,7 +92,7 @@ export async function renderFichaAtivo(root, id) {
       podeEditar && [t("QR Code e etiqueta"), "qr", () => acaoQR(ativo)],
       [t("Termo de entrega"), "contract", () => abrirTermoEntrega(ativo.id)],
       ehTI && !ficha.restrito && [t("Coleta completa do agente"), "doc", () => abrirDetalhes(ativo)],
-      state.canDelete && [t("Excluir ativo"), "trash", () => excluirAtivo(ativo), true],
+      state.podeApagar("ativos") && [t("Excluir ativo"), "trash", () => excluirAtivo(ativo), true],
     ]) });
   const cabecalho = el("div", { class: "fa-cab" },
     el("div", {},
@@ -411,7 +411,7 @@ export async function renderFichaAtivo(root, id) {
       anexos.length ? el("ul", { class: "fa-itens" }, ...anexos.map((a) => el("li", {},
         el("div", {}, el("button", { type: "button", class: "fa-link", onclick: () => baixar(`/ativos/${id}/anexos/${a.id}/download`, a.nome_arquivo) }, a.nome_arquivo),
           el("span", { class: "muted" }, [tamanho(a.tamanho), dataCurta(a.enviado_em), a.enviado_por].filter(Boolean).join(" · "))),
-        state.canDelete ? el("button", { type: "button", class: "iconbtn", title: t("Excluir anexo"), "aria-label": t("Excluir {nome_arquivo}", { nome_arquivo: a.nome_arquivo }),
+        state.podeApagar("ativos") ? el("button", { type: "button", class: "iconbtn", title: t("Excluir anexo"), "aria-label": t("Excluir {nome_arquivo}", { nome_arquivo: a.nome_arquivo }),
           html: icon("trash", 18), onclick: async () => {
             if (!await confirmSheet(t("Excluir anexo"), t("Excluir {nome_arquivo}?", { nome_arquivo: a.nome_arquivo }))) return;
             try { await api.del(`/ativos/${id}/anexos/${a.id}`); ficha.contagens.anexos -= 1; selecionarAba("anexos"); }

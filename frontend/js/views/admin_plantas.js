@@ -36,7 +36,8 @@ function abrirPlanta(planta) {
       <div class="field"><label>${t("UF")}</label><input name="uf" maxlength="2" value="${esc(p.uf)}" placeholder="SP"></div>
       <div class="field span-2"><label>${t("Observações")}</label><textarea name="observacoes">${esc(p.observacoes)}</textarea></div>
     </div>
-    <label class="switch" style="margin-top:8px"><input type="checkbox" name="ativa" ${p.ativa !== false ? "checked" : ""}> ${t("Planta ativa (aparece nos seletores)")}</label>`;
+    <label class="switch" style="margin-top:8px"><input type="checkbox" name="ativa" ${p.ativa !== false ? "checked" : ""}> ${t("Planta ativa (aparece nos seletores)")}</label>
+    <label class="switch" style="margin-top:8px"><input type="checkbox" name="satelite" ${p.satelite ? "checked" : ""}> ${t("Planta satélite (atendida à distância por outra planta)")}</label>`;
 
   dialog({
     title: planta ? t("Editar planta: {nome}", { nome: planta.nome }) : t("Nova planta"),
@@ -56,6 +57,7 @@ function abrirPlanta(planta) {
           uf: fd.get("uf") || null,
           observacoes: fd.get("observacoes") || null,
           ativa: Boolean(fd.get("ativa")),
+          satelite: Boolean(fd.get("satelite")),
         };
         if (!dados.nome || !dados.sigla) { toast(t("Informe o nome e a sigla")); return; }
         try {
@@ -96,7 +98,7 @@ export async function renderPlantas(root) {
   for (const p of plantas) {
     lista.append(el("div", { class: "list-row" },
       el("div", { class: "list-main" },
-        el("div", { class: "list-title" }, `${p.sigla} — ${p.nome}${p.ativa ? "" : " " + t("(inativa)")}`),
+        el("div", { class: "list-title" }, `${p.sigla} — ${p.nome}${p.satelite ? " · " + t("Satélite") : ""}${p.ativa ? "" : " " + t("(inativa)")}`),
         el("div", { class: "list-sub" },
           plural(p.total_ativos, "{n} ativo", "{n} ativos") + " · " + plural(p.total_usuarios, "{n} usuário", "{n} usuários")
           + (p.cidade ? ` · ${p.cidade}${p.uf ? `/${p.uf}` : ""}` : "")

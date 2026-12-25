@@ -222,7 +222,7 @@ async function verDetalhe(m, lookups) {
     ),
     actions: [
       { label: t("Fechar"), variant: "text" },
-      ...(state.canWrite && (m.status === "aberta" || m.status === "em_andamento") ? [
+      ...(state.podeEditar("manutencoes") && (m.status === "aberta" || m.status === "em_andamento") ? [
         { label: t("Concluir"), variant: "filled", onClick: (close) => { close(); mudarStatus(m, "concluida"); } },
         ...(m.status === "aberta" ? [{ label: t("Iniciar"), variant: "tonal", onClick: (close) => { close(); mudarStatus(m, "em_andamento"); } }] : []),
         { label: t("Cancelar"), variant: "outlined", onClick: (close) => { close(); mudarStatus(m, "cancelada"); } },
@@ -305,7 +305,7 @@ export async function renderManutencoes(root) {
       el("div", {}, el("h1", { class: "page-title" }, t("Manutenções")),
         el("p", { class: "page-sub" }, t("Ordens de serviço, garantia e custo de reparo · {dominioNaFrase}", { dominioNaFrase: state.dominioNaFrase }))),
       el("div", { class: "row wrap ativos-topo-acoes" }, exportar,
-        state.canWrite ? el("button", { class: "btn filled", type: "button", onclick: () => lookups && openForm(lookups),
+        state.podeEditar("manutencoes") ? el("button", { class: "btn filled", type: "button", onclick: () => lookups && openForm(lookups),
           html: icon("add", 18) + " " + t("Abrir chamado") }) : null)),
     corpo,
   );
@@ -322,7 +322,7 @@ export async function renderManutencoes(root) {
   const pedido = new URLSearchParams(location.hash.split("?")[1] || "");
   if (pedido.get("novo") === "1") {
     history.replaceState(null, "", "#/manutencoes");
-    if (state.canWrite) {
+    if (state.podeEditar("manutencoes")) {
       const ativoId = Number(pedido.get("ativo"));
       const ativo = ativoId ? await api.get(`/ativos/${ativoId}`).catch(() => null) : null;
       openForm(lookups, ativo);
@@ -495,10 +495,10 @@ function painelDaOrdem(m, dados, lookups) {
         : [t("{valor} aprovado", { valor: moeda(m.orcamento) }) + (m.em_garantia ? " · " + t("coberto pela garantia") : ""), ""];
   const reparos = t("{n}º em 12 meses", { n: m.reparos_12m }) + (m.custo_12m ? ` · ${moeda(m.custo_12m)}` : "");
   const linha = (rotulo, valor, tom = "") => el("div", { class: "mt-linha" }, el("span", { class: "muted" }, rotulo), el("b", { class: tom }, valor));
-  const pendente = aberta && m.orcamento_status === "pendente" && state.canWrite;
+  const pendente = aberta && m.orcamento_status === "pendente" && state.podeEditar("manutencoes");
   const menu = [
     [t("Detalhes e anexos"), "doc", () => verDetalhe(m, lookups)],
-    ...(aberta && state.canWrite ? [
+    ...(aberta && state.podeEditar("manutencoes") ? [
       [t("Editar prazo e orçamento"), "edit", () => editar(m, lookups)],
       m.status === "aberta" ? [t("Iniciar reparo"), "manutencao", () => mudarStatus(m, "em_andamento")] : null,
       [t("Anexar arquivo"), "upload", () => anexar(m)],
@@ -523,8 +523,8 @@ function painelDaOrdem(m, dados, lookups) {
     el("div", { class: "mt-ordem-acoes" },
       pendente ? el("button", { type: "button", class: "btn filled", onclick: () => decidirOrcamento(m, true) }, t("Aprovar orçamento")) : null,
       pendente ? el("button", { type: "button", class: "btn outline", onclick: () => decidirOrcamento(m, false) }, t("Recusar")) : null,
-      !pendente && aberta && state.canWrite ? el("button", { type: "button", class: "btn filled", onclick: () => mudarStatus(m, "concluida") }, t("Concluir")) : null,
-      !pendente && aberta && state.canWrite && m.orcamento == null ? el("button", { type: "button", class: "btn outline", onclick: () => editar(m, lookups) }, t("Registrar orçamento")) : null,
+      !pendente && aberta && state.podeEditar("manutencoes") ? el("button", { type: "button", class: "btn filled", onclick: () => mudarStatus(m, "concluida") }, t("Concluir")) : null,
+      !pendente && aberta && state.podeEditar("manutencoes") && m.orcamento == null ? el("button", { type: "button", class: "btn outline", onclick: () => editar(m, lookups) }, t("Registrar orçamento")) : null,
       el("button", { type: "button", class: "iconbtn", title: t("Mais ações"), "aria-label": t("Mais ações de {os}", { os: m.os }), "aria-haspopup": "menu",
         html: icon("dotsV", 20), onclick: ev => menuDeAcoes(ev.currentTarget, menu) })),
     m.comentario_conclusao ? el("p", { class: "muted mt-laudo" }, t("Laudo: {comentario_conclusao}", { comentario_conclusao: m.comentario_conclusao })) : null);
@@ -539,7 +539,7 @@ function aindaNaGarantia(dados, lookups) {
       el("div", { class: "ct-decidir-texto" },
         el("b", {}, `${i.patrimonio || i.numero_serie} · ${(i.descricao || t("sem descrição")).toLowerCase()}`),
         el("div", { class: "muted" }, t("Garantia até {v} · acione o fabricante", { v: new Date(i.garantia_fim + "T12:00").toLocaleDateString(LOCALE) })),
-        state.canWrite ? el("div", { class: "ct-decidir-acoes" },
+        state.podeEditar("manutencoes") ? el("div", { class: "ct-decidir-acoes" },
           el("button", { type: "button", class: "btn outline small", onclick: async () => {
             try {
               await api.patch(`/manutencoes/${i.id}`, { em_garantia: true });

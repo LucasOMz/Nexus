@@ -67,7 +67,7 @@ export async function renderContratos(root) {
         el("p", { class: "page-sub" }, t("Locação, comodato e compra · custo mensal e vencimentos"))),
       el("div", { class: "row wrap ativos-topo-acoes" },
         state.podeModulo("financeiro") ? exportar : null,
-        state.canWrite ? el("button", { class: "btn filled", type: "button", onclick: () => formulario(null, root),
+        state.podeEditar("contratos") ? el("button", { class: "btn filled", type: "button", onclick: () => formulario(null, root),
           html: icon("add", 18) + " " + t("Novo contrato") }) : null)),
     corpo,
   );
@@ -299,7 +299,7 @@ function decidirAgora(contratos, root) {
     const sub = vencido
       ? plural(c.total_ativos, "Vencido · {equipamentos} ainda vinculado", "Vencido · {equipamentos} ainda vinculados", { equipamentos: quantosEquipamentos(c) })
       : `${situacao(c)[0]} · ${quantosEquipamentos(c)}`;
-    const acoes = state.canWrite ? el("div", { class: "ct-decidir-acoes" },
+    const acoes = state.podeEditar("contratos") ? el("div", { class: "ct-decidir-acoes" },
       el("button", { type: "button", class: "btn outline small", onclick: () => renovar(c, root) }, t("Renovar")),
       c.tipo === "locacao" && c.ativos_locados
         ? el("button", { type: "button", class: "btn outline small", onclick: () => detalhe(c.id, root) }, t("Exercer compra"))
@@ -411,9 +411,9 @@ async function detalhe(id, root) {
     wide: true,
     body: corpo,
     actions: [
-      ...(state.canWrite && c.tipo !== "compra"
+      ...(state.podeEditar("contratos") && c.tipo !== "compra"
         ? [{ label: t("Renovar"), variant: "text", onClick: (close) => { close(); renovar(c, root); } }] : []),
-      ...(state.canWrite ? [{ label: t("Editar"), variant: "text", onClick: () => formulario(c, root) }] : []),
+      ...(state.podeEditar("contratos") ? [{ label: t("Editar"), variant: "text", onClick: () => formulario(c, root) }] : []),
       { label: t("Fechar"), variant: "filled" },
     ],
   });

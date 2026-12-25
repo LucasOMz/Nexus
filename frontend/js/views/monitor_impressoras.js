@@ -69,7 +69,7 @@ export async function renderMonitor(root) {
       el("div", { class: "row wrap ativos-topo-acoes" },
         state.isAdmin ? el("button", { class: "btn outline", type: "button",
           onclick: () => configurarAlertas(caixa), html: icon("settings", 18) + " " + t("Configurar") }) : null,
-        state.canWrite
+        state.podeEditar("monitor")
           ? el("button", { class: "btn filled", id: "mon-coletar", type: "button",
               onclick: () => coletarTodas(caixa), html: icon("refresh", 18) + " " + t("Coletar agora") })
           : null,
@@ -633,7 +633,7 @@ export function abrirMonitoramentoImpressora(ativoId, nome, signal, leituraInici
     title: titulo,
     wide: true,
     body: el("div", {}, status, dados),
-    actions: [...(state.canWrite && state.podeModulo("monitor") ? [{ elemento: atualizar }] : []), { label: t("Fechar"), onClick: fechar }],
+    actions: [...(state.podeEditar("monitor") ? [{ elemento: atualizar }] : []), { label: t("Fechar"), onClick: fechar }],
   });
   janela.dlg.setAttribute("role", "dialog");
   janela.dlg.setAttribute("aria-label", titulo);

@@ -42,7 +42,7 @@ TELAS = {
     "reporte": ("Reporte de Erro", "Registre um problema com os passos para reproduzi-lo e as evidências disponíveis."),
     "avisos": ("Avisos", "Consulte as notificações recebidas pela sua conta."),
     "admin": ("Administração", "Use os grupos e a busca para abrir a área administrativa que deseja configurar."),
-    "admin_usuarios": ("Usuários e permissões", "Em Administração, abra Usuários & Permissões. Para redefinir o MFA, abra Editar usuário e expanda Segurança da conta (MFA).", "usuarios"),
+    "admin_usuarios": ("Usuários e permissões", "Em Administração, abra Usuários e permissões. No cadastro da pessoa, escolha a planta e o perfil de cada linha: a lista de acessos se preenche sozinha e pode ser ajustada só para ela. Para atender mais de uma planta, use Adicionar planta. Os modelos ficam na aba Perfis de acesso. Para redefinir o MFA, abra a pessoa e use Redefinir MFA no fim da página.", "usuarios"),
     "admin_plantas": ("Plantas e localidades", "Em Administração, abra Plantas. Edite a unidade para associar os códigos de localidade usados nos hostnames do agente.", "plantas"),
     "admin_ollama": ("Configuração do Ollama", "Informe o endereço do servidor Ollama, teste a conexão, selecione um modelo e salve.", "ollama"),
     "admin_agente": ("Agente Nexus", "Gerencie a instalação do agente, os registros pendentes e as opções de coleta.", "agente"),

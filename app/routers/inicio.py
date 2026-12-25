@@ -343,7 +343,7 @@ def inicio(
         "em_ordem": em_ordem,
         "departamentos": departamentos,
         "atividade": _atividade(db, user, base) if ve_numeros else [],
-        "pode_auditoria": eh_admin(user) or getattr(user.papel, "value", user.papel) == "auditor",
+        "pode_auditoria": pode_modulo(user, "auditoria"),
     }
 
 

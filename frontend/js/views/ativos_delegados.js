@@ -5,8 +5,7 @@ import { dialog, el, mostrarErro, skeleton, toast, STATUS_LABEL } from "../ui.js
 import { t } from "../idioma.js";
 
 export function precisaListaDelegada() {
-  if (state.isAdmin || !state.escopoAcesso) return false;
-  return state.acessoDelegado || state.escopoAcesso.editar_ativos !== Boolean(state.perms.pode_escrever);
+  return state.soDadosBasicos;
 }
 
 export async function renderAtivosDelegados(root) {
@@ -46,10 +45,10 @@ export async function renderAtivosDelegados(root) {
             el("td", {}, item.patrimonio || item.numero_serie), el("td", {}, item.modelo || "—"),
             el("td", {}, item.marca || "—"), el("td", {}, STATUS_LABEL[item.status] || item.status),
             el("td", {}, el("button", { class: "btn text", type: "button", onclick: () => abrirFichaDelegada(item, () => carregar(pagina)) },
-              state.escopoAcesso.editar_ativos ? t("Ver ou editar") : t("Ver ficha")))))))));
+              state.podeEditar("ativos") ? t("Ver ou editar") : t("Ver ficha")))))))));
       if (r.total > 25) lista.append(el("div", { class: "row between" },
         el("button", { class: "btn outline", disabled: pagina <= 1, onclick: () => carregar(pagina - 1) }, t("Anterior")),
-        el("span", {}, t("Página {pagina} de {n}", { pagina, Math: Math.ceil(r.total / 25) })),
+        el("span", {}, t("Página {pagina} de {n}", { pagina, n: Math.ceil(r.total / 25) })),
         el("button", { class: "btn outline", disabled: pagina * 25 >= r.total, onclick: () => carregar(pagina + 1) }, t("Próxima"))));
     } catch (e) { if (revisao === atual) lista.replaceChildren(el("p", { class: "text-error" }, e.message)); }
 
@@ -58,7 +57,7 @@ export async function renderAtivosDelegados(root) {
 
 function abrirFichaDelegada(item, recarregar) {
   const campos = { patrimonio: t("Patrimônio"), modelo: t("Modelo"), marca: t("Marca"), observacoes: t("Observações") };
-  const editar = state.escopoAcesso.editar_ativos;
+  const editar = state.podeEditar("ativos");
   const planta = state.plantaAtiva;
   const form = el("form");
   for (const [chave, rotulo] of Object.entries(campos)) {

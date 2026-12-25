@@ -13,7 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.config import settings
 from app.core.deps import get_current_user, require_delete, require_module, require_write
-from app.core.permissoes import pode_inventario, pode_modulo
+from app.core.permissoes import pode_inventario, pode_modulo, so_dados_basicos
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.core.uploads import MAX_ANEXO, ler_arquivo, validar_anexo
 from app.database import get_db
@@ -31,12 +31,6 @@ def _ip(request: Request) -> str | None:
     return request.client.host if request.client else None
 
 
-def _fora_da_planta_base(user: Usuario) -> bool:
-    if user.planta_id is None:
-        return False
-    return getattr(user, "_planta_acesso", user.planta_id) != user.planta_id
-
-
 def _ativo(db: Session, ativo_id: int, planta_id: int | None, user: Usuario) -> Ativo:
     ativo = aplicar_filtro(
         db.query(Ativo).filter(Ativo.id == ativo_id, Ativo.deleted_at.is_(None)), Ativo, planta_id,
@@ -52,7 +46,7 @@ def ficha(
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ) -> dict:
     ativo = _ativo(db, ativo_id, planta_id, user)
-    return ficha_ativo.montar(db, ativo, user, restrito=_fora_da_planta_base(user))
+    return ficha_ativo.montar(db, ativo, user, restrito=so_dados_basicos(user))
 
 
 # ---------------------------------------------------------------------------
@@ -78,7 +72,7 @@ def listar_anexos(
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ) -> list[dict]:
     ativo = _ativo(db, ativo_id, planta_id, user)
-    if _fora_da_planta_base(user):
+    if so_dados_basicos(user):
         return []
     anexos = db.scalars(select(Anexo).where(Anexo.entidade == "ativo", Anexo.entidade_id == ativo.id,
                                             Anexo.deleted_at.is_(None)).order_by(Anexo.id.desc())).all()
@@ -119,7 +113,7 @@ def baixar_anexo(
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
     ativo = _ativo(db, ativo_id, planta_id, user)
-    if _fora_da_planta_base(user):
+    if so_dados_basicos(user):
         raise HTTPException(404, "Anexo não encontrado")
     anexo = _anexo(db, ativo, anexo_id)
     if not os.path.exists(anexo.caminho):

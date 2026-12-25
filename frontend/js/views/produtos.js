@@ -326,7 +326,7 @@ export async function renderProdutos(root) {
     el("div", { class: "ativos-topo row between wrap" },
       el("div", {}, el("h1", { class: "page-title" }, t("Consumíveis")),
         el("p", { class: "page-sub" }, t("Toner, cabos e periféricos · estoque, consumo e reposição · {dominioNaFrase}", { dominioNaFrase: state.dominioNaFrase }))),
-      state.canWrite ? el("div", { class: "row wrap ativos-topo-acoes" },
+      state.podeEditar("produtos") ? el("div", { class: "row wrap ativos-topo-acoes" },
         el("button", { class: "btn text", type: "button", onclick: () => openForm(null, lookupsCache), html: icon("add", 18) + " " + t("Novo consumível") }),
         el("button", { class: "btn outline", type: "button", onclick: () => mover("entrada"), html: icon("down", 18) + " " + t("Entrada") }),
         el("button", { class: "btn filled", type: "button", onclick: () => mover("saida"), html: icon("up", 18) + " " + t("Saída") })) : null),
@@ -457,9 +457,9 @@ function tabela(itens, recarregar) {
             type: "button", class: "iconbtn", title: t("Ações"), "aria-label": t("Ações de {nome}", { nome: i.nome }), "aria-haspopup": "menu",
             html: icon("dotsV", 18), onclick: ev => menuDeAcoes(ev.currentTarget, [
               [t("Histórico"), "historico", () => verHistorico(i)],
-              state.canWrite ? [t("Movimentar"), "swap", () => movimentar(i, { tipo: "saida", aoSalvar: recarregar })] : null,
-              state.canWrite ? [t("Editar"), "edit", () => openForm(i, lookupsCache)] : null,
-              state.canDelete ? [t("Excluir"), "trash", () => excluir(i, recarregar), true] : null,
+              state.podeEditar("produtos") ? [t("Movimentar"), "swap", () => movimentar(i, { tipo: "saida", aoSalvar: recarregar })] : null,
+              state.podeEditar("produtos") ? [t("Editar"), "edit", () => openForm(i, lookupsCache)] : null,
+              state.podeApagar("produtos") ? [t("Excluir"), "trash", () => excluir(i, recarregar), true] : null,
             ]) })));
       }))));
 }
@@ -528,7 +528,7 @@ function ultimas(dados, recarregar) {
         el("div", {}, `${entrada ? t("Entrada") : t("Saída")} · ${inteiro(m.quantidade)} ${m.produto || ""}`),
         el("div", { class: "muted" }, [detalhe, m.data ? fmtDate(m.data, true) : ""].filter(Boolean).join(" · "))));
   })));
-  if (state.canWrite) caixa.append(el("div", { class: "row", style: "gap:8px;margin-top:10px" },
+  if (state.podeEditar("produtos")) caixa.append(el("div", { class: "row", style: "gap:8px;margin-top:10px" },
     el("button", { type: "button", class: "btn outline small", onclick: () => movimentar(null, { tipo: "entrada", itens: dados.itens, aoSalvar: recarregar }) }, t("Registrar entrada")),
     el("button", { type: "button", class: "btn outline small", onclick: () => movimentar(null, { tipo: "saida", itens: dados.itens, aoSalvar: recarregar }) }, t("Registrar saída"))));
   return caixa;

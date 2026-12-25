@@ -1134,7 +1134,34 @@ ALTER TABLE ativos ADD COLUMN IF NOT EXISTS mapa_z FLOAT;
 ALTER TABLE ativos ADD COLUMN IF NOT EXISTS mapa_rotacao FLOAT;
 ALTER TABLE ativos ADD COLUMN IF NOT EXISTS mapa_escala FLOAT;
 
--- Grupos de acesso e ajustes individuais por planta.
+-- Perfis de acesso e o acesso de cada pessoa por planta (planta nula = todas).
+ALTER TABLE plantas ADD COLUMN IF NOT EXISTS satelite BOOLEAN NOT NULL DEFAULT FALSE;
+
+CREATE TABLE IF NOT EXISTS perfis_acesso (
+    id SERIAL PRIMARY KEY,
+    chave VARCHAR(40) UNIQUE,
+    nome VARCHAR(120) NOT NULL,
+    descricao TEXT,
+    permissoes JSON NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    deleted_at TIMESTAMPTZ
+);
+
+CREATE TABLE IF NOT EXISTS acessos_usuario (
+    id SERIAL PRIMARY KEY,
+    usuario_id INTEGER NOT NULL REFERENCES usuarios(id) ON DELETE CASCADE,
+    planta_id INTEGER REFERENCES plantas(id) ON DELETE CASCADE,
+    perfil_id INTEGER NOT NULL REFERENCES perfis_acesso(id),
+    mudancas JSON NOT NULL,
+    CONSTRAINT uq_acessos_usuario_planta UNIQUE (usuario_id, planta_id)
+);
+
+CREATE INDEX IF NOT EXISTS ix_acessos_usuario_usuario_id ON acessos_usuario (usuario_id);
+CREATE INDEX IF NOT EXISTS ix_acessos_usuario_planta_id ON acessos_usuario (planta_id);
+CREATE INDEX IF NOT EXISTS ix_acessos_usuario_perfil_id ON acessos_usuario (perfil_id);
+
+-- Grupos de acesso da versão anterior: lidos uma vez, na conversão para perfis.
 CREATE TABLE IF NOT EXISTS grupos_acesso (
     id SERIAL PRIMARY KEY,
     nome VARCHAR(120) NOT NULL,

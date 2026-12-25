@@ -166,7 +166,7 @@ export async function cartaoAvisosImpressora(id) {
     });
   };
   return el("section", { class: "card ae-ficha" }, bloco.elemento,
-    state.canWrite ? el("div", { class: "ae-acoes" },
+    state.podeEditar("ativos") ? el("div", { class: "ae-acoes" },
       el("button", { type: "button", class: "btn text", onclick: confirmar }, t("Usar em todas as impressoras da planta")),
       el("button", { type: "button", class: "btn filled", onclick: salvar(false) }, t("Salvar"))) : null);
 }

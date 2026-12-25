@@ -21,7 +21,11 @@ from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.functions import FunctionElement
 
-from app.core.permissoes import acessa_todas_as_plantas, eh_admin, permissoes_efetivas
+from app.core.permissoes import (
+    eh_admin,
+    permissoes_efetivas,
+    so_dados_basicos,
+)
 from app.models.core import Ativo, CampoExtra, Planta, Usuario
 from app.services import relatorios_filtros as rf
 from app.services.filtros_ia import (
@@ -123,7 +127,7 @@ class Acesso:
         efetivas = permissoes_efetivas(self.user)
         self.modulos = set(efetivas["modulos"]) | ({"admin"} if eh_admin(self.user) else set())
         self.dominios = tuple(sorted(efetivas["inventarios"]))
-        self.propria_planta = acessa_todas_as_plantas(self.user) or self.planta_id == self.user.planta_id
+        self.propria_planta = not so_dados_basicos(self.user)
         self._extras: list[CampoExtra] | None = None
 
     def ve_assunto(self, a: Assunto) -> bool:

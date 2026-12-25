@@ -26,7 +26,7 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user, require_write
-from app.core.permissoes import acessa_todas_as_plantas
+from app.core.permissoes import acessa_todas_as_plantas, planta_em_uso
 from app.core.planta import planta_ativa
 from app.database import get_db
 from app.models.core import Ativo, Manutencao, Planta, Transferencia, Usuario
@@ -139,7 +139,7 @@ def _pode_aprovar_destino(t: Transferencia, user: Usuario) -> bool:
     planta de destino."""
     if acessa_todas_as_plantas(user):
         return True
-    return user.planta_id == t.planta_destino_id
+    return planta_em_uso(user) == t.planta_destino_id
 
 
 def _mover_ativo(ativo: Ativo, planta_id: int) -> None:
@@ -172,13 +172,13 @@ def pendentes_para_mim(
     if _papel(user) == "admin":
         # O administrador decide o que já passou pelo destino.
         itens = base.filter(Transferencia.status == "aguardando_admin").all()
-    elif user.planta_id is None:
+    elif planta_em_uso(user) is None:
         # Acesso a todas as plantas: recebe por qualquer uma delas.
         itens = base.filter(Transferencia.status == "aguardando_destino").all()
     else:
         itens = base.filter(
             Transferencia.status == "aguardando_destino",
-            Transferencia.planta_destino_id == user.planta_id,
+            Transferencia.planta_destino_id == planta_em_uso(user),
         ).all()
 
     return {"total": len(itens), "itens": [_serializar(t) for t in itens]}
@@ -248,7 +248,7 @@ def solicitar(
     lote: str | None = Form(default=None, max_length=40),
     avisos: str | None = Form(default=None, max_length=8000, description="AvisosTransferencia em JSON"),
     db: Session = Depends(get_db),
-    user: Usuario = Depends(get_current_user),
+    user: Usuario = Depends(require_write),
 ) -> dict:
     """Abre a solicitação de transferência (técnico da planta de origem)."""
     if motivo not in MOTIVOS:
@@ -269,7 +269,7 @@ def solicitar(
     ativo = db.get(Ativo, ativo_id, populate_existing=True, with_for_update={"of": Ativo})
     if ativo is None or ativo.deleted_at is not None:
         raise HTTPException(404, "Ativo não encontrado")
-    if not acessa_todas_as_plantas(user) and ativo.planta_id != user.planta_id:
+    if not acessa_todas_as_plantas(user) and ativo.planta_id != planta_em_uso(user):
         raise HTTPException(403, "Este ativo não é da sua planta.")
 
     destino = db.get(Planta, planta_destino_id)
@@ -332,7 +332,7 @@ def aprovar(
     transferencia_id: int,
     request: Request,
     db: Session = Depends(get_db),
-    user: Usuario = Depends(get_current_user),
+    user: Usuario = Depends(require_write),
 ) -> dict:
     """Aprova a etapa atual: quem recebe primeiro, depois o administrador."""
     t = _carregar(db, transferencia_id)
@@ -379,7 +379,7 @@ def recusar(
     request: Request,
     motivo_recusa: str = Form(..., min_length=3),
     db: Session = Depends(get_db),
-    user: Usuario = Depends(get_current_user),
+    user: Usuario = Depends(require_write),
 ) -> dict:
     """Recusa a transferência, com justificativa. Paralisa o processo."""
     t = _carregar(db, transferencia_id)
@@ -426,7 +426,7 @@ def cancelar(
 
 
 def _pode_agir_na_origem(t: Transferencia, user: Usuario) -> bool:
-    return acessa_todas_as_plantas(user) or user.planta_id == t.planta_origem_id
+    return acessa_todas_as_plantas(user) or planta_em_uso(user) == t.planta_origem_id
 
 
 @router.post("/{transferencia_id}/enviar")

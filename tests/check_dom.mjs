@@ -304,9 +304,10 @@ verificar("o menu mobile abre a gaveta de modulos",
 //     Antes eram dois checkboxes soltos, que permitiam salvar sem nenhum
 //     inventário — o usuário entrava e não enxergava nada.
 const fonteAdmin = fs.readFileSync(new URL("../frontend/js/views/admin.js", import.meta.url), "utf8");
+const fonteUsuarios = fs.readFileSync(new URL("../frontend/js/views/admin_usuarios.js", import.meta.url), "utf8");
 
 // 25) Cada opção existente tem um destino próprio.
-const ORDEM_ABAS = ["usuarios", "grupos-acesso", "plantas", "termo-entrega", "dispositivos", "etiquetas", "checklist", "fotos", "api-integracao", "auditoria", "backups", "auth", "notificacoes", "lgpd", "manutencao", "agente", "agente-ia", "sessao", "banco"];
+const ORDEM_ABAS = ["usuarios", "plantas", "termo-entrega", "dispositivos", "etiquetas", "checklist", "fotos", "api-integracao", "auditoria", "backups", "auth", "notificacoes", "lgpd", "manutencao", "agente", "agente-ia", "sessao", "banco"];
 const blocoSecoes = /const GRUPOS_ADMIN = \[([\s\S]*?)\n\];/.exec(fonteAdmin);
 const destinosAdmin = [...(blocoSecoes?.[1] || "").matchAll(/^    \["([\w-]+)",/gm)].map(m => m[1]);
 verificar("todas as opcoes da administracao continuam acessiveis",
@@ -319,12 +320,12 @@ verificar("o destino inicial e usuarios e permissoes",
   destinosAdmin[0] === "usuarios" && /\|\| OPCOES_ADMIN\[0\]/.test(fonteAdmin));
 
 verificar("cadastro de usuario tem o campo de inventarios",
-  /<select name="inventarios" id="usuario-inventarios">/.test(fonteAdmin));
+  /"aria-label": t\("Inventários que enxerga"\)/.test(fonteUsuarios));
 verificar("oferece Ambos / Somente TI / Somente Impressoras",
-  /Ambos — TI e Impressoras/.test(fonteAdmin)
-  && /Somente TI/.test(fonteAdmin) && /Somente Impressoras/.test(fonteAdmin));
+  /"ti,impressora": t\("TI e Impressoras"\)/.test(fonteUsuarios)
+  && /Somente TI/.test(fonteUsuarios) && /Somente Impressoras/.test(fonteUsuarios));
 verificar("'ambos' vira a lista completa no envio",
-  /escolhaInv === "ambos" \? \["ti", "impressora"\] : \[escolhaInv\]/.test(fonteAdmin));
+  /valor\.inventarios = inventario\.value\.split\(","\)/.test(fonteUsuarios));
 verificar("nao sobraram os checkboxes antigos de inventario",
   !/name="inv_\$\{/.test(fonteAdmin) && !/invAtuais/.test(fonteAdmin));
 verificar("reporte aparece no menu inicial", /path: "reporte", modulo: "reporte"/.test(fonteInventario));
@@ -422,13 +423,13 @@ verificar("a situacao do AD reage ao interruptor",
 // 27) O AD autentica; o sistema autoriza.
 //     O cadastro busca o nome no diretório, mas nada é liberado sozinho — e o
 //     acesso por grupo do AD deixou de existir.
-const fonteAdminForm = fs.readFileSync(new URL("../frontend/js/views/admin.js", import.meta.url), "utf8");
+const fonteAdminForm = fs.readFileSync(new URL("../frontend/js/views/admin_usuarios.js", import.meta.url), "utf8");
 verificar("cadastro tem o campo de usuario de rede",
-  /name="login_ad"/.test(fonteAdminForm));
+  /login_ad: rede\.value/.test(fonteAdminForm));
 verificar("cadastro tem o botao de buscar no AD",
-  /usuario-buscar-ad/.test(fonteAdminForm) && /\/admin\/config\/buscar-ad/.test(fonteAdminForm));
+  /t\("Buscar no AD"\)/.test(fonteAdminForm) && /\/admin\/config\/buscar-ad/.test(fonteAdminForm));
 verificar("conta de rede nao exige senha no formulario",
-  !/name="senha" \$\{isEdit \? "" : "required"\}/.test(fonteAdminForm));
+  /!u\.id && !dados\.login_ad && !dados\.senha/.test(fonteAdminForm));
 verificar("a tela do AD nao tem mais grupo de acesso",
   !/ldap_grupo_acesso|ldap_grupo_admin/.test(fonteAuth));
 verificar("a tela do AD nao provisiona mais ninguem",

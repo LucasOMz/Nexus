@@ -20,7 +20,7 @@ from app.core.deps import (
     require_write,
 )
 from app.core.pagination import paginate
-from app.core.permissoes import permissoes_efetivas, pode_inventario
+from app.core.permissoes import permissoes_efetivas, pode_inventario, so_dados_basicos
 from app.core.planta import aplicar_filtro, exigir_planta, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import (
@@ -69,15 +69,8 @@ _SORT_FIELDS = {"patrimonio", "modelo", "marca", "status", "created_at", "data_g
 _CAMPOS_DELEGADOS = {"patrimonio", "modelo", "marca", "observacoes"}
 
 
-def _fora_da_planta_base(user: Usuario) -> bool:
-    # Conta com acesso a todas as plantas não tem planta base para sair dela.
-    if user.planta_id is None:
-        return False
-    return getattr(user, "_planta_acesso", user.planta_id) != user.planta_id
-
-
 def _ativo_visivel(ativo: Ativo, user: Usuario):
-    if not _fora_da_planta_base(user):
+    if not so_dados_basicos(user):
         return ativo
     return AtivoOut.model_validate(ativo).model_copy(update=dict.fromkeys((
         "valor", "valor_residual", "nota_fiscal", "contrato_id", "contrato_numero", "ultimo_usuario", "ultimo_usuario_em",
@@ -249,7 +242,7 @@ def _consulta_filtrada(
     if forma_aquisicao is not None:
         q = q.filter(Ativo.forma_aquisicao == forma_aquisicao)
     if contrato_id is not None:
-        if _fora_da_planta_base(user):
+        if so_dados_basicos(user):
             raise HTTPException(403, "O filtro de contrato não está disponível no acesso delegado.")
         q = q.filter(Ativo.contrato_id == contrato_id)
     if search:
@@ -375,7 +368,7 @@ def exportar_ativos(
     ativos = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora)).order_by(Ativo.patrimonio).all()
 
     # No acesso delegado, valor e pessoa ficam de fora — como na própria lista.
-    restrito = _fora_da_planta_base(user)
+    restrito = so_dados_basicos(user)
     headers = ["Patrimônio", "Hostname", "Nº de série", "Modelo", "Marca", "Categoria", "Status",
                "Departamento", "Localização", "Planta", "Aquisição", "Garantia"]
     if not restrito:
@@ -616,8 +609,8 @@ def update_ativo(
         )
 
     data = body.model_dump(exclude_unset=True, exclude={"ti", "impressora", "dominio", "tipo_item"})
-    if getattr(user, "_edicao_acesso_limitada", False) and (data.keys() - _CAMPOS_DELEGADOS or body.ti or body.impressora):
-        raise HTTPException(403, "O acesso delegado permite editar patrimônio, modelo, marca e observações.")
+    if so_dados_basicos(user) and (data.keys() - _CAMPOS_DELEGADOS or body.ti or body.impressora):
+        raise HTTPException(403, "Seu acesso permite editar só patrimônio, modelo, marca e observações.")
 
     # --- "Emprestado" não se define aqui --------------------------------
     #
@@ -1201,7 +1194,7 @@ def historico_ativo(
     } - {None}
     nomes = dict(db.query(Usuario.id, Usuario.nome).filter(Usuario.id.in_(ids_atribuidos)).all()) if ids_atribuidos else {}
     # No acesso delegado, quem fez cada ação não é exposto.
-    restrito = _fora_da_planta_base(user)
+    restrito = so_dados_basicos(user)
     return [
         {
             "acao": log.acao,
@@ -1291,8 +1284,8 @@ def transferir_lote(
     Mudar de PLANTA segue o fluxo de transferência com aprovação
     (`/transferencias`), e não passa por aqui.
     """
-    if getattr(user, "_edicao_acesso_limitada", False):
-        raise HTTPException(403, "O acesso delegado não permite transferir equipamentos.")
+    if so_dados_basicos(user):
+        raise HTTPException(403, "Seu acesso não permite transferir equipamentos.")
     if body.departamento_id is None and body.localizacao_id is None:
         raise HTTPException(400, "Escolha o departamento ou a localização de destino.")
     departamento = localizacao = None

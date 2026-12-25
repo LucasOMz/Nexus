@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel
 from sqlalchemy import func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user, require_admin, require_escrita, require_exclusao
 from app.core.permissoes import eh_admin, eh_conta_root, email_da_conta_root, pode_acao
@@ -20,7 +20,7 @@ from app.core.primeiro_acesso import limpar_mfa
 from app.core.security import hash_password
 from app.database import get_db
 from app.models.core import Ativo, Categoria, Departamento, Fornecedor, Localizacao, Planta, Usuario
-from app.models.enums import Dominio
+from app.models.enums import Dominio, PapelUsuario
 from app.schemas.common import (
     CategoriaCreate,
     CategoriaOut,
@@ -35,8 +35,9 @@ from app.schemas.common import (
     UsuarioResumo,
     UsuarioUpdate,
 )
-from app.services import sessoes, unicidade
+from app.services import acesso_usuario, sessoes, unicidade
 from app.services.audit_service import audit
+from app.services.conversao_acessos import converter_conta
 
 router = APIRouter(tags=["cadastros"])
 
@@ -384,8 +385,10 @@ def list_usuarios(db: Session = Depends(get_db), user: Usuario = Depends(get_cur
     As outras telas usam a lista para escolher uma pessoa (empréstimo,
     atribuição, quadro de atividades) e recebem só o resumo.
     """
-    contas = db.query(Usuario).filter(Usuario.deleted_at.is_(None)).order_by(Usuario.nome).all()
+    contas = db.query(Usuario).filter(Usuario.deleted_at.is_(None)).order_by(Usuario.nome)
     if eh_admin(user):
+        # As permissões efetivas saem das linhas de acesso: uma consulta para todas as contas.
+        contas = contas.options(selectinload(Usuario.acessos))
         return [UsuarioOut.model_validate(u) for u in contas]
     escreve = pode_acao(user, "pode_escrever")
     return [
@@ -428,7 +431,8 @@ def create_usuario(
 
     # `exigir_mfa` e instrucao de CADASTRO, nao coluna: sai do dump e vira a
     # flag `mfa_obrigatorio` abaixo.
-    data = body.model_dump(exclude={"senha", "login_ad", "exigir_mfa"})
+    data = body.model_dump(exclude={"senha", "login_ad", "exigir_mfa", "acessos"})
+    acessos = acesso_usuario.validar(db, body.acessos) if body.acessos is not None else None
     # Conta do AD: a senha local é SEMPRE aleatória e inútil — quem autentica é
     # o diretório. Mesmo que venha uma senha no cadastro, ela não é gravada:
     # guardá-la deixaria uma credencial utilizável que ninguém deveria ter.
@@ -453,8 +457,14 @@ def create_usuario(
     _liberar_email_usuario(db, body.email)
     db.add(obj)
     db.flush()
+    if acessos is not None:
+        acesso_usuario.gravar(db, obj, acessos)
+    else:
+        converter_conta(db, obj)
+    db.flush()
     audit(db, user, "create", "usuario", obj.id, ip=_ip(request),
-          diff={**data, "login_ad": login_ad, "senha": "***"})
+          diff={**data, "papel": str(getattr(obj.papel, "value", obj.papel)), "planta_id": obj.planta_id,
+                "acessos": acesso_usuario.resumo(obj), "login_ad": login_ad, "senha": "***"})
     db.commit()
     db.refresh(obj)
     return obj
@@ -467,7 +477,13 @@ def update_usuario(
     obj = db.get(Usuario, usr_id)
     if obj is None or obj.deleted_at is not None:
         raise HTTPException(404, "Usuário não encontrado")
-    data = body.model_dump(exclude_unset=True)
+    data = body.model_dump(exclude_unset=True, exclude={"acessos"})
+    if body.acessos is not None:
+        # O papel, a planta e as permissões antigas passam a sair das linhas.
+        for chave in ("papel", "planta_id", "permissoes"):
+            data.pop(chave, None)
+        if email_da_conta_root(obj.email):
+            raise HTTPException(403, "A conta root é sempre administradora.")
     if not eh_conta_root(user):
         if email_da_conta_root(data.get("email")) and not email_da_conta_root(obj.email):
             raise HTTPException(403, "O e-mail da conta root é reservado pelo sistema.")
@@ -482,9 +498,29 @@ def update_usuario(
         _liberar_email_usuario(db, data["email"])
     if "senha_hash" in data or data.get("ativo") is False or data.get("email", obj.email) != obj.email:
         sessoes.revogar_do_usuario(db, obj)
+    acessos_antes = acesso_usuario.resumo(obj)
+    planta_antes = obj.planta_id
     for k, v in data.items():
         setattr(obj, k, v)
-    audit(db, user, "update", "usuario", obj.id, ip=_ip(request), diff={k: ("***" if k == "senha_hash" else v) for k, v in data.items()})
+    if body.acessos is not None:
+        acesso_usuario.gravar(db, obj, acesso_usuario.validar(db, body.acessos, obj))
+    elif obj.papel == PapelUsuario.ADMIN:
+        obj.acessos = []
+    elif data.keys() & {"papel", "permissoes"}:
+        obj.acessos = []
+        db.flush()
+        converter_conta(db, obj)
+    elif obj.planta_id != planta_antes:
+        obj.acessos = [x for x in obj.acessos if x.planta_id != obj.planta_id]
+        for linha in obj.acessos:
+            if linha.planta_id == planta_antes:
+                linha.planta_id = obj.planta_id
+    db.flush()
+    diff = {k: ("***" if k == "senha_hash" else v) for k, v in data.items()}
+    acessos_depois = acesso_usuario.resumo(obj)
+    if acessos_depois != acessos_antes:
+        diff["acessos"] = {"antes": acessos_antes, "depois": acessos_depois}
+    audit(db, user, "update", "usuario", obj.id, ip=_ip(request), diff=diff)
     db.commit()
     db.refresh(obj)
     return obj

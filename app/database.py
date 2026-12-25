@@ -460,6 +460,20 @@ def init_db() -> None:
             sessoes.revogar_do_usuario(db, admin)
         db.commit()
 
+    # Em transação própria: se a conversão falhar, o sistema sobe com as
+    # permissões antigas de cada conta, que continuam valendo.
+    from app.services.conversao_acessos import converter_todos
+
+    with SessionLocal() as db:
+        try:
+            convertidas = converter_todos(db)
+            db.commit()
+            if convertidas:
+                logging.getLogger("app").info("%s conta(s) convertida(s) para perfis de acesso", convertidas)
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            logging.getLogger("app").exception("Conversão para perfis de acesso não concluída")
+
 
 def _adicionar_valores_enum_faltantes(engine) -> list[str]:
     """Acrescenta ao PostgreSQL valores de enum que só existem no código.
