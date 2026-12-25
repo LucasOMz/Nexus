@@ -178,7 +178,7 @@ export function mostrarErro(erro, contexto = "") {
     return;
   }
 
-  const dica = dicaParaErro(mensagem) || dicaParaErro(campos.map((c) => c.mensagem).join(" "));
+  const dica = dicaParaErro(campos.map((c) => c.original).join(" "));
   dialog({
     title: contexto ? t("Não foi possível {acao}", { acao: t(contexto) }) : t("Não foi possível concluir"),
     body: el("div", {},

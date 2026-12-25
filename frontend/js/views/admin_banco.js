@@ -10,13 +10,13 @@
  */
 import { api } from "../api.js";
 import { el, icon, mostrarErro } from "../ui.js";
-import { LOCALE_NUMEROS } from "../idioma.js";
+import { LOCALE_NUMEROS, t, tServidor } from "../idioma.js";
 
 /** Uma linha "rótulo → valor" do painel. */
 function linha(rotulo, valor, extra = {}) {
   return el("div", { class: "row between", style: "border-bottom:1px solid var(--md-sys-color-outline-variant);padding:9px 0;gap:12px" },
     el("span", { class: "muted" }, rotulo),
-    el("span", { style: "text-align:right;word-break:break-word", ...extra }, String(valor ?? "—")),
+    el("span", { style: "text-align:right;word-break:break-word", ...extra }, valor instanceof Node ? valor : String(valor ?? "—")),
   );
 }
 
@@ -34,7 +34,7 @@ export async function renderBanco(root) {
   try {
     d = await api.get("/admin/banco");
   } catch (e) {
-    mostrarErro(e, "consultar o banco de dados");
+    mostrarErro(e, t("consultar o banco de dados"));
     return;
   }
 
@@ -45,63 +45,61 @@ export async function renderBanco(root) {
   root.append(el("div", { class: "card" },
     el("div", { class: "row between", style: "flex-wrap:wrap;gap:10px" },
       el("div", {},
-        el("div", { class: "section-title", style: "margin:0" }, "Conexão com o banco de dados"),
+        el("div", { class: "section-title", style: "margin:0" }, t("Conexão com o banco de dados")),
         el("div", { class: "muted", style: "font-size:13px" },
-          "Situação atual. Esta tela é apenas de visualização."),
+          t("Situação atual. Esta tela é apenas de visualização.")),
       ),
       el("span", { class: `badge ${saudavel ? "ok" : "aviso"}` },
-        saudavel ? "Conectado" : "Sem resposta"),
+        saudavel ? t("Conectado") : t("Sem resposta")),
     ),
   ));
 
   // ------------------------------------------------------------------ detalhes
   const detalhes = [
-    linha("Tipo de banco", cx.tipo),
-    linha("Endereço", el("code", { style: "font-size:12.5px" }, cx.url || "—")),
+    linha(t("Tipo de banco"), cx.tipo),
+    linha(t("Endereço"), el("code", { style: "font-size:12.5px" }, cx.url || "—")),
   ];
-  if (cx.servidor) detalhes.push(linha("Servidor", `${cx.servidor}${cx.porta ? `:${cx.porta}` : ""}`));
-  if (cx.banco) detalhes.push(linha("Banco", cx.banco));
-  if (cx.usuario) detalhes.push(linha("Usuário", cx.usuario));
-  if (cx.driver) detalhes.push(linha("Driver", cx.driver));
-  detalhes.push(linha("Senha", cx.senha_definida ? "definida (não é exibida)" : "não definida"));
-  detalhes.push(linha("Versão do servidor", d.servidor_versao));
-  if (d.tamanho_legivel) detalhes.push(linha("Tamanho do banco", d.tamanho_legivel));
-  if (d.total_tabelas != null) detalhes.push(linha("Tabelas", d.total_tabelas));
+  if (cx.servidor) detalhes.push(linha(t("Servidor"), `${cx.servidor}${cx.porta ? `:${cx.porta}` : ""}`));
+  if (cx.banco) detalhes.push(linha(t("Banco"), cx.banco));
+  if (cx.usuario) detalhes.push(linha(t("Usuário"), cx.usuario));
+  if (cx.driver) detalhes.push(linha(t("Driver"), cx.driver));
+  detalhes.push(linha(t("Senha"), cx.senha_definida ? t("definida (não é exibida)") : t("não definida")));
+  detalhes.push(linha(t("Versão do servidor"), d.servidor_versao));
+  if (d.tamanho_legivel) detalhes.push(linha(t("Tamanho do banco"), d.tamanho_legivel));
+  if (d.total_tabelas != null) detalhes.push(linha(t("Tabelas"), d.total_tabelas));
 
-  root.append(cartao("Detalhes da conexão", ...detalhes));
+  root.append(cartao(t("Detalhes da conexão"), ...detalhes));
 
   // ------------------------------------------------------------------- SQLite
   if (d.sqlite) {
-    root.append(cartao("Arquivo do banco (SQLite)",
-      linha("Caminho", el("code", { style: "font-size:12.5px" }, d.sqlite.arquivo || "—")),
-      linha("Caminho completo", el("code", { style: "font-size:12px" }, d.sqlite.absoluto || "—")),
-      linha("Tamanho", d.sqlite.tamanho_legivel),
-      linha("Situação", d.sqlite.existe ? "arquivo encontrado" : "arquivo NÃO encontrado"),
+    root.append(cartao(t("Arquivo do banco (SQLite)"),
+      linha(t("Caminho"), el("code", { style: "font-size:12.5px" }, d.sqlite.arquivo || "—")),
+      linha(t("Caminho completo"), el("code", { style: "font-size:12px" }, d.sqlite.absoluto || "—")),
+      linha(t("Tamanho"), d.sqlite.tamanho_legivel),
+      linha(t("Situação"), d.sqlite.existe ? t("arquivo encontrado") : t("arquivo NÃO encontrado")),
       el("p", { class: "muted", style: "margin:10px 0 0;font-size:12.5px" },
-        "Este é o arquivo que você copia para fazer uma cópia de segurança manual. "
-        + "Com o sistema em uso, prefira a aba Backups — ela copia de forma consistente."),
+        t("Este é o arquivo que você copia para fazer uma cópia de segurança manual. Com o sistema em uso, prefira a aba Backups — ela copia de forma consistente.")),
     ));
   }
 
   // --------------------------------------------------------------- PostgreSQL
   if (d.postgres) {
     const p = d.postgres;
-    root.append(cartao("Pool de conexões (PostgreSQL)",
-      linha("Conexões abertas", p.pool_tamanho),
-      linha("Em uso agora", p.pool_em_uso),
-      linha("Disponíveis", p.pool_disponivel),
+    root.append(cartao(t("Pool de conexões (PostgreSQL)"),
+      linha(t("Conexões abertas"), p.pool_tamanho),
+      linha(t("Em uso agora"), p.pool_em_uso),
+      linha(t("Disponíveis"), p.pool_disponivel),
       el("p", { class: "muted", style: "margin:10px 0 0;font-size:12.5px" },
-        "O pool reaproveita conexões entre requisições. Verificações de saúde "
-        + "automáticas descartam conexões mortas."),
+        t("O pool reaproveita conexões entre requisições. Verificações de saúde automáticas descartam conexões mortas.")),
     ));
   }
 
   // ---------------------------------------------------------------- contagens
   if ((d.contagens || []).length) {
     const total = d.contagens.reduce((s, c) => s + c.linhas, 0);
-    root.append(cartao("Conteúdo do banco",
+    root.append(cartao(t("Conteúdo do banco"),
       ...d.contagens.map((c) => linha(c.tabela, c.linhas.toLocaleString(LOCALE_NUMEROS))),
-      linha(el("b", {}, "Total das principais"), el("b", {}, total.toLocaleString(LOCALE_NUMEROS))),
+      linha(el("b", {}, t("Total das principais")), el("b", {}, total.toLocaleString(LOCALE_NUMEROS))),
     ));
   }
 
@@ -111,8 +109,8 @@ export async function renderBanco(root) {
       el("span", { class: "aviso-icone", html: icon("lock", 20) }),
       el("div", {},
         el("div", { style: "font-weight:600;margin-bottom:6px" },
-          "Esta tela não altera a conexão — de propósito."),
-        el("p", { class: "muted", style: "margin:0;font-size:13px;line-height:1.6" }, d.como_alterar),
+          t("Esta tela não altera a conexão — de propósito.")),
+        el("p", { class: "muted", style: "margin:0;font-size:13px;line-height:1.6" }, tServidor(d.como_alterar)),
       ),
     ),
   ));

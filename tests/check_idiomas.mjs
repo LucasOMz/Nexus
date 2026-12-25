@@ -36,7 +36,11 @@ const PRONTAS = ["frontend/app.js", "frontend/js/ui.js", "frontend/js/state.js",
     "views/mapa", "views/mapa_salas", "views/calendario", "views/avisos",
     "views/kanban", "views/kanban_views", "views/contratos", "views/descarte", "views/reporte", "views/software", "views/financeiro", "views/painel_gestor",
     "views/relatorios", "views/relatorios_calculado", "views/relatorios_comum", "views/relatorios_filtros", "views/relatorios_inicio",
-    "views/relatorios_montador", "views/relatorios_resumo", "views/relatorios_idioma"].map((tela) => `frontend/js/${tela}.js`)];
+    "views/relatorios_montador", "views/relatorios_resumo", "views/relatorios_idioma",
+    "views/admin", "views/admin_agente", "views/admin_auditoria", "views/admin_auth", "views/admin_backups", "views/admin_banco", "views/admin_checklist",
+    "views/admin_etiquetas", "views/admin_grupos_acesso", "views/admin_integracao", "views/admin_lgpd", "views/admin_manutencao", "views/admin_notificacoes",
+    "views/admin_ollama", "views/admin_plantas", "views/admin_sessao", "views/admin_termo_entrega", "views/cadastros", "views/dashboard", "views/seguranca",
+    "views/tour_novidades", "api", "erros", "chat_ia", "aviso_manutencao", "router"].map((tela) => `frontend/js/${tela}.js`)];
 
 /** O que fica em português de propósito: arquivo exportado, palavras da busca e nomes que o servidor usa. */
 const EM_PORTUGUES = {
@@ -73,6 +77,28 @@ const EM_PORTUGUES = {
   "frontend/js/views/manutencoes.js": ["Aberta", "Em andamento", "Concluída", "Cancelada", "Patrimônio", "Equipamento", "Problema", "Com quem", "Status",
     "Abertura", "Conclusão", "Dias úteis", "Prazo", "Fora do prazo", "Orçamento", "Situação do orçamento", "Custo", "Garantia", "não"],
   "frontend/js/views/produtos.js": ["Código", "Produto", "Categoria", "Em estoque", "Mínimo", "Consumo/mês", "Comprar", "Preço unitário", "Total"],
+  "frontend/js/api.js": ["Retry-After"],
+  // Pedaços da mensagem do servidor e nomes técnicos.
+  "frontend/js/erros.js": ["extra inputs are not permitted", "já existe", "já cadastrado", "não tem permissão", "permissão insuficiente", "obrigatório",
+    "Hostname", "Driver", "Base DN", "Payload"],
+  // Palavras da busca de configurações.
+  "frontend/js/views/admin.js": ["pessoas acesso login papel senha mfa", "grupo perfil delegar acesso efetivo", "active directory ldap senha domínio login de rede",
+    "sessão expiração login timeout segurança minutos", "localidades unidade filial cnpj site", "template layout design qr", "impressoras zpl tspl rede térmica",
+    "inventário vistoria", "entrega aceite assinatura checklist pdf", "imagem galeria mídia anexo", "histórico trilha quem fez rastro logs",
+    "dados retenção anonimização expurgo", "cópia restaurar segurança dump salvar", "sessão derrubar logado online bloqueio", "instalação serial token pendente coleta",
+    "ollama openai openrouter token modelo inteligência artificial", "api token chamados credencial integração", "email smtp aviso alerta toner devolução",
+    "postgresql servidor sqlite mysql dba"],
+  "frontend/js/views/admin_backups.js": ["America/"],
+  "frontend/js/views/admin_etiquetas.js": ["80 × 40 mm", "60 × 40 mm", "50 × 30 mm", "40 × 25 mm", "30 × 20 mm"],
+  "frontend/js/views/admin_grupos_acesso.js": ["card row between"],
+  "frontend/js/views/admin_integracao.js": ["Notebook sem rede", "Aberto", "card row between"],
+  "frontend/js/views/admin_ollama.js": ["Ollama", "OpenAI"],
+  // O termo é um documento da empresa: os rótulos impressos ficam em português.
+  "frontend/js/views/admin_termo_entrega.js": ["Aceite de leitura", "Texto livre", "Matrícula", "Nome do colaborador", "Patrimônio do equipamento",
+    "Data", "Assinatura", "Termo de entrega"],
+  "frontend/js/views/seguranca.js": ["recado erro oculto"],
+  // Pedaços da descrição que o servidor manda em português.
+  "frontend/js/chat_ia.js": ["começa com ", "até ", "no mínimo ", "no máximo ", "com nível lido", "Sem", "Por ", "Início"],
 };
 
 /** Parece texto para a pessoa ler: começa com maiúscula ou tem acento, e não é código. */

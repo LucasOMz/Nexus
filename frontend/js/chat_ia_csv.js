@@ -14,7 +14,7 @@ function celula(valor) {
   return '"' + texto.replaceAll('"', '""') + '"';
 }
 
-export function rotuloSoftware(filtro) {
+function rotuloSoftware(filtro) {
   const acao = filtro.situacao === "ausente" ? "Sem " : "";
   const versao = filtro.versao ? " · versão " + filtro.versao : "";
   return acao + filtro.nome + versao;
@@ -23,7 +23,7 @@ export function rotuloSoftware(filtro) {
 // Campos com coluna própria no CSV. Os demais entram como linhas de informação.
 const comColuna = new Set(["ram_gb", "armazenamento_gb", "cpu", "so"]);
 
-export const avisoSoftwareAusente = "A ausência considera ativos com software inventariado. Versões desconhecidas não confirmam ausência de uma versão.";
+const avisoSoftwareAusente = "A ausência considera ativos com software inventariado. Versões desconhecidas não confirmam ausência de uma versão.";
 
 export function montarCsv({ pergunta, resposta, resultados, exportacao_atual }, historica = false) {
   const linhas = [

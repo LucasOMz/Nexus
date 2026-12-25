@@ -147,6 +147,7 @@ ROTULO_ENTIDADE = {
     "suprimento": "Suprimento",
     "produto": "Produto",
     "movimentacao": "Movimentação",
+    "licenca": "Licença",
     "manutencao": "Manutenção",
     "grupo_acesso": "Grupo de acesso",
     "integracao": "Integração",

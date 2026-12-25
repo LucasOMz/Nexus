@@ -5,6 +5,7 @@
 import { state } from "./state.js";
 import { enqueue, pending, dequeue } from "./offline.js";
 import { mensagemErro, camposComErro } from "./erros.js";
+import { t } from "./idioma.js";
 
 export class ApiError extends Error {
   constructor(status, detail) {
@@ -106,10 +107,10 @@ export async function encerrarSessao() {
 export function detalheDoErro(status, data) {
   if (data && typeof data === "object") return "detail" in data ? data.detail : data;
   if (typeof data === "string" && !/^\s*<(?:!doctype|html|head|body)/i.test(data)) return data;
-  if (status === 504) return "A resposta demorou mais do que o servidor espera. Tente novamente em instantes. Se continuar, peça à TI para aumentar o tempo limite do proxy.";
-  if (status === 413) return "O arquivo é maior do que o servidor aceita.";
-  if (status === 502 || status === 503) return "O Nexus está indisponível no momento. Tente novamente em instantes.";
-  return `O servidor não conseguiu atender ao pedido (erro ${status}).`;
+  if (status === 504) return t("A resposta demorou mais do que o servidor espera. Tente novamente em instantes. Se continuar, peça à TI para aumentar o tempo limite do proxy.");
+  if (status === 413) return t("O arquivo é maior do que o servidor aceita.");
+  if (status === 502 || status === 503) return t("O Nexus está indisponível no momento. Tente novamente em instantes.");
+  return t("O servidor não conseguiu atender ao pedido (erro {status}).", { status });
 }
 
 /** Carregada só quando precisa: `ui.js` não pode ser dependência fixa do cliente HTTP. */
@@ -176,16 +177,14 @@ export const api = {
       if (e && e.name === "AbortError") {
         throw new ApiError(
           0,
-          `O servidor não respondeu em ${prazoMs / 1000}s. `
-          + "Pode estar processando algo pesado, ou sem conexão livre no banco. "
-          + "Tente de novo em instantes.",
+          t("O servidor não respondeu em {v}s. Pode estar processando algo pesado, ou sem conexão livre no banco. Tente de novo em instantes.", { v: prazoMs / 1000 }),
         );
       }
       // Offline: fila a escrita para reenvio posterior.
       if (enfileirar && method !== "GET" && !path.startsWith("/auth/") && !path.startsWith("/mfa/")) {
         await enqueue(method, path, body);
       }
-      throw new ApiError(0, "Sem conexão com o servidor");
+      throw new ApiError(0, t("Sem conexão com o servidor"));
     } finally {
       clearTimeout(relogio);
     }
@@ -244,7 +243,7 @@ export const api = {
     try {
       res = await fetch(this.base + path, { method, headers, body: dados });
     } catch {
-      throw new ApiError(0, "Sem conexão com o servidor");
+      throw new ApiError(0, t("Sem conexão com o servidor"));
     }
 
     if (res.status === 401 && await tratarCredencial(res, acesso, renovar)) {
@@ -290,7 +289,7 @@ export const api = {
     try {
       res = await fetch(this.base + path, corpo === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(corpo) });
     } catch {
-      throw new ApiError(0, "Sem conexão com o servidor");
+      throw new ApiError(0, t("Sem conexão com o servidor"));
     }
     if (res.status === 401 && await tratarCredencial(res, acesso, renovar)) {
       return this.blob(path, false, corpo);

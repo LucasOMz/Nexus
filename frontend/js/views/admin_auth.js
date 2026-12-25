@@ -10,6 +10,7 @@
  */
 import { api } from "../api.js";
 import { el, icon, toast, dialog, mostrarErro } from "../ui.js";
+import { plural, t, tServidor } from "../idioma.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -37,106 +38,97 @@ export async function renderAuth(root) {
 
   root.innerHTML = "";
   root.append(el("div", { class: "card" },
-    el("div", { class: "section-title", style: "margin:0" }, "Autenticação via Active Directory (LDAP)"),
+    el("div", { class: "section-title", style: "margin:0" }, t("Autenticação via Active Directory (LDAP)")),
     el("div", { class: "muted", style: "font-size:13px" },
-      "O AD confirma quem é a pessoa (a senha de rede). Quem entra no sistema, e com qual perfil, é definido no cadastro de usuário. O administrador local (root) continua entrando pela senha do sistema, sem depender do AD — é a sua rota de emergência."),
+      t("O AD confirma quem é a pessoa (a senha de rede). Quem entra no sistema, e com qual perfil, é definido no cadastro de usuário. O administrador local (root) continua entrando pela senha do sistema, sem depender do AD — é a sua rota de emergência.")),
   ));
 
   const form = el("form", {}, );
   form.innerHTML = `    <div class="form-section">
       <div class="row between" style="flex-wrap:wrap;gap:10px;margin-bottom:4px">
-        <h4 style="margin:0">Situação</h4>
+        <h4 style="margin:0">${t("Situação")}</h4>
         <span class="badge ${cfg.ldap_ativo ? "ok" : "aviso"}" id="ad-situacao">
-          ${cfg.ldap_ativo ? "Ativado" : "Desativado"}
+          ${cfg.ldap_ativo ? t("Ativado") : t("Desativado")}
         </span>
       </div>
       <p class="muted" style="margin:0 0 12px;font-size:13px">
-        Enquanto estiver desativado, o login pelo AD fica indisponível e apenas
-        o administrador local entra no sistema.
+        ${t("Enquanto estiver desativado, o login pelo AD fica indisponível e apenas o administrador local entra no sistema.")}
       </p>
       <div class="opcoes">
-        ${opcao("ldap_ativo", "Ativar login via AD",
-          "Ligue somente depois de preencher os dados abaixo e o teste de conexão passar.",
+        ${opcao("ldap_ativo", t("Ativar login via AD"),
+          t("Ligue somente depois de preencher os dados abaixo e o teste de conexão passar."),
           cfg.ldap_ativo)}
       </div>
     </div>
 
-    <div class="form-section"><h4>Conexão com o servidor</h4>
+    <div class="form-section"><h4>${t("Conexão com o servidor")}</h4>
       <div class="form-grid">
-        <div class="field"><label>Servidor *</label><input name="ldap_servidor" value="${esc(cfg.ldap_servidor)}" placeholder="dc01.empresa.local"></div>
-        <div class="field"><label for="ad-porta">Porta</label>
+        <div class="field"><label>${t("Servidor *")}</label><input name="ldap_servidor" value="${esc(cfg.ldap_servidor)}" placeholder="dc01.empresa.local"></div>
+        <div class="field"><label for="ad-porta">${t("Porta")}</label>
           <input id="ad-porta" type="number" name="ldap_porta" min="1" max="65535" value="${cfg.ldap_porta ?? (semTls ? 389 : 636)}">
         </div>
         <div class="field span-2">
-          <label for="ad-transporte">Segurança da conexão</label>
+          <label for="ad-transporte">${t("Segurança da conexão")}</label>
           <select id="ad-transporte" name="ldap_transporte" aria-describedby="ad-dica-tls ad-dica-sem-tls">
-            <option value="ldaps" ${semTls ? "" : "selected"}>LDAPS (com TLS)</option>
-            <option value="ldap" ${semTls ? "selected" : ""}>LDAP sem TLS</option>
+            <option value="ldaps" ${semTls ? "" : "selected"}>${t("LDAPS (com TLS)")}</option>
+            <option value="ldap" ${semTls ? "selected" : ""}>${t("LDAP sem TLS")}</option>
           </select>
           <span id="ad-dica-tls" class="hint" ${semTls ? "hidden" : ""}>
-            Porta padrão 636. Use o nome DNS que consta no certificado do AD. Para uma CA interna, configure o PEM no servidor do Nexus.
+            ${t("Porta padrão 636. Use o nome DNS que consta no certificado do AD. Para uma CA interna, configure o PEM no servidor do Nexus.")}
           </span>
           <span id="ad-dica-sem-tls" class="hint text-error" ${semTls ? "" : "hidden"}>
-            Porta padrão 389. Neste modo, a senha da conta de serviço e a senha de rede digitada no login trafegam sem criptografia até o AD.
+            ${t("Porta padrão 389. Neste modo, a senha da conta de serviço e a senha de rede digitada no login trafegam sem criptografia até o AD.")}
           </span>
         </div>
       </div>
       ${(cfg.ldap_tls === false && !semTls) || cfg.ldap_ignorar_certificado
-        ? '<p class="muted">A configuração anterior precisa ser atualizada. Selecione o modo de conexão, confira o servidor e a porta e teste.</p>'
+        ? `<p class="muted">${t("A configuração anterior precisa ser atualizada. Selecione o modo de conexão, confira o servidor e a porta e teste.")}</p>`
         : ""}
     </div>
 
-    <div class="form-section"><h4>Base e conta de serviço</h4>
+    <div class="form-section"><h4>${t("Base e conta de serviço")}</h4>
       <p class="muted" style="margin:0 0 12px;font-size:13px">
-        A conta de serviço é usada para consultar o diretório. Ela só precisa de
-        permissão de <b>leitura</b> — não é uma conta de administrador do domínio.
+        ${t("A conta de serviço é usada para consultar o diretório. Ela só precisa de permissão de {leitura} — não é uma conta de administrador do domínio.", { leitura: `<b>${t("leitura")}</b>` })}
       </p>
       <div class="form-grid">
-        <div class="field span-2"><label>Base DN *</label><input name="ldap_base_dn" value="${esc(cfg.ldap_base_dn)}" placeholder="DC=empresa,DC=local"></div>
-        <div class="field"><label>Conta de serviço *</label><input name="ldap_bind_dn" value="${esc(cfg.ldap_bind_dn)}" placeholder="svc_patrimonio@empresa.local"></div>
-        <div class="field"><label>Senha da conta de serviço</label>
-          <input type="password" name="ldap_bind_senha" placeholder="${cfg.ldap_bind_senha_definida ? "(definida — deixe vazio para manter)" : "informe a senha"}">
-          <span class="hint">${cfg.ldap_bind_senha_definida ? (cfg.ldap_bind_senha_cifrada ? "Guardada cifrada no banco." : "Atenção: guardada sem cifra.") : "Ainda não definida."}</span>
+        <div class="field span-2"><label>${t("Base DN *")}</label><input name="ldap_base_dn" value="${esc(cfg.ldap_base_dn)}" placeholder="DC=empresa,DC=local"></div>
+        <div class="field"><label>${t("Conta de serviço *")}</label><input name="ldap_bind_dn" value="${esc(cfg.ldap_bind_dn)}" placeholder="svc_patrimonio@empresa.local"></div>
+        <div class="field"><label>${t("Senha da conta de serviço")}</label>
+          <input type="password" name="ldap_bind_senha" placeholder="${cfg.ldap_bind_senha_definida ? t("(definida — deixe vazio para manter)") : t("informe a senha")}">
+          <span class="hint">${cfg.ldap_bind_senha_definida ? (cfg.ldap_bind_senha_cifrada ? t("Guardada cifrada no banco.") : t("Atenção: guardada sem cifra.")) : t("Ainda não definida.")}</span>
         </div>
       </div>
     </div>
 
-    <div class="form-section"><h4>Busca no diretório</h4>
+    <div class="form-section"><h4>${t("Busca no diretório")}</h4>
       <p class="muted" style="margin:0 0 12px;font-size:13px">
-        Com o AD ligado, a tela de <b>cadastro de usuário</b> ganha uma busca: você
-        digita o usuário de rede (ex.: <code>20110030</code>) e o nome completo
-        vem preenchido do diretório.
+        ${t("Com o AD ligado, a tela de {cadastro} ganha uma busca: você digita o usuário de rede (ex.: {codigo}) e o nome completo vem preenchido do diretório.", { cadastro: `<b>${t("cadastro de usuário")}</b>`, codigo: "<code>20110030</code>" })}
       </p>
       <div class="form-grid">
-        <div class="field span-2"><label>Filtro de busca do usuário</label>
+        <div class="field span-2"><label>${t("Filtro de busca do usuário")}</label>
           <input name="ldap_filtro_usuario" value="${esc(cfg.ldap_filtro_usuario || "(sAMAccountName={usuario})")}">
-          <span class="hint">Use <code>{usuario}</code> onde o login digitado deve entrar. Para UPN: <code>(userPrincipalName={usuario})</code>.</span></div>
+          <span class="hint">${t("Use {codigo} onde o login digitado deve entrar. Para UPN: {codigo2}.", { codigo: "<code>{usuario}</code>", codigo2: "<code>(userPrincipalName={usuario})</code>" })}</span></div>
       </div>
     </div>
 
-    <div class="form-section"><h4>Quem pode entrar no sistema</h4>
+    <div class="form-section"><h4>${t("Quem pode entrar no sistema")}</h4>
       <div class="avisos">
         <div class="aviso-linha">
           <span class="aviso-icone">${icon("lock", 18)}</span>
           <span>
-            <b>O AD não libera mais o acesso.</b> Ele só confirma a identidade —
-            a senha de rede. Quem entra, e com qual perfil, é definido no
-            <b>cadastro de usuário</b>, feito por você.
+            ${t("{destaque} Ele só confirma a identidade — a senha de rede. Quem entra, e com qual perfil, é definido no {cadastro}, feito por você.", { destaque: `<b>${t("O AD não libera mais o acesso.")}</b>`, cadastro: `<b>${t("cadastro de usuário")}</b>` })}
           </span>
         </div>
         <div class="aviso-linha">
           <span class="aviso-icone">${icon("user", 18)}</span>
           <span>
-            Alguém com usuário e senha de rede válidos, mas <b>sem cadastro aqui</b>,
-            recebe a mensagem de que ainda não tem acesso — e nada é criado
-            automaticamente.
+            ${t("Alguém com usuário e senha de rede válidos, mas {sem}, recebe a mensagem de que ainda não tem acesso — e nada é criado automaticamente.", { sem: `<b>${t("sem cadastro aqui")}</b>` })}
           </span>
         </div>
         <div class="aviso-linha">
           <span class="aviso-icone">${icon("check", 18)}</span>
           <span>
-            O administrador local (root) continua entrando pela senha do sistema,
-            sem depender do AD — é a sua rota de emergência.
+            ${t("O administrador local (root) continua entrando pela senha do sistema, sem depender do AD — é a sua rota de emergência.")}
           </span>
         </div>
       </div>
@@ -156,9 +148,9 @@ export async function renderAuth(root) {
   });
 
   function atualizarDiagnostico(tls, permitido, ignorarCertificado, caPrivada) {
-    transporteSalvo.textContent = ignorarCertificado || (!tls && !permitido) ? "Configuração pendente"
-      : tls ? (caPrivada ? "LDAPS · CA privada configurada" : "LDAPS · CAs do sistema")
-        : "LDAP sem TLS";
+    transporteSalvo.textContent = ignorarCertificado || (!tls && !permitido) ? t("Configuração pendente")
+      : tls ? (caPrivada ? t("LDAPS · CA privada configurada") : t("LDAPS · CAs do sistema"))
+        : t("LDAP sem TLS");
   }
   let caPrivada = false;
 
@@ -168,7 +160,7 @@ export async function renderAuth(root) {
   const distintivo = form.querySelector("#ad-situacao");
   interruptorAd?.addEventListener("change", () => {
     const ligado = interruptorAd.checked;
-    distintivo.textContent = ligado ? "Ativado" : "Desativado";
+    distintivo.textContent = ligado ? t("Ativado") : t("Desativado");
     distintivo.className = `badge ${ligado ? "ok" : "aviso"}`;
   });
 
@@ -189,23 +181,23 @@ export async function renderAuth(root) {
     if (senha) payload.ldap_bind_senha = senha;
     const salva = await api.put("/admin/config", payload);
     atualizarDiagnostico(salva.ldap_tls, salva.ldap_permitir_sem_tls, salva.ldap_ignorar_certificado, caPrivada);
-    toast("Configuração salva");
+    toast(t("Configuração salva"));
   }
 
   root.append(el("div", { class: "card" }, form,
     el("div", { class: "row", style: "gap:10px;margin-top:8px" },
       el("button", { class: "btn filled", type: "button", onclick: async () => {
         try { await salvar(); } catch (e) { mostrarErro(e); }
-      }, html: icon("check", 18) + " Salvar" }),
+      }, html: icon("check", 18) + " " + t("Salvar") }),
       el("button", { class: "btn outlined", type: "button", onclick: async () => {
         try {
           await salvar();
           const r = await api.post("/admin/config/testar-ldap");
           resultadoBox.innerHTML = "";
-          resultadoBox.append(el("p", { style: `font-weight:600;color:${r.ok ? "var(--cor-ok)" : "var(--md-sys-color-error)"}` }, (r.ok ? "✓ " : "✗ ") + r.mensagem));
+          resultadoBox.append(el("p", { style: `font-weight:600;color:${r.ok ? "var(--cor-ok)" : "var(--md-sys-color-error)"}` }, (r.ok ? "✓ " : "✗ ") + tServidor(r.mensagem)));
         } catch (e) { mostrarErro(e); }
-      }, html: icon("server", 18) + " Testar conexão" }),
-      el("button", { class: "btn tonal", type: "button", onclick: () => testarLogin(resultadoBox), html: icon("user", 18) + " Testar login de usuário" }),
+      }, html: icon("server", 18) + " " + t("Testar conexão") }),
+      el("button", { class: "btn tonal", type: "button", onclick: () => testarLogin(resultadoBox), html: icon("user", 18) + " " + t("Testar login de usuário") }),
     ),
     resultadoBox,
   ));
@@ -216,16 +208,16 @@ export async function renderAuth(root) {
     caPrivada = diag.ca_privada_configurada;
     atualizarDiagnostico(diag.tls, diag.permitir_sem_tls, diag.ignorar_certificado, caPrivada);
     root.append(el("div", { class: "card" },
-      el("div", { class: "section-title", style: "margin:0 0 10px" }, "Diagnóstico"),
+      el("div", { class: "section-title", style: "margin:0 0 10px" }, t("Diagnóstico")),
       ...[
-        ["Login via AD", diag.ldap_ativo ? "ativado" : "desativado"],
-        ["Conexão com o AD", transporteSalvo],
-        ["Administrador local (não depende do AD)", diag.admin_local],
-        ["Senha da conta de serviço guardada", diag.senha_servico_guardada ? (diag.senha_servico_decifravel ? "sim (cifrada)" : "sim, mas não foi possível decifrar") : "não"],
-        ["Quem libera o acesso", "o cadastro de usuário (o AD não libera)"],
-        ["Assinatura do QR", diag.qr_exigir_assinatura ? "exigida" : "opcional (etiquetas antigas continuam válidas)"],
-        ["Segredos de QR aceitos", String(diag.segredos_qr_aceitos)],
-        ["Pasta de backups", diag.pasta_backups],
+        [t("Login via AD"), diag.ldap_ativo ? t("ativado") : t("desativado")],
+        [t("Conexão com o AD"), transporteSalvo],
+        [t("Administrador local (não depende do AD)"), tServidor(diag.admin_local)],
+        [t("Senha da conta de serviço guardada"), diag.senha_servico_guardada ? (diag.senha_servico_decifravel ? t("sim (cifrada)") : t("sim, mas não foi possível decifrar")) : t("não")],
+        [t("Quem libera o acesso"), t("o cadastro de usuário (o AD não libera)")],
+        [t("Assinatura do QR"), diag.qr_exigir_assinatura ? t("exigida") : t("opcional (etiquetas antigas continuam válidas)")],
+        [t("Segredos de QR aceitos"), String(diag.segredos_qr_aceitos)],
+        [t("Pasta de backups"), diag.pasta_backups],
       ].map(([k, v]) => el("div", { class: "row between", style: "border-bottom:1px solid var(--md-sys-color-outline-variant);padding:9px 0" },
         el("span", { class: "muted" }, k), v)),
     ));
@@ -233,26 +225,26 @@ export async function renderAuth(root) {
 }
 
 function testarLogin(resultadoBox) {
-  const usuario = el("input", { placeholder: "login ou usuario@empresa.com" });
+  const usuario = el("input", { placeholder: t("login ou usuario@empresa.com") });
   const senha = el("input", { type: "password" });
   dialog({
-    title: "Testar login de um usuário",
+    title: t("Testar login de um usuário"),
     body: el("div", {},
-      el("p", { class: "muted" }, "Valida a senha no AD e informa se esta pessoa já tem cadastro no sistema. Nada é gravado."),
-      el("div", { class: "field" }, el("label", {}, "Usuário"), usuario),
-      el("div", { class: "field" }, el("label", {}, "Senha"), senha),
+      el("p", { class: "muted" }, t("Valida a senha no AD e informa se esta pessoa já tem cadastro no sistema. Nada é gravado.")),
+      el("div", { class: "field" }, el("label", {}, t("Usuário")), usuario),
+      el("div", { class: "field" }, el("label", {}, t("Senha")), senha),
     ),
     actions: [
-      { label: "Fechar", variant: "text" },
-      { label: "Testar", variant: "filled", onClick: async (close) => {
+      { label: t("Fechar"), variant: "text" },
+      { label: t("Testar"), variant: "filled", onClick: async (close) => {
         try {
           const r = await api.post("/admin/config/testar-login", { usuario: usuario.value, senha: senha.value });
           close();
           resultadoBox.innerHTML = "";
           resultadoBox.append(
-            el("p", { style: `font-weight:600;color:${r.ok ? "var(--cor-ok)" : "var(--md-sys-color-error)"}` }, (r.ok ? "✓ " : "✗ ") + r.mensagem),
+            el("p", { style: `font-weight:600;color:${r.ok ? "var(--cor-ok)" : "var(--md-sys-color-error)"}` }, (r.ok ? "✓ " : "✗ ") + tServidor(r.mensagem)),
             r.nome ? el("p", { class: "muted" }, `${r.nome} · ${r.email || ""}`) : null,
-                        r.grupos && r.grupos.length ? el("details", {}, el("summary", { class: "muted" }, `${r.grupos.length} grupo(s) no diretório`), el("div", { class: "mono" }, r.grupos.join("\n"))) : null,
+                        r.grupos && r.grupos.length ? el("details", {}, el("summary", { class: "muted" }, plural(r.grupos.length, "{n} grupo no diretório", "{n} grupos no diretório")), el("div", { class: "mono" }, r.grupos.join("\n"))) : null,
           );
         } catch (e) { mostrarErro(e); }
       } },

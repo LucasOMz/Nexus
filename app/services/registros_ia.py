@@ -663,7 +663,7 @@ def descrever_catalogo(modulos: frozenset[str], *, reservados: bool = True) -> s
 
 # --- Execução -----------------------------------------------------------------
 
-_TITULO_CALCULO = {"somar": "Soma", "media": "Média", "maior": "Maior valor", "menor": "Menor valor"}
+_TITULO_CALCULO = {"somar": "Soma de", "media": "Média de", "maior": "Maior valor de", "menor": "Menor valor de"}
 _AGREGADAS = {"somar": func.sum, "media": func.avg, "maior": func.max, "menor": func.min}
 
 
@@ -796,7 +796,7 @@ def consultar_registros(db: Session, consulta: ConsultaRegistros, planta_id: int
         elif consulta.operacao == "contar_distintos":
             resumo = f"{rotulo}: {numero_legivel(calculado)} valores diferentes.{contexto}"
         else:
-            resumo = f"{_TITULO_CALCULO[consulta.operacao]} de {rotulo}: {numero_legivel(calculado)}.{contexto}"
+            resumo = f"{_TITULO_CALCULO[consulta.operacao]} {rotulo}: {numero_legivel(calculado)}.{contexto}"
         if consulta.agrupar_por:
             grupos = [assunto.campos[nome].expressao(c).label(f"g{i}") for i, nome in enumerate(consulta.agrupar_por)]
             fonte = selecao.with_entities(*grupos, (medida if medida is not None else literal(1)).label("medida"),
