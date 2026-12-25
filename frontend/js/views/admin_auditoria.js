@@ -5,6 +5,7 @@
  */
 import { api } from "../api.js";
 import { el, icon, toast, dialog, emptyState, fmtDate, mostrarErro } from "../ui.js";
+import { plural, t, tServidor } from "../idioma.js";
 
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
 
@@ -16,27 +17,27 @@ function verDiff(log) {
   const diff = log.diff || {};
   const linhas = Object.entries(diff);
   dialog({
-    title: `${log.acao_rotulo} — ${log.entidade_rotulo}`,
+    title: `${tServidor(log.acao_rotulo)} — ${tServidor(log.entidade_rotulo)}`,
     wide: true,
     body: el("div", {},
       el("div", { class: "row between", style: "border-bottom:1px solid var(--md-sys-color-outline-variant);padding:8px 0" },
-        el("span", { class: "muted" }, "Quando"), el("span", {}, fmtDate(log.criado_em, true))),
+        el("span", { class: "muted" }, t("Quando")), el("span", {}, fmtDate(log.criado_em, true))),
       el("div", { class: "row between", style: "border-bottom:1px solid var(--md-sys-color-outline-variant);padding:8px 0" },
-        el("span", { class: "muted" }, "Quem"), el("span", {}, `${log.usuario_nome || "—"}${log.usuario_email ? ` (${log.usuario_email})` : ""}`)),
+        el("span", { class: "muted" }, t("Quem")), el("span", {}, `${log.usuario_nome || "—"}${log.usuario_email ? ` (${log.usuario_email})` : ""}`)),
       el("div", { class: "row between", style: "border-bottom:1px solid var(--md-sys-color-outline-variant);padding:8px 0" },
-        el("span", { class: "muted" }, "Alvo"),
-        el("span", {}, `${log.entidade_rotulo}${log.referencia ? ` — ${log.referencia}` : ""}${log.entidade_id ? ` (#${log.entidade_id})` : ""}`)),
+        el("span", { class: "muted" }, t("Alvo")),
+        el("span", {}, `${tServidor(log.entidade_rotulo)}${log.referencia ? ` — ${log.referencia}` : ""}${log.entidade_id ? ` (#${log.entidade_id})` : ""}`)),
       el("div", { class: "row between", style: "border-bottom:1px solid var(--md-sys-color-outline-variant);padding:8px 0" },
-        el("span", { class: "muted" }, "Origem (IP)"), el("span", { class: "mono" }, log.ip || "—")),
+        el("span", { class: "muted" }, t("Origem (IP)")), el("span", { class: "mono" }, log.ip || "—")),
       linhas.length
         ? el("div", { style: "margin-top:14px" },
-            el("div", { class: "muted", style: "font-size:13px;margin-bottom:6px" }, "O que mudou:"),
+            el("div", { class: "muted", style: "font-size:13px;margin-bottom:6px" }, t("O que mudou:")),
             ...linhas.map(([k, v]) => el("div", { class: "row between", style: "padding:4px 0;gap:16px" },
               el("span", { class: "muted", style: "font-size:13px" }, k),
               el("span", { style: "font-size:13px;word-break:break-word;text-align:right" }, v === null ? "—" : JSON.stringify(v)))))
-        : el("p", { class: "muted", style: "margin-top:14px" }, "Este registro não guarda detalhes da alteração."),
+        : el("p", { class: "muted", style: "margin-top:14px" }, t("Este registro não guarda detalhes da alteração.")),
     ),
-    actions: [{ label: "Fechar", variant: "text" }],
+    actions: [{ label: t("Fechar"), variant: "text" }],
   });
 }
 
@@ -56,7 +57,7 @@ function painelIntegridade() {
     class: "btn tonal", type: "button",
     onclick: async () => {
       botao.disabled = true;
-      botao.textContent = "Conferindo…";
+      botao.textContent = t("Conferindo…");
       caixa.innerHTML = "";
       try {
         const d = await api.get("/admin/auditoria/integridade");
@@ -65,13 +66,13 @@ function painelIntegridade() {
         caixa.append(el("div", { class: "recado erro" }, e.message));
       }
       botao.disabled = false;
-      botao.textContent = "Conferir integridade";
+      botao.textContent = t("Conferir integridade");
     },
-  }, "Conferir integridade");
+  }, t("Conferir integridade"));
 
   caixa.append(
     el("p", { class: "muted", style: "font-size:12.5px;margin:0 0 10px" },
-      "Confere a sequência e o conteúdo dos registros assinados e indica o primeiro ponto de falha."),
+      t("Confere a sequência e o conteúdo dos registros assinados e indica o primeiro ponto de falha.")),
     botao,
   );
   return caixa;
@@ -80,22 +81,20 @@ function painelIntegridade() {
 function resultadoIntegridade(d) {
   if (d.integra) {
     return el("div", { class: d.verificados ? "recado ok" : "recado" },
-      el("b", {}, d.mensagem),
-      d.sem_assinatura ? ` ${d.sem_assinatura} entrada(s) sem assinatura.` : "");
+      el("b", {}, tServidor(d.mensagem)),
+      d.sem_assinatura ? " " + plural(d.sem_assinatura, "{n} entrada sem assinatura.", "{n} entradas sem assinatura.") : "");
   }
 
   const e = d.entrada;
   return el("div", { class: "recado erro" },
-    el("b", {}, "A cadeia foi rompida."),
-    el("div", { style: "margin-top:6px" }, d.mensagem),
+    el("b", {}, t("A cadeia foi rompida.")),
+    el("div", { style: "margin-top:6px" }, tServidor(d.mensagem)),
     e
       ? el("div", { style: "margin-top:8px;font-size:13px" },
-          `Entrada ${e.id}: ${e.acao} — ${e.entidade}`
-          + (e.entidade_id ? ` #${e.entidade_id}` : "")
-          + (e.created_at ? ` · ${fmtDate(e.created_at, true)}` : ""))
+          t("Entrada {id}: {acao} — {entidade}{v}{v2}", { id: e.id, acao: e.acao, entidade: e.entidade, v: e.entidade_id ? ` #${e.entidade_id}` : "", v2: e.created_at ? ` · ${fmtDate(e.created_at, true)}` : "" }))
       : null,
     el("div", { style: "margin-top:8px;font-size:12.5px" },
-      `${d.confirmados ?? 0} entrada(s) anteriores verificadas.`),
+      plural(d.confirmados ?? 0, "{n} entrada anterior verificada.", "{n} entradas anteriores verificadas.")),
   );
 }
 
@@ -108,7 +107,7 @@ async function renderLista(root, opcoes) {
 
     const dados = await api.get("/admin/auditoria", query);
     if (!dados.itens.length) {
-      alvo.append(emptyState("check", "Nenhum registro", "Nada encontrado com esses filtros."));
+      alvo.append(emptyState("check", t("Nenhum registro"), t("Nada encontrado com esses filtros.")));
       return;
     }
 
@@ -116,11 +115,11 @@ async function renderLista(root, opcoes) {
     for (const log of dados.itens) {
       const linha = el("div", { class: "list-row", style: "cursor:pointer" },
         el("div", { class: "list-main" },
-          el("div", { class: "list-title" }, `${log.acao_rotulo} ${log.entidade_rotulo}${log.referencia ? ` — ${log.referencia}` : ""}`),
+          el("div", { class: "list-title" }, `${tServidor(log.acao_rotulo)} ${tServidor(log.entidade_rotulo)}${log.referencia ? ` — ${log.referencia}` : ""}`),
           el("div", { class: "list-sub" },
             `${log.usuario_nome || "—"} · ${fmtDate(log.criado_em, true)}${log.ip ? ` · ${log.ip}` : ""}`),
         ),
-        el("div", { class: "row" }, el("span", { class: "muted", style: "font-size:12px" }, "ver detalhes")),
+        el("div", { class: "row" }, el("span", { class: "muted", style: "font-size:12px" }, t("ver detalhes"))),
       );
       linha.addEventListener("click", () => verDiff(log));
       lista.append(linha);
@@ -129,12 +128,12 @@ async function renderLista(root, opcoes) {
 
     const totalPaginas = Math.max(1, Math.ceil(dados.total / dados.por_pagina));
     alvo.append(el("div", { class: "pagination" },
-      el("span", {}, `${dados.total} registro(s) — página ${dados.pagina} de ${totalPaginas}`),
+      el("span", {}, plural(dados.total, "{n} registro — página {pagina} de {totalPaginas}", "{n} registros — página {pagina} de {totalPaginas}", { pagina: dados.pagina, totalPaginas })),
       el("button", { class: "iconbtn", disabled: pagina <= 1, onclick: () => { pagina--; renderLista(root, opcoes); }, html: icon("chevL") }),
       el("button", { class: "iconbtn", disabled: pagina >= totalPaginas, onclick: () => { pagina++; renderLista(root, opcoes); }, html: icon("chevR") }),
     ));
   } catch (e) {
-    mostrarErro(e, "carregar a auditoria");
+    mostrarErro(e, t("carregar a auditoria"));
   }
 }
 
@@ -147,13 +146,13 @@ export async function renderAuditoria(root) {
     api.get("/admin/auditoria/filtros").catch(() => ({ acoes: [], entidades: [], usuarios: [] })),
   ]);
 
-  const selUsuario = el("select", {}, el("option", { value: "" }, "Todos os usuários"),
+  const selUsuario = el("select", {}, el("option", { value: "" }, t("Todos os usuários")),
     ...(opcoes.usuarios || []).map((u) => el("option", { value: u.id }, u.nome)));
-  const selAcao = el("select", {}, el("option", { value: "" }, "Todas as ações"),
-    ...(opcoes.acoes || []).map((a) => el("option", { value: a.valor }, a.rotulo)));
-  const selEntidade = el("select", {}, el("option", { value: "" }, "Todos os tipos"),
-    ...(opcoes.entidades || []).map((e) => el("option", { value: e.valor }, e.rotulo)));
-  const campoBusca = el("input", { class: "search-input", placeholder: "Buscar por IP, usuário ou conteúdo…" });
+  const selAcao = el("select", {}, el("option", { value: "" }, t("Todas as ações")),
+    ...(opcoes.acoes || []).map((a) => el("option", { value: a.valor }, tServidor(a.rotulo))));
+  const selEntidade = el("select", {}, el("option", { value: "" }, t("Todos os tipos")),
+    ...(opcoes.entidades || []).map((e) => el("option", { value: e.valor }, tServidor(e.rotulo))));
+  const campoBusca = el("input", { class: "search-input", placeholder: t("Buscar por IP, usuário ou conteúdo…") });
   const campoInicio = el("input", { type: "date" });
   const campoFim = el("input", { type: "date" });
 
@@ -173,23 +172,22 @@ export async function renderAuditoria(root) {
 
   root.append(
     el("div", { class: "card" },
-      el("div", { class: "section-title", style: "margin:0" }, "Histórico de auditoria"),
+      el("div", { class: "section-title", style: "margin:0" }, t("Histórico de auditoria")),
       el("p", { class: "muted", style: "font-size:13px;margin:6px 0 0" },
-        "Registro imutável: o sistema só acrescenta linhas, nunca altera nem apaga. "
-        + "Mostra quem criou, alterou, excluiu, imprimiu ou gerou etiquetas — nos dois inventários."),
+        t("Registro imutável: o sistema só acrescenta linhas, nunca altera nem apaga. Mostra quem criou, alterou, excluiu, imprimiu ou gerou etiquetas — nos dois inventários.")),
       el("p", { style: "margin:14px 0 0;font-weight:600" },
-        `${resumo.total ?? 0} registro(s) · ${resumo.ultimos_7_dias ?? 0} nos últimos 7 dias`
-        + (resumo.ultimo_em ? ` · último em ${fmtDate(resumo.ultimo_em, true)}` : "")),
+        plural(resumo.total ?? 0, "{n} registro", "{n} registros") + " · " + t("{n} nos últimos 7 dias", { n: resumo.ultimos_7_dias ?? 0 })
+        + (resumo.ultimo_em ? " · " + t("último em {data}", { data: fmtDate(resumo.ultimo_em, true) }) : "")),
       painelIntegridade(),
     ),
     el("div", { class: "card" },
       el("div", { class: "form-grid" },
-        el("div", { class: "field" }, el("label", {}, "Usuário"), selUsuario),
-        el("div", { class: "field" }, el("label", {}, "Ação"), selAcao),
-        el("div", { class: "field" }, el("label", {}, "Tipo"), selEntidade),
-        el("div", { class: "field" }, el("label", {}, "Buscar"), campoBusca),
-        el("div", { class: "field" }, el("label", {}, "De"), campoInicio),
-        el("div", { class: "field" }, el("label", {}, "Até"), campoFim),
+        el("div", { class: "field" }, el("label", {}, t("Usuário")), selUsuario),
+        el("div", { class: "field" }, el("label", {}, t("Ação")), selAcao),
+        el("div", { class: "field" }, el("label", {}, t("Tipo")), selEntidade),
+        el("div", { class: "field" }, el("label", {}, t("Buscar")), campoBusca),
+        el("div", { class: "field" }, el("label", {}, t("De")), campoInicio),
+        el("div", { class: "field" }, el("label", {}, t("Até")), campoFim),
       ),
     ),
     el("div", { class: "card", id: "auditoria-lista" }),

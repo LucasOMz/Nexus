@@ -25,7 +25,7 @@
  */
 import { api } from "../api.js";
 import { el, toast, skeleton, emptyState, mostrarErro } from "../ui.js";
-import { LOCALE } from "../idioma.js";
+import { LOCALE, plural, t, tServidor } from "../idioma.js";
 
 const INTERVALO_MS = 15000;
 
@@ -33,11 +33,11 @@ let timer = null;
 
 /** Formata "há N min" — mais legível que um horário absoluto nesta tela. */
 function desde(minutos) {
-  if (minutos <= 0) return "agora";
-  if (minutos === 1) return "há 1 min";
-  if (minutos < 60) return `há ${minutos} min`;
+  if (minutos <= 0) return t("agora");
+  if (minutos === 1) return t("há 1 min");
+  if (minutos < 60) return t("há {minutos} min", { minutos });
   const h = Math.floor(minutos / 60);
-  return h === 1 ? "há 1 h" : `há ${h} h`;
+  return h === 1 ? t("há 1 h") : t("há {h} h", { h });
 }
 
 export async function renderManutencao(root) {
@@ -55,7 +55,7 @@ export async function renderManutencao(root) {
       ]);
     } catch (e) {
       alvo.innerHTML = "";
-      alvo.append(emptyState("settings", "Não foi possível carregar", e.message));
+      alvo.append(emptyState("settings", t("Não foi possível carregar"), e.message));
       return;
     }
 
@@ -67,8 +67,7 @@ export async function renderManutencao(root) {
       class: "field",
       rows: "2",
       maxlength: "500",
-      placeholder: "Mensagem que os usuários verão, ex.: "
-        + "Atualizando o sistema, voltamos às 22h.",
+      placeholder: t("Mensagem que os usuários verão, ex.: Atualizando o sistema, voltamos às 22h."),
     });
     campo.value = estado.mensagem || "";
 
@@ -77,39 +76,37 @@ export async function renderManutencao(root) {
       onclick: async (ev) => {
         const bt = ev.currentTarget;
         bt.disabled = true;
-        bt.textContent = ativa ? "Desativando…" : "Ativando…";
+        bt.textContent = ativa ? t("Desativando…") : t("Ativando…");
         try {
           if (ativa) {
             await api.post("/admin/manutencao/desativar", {});
-            toast("Modo manutenção desligado.");
+            toast(t("Modo manutenção desligado."));
           } else {
             const r = await api.post("/admin/manutencao/ativar", {
               mensagem: campo.value.trim() || null,
             });
-            toast(r.mensagem ? "Modo manutenção ativado." : "Modo ativado.");
+            toast(r.mensagem ? t("Modo manutenção ativado.") : t("Modo ativado."));
           }
           await desenhar();
         } catch (e) {
           bt.disabled = false;
-          bt.textContent = ativa ? "Desativar" : "Ativar";
+          bt.textContent = ativa ? t("Desativar") : t("Ativar");
           mostrarErro(e);
         }
       },
-    }, ativa ? "Desativar" : "Ativar modo manutenção");
+    }, ativa ? t("Desativar") : t("Ativar modo manutenção"));
 
     const cartao = el("div", { class: "card", style: "margin-bottom:16px" },
       el("div", { class: "row between wrap", style: "gap:10px;align-items:center" },
         el("div", {},
-          el("b", {}, "Modo manutenção"),
+          el("b", {}, t("Modo manutenção")),
           el("div", { class: "muted", style: "font-size:12.5px;margin-top:2px" },
-            "Bloqueia o login de técnicos e derruba as sessões abertas. "
-            + "O administrador continua entrando.")),
+            t("Bloqueia o login de técnicos e derruba as sessões abertas. O administrador continua entrando."))),
         el("span", { class: `chip${ativa ? " danger" : ""}` },
-          ativa ? "Ligado" : "Desligado")),
+          ativa ? t("Ligado") : t("Desligado"))),
       ativa && estado.desde
         ? el("p", { class: "muted", style: "font-size:12.5px;margin:10px 0 0" },
-            `Ligado desde ${new Date(estado.desde).toLocaleString(LOCALE)}`
-            + (estado.por_nome ? ` por ${estado.por_nome}` : "") + ".")
+            t("Ligado desde {desde}{v}.", { desde: new Date(estado.desde).toLocaleString(LOCALE), v: estado.por_nome ? " " + t("por {por_nome}", { por_nome: estado.por_nome }) : "" }))
         : null,
       el("div", { style: "margin-top:12px" }, campo),
       el("div", { class: "row", style: "margin-top:10px;gap:8px;flex-wrap:wrap" }, botao),
@@ -119,33 +116,33 @@ export async function renderManutencao(root) {
     // ---------------------------------------------------------------- lista
     const lista = el("div", { class: "card" },
       el("div", { class: "row between wrap", style: "gap:10px;align-items:center;margin-bottom:10px" },
-        el("b", {}, "Quem está usando agora"),
+        el("b", {}, t("Quem está usando agora")),
         el("span", { class: "muted", style: "font-size:12.5px" },
-          `${usuarios.length} pessoa(s)`)));
+          plural(usuarios.length, "{n} pessoa", "{n} pessoas"))));
 
     if (!usuarios.length) {
       lista.append(el("p", { class: "muted", style: "margin:0" },
-        "Ninguém acessou nos últimos 5 minutos."));
+        t("Ninguém acessou nos últimos 5 minutos.")));
     } else {
       for (const u of usuarios) {
         const botaoDerrubar = u.eh_admin
-          ? el("span", { class: "muted", style: "font-size:12px" }, "administrador")
+          ? el("span", { class: "muted", style: "font-size:12px" }, t("administrador"))
           : el("button", {
               class: "btn text small",
               onclick: async (ev) => {
                 const bt = ev.currentTarget;
-                if (!confirm(`Encerrar as sessões de ${u.nome}?`)) return;
+                if (!confirm(t("Encerrar as sessões de {nome}?", { nome: u.nome }))) return;
                 bt.disabled = true;
                 try {
                   const r = await api.post(`/admin/manutencao/derrubar/${u.id}`, {});
-                  toast(r.mensagem || "Sessões encerradas.");
+                  toast(tServidor(r.mensagem) || t("Sessões encerradas."));
                   await desenhar();
                 } catch (e) {
                   bt.disabled = false;
                   mostrarErro(e);
                 }
               },
-            }, "Derrubar");
+            }, t("Derrubar"));
 
         lista.append(el("div", { class: "list-row" },
           el("div", { class: "list-main" },

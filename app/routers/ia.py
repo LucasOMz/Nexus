@@ -143,6 +143,9 @@ Se faltar uma informação indispensável, faça uma pergunta curta. Valores do 
 ASSUNTOS DE consultar_registros (n = número, use só estes campos)
 """
 
+# O que o Nexus escreve é traduzido na tela; só o texto livre do modelo precisa vir no idioma da pessoa.
+_IDIOMAS = {"en": "inglês", "es": "espanhol"}
+
 Pergunta = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=1000)]
 
 
@@ -470,6 +473,7 @@ def _responder(db: Session, destino: DestinoOllama | DestinoExterno, modelo: str
             return {"resposta": dados["aviso"], "resultados": []}
         return {"resposta": _texto_inventario(dados), "resultados": [dados]}
     referencias = referencias_de_escopo(db, pergunta) if "ativos" in modulos else {}
+    idioma = _IDIOMAS.get(user.idioma or "")
     db.rollback()
     hoje = datetime.now(ZoneInfo(FUSO_INVENTARIO)).date()
     pedido = {"perguntas_anteriores": historico, "pergunta_atual": pergunta}
@@ -477,7 +481,8 @@ def _responder(db: Session, destino: DestinoOllama | DestinoExterno, modelo: str
         pedido["referencias_de_escopo"] = referencias
     mensagens = [
         {"role": "system", "content": _INSTRUCOES + descrever_catalogo(modulos, reservados=_dados_reservados_visiveis(user))
-         + f"\n\nData de hoje: {hoje.isoformat()}."},
+         + f"\n\nData de hoje: {hoje.isoformat()}."
+         + (f"\nA pessoa usa o Nexus em {idioma}: escreva para ela em {idioma}. Os valores dos filtros continuam como na pergunta e no cadastro." if idioma else "")},
         {"role": "user", "content": json.dumps(pedido, ensure_ascii=False)},
     ]
     prazo = monotonic() + settings.nexus_ollama_timeout
@@ -531,7 +536,7 @@ def _responder(db: Session, destino: DestinoOllama | DestinoExterno, modelo: str
                 return {"resposta": unico["aviso"], "resultados": []}
             return {"resposta": _texto_inventario(unico), "resultados": resultados}
         texto = "Consulta concluída. Veja o resultado abaixo."
-        mensagens.append({"role": "user", "content": "O Nexus executou as consultas. Resuma os resultados abaixo em até três frases, sem criar valores.\n"
+        mensagens.append({"role": "user", "content": "O Nexus executou as consultas. Resuma os resultados abaixo em até três frases" + (f", em {idioma}" if idioma else "") + ", sem criar valores.\n"
                          + json.dumps(retorno_ferramentas, ensure_ascii=False)})
         try:
             final = _perguntar(client, destino, mensagens, prazo, modelo=modelo, ferramentas=False).get("content")
@@ -550,8 +555,8 @@ def _texto_inventario(dados: dict) -> str:
         texto = ("Não há equipamentos com os filtros pedidos." if dados["percentual"] is None else
                  f"{numero_legivel(dados['percentual'])}% dos equipamentos: {numero_legivel(dados['correspondentes'])} de {numero_legivel(total)}.")
     elif "medida" in dados:
-        nome = {"somar": "Soma", "media": "Média", "maior": "Maior valor", "menor": "Menor valor"}[operacao]
-        texto = (f"{nome} de {dados['medida']}: {numero_legivel(dados['valor'])}{dados['unidade']}, em {numero_legivel(total)} equipamentos."
+        nome = {"somar": "Soma de", "media": "Média de", "maior": "Maior valor de", "menor": "Menor valor de"}[operacao]
+        texto = (f"{nome} {dados['medida']}: {numero_legivel(dados['valor'])}{dados['unidade']}, em {numero_legivel(total)} equipamentos."
                  if total else f"Nenhum equipamento com {dados['medida']} preenchido nesses filtros.")
     elif dados.get("atributos") and total <= 1:
         texto = resposta_ficha(dados)

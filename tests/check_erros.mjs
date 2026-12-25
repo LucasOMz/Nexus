@@ -7,7 +7,9 @@
  *
  * Uso: node tests/check_erros.mjs
  */
-import { mensagemErro, camposComErro } from "../frontend/js/erros.js";
+globalThis.localStorage = globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+globalThis.document = { documentElement: {} };
+const { mensagemErro, camposComErro } = await import("../frontend/js/erros.js");
 
 let falhas = 0;
 let total = 0;

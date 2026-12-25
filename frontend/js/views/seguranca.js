@@ -15,17 +15,17 @@ import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, skeleton, mostrarErro } from "../ui.js";
-import { LOCALE } from "../idioma.js";
+import { LOCALE, plural, t } from "../idioma.js";
 
 export async function renderSeguranca(root) {
-  ctx.setTitle("Segurança da conta");
+  ctx.setTitle(t("Segurança da conta"));
   ctx.setFab(null);
   root.innerHTML = "";
 
   root.append(
-    el("h1", { class: "page-title" }, "Segurança da conta"),
+    el("h1", { class: "page-title" }, t("Segurança da conta")),
     el("p", { class: "muted", style: "margin:0 0 18px" },
-      "A verificação em duas etapas protege o acesso mesmo que a senha seja descoberta."),
+      t("A verificação em duas etapas protege o acesso mesmo que a senha seja descoberta.")),
   );
 
   const caixa = el("div", {}, skeleton(3));
@@ -34,7 +34,7 @@ export async function renderSeguranca(root) {
     root.append(el("button", { class: "btn text", onclick: () => {
       state.logout();
       location.reload();
-    } }, "Voltar ao login"));
+    } }, t("Voltar ao login")));
   }
   await carregar(caixa, root);
 }
@@ -56,21 +56,19 @@ async function carregar(caixa, root) {
 function cartaoInativo(d, root) {
   return el("div", { class: "cartao-contagem" },
     el("div", { class: "row between wrap", style: "gap:10px" },
-      el("b", { style: "font-size:15px" }, "Verificação em duas etapas"),
-      el("span", { class: "chip aviso" }, "Desativada"),
+      el("b", { style: "font-size:15px" }, t("Verificação em duas etapas")),
+      el("span", { class: "chip aviso" }, t("Desativada")),
     ),
     el("p", { class: "muted", style: "margin:10px 0 0" },
-      "Ao entrar, além da senha, o sistema vai pedir um código de 6 dígitos "
-      + "gerado por um aplicativo no seu celular."),
+      t("Ao entrar, além da senha, o sistema vai pedir um código de 6 dígitos gerado por um aplicativo no seu celular.")),
     d.exigido
       ? el("div", { class: "recado info", style: "margin-top:12px" },
-          el("b", {}, "Obrigatória para a sua conta."),
-          " Contas de administrador podem alterar permissões, apagar ativos e "
-          + "restaurar backups — uma senha sozinha é pouca proteção.")
+          el("b", {}, t("Obrigatória para a sua conta.")),
+          " " + t("Contas de administrador podem alterar permissões, apagar ativos e restaurar backups — uma senha sozinha é pouca proteção."))
       : null,
     el("div", { class: "row", style: "margin-top:14px" },
       el("button", { class: "btn filled", onclick: () => iniciar(root),
-        html: icon("check", 18) + " Ativar agora" }),
+        html: icon("check", 18) + " " + t("Ativar agora") }),
     ),
   );
 }
@@ -78,21 +76,20 @@ function cartaoInativo(d, root) {
 function cartaoAtivo(d, root) {
   return el("div", { class: "cartao-contagem" },
     el("div", { class: "row between wrap", style: "gap:10px" },
-      el("b", { style: "font-size:15px" }, "Verificação em duas etapas"),
-      el("span", { class: "chip ok" }, "Ativada"),
+      el("b", { style: "font-size:15px" }, t("Verificação em duas etapas")),
+      el("span", { class: "chip ok" }, t("Ativada")),
     ),
     el("div", { class: "muted", style: "font-size:12.5px;margin-top:6px" },
-      d.ativado_em ? `Ativada em ${new Date(d.ativado_em).toLocaleString(LOCALE)}` : ""),
+      d.ativado_em ? t("Ativada em {ativado_em}", { ativado_em: new Date(d.ativado_em).toLocaleString(LOCALE) }) : ""),
     el("div", { class: "muted", style: "font-size:12.5px;margin-top:4px" },
-      `${d.codigos_restantes} código(s) de recuperação não usados`),
+      plural(d.codigos_restantes, "{n} código de recuperação não usado", "{n} códigos de recuperação não usados")),
     (d.codigos_restantes ?? 0) <= 2
       ? el("div", { class: "recado erro", style: "margin-top:12px" },
-          "Restam poucos códigos de recuperação. Gere novos antes que acabem — "
-          + "sem eles, perder o celular significa perder o acesso.")
+          t("Restam poucos códigos de recuperação. Gere novos antes que acabem — sem eles, perder o celular significa perder o acesso."))
       : null,
     el("div", { class: "row", style: "margin-top:14px" },
       el("button", { class: "btn text", onclick: () => desativar(root, d.exigido) },
-        d.exigido ? "Trocar autenticador" : "Desativar"),
+        d.exigido ? t("Trocar autenticador") : t("Desativar")),
     ),
   );
 }
@@ -121,38 +118,37 @@ async function iniciar(root) {
   const erro = el("div", { class: "recado erro oculto" });
 
   dialog({
-    title: "Ativar verificação em duas etapas",
+    title: t("Ativar verificação em duas etapas"),
     wide: true,
     body: el("div", {},
       el("p", { class: "muted", style: "margin:0 0 14px" },
-        "Instale um aplicativo autenticador (Google Authenticator, Microsoft "
-        + "Authenticator, Authy) e aponte a câmera para o código abaixo."),
+        t("Instale um aplicativo autenticador (Google Authenticator, Microsoft Authenticator, Authy) e aponte a câmera para o código abaixo.")),
 
       el("div", { style: "text-align:center;margin-bottom:16px" },
         urlQr
-          ? el("img", { src: urlQr, alt: "QR Code para o aplicativo autenticador",
+          ? el("img", { src: urlQr, alt: t("QR Code para o aplicativo autenticador"),
                         style: "width:200px;height:200px;border-radius:12px;background:#fff;padding:8px" })
           : el("div", { class: "recado info" },
-              "Não foi possível gerar o QR Code. Use o código abaixo no aplicativo."),
+              t("Não foi possível gerar o QR Code. Use o código abaixo no aplicativo.")),
       ),
 
       el("div", { class: "field" },
-        el("label", {}, "Ou digite este código no aplicativo"),
+        el("label", {}, t("Ou digite este código no aplicativo")),
         el("input", { value: dados.segredo, readonly: "readonly",
                       style: "font-family:ui-monospace,monospace;font-size:13px",
                       onclick: (e) => e.target.select() }),
-        el("span", { class: "dica" }, "Toque para selecionar, se precisar copiar."),
+        el("span", { class: "dica" }, t("Toque para selecionar, se precisar copiar.")),
       ),
 
       el("div", { class: "field" },
-        el("label", {}, "Código de 6 dígitos que o aplicativo mostra"),
+        el("label", {}, t("Código de 6 dígitos que o aplicativo mostra")),
         codigo,
       ),
       erro,
     ),
     actions: [
-      { label: "Cancelar", variant: "text" },
-      { label: "Confirmar", variant: "filled", onClick: async (close) => {
+      { label: t("Cancelar"), variant: "text" },
+      { label: t("Confirmar"), variant: "filled", onClick: async (close) => {
         const valor = codigo.value.trim();
         if (!valor) { codigo.focus(); return; }
         try {
@@ -182,23 +178,21 @@ async function iniciar(root) {
  * ser recuperados: o servidor guarda só o hash.
  */
 function mostrarCodigos(codigos, root, primeiroAcesso) {
-  if (!codigos?.length) { toast("Ativado"); return carregar(document.getElementById("view"), root); }
+  if (!codigos?.length) { toast(t("Ativado")); return carregar(document.getElementById("view"), root); }
 
   const guardei = el("input", { type: "checkbox" });
 
   dialog({
-    title: "Guarde os códigos de recuperação",
+    title: t("Guarde os códigos de recuperação"),
     wide: true,
     closeOnBackdrop: false,
     body: el("div", {},
       el("div", { class: "recado erro" },
-        el("b", {}, "Esta é a única vez que eles aparecem."),
-        " O sistema guarda apenas um código embaralhado — nem nós podemos "
-        + "mostrá-los de novo."),
+        el("b", {}, t("Esta é a única vez que eles aparecem.")),
+        " " + t("O sistema guarda apenas um código embaralhado — nem nós podemos mostrá-los de novo.")),
 
       el("p", { class: "muted", style: "margin:14px 0 8px" },
-        "Cada código serve UMA vez e substitui o aplicativo caso você perca o "
-        + "celular. Imprima, ou guarde num gerenciador de senhas."),
+        t("Cada código serve UMA vez e substitui o aplicativo caso você perca o celular. Imprima, ou guarde num gerenciador de senhas.")),
 
       el("div", { style: "display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:8px" },
         ...codigos.map((c) => el("code", {
@@ -209,25 +203,25 @@ function mostrarCodigos(codigos, root, primeiroAcesso) {
       el("div", { class: "row", style: "gap:8px;margin-top:14px" },
         el("button", { class: "btn tonal", onclick: () => {
           navigator.clipboard?.writeText(codigos.join("\n"));
-          toast("Códigos copiados");
-        }, html: icon("download", 16) + " Copiar todos" }),
-        el("button", { class: "btn text", onclick: () => window.print() }, "Imprimir"),
+          toast(t("Códigos copiados"));
+        }, html: icon("download", 16) + " " + t("Copiar todos") }),
+        el("button", { class: "btn text", onclick: () => window.print() }, t("Imprimir")),
       ),
 
       el("label", { class: "opcao", style: "margin-top:16px" }, guardei,
         el("span", { class: "opcao-texto" },
-          el("span", { class: "opcao-titulo" }, "Guardei os códigos em lugar seguro"),
+          el("span", { class: "opcao-titulo" }, t("Guardei os códigos em lugar seguro")),
           el("span", { class: "opcao-dica" },
-            "Marque para concluir. Sem eles, perder o celular significa perder o acesso."))),
+            t("Marque para concluir. Sem eles, perder o celular significa perder o acesso.")))),
     ),
     actions: [
-      { label: "Concluir", variant: "filled", onClick: async (close) => {
+      { label: t("Concluir"), variant: "filled", onClick: async (close) => {
         if (!guardei.checked) {
-          mostrarErro(new Error("Marque que guardou os códigos antes de concluir."));
+          mostrarErro(new Error(t("Marque que guardou os códigos antes de concluir.")));
           return;
         }
         close();
-        toast("Verificação em duas etapas ativada");
+        toast(t("Verificação em duas etapas ativada"));
         if (primeiroAcesso) {
           await ctx.entrar("selecao");
           return;
@@ -239,27 +233,26 @@ function mostrarCodigos(codigos, root, primeiroAcesso) {
 }
 
 async function desativar(root, exigido) {
-  const titulo = exigido ? "Trocar autenticador" : "Desativar verificação";
+  const titulo = exigido ? t("Trocar autenticador") : t("Desativar verificação");
   const mensagem = exigido
-    ? "As sessões atuais serão encerradas. Cadastre o novo autenticador para voltar a usar o Nexus."
-    : "Sua conta volta a depender só da senha. Continuar?";
+    ? t("As sessões atuais serão encerradas. Cadastre o novo autenticador para voltar a usar o Nexus.")
+    : t("Sua conta volta a depender só da senha. Continuar?");
   if (!(await confirmSheet(titulo, mensagem))) return;
 
   const codigo = el("input", {
-    inputmode: "numeric", placeholder: "Código do aplicativo ou de recuperação",
+    inputmode: "numeric", placeholder: t("Código do aplicativo ou de recuperação"),
   });
 
   dialog({
     title: titulo,
     body: el("div", {},
       el("p", { class: "muted", style: "margin:0 0 12px" },
-        "Informe um código válido para confirmar. A senha sozinha não desativa "
-        + "a proteção — isso evita que uma máquina destravada a desligue."),
-      el("div", { class: "field" }, el("label", {}, "Código"), codigo),
+        t("Informe um código válido para confirmar. A senha sozinha não desativa a proteção — isso evita que uma máquina destravada a desligue.")),
+      el("div", { class: "field" }, el("label", {}, t("Código")), codigo),
     ),
     actions: [
-      { label: "Cancelar", variant: "text" },
-      { label: exigido ? "Trocar" : "Desativar", variant: "filled", onClick: async (close) => {
+      { label: t("Cancelar"), variant: "text" },
+      { label: exigido ? t("Trocar") : t("Desativar"), variant: "filled", onClick: async (close) => {
         try {
           const r = await api.post("/mfa/desativar", { codigo: codigo.value.trim() });
           state.setAuth(r.sessao);
@@ -269,7 +262,7 @@ async function desativar(root, exigido) {
             location.reload();
             return;
           }
-          toast("Verificação desativada");
+          toast(t("Verificação desativada"));
           await carregar(document.getElementById("view"), root);
         } catch (e) { mostrarErro(e); }
       } },

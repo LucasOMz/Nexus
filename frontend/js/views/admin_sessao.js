@@ -1,6 +1,7 @@
 import { api } from "../api.js";
 import { atualizarPrazoSessao } from "../sessao.js";
 import { el, skeleton, toast } from "../ui.js";
+import { t } from "../idioma.js";
 
 export async function renderSessao(root) {
   root.replaceChildren(skeleton(2));
@@ -9,12 +10,12 @@ export async function renderSessao(root) {
     politica = await api.get("/auth/politica-sessao");
   } catch (erro) {
     root.replaceChildren(el("div", { class: "card" }, el("p", {}, erro.message),
-      el("button", { class: "btn tonal", type: "button", onclick: () => renderSessao(root) }, "Tentar novamente")));
+      el("button", { class: "btn tonal", type: "button", onclick: () => renderSessao(root) }, t("Tentar novamente"))));
     return;
   }
   const minutos = el("input", { id: "sessao-minutos", type: "number", min: 1, max: 1440, step: 1,
     required: true, value: politica.inatividade_minutos, "aria-describedby": "sessao-minutos-dica" });
-  const salvar = el("button", { type: "submit", class: "btn filled" }, "Salvar tempo de inatividade");
+  const salvar = el("button", { type: "submit", class: "btn filled" }, t("Salvar tempo de inatividade"));
   const recado = el("p", { class: "muted", role: "status" });
   root.replaceChildren(el("form", { class: "card", onsubmit: async (evento) => {
     evento.preventDefault();
@@ -27,8 +28,8 @@ export async function renderSessao(root) {
         body: { inatividade_minutos: valor }, enfileirar: false,
       });
       atualizarPrazoSessao(atualizado.inatividade_minutos);
-      recado.textContent = "Prazo atualizado para todas as contas.";
-      if (root.isConnected) toast("Tempo de inatividade salvo");
+      recado.textContent = t("Prazo atualizado para todas as contas.");
+      if (root.isConnected) toast(t("Tempo de inatividade salvo"));
     } catch (erro) {
       recado.textContent = erro.message;
     } finally {
@@ -36,8 +37,8 @@ export async function renderSessao(root) {
     }
   } },
   el("div", { class: "field" },
-    el("label", { for: "sessao-minutos" }, "Tempo de inatividade (minutos)"), minutos,
+    el("label", { for: "sessao-minutos" }, t("Tempo de inatividade (minutos)")), minutos,
     el("span", { class: "hint", id: "sessao-minutos-dica" },
-      "De 1 a 1440 minutos. O Nexus pede novo login após esse tempo sem interação. O padrão é 10 minutos.")),
+      t("De 1 a 1440 minutos. O Nexus pede novo login após esse tempo sem interação. O padrão é 10 minutos."))),
   recado, salvar));
 }
