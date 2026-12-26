@@ -73,7 +73,7 @@ function extFields(dominio, ativo) {
   if (dominio === "ti") {
     return `
       <div class="form-section">
-        <h4>${t("Especificações de TI")}</h4>
+        <h4>${t("Especificações do equipamento")}</h4>
         <div class="form-grid">
           <div class="field"><label>${t("Hostname")}</label><input name="hostname" value="${esc(ti.hostname)}"></div>
           <div class="field"><label>${t("MAC Address")}</label><input name="mac_address" value="${esc(ti.mac_address)}" placeholder="AA:BB:CC:DD:EE:FF"></div>

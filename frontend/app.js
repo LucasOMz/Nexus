@@ -284,7 +284,7 @@ function updateBadge() {
   if (!b) return;
   b.querySelector("svg").outerHTML = icon(state.dominio === "ti" ? "ativos" : "print", 18);
   b.querySelector(".inv-rotulo-longo").textContent = state.dominioLabel;
-  b.querySelector(".inv-rotulo-curto").textContent = state.dominio === "ti" ? t("TI") : t("Impressoras");
+  b.querySelector(".inv-rotulo-curto").textContent = state.dominioLabel;
   b.setAttribute("aria-label", state.inventariosPermitidos().length > 1
     ? t("Trocar de inventário. Atual: {atual}", { atual: state.dominioLabel }) : state.dominioLabel);
 }

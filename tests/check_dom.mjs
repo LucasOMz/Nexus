@@ -321,9 +321,9 @@ verificar("o destino inicial e usuarios e permissoes",
 
 verificar("cadastro de usuario tem o campo de inventarios",
   /"aria-label": t\("Inventários que enxerga"\)/.test(fonteUsuarios));
-verificar("oferece Ambos / Somente TI / Somente Impressoras",
-  /"ti,impressora": t\("TI e Impressoras"\)/.test(fonteUsuarios)
-  && /Somente TI/.test(fonteUsuarios) && /Somente Impressoras/.test(fonteUsuarios));
+verificar("oferece Ambos / Somente Computadores / Somente Impressoras",
+  /"ti,impressora": t\("Computadores e Impressoras"\)/.test(fonteUsuarios)
+  && /Somente Computadores/.test(fonteUsuarios) && /Somente Impressoras/.test(fonteUsuarios));
 verificar("'ambos' vira a lista completa no envio",
   /valor\.inventarios = inventario\.value\.split\(","\)/.test(fonteUsuarios));
 verificar("nao sobraram os checkboxes antigos de inventario",

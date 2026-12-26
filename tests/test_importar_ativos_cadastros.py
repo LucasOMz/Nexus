@@ -101,6 +101,15 @@ class TestCadastrosGlobais:
         assert db.query(Localizacao).count() == 1
         assert db.query(Departamento).count() == 1
 
+    def test_inventario_aceita_o_nome_da_tela_e_o_codigo_antigo(self, limpo):
+        db, planta_id = limpo
+        nomes = ["ti", "Computadores", "computador", "impressora", "Impressoras"]
+        r = importar_ativos.importar(_csv([
+            f"P-{i};{nome};ativo;SN{i};Modelo;Marca;estoque;;;" for i, nome in enumerate(nomes)]), db, planta_id)
+        assert r["criados"] == 5, r
+        assert [a.dominio.value for a in db.query(Ativo).order_by(Ativo.patrimonio)] == [
+            "ti", "ti", "ti", "impressora", "impressora"]
+
     def test_nome_igual_em_tabelas_diferentes_nao_colide(self, limpo):
         """O bug da chave só pelo nome.
 

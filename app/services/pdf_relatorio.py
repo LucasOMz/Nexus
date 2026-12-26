@@ -66,7 +66,7 @@ ROTULOS = {
     "reservado": "Reservado", "descartado": "Descartado",
     "aberta": "Aberta", "em_andamento": "Em andamento", "concluida": "Concluída", "cancelada": "Cancelada",
     "entrada": "Entrada", "saida": "Saída", "transferencia": "Transferência", "atribuicao": "Atribuição",
-    "devolucao": "Devolução", "baixa": "Baixa", "ti": "TI", "impressora": "Impressora",
+    "devolucao": "Devolução", "baixa": "Baixa", "ti": "Computadores", "impressora": "Impressoras",
 }
 CORES_SITUACAO = {
     "Em uso": "azul", "Estoque": "verde", "Manutenção": "laranja", "Emprestado": "roxo", "Reservado": "cinza",

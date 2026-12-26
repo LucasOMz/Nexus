@@ -41,8 +41,8 @@ const TILES = [
 ];
 
 const INVENTARIOS = {
-  ti: { titulo: t("Inventário de TI"), icone: "ativos", tom: "ti",
-    desc: t("Computadores, celulares, monitores e periféricos") },
+  ti: { titulo: t("Computadores"), icone: "ativos", tom: "ti",
+    desc: t("Computadores, monitores e outros equipamentos de TI") },
   impressora: { titulo: t("Impressoras"), icone: "print", tom: "imp",
     desc: t("Parque de impressão próprio e locado, toner e contadores") },
 };

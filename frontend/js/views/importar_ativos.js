@@ -264,7 +264,7 @@ function cartaoPrevia(l) {
 
   return el("div", { class: "imp-previa" },
     el("div", { class: "imp-previa-linha1" },
-      el("span", { class: "chip" }, l.dominio || "—"),
+      el("span", { class: "chip" }, ({ ti: t("Computadores"), impressora: t("Impressoras") })[l.dominio] || "—"),
       el("b", {}, l.patrimonio || "—"),
       el("span", { class: "muted", style: "font-size:12px" }, t("linha {numero}", { numero: l.numero }))),
     el("div", { class: "imp-previa-corpo" },

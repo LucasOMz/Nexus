@@ -191,6 +191,15 @@ def _exemplo(campo: dict, op: str):
     return 10 if campo["tipo"] == "numero" else "10"
 
 
+def test_ti_e_computadores_no_inventario_e_ti_no_perfil(client, auth_headers):
+    assuntos = {a["chave"]: a for a in client.get(f"{BASE}/assuntos", headers=auth_headers).json()["assuntos"]}
+    assert assuntos["ativos_ti"]["rotulo"] == "Computadores"
+    rotulos = {(c["rotulo"], o["valor"]): o["rotulo"] for a in assuntos.values() for c in a["campos"] for o in c["opcoes"]}
+    assert rotulos["Inventário", "ti"] == "Computadores"
+    assert rotulos["Inventário", "impressora"] == "Impressoras"
+    assert rotulos["Perfil", "ti"] == "TI"
+
+
 @pytest.mark.parametrize("assunto", list(ASSUNTOS))
 def test_todo_campo_vira_coluna_ordem_grupo_e_filtro(client, auth_headers, parque, assunto):
     corpo = client.get(f"{BASE}/assuntos", headers=auth_headers).json()

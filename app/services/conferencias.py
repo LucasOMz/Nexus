@@ -26,7 +26,7 @@ ENCERRADAS = (StatusContagem.APROVADA, StatusContagem.CANCELADA)
 DIAS_ATRASO = 90
 # Sala cujos ativos somam isto ou mais é "de alto valor" no indicador.
 ALTO_VALOR = 50_000
-ROTULO_DOMINIO = {"ti": "Ativos de TI", "impressora": "Impressoras"}
+ROTULO_DOMINIO = {"ti": "Computadores", "impressora": "Impressoras"}
 
 
 def _deps_com_sala(db: Session, planta_id: int | None) -> set[int]:

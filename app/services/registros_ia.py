@@ -29,6 +29,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Session, aliased
 
+from app.core.permissoes import INVENTARIOS
 from app.models import (
     Ativo,
     AtivoImpressora,
@@ -835,5 +836,7 @@ def _mostrar(campo: Campo, valor):
     if campo.tipo == "sim_nao":
         return "Sim" if valor else "Não"
     if campo.tipo == "opcao":
+        if campo.rotulo == "Inventário":
+            return INVENTARIOS.get(str(valor), str(valor))
         return str(valor).replace("_", " ")
     return valor_legivel(valor)

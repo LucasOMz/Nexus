@@ -17,6 +17,7 @@ from sqlalchemy.ext.compiler import compiles
 from sqlalchemy.orm import aliased
 from sqlalchemy.sql.functions import FunctionElement
 
+from app.core.permissoes import INVENTARIOS
 from app.models import DispositivoAgente, LogAuditoria, Movimentacao, Produto
 from app.models.contagem import Contagem, ContagemItem
 from app.models.contrato import Contrato
@@ -160,8 +161,11 @@ def _op(rotulo, grupo, expressao, valores, **k) -> Campo:
     return _c(rotulo, grupo, expressao, "opcao", opcoes=tuple(str(getattr(v, "value", v)) for v in valores), **k)
 
 
-def rotulo_opcao(valor: Any) -> str:
+def rotulo_opcao(valor: Any, campo: Campo) -> str:
     texto = str(valor)
+    # "ti" também é um perfil de acesso; só no inventário ele é Computadores.
+    if campo.rotulo == "Inventário" and texto in INVENTARIOS:
+        return INVENTARIOS[texto]
     return _ROTULO_PROPRIO.get(texto) or ROTULOS_OPCAO.get(texto) or texto[:1].upper() + texto[1:].replace("_", " ")
 
 
@@ -526,7 +530,7 @@ _MOV, _TRANSF, _EMP = "Movimentação", "Transferência", "Empréstimo"
 
 ASSUNTOS: dict[str, Assunto] = {
     "ativos_ti": Assunto(
-        "Ativos de TI", "ativos", "status, garantia, memória, com quem está", "ativos", "ativo", "ativos",
+        "Computadores", "ativos", "status, garantia, memória, com quem está", "ativos", "ativo", "ativos",
         lambda c, usados: _montar_ativos(c, usados, "ti"), {
             **_IDENTIFICACAO, "tipo_equipamento": _op("Tipo de equipamento", _IDENT, lambda c: tipo_do_equipamento(), _TIPOS_EQUIPAMENTO),
             **_USO,
@@ -614,7 +618,7 @@ ASSUNTOS: dict[str, Assunto] = {
             "sigla": _c("Sigla", "Local", Departamento.sigla), "centro_custo": _c("Centro de custo", "Local", Departamento.centro_custo),
             "gestor": _pessoa("Gestor", "Local", Departamento.gestor_id), "descricao": _c("Descrição da sala", "Local", Localizacao.descricao, agrupavel=False),
             **{k: _do_local(rotulo, k) for k, rotulo in (
-                ("equipamentos", "Equipamentos"), ("computadores", "Ativos de TI"), ("impressoras", "Impressoras"),
+                ("equipamentos", "Equipamentos"), ("computadores", "Computadores"), ("impressoras", "Impressoras"),
                 ("em_uso", "Em uso"), ("estoque", "Em estoque"), ("manutencao", "Em manutenção"))},
             "ocupacao": _c("Ocupação", "Equipamentos", lambda c: case((c.fontes["local"].c.equipamentos > 0, func.round(
                 c.fontes["local"].c.em_uso * 100.0 / c.fontes["local"].c.equipamentos))), "numero", unidade="%", agrupavel=False),

@@ -184,7 +184,7 @@ def catalogo(acesso: Acesso) -> list[dict]:
             "campos": [{
                 "chave": k, "rotulo": v.rotulo, "grupo": v.grupo, "tipo": v.tipo, "unidade": v.unidade, "somar": v.somar,
                 "agrupavel": v.agrupavel, "so_filtro": v.so_filtro,
-                "opcoes": [{"valor": o, "rotulo": rotulo_opcao(o)} for o in v.opcoes],
+                "opcoes": [{"valor": o, "rotulo": rotulo_opcao(o, v)} for o in v.opcoes],
             } for k, v in campos.items()]})
     return saida
 
@@ -289,7 +289,7 @@ class Consulta:
             if isinstance(item, rf.Condicao):
                 campo = self.campos[item.campo]
                 return rf.descrever(campo.rotulo, campo.tipo, item.op, item.valor, self.acesso.agora,
-                                    opcoes={o: rotulo_opcao(o) for o in campo.opcoes}, sufixo=campo.unidade)
+                                    opcoes={o: rotulo_opcao(o, campo) for o in campo.opcoes}, sufixo=campo.unidade)
             partes = [texto(i, True) for i in item.itens]
             frase = (" e " if item.juntar == "todas" else " ou ").join(partes)
             if item.juntar == "nenhuma":
@@ -339,7 +339,7 @@ def exibir(campo: Campo, valor: Any) -> str:
     if campo.tipo == "sim_nao":
         return "Sim" if valor else "Não"
     if campo.tipo == "opcao":
-        return rotulo_opcao(valor)
+        return rotulo_opcao(valor, campo)
     if campo.tipo == "numero":
         if campo.unidade == "R$":
             reais = f"{abs(float(valor)):,.2f}".replace(",", "_").replace(".", ",").replace("_", ".")

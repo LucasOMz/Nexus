@@ -102,7 +102,7 @@ export async function renderPainelGestor(root) {
   const deImpressoras = filtros.dominio === "impressora" || (!filtros.dominio && state.dominio === "impressora");
   const subtitulo = el("p", { class: "page-sub" }, deImpressoras
     ? t("Saúde do inventário de impressoras · o que precisa da sua decisão esta semana")
-    : t("Saúde do inventário de TI · o que precisa da sua decisão esta semana"));
+    : t("Saúde do inventário de computadores · o que precisa da sua decisão esta semana"));
   let periodo = periodoSalvo();
   const seletorPeriodo = el("label", { class: "btn outline gw-periodo" }, el("span", { html: icon("calendario", 18) }),
     el("select", { "aria-label": t("Período"), onchange: (e) => {
@@ -151,7 +151,7 @@ export async function renderPainelGestor(root) {
     const categorias = opcoes.categorias || [];
     if (!ativos.some(d => d.id === filtros.departamento_id)) filtros.departamento_id = null;
     if (!categorias.some(c => c.id === filtros.categoria_id)) filtros.categoria_id = null;
-    const dominios = state.inventariosPermitidos().map(id => ({ id, nome: id === "ti" ? t("TI") : t("Impressoras") }));
+    const dominios = state.inventariosPermitidos().map(id => ({ id, nome: id === "ti" ? t("Computadores") : t("Impressoras") }));
     if (!dominios.some(d => d.id === filtros.dominio)) filtros.dominio = null;
     const planta = state.acessaTodasPlantas
       ? campo("planta", t("Planta"), [{ id: "", nome: t("Todas as plantas") }, ...plantas], state.plantaAtiva, valor => {
@@ -396,7 +396,7 @@ export async function renderPainelGestor(root) {
           : (state.escopoAcesso?.nome || state.user?.planta_sigla || "—")),
         ...[opcoes.departamentos.find(x => x.id === filtros.departamento_id)?.nome,
           opcoes.categorias.find(x => x.id === filtros.categoria_id)?.nome,
-          filtros.dominio === "ti" ? "TI" : filtros.dominio === "impressora" ? t("Impressoras") : null]
+          filtros.dominio === "ti" ? t("Computadores") : filtros.dominio === "impressora" ? t("Impressoras") : null]
           .filter(Boolean).map(x => el("span", { class: "chip" }, x)));
       const botoesColeta = secao === "coleta" ? el("div", { class: "row gestor-chips" },
         ...[["", t("Todas as pendências")], ...Object.entries(motivosColeta)].map(([valor, rotulo]) =>
