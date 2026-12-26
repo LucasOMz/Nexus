@@ -17,7 +17,7 @@ from app.core.planta import planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import Usuario
 from app.models.enums import Dominio
-from app.services import blocos_inicio
+from app.services import blocos_inicio, montador
 
 router = APIRouter(prefix="/inicio/tela", tags=["inicio"])
 
@@ -32,7 +32,8 @@ class Opcoes(BaseModel):
 
     inventario: Dominio | None = None
     separar: Literal["inventario", "status", "departamento", "planta", "categoria"] | None = None
-    formato: Literal["numero", "barras", "rosca", "lista", "linha", "cartoes", "toner", "alertas", "tabela", "resumo", "semana"] | None = None
+    formato: Literal["numero", "barras", "rosca", "lista", "linha", "cartoes", "toner", "alertas", "tabela", "resumo", "semana",
+                     "medidor", "colunas", "empilhado", "mapa", "calendario"] | None = None
     dias: Literal[30, 60, 90] | None = None
     meses: Literal[6, 12] | None = None
     # Quais itens aparecem ("alerta": só os que pedem ação) e o que mostrar de cada um.
@@ -44,6 +45,21 @@ class Opcoes(BaseModel):
     atalhos: list[Chave] | None = Field(default=None, max_length=12)
     # Para onde o título leva. Vazio = não abre nada; ausente = o padrão do bloco.
     abrir: Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{0,40}$")] | None = None
+    # O bloco "Monte o seu".
+    montagem: montador.Montagem | None = None
+
+
+class Aparencia(BaseModel):
+    """O jeito do bloco. O que não foi escolhido segue o tema."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    cor: Literal["verde", "azul", "roxo", "rosa", "laranja", "vermelho", "turquesa", "cinza"] | None = None
+    icone: Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9_]{1,40}$")] | None = None
+    fundo: Literal["faixa", "colorido", "sem"] | None = None
+    numero: Literal["pequeno", "grande"] | None = None
+    espaco: Literal["junto", "folgado"] | None = None
+    esconder: list[Literal["titulo", "texto", "seta"]] | None = Field(default=None, max_length=3)
 
 
 class Bloco(BaseModel):
@@ -55,10 +71,19 @@ class Bloco(BaseModel):
     altura: int = Field(ge=2, le=12)
     nome: Annotated[str, StringConstraints(strip_whitespace=True, max_length=60)] | None = None
     opcoes: Opcoes = Opcoes()
+    aparencia: Aparencia | None = None
 
 
 class Tela(BaseModel):
     blocos: list[Bloco] = Field(max_length=MAXIMO_DE_BLOCOS)
+
+
+class Detalhe(BaseModel):
+    """Uma parte de um bloco montado: a fatia, a coluna ou o número clicado."""
+
+    montagem: montador.Montagem
+    inventario: Dominio | None = None
+    grupo: list[Annotated[str, StringConstraints(max_length=300)] | None] = Field(default_factory=list, max_length=2)
 
 
 def _ler(texto: str | None) -> list[dict] | None:
@@ -100,3 +125,22 @@ def dados(body: Tela, db: Session = Depends(get_db), user: Usuario = Depends(get
           planta_id: int | None = Depends(planta_ativa_obrigatoria)) -> dict:
     """O conteúdo de cada bloco. É POST só porque a lista de blocos vai no corpo: não grava nada."""
     return blocos_inicio.montar(db, user, planta_id, body.blocos)
+
+
+@router.get("/montador")
+def catalogo_do_montador(user: Usuario = Depends(get_current_user)) -> list[dict]:
+    """O que a conta pode usar no "Monte o seu bloco"."""
+    return montador.catalogo(user)
+
+
+@router.get("/montador/valores")
+def valores_do_montador(assunto: Literal[tuple(montador.ASSUNTOS)], campo: Chave, db: Session = Depends(get_db),
+                        user: Usuario = Depends(get_current_user), planta_id: int | None = Depends(planta_ativa_obrigatoria)) -> list[str]:
+    return montador.valores(db, user, planta_id, assunto, campo)
+
+
+@router.post("/montador/itens")
+def itens_do_montador(body: Detalhe, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user),
+                      planta_id: int | None = Depends(planta_ativa_obrigatoria)) -> dict:
+    """Os registros por trás do que foi clicado. É POST só porque a montagem vai no corpo."""
+    return montador.detalhar(db, user, planta_id, body.montagem, body.inventario.value if body.inventario else None, body.grupo)

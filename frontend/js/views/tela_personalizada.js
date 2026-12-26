@@ -8,11 +8,13 @@
  * @module views/tela_personalizada
  */
 import { api } from "../api.js";
+import { abrirMontador, catalogo, daReceita, receitasDisponiveis, secoesDeAparencia } from "./montador.js";
 import { GRUPOS, SEPARAR, TAMANHOS, TIPOS, abrirDestino, camposDe, complementoDe, desenharConteudo, destinoDe, ehPequeno, formatoDe, nomeDe, nomeDoFormato, quaisDe, tamanhoPara } from "../blocos_inicio.js";
 import { ctx } from "../context.js";
 import { plural, t } from "../idioma.js";
+import { chaves, escolhas, janela, opcao, secao } from "../pecas_janela.js";
 import { ROTULO_INVENTARIO, state } from "../state.js";
-import { confirmSheet, dialog, el, icon, mostrarErro, toast } from "../ui.js";
+import { confirmSheet, el, icon, mostrarErro, toast } from "../ui.js";
 
 const ROTA = "/inicio/tela";
 const ATUALIZAR_MS = 60000;
@@ -107,19 +109,22 @@ function moldura(b, dados, edicao = null) {
   const cartao = b.tipo === "inventario" && dados && !dados.sem_acesso && !dados.erro;
   const nome = nomeDe(b);
   const complemento = complementoDe(b);
-  const titulo = [el("h2", {}, nome), complemento ? el("small", {}, complemento) : null];
+  const a = b.aparencia || {};
+  const oculto = (parte) => !edicao && a.esconder?.includes(parte);
+  const titulo = [a.icone ? el("span", { class: "pz-titulo-ic", "aria-hidden": "true", html: icon(a.icone, 18) }) : null, el("h2", {}, nome), complemento ? el("small", {}, complemento) : null];
   const destino = destinoDe(b);
   const controle = (icone, rotulo, acao, classe = "") => el("button", { type: "button", class: `pz-controle ${classe}`, title: rotulo, "aria-label": `${rotulo}: ${nome}`, onclick: acao, html: icon(icone, 17) });
   const cabeca = edicao
     ? el("header", { class: "pz-cabeca" },
       el("button", { type: "button", class: "pz-controle pz-alca", title: t("Arrastar"), "aria-label": t("Mover {nome}. Use as setas do teclado.", { nome }), onkeydown: (e) => edicao.mover(e), html: icon("grip", 18) }),
       ...titulo, controle("settings", t("Configurar"), edicao.configurar, "pz-engrenagem"), controle("close", t("Tirar da tela"), edicao.tirar))
-    : cartao ? null
+    : cartao || oculto("titulo") ? null
       : el("header", { class: "pz-cabeca" }, ...titulo,
-        destino ? el("button", { type: "button", class: "pz-controle pz-link", title: t("Abrir {tela}", { tela: ctx.modulos[destino]?.rotulo || nome }), "aria-label": t("Abrir {tela}", { tela: ctx.modulos[destino]?.rotulo || nome }),
+        destino && !oculto("seta") ? el("button", { type: "button", class: "pz-controle pz-link", title: t("Abrir {tela}", { tela: ctx.modulos[destino]?.rotulo || nome }), "aria-label": t("Abrir {tela}", { tela: ctx.modulos[destino]?.rotulo || nome }),
           onclick: () => abrirDestino(b), html: icon("abrir", 16) }) : null);
   const corpo = el("div", { class: "pz-corpo", inert: edicao ? true : null }, desenharConteudo(b, dados));
-  const no = el("section", { class: `card pz-b pz-t-${b.tipo}` + (cartao && !edicao ? " pz-cartao" : "") + (ehPequeno(b) ? " pz-pequeno" : "") + (edicao ? " pz-editavel" : ""), "data-bloco": b.id, "aria-label": nome }, cabeca, corpo,
+  const no = el("section", { class: `card pz-b pz-t-${b.tipo}` + (cartao && !edicao ? " pz-cartao" : "") + (ehPequeno(b) ? " pz-pequeno" : "") + (edicao ? " pz-editavel" : ""), "data-bloco": b.id, "aria-label": nome, "data-cor": a.cor, "data-fundo": a.fundo, "data-numero": a.numero, "data-espaco": a.espaco,
+    "data-sem-texto": a.esconder?.includes("texto") ? "" : null }, cabeca, corpo,
     edicao ? el("button", { type: "button", class: "pz-canto", title: t("Mudar o tamanho"), "aria-label": t("Mudar o tamanho de {nome}. Use as setas do teclado.", { nome }), onkeydown: (e) => edicao.tamanho(e) }) : null);
   dimensionar(no, b);
   return no;
@@ -349,15 +354,26 @@ export function personalizar(root, { aoCarregar, aoSair }) {
   // --- adicionar, modelos e configurar --------------------------------------
   function adicionar() {
     if (blocos.length >= MAXIMO) { toast(t("O limite é de {n} blocos por tela.", { n: MAXIMO })); return; }
-    const chaves = Object.keys(TIPOS).filter(c => guardada.disponiveis.includes(c));
-    let grupo = "";
+    const tipos = Object.keys(TIPOS).filter(c => c !== "montado" && guardada.disponiveis.includes(c));
+    let grupo = "", receitas = [], aba = "prontos";
     const lista = el("div", { class: "pz-catalogo" });
     const filtros = el("div", { class: "pz-opcoes" });
-    const j = janela(t("Adicionar bloco"), el("div", {}, filtros, lista), "pz-larga");
+    const abas = el("div", { class: "pz-opcoes pz-abas" });
+    const montar = guardada.disponiveis.includes("montado") ? el("button", { type: "button", class: "pz-montar", onclick: () => { j.close(); montarNovo(); } },
+      el("span", { class: "pz-item-ic", html: icon(TIPOS.montado.icone, 26) }), el("span", {}, el("b", {}, t("Monte o seu bloco")), el("small", {}, t("Você escolhe o assunto, as condições, a conta e o desenho"))), el("span", { html: icon("setaDir", 20) })) : null;
+    const j = janela(t("Adicionar bloco"), el("div", {}, montar, abas, filtros, lista), "pz-larga");
+    if (montar) catalogo().then(c => { receitas = receitasDisponiveis(c); if (j.overlay.isConnected) mostrar(); }, () => {});
     const mostrar = () => {
-      const grupos = Object.entries(GRUPOS).filter(([g]) => chaves.some(c => TIPOS[c].grupo === g));
+      abas.replaceChildren(...(receitas.length ? [["prontos", t("Prontos")], ["receitas", t("Receitas")]].map(([c, nome]) => opcao(nome, c === aba, () => { aba = c; mostrar(); })) : []));
+      if (aba === "receitas") {
+        filtros.replaceChildren(el("p", { class: "muted" }, t("Blocos já montados para começar. Depois de colocar, mude o que quiser na engrenagem.")));
+        lista.replaceChildren(...receitas.map(r => el("button", { type: "button", class: "pz-item", "data-cor": r.cor, onclick: () => { j.close(); colocar(comId(daReceita(r))); } },
+          el("span", { class: "pz-item-ic", html: icon(r.icone, 24) }), el("b", {}, r.nome), el("small", {}, r.sobre))));
+        return;
+      }
+      const grupos = Object.entries(GRUPOS).filter(([g]) => tipos.some(c => TIPOS[c].grupo === g));
       filtros.replaceChildren(...[["", t("Todos")], ...grupos].map(([g, nome]) => opcao(nome, g === grupo, () => { grupo = g; mostrar(); })));
-      lista.replaceChildren(...chaves.filter(c => !grupo || TIPOS[c].grupo === grupo).map(c => {
+      lista.replaceChildren(...tipos.filter(c => !grupo || TIPOS[c].grupo === grupo).map(c => {
         const ja = blocos.filter(b => b.tipo === c).length;
         return el("button", { type: "button", class: "pz-item", onclick: () => incluir(c) },
           el("span", { class: "pz-item-ic", html: icon(TIPOS[c].icone, 24) }), el("b", {}, TIPOS[c].nome), el("small", {}, TIPOS[c].sobre),
@@ -369,14 +385,33 @@ export function personalizar(root, { aoCarregar, aoSair }) {
       if (tipo === "inventario") opcoes.inventario = inventarios().find(d => !blocos.some(b => b.tipo === tipo && b.opcoes.inventario === d)) || inventarios()[0];
       if (tipo === "atalhos") opcoes.atalhos = ATALHOS_PADRAO.filter(c => state.podeModulo(c));
       const b = novo(tipo, 0, 0, opcoes);
-      blocos.push(b);
       j.close();
-      desenhar();
-      carregar([b]);
-      noDe(b).scrollIntoView({ block: "center", behavior: "smooth" });
+      colocar(b);
       configurar(b);
     };
     mostrar();
+  }
+
+  function colocar(b) {
+    blocos.push(b);
+    desenhar();
+    carregar([b]);
+    noDe(b).scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+
+  const comId = (b) => ({ ...novo("montado"), ...b });
+  const montador = (bloco, ehNovo, aoSalvar) => abrirMontador({ bloco, ehNovo, aoSalvar, buscar, moldura }).catch(e => mostrarErro(e, t("abrir o montador")));
+  const montarNovo = () => montador(novo("montado"), true, colocar);
+
+  function mudarMontado(b) {
+    montador(b, false, (pronto) => {
+      const onde = blocos.findIndex(x => x.id === b.id);
+      if (onde < 0) return;
+      blocos[onde] = pronto;
+      delete dados[b.id];
+      desenhar();
+      carregar([pronto]);
+    });
   }
 
   function modelos() {
@@ -393,13 +428,14 @@ export function personalizar(root, { aoCarregar, aoSair }) {
   }
 
   function configurar(b) {
+    if (b.tipo === "montado") { mudarMontado(b); return; }
     const def = TIPOS[b.tipo];
     const corpo = el("div", { class: "pz-config" });
     const { close } = janela(t("Configurar bloco"), corpo, "pz-lado", [
       { label: t("Tirar da tela"), variant: "text", onClick: (fechar) => { fechar(); tirar(b); } }, { label: t("Pronto"), variant: "filled" }]);
     noDe(b)?.classList.add("pz-escolhido");
     const pede = def.pede;
-    let opcoesDeItem = null;
+    let opcoesDeItem = null, parte = "conteudo";
 
     const mudar = (mudancas, buscarDeNovo = true) => {
       for (const [k, v] of Object.entries(mudancas)) if (v == null) delete b.opcoes[k]; else b.opcoes[k] = v;
@@ -414,17 +450,14 @@ export function personalizar(root, { aoCarregar, aoSair }) {
       mudarTamanho(b, ...tamanhoPara(b, v));
       mudar({ formato: v });
     };
-    const secao = (rotulo, ...conteudo) => el("fieldset", { class: "pz-secao" }, el("legend", {}, rotulo), ...conteudo);
-    const escolhas = (rotulo, pares, atual, ao) => secao(rotulo, el("div", { class: "pz-opcoes" }, ...pares.map(([v, nome]) => opcao(nome, v === atual, () => ao(v)))));
-    const chaves = (rotulo, pares, marcados, ao) => secao(rotulo, el("div", { class: "pz-chaves" }, ...pares.map(([v, nome]) =>
-      el("label", {}, el("input", { type: "checkbox", "data-chave": v, checked: marcados.includes(v), onchange: (e) => ao(e.target.checked ? [...marcados, v] : marcados.filter(x => x !== v)) }), nome))));
-
     function montar() {
       const foco = document.activeElement?.dataset?.chave;
       const rolagem = corpo.closest(".dialog")?.scrollTop;
       const o = b.opcoes, formato = formatoDe(b);
       const invs = inventarios().map(d => [d, ROTULO_INVENTARIO[d]]);
-      corpo.replaceChildren(...[
+      const abas = el("div", { class: "pz-opcoes pz-abas" }, ...[["conteudo", t("Conteúdo")], ["aparencia", t("Aparência")]].map(([p, nome]) => opcao(nome, p === parte, () => { parte = p; montar(); })));
+      const jeito = (a) => { if (a) b.aparencia = a; else delete b.aparencia; redesenhar(b); noDe(b)?.classList.add("pz-escolhido"); montar(); };
+      corpo.replaceChildren(...parte === "aparencia" ? [abas, ...secoesDeAparencia(b, jeito)] : [abas,
         el("p", { class: "pz-tipo" }, el("span", { html: icon(def.icone, 20) }), el("span", {}, el("b", {}, def.nome), el("small", {}, def.sobre))),
         pede.includes("inventario") && invs.length > 1 ? escolhas(t("De qual inventário"), def.obrigatorio ? invs : [[undefined, t("Todos")], ...invs], o.inventario, v => mudar({ inventario: v })) : null,
         def.formatos ? escolhas(t("Como exibir"), def.formatos.map(f => [f, nomeDoFormato(b.tipo, f)]), formato, trocarFormato) : null,
@@ -522,21 +555,3 @@ export function personalizar(root, { aoCarregar, aoSair }) {
 }
 
 const semId = (blocos) => blocos.map(({ id, ...resto }) => resto);
-
-const opcao = (nome, marcada, ao) => el("button", { type: "button", class: "pz-opcao", "data-chave": `op-${nome}`, "aria-pressed": String(marcada), onclick: ao }, nome);
-
-/** Uma janela do sistema com X e Esc. */
-function janela(titulo, corpo, classe, actions = []) {
-  const j = dialog({ title: titulo, body: corpo, actions });
-  const tecla = (e) => { if (e.key === "Escape" && j.overlay.isConnected) { e.stopImmediatePropagation(); fechar(); } else if (!j.overlay.isConnected) document.removeEventListener("keydown", tecla, true); };
-  const fechar = () => { document.removeEventListener("keydown", tecla, true); j.close(); };
-  document.addEventListener("keydown", tecla, true);
-  j.overlay.classList.add("pz-veu", `${classe}-veu`);
-  j.dlg.classList.add("pz-janela", classe);
-  j.dlg.setAttribute("role", "dialog");
-  j.dlg.setAttribute("aria-label", titulo);
-  j.dlg.append(el("button", { type: "button", class: "iconbtn lr-fechar", "aria-label": t("Fechar"), html: icon("close", 20), onclick: fechar }));
-  j.dlg.tabIndex = -1;
-  j.dlg.focus();
-  return { ...j, close: fechar };
-}
