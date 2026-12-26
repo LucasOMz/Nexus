@@ -284,6 +284,27 @@ def _enum_seguro(enum_cls: Any, valor: str | None, padrao: Any = None) -> Any:
     raise ValueError(f"valor não reconhecido: {valor!r}")
 
 
+def abrir_csv(conteudo: bytes) -> tuple[list[str], Any, str | None]:
+    """O cabeçalho, o leitor das linhas e, se não deu para ler, o motivo."""
+    try:
+        texto = conteudo.decode("utf-8-sig")
+    except UnicodeDecodeError:
+        texto = conteudo.decode("latin-1")
+
+    # Detecta o separador: `;` no Excel em português, `,` no resto.
+    primeira = texto.split("\n", 1)[0]
+    sep = ";" if primeira.count(";") >= primeira.count(",") else ","
+    leitor = csv.reader(io.StringIO(texto), delimiter=sep)
+    try:
+        return next(leitor), leitor, None
+    except StopIteration:
+        return [], leitor, "O arquivo está vazio."
+
+
+def falta_coluna(faltando: list[str]) -> str:
+    return f"Faltam colunas obrigatórias: {', '.join(faltando)}. Baixe o modelo para ver o formato esperado."
+
+
 def analisar(conteudo: bytes, db: Session, planta_id: int | None) -> Analise:
     """Lê e valida o arquivo **sem gravar nada**.
 
@@ -292,38 +313,15 @@ def analisar(conteudo: bytes, db: Session, planta_id: int | None) -> Analise:
     a tempo.
     """
     a = Analise()
-
-    try:
-        texto = conteudo.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        try:
-            texto = conteudo.decode("latin-1")
-        except UnicodeDecodeError:
-            a.erro_geral = (
-                "Não foi possível ler o arquivo. Salve como CSV UTF-8 — no "
-                "Excel: Salvar como → CSV UTF-8 (delimitado por vírgulas)."
-            )
-            return a
-
-    # Detecta o separador: `;` no Excel em português, `,` no resto.
-    primeira = texto.split("\n", 1)[0]
-    sep = ";" if primeira.count(";") >= primeira.count(",") else ","
-
-    leitor = csv.reader(io.StringIO(texto), delimiter=sep)
-    try:
-        cabecalho = next(leitor)
-    except StopIteration:
-        a.erro_geral = "O arquivo está vazio."
+    cabecalho, leitor, a.erro_geral = abrir_csv(conteudo)
+    if a.erro_geral:
         return a
 
     mapa, faltando, desconhecidas = _achar_colunas(cabecalho)
     a.colunas_faltando = faltando
     a.colunas_desconhecidas = desconhecidas
     if faltando:
-        a.erro_geral = (
-            f"Faltam colunas obrigatórias: {', '.join(faltando)}. "
-            "Baixe o modelo para ver o formato esperado."
-        )
+        a.erro_geral = falta_coluna(faltando)
         return a
 
     # Patrimônios já existentes no banco — para acusar repetição ANTES de

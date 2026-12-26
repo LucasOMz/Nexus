@@ -180,3 +180,123 @@ def test_so_quem_abre_smartphones(client, h):
     ver = {"Authorization": f"Bearer {create_access_token(51, 'leitor')}"}
     assert client.get(f"{API}/linhas", headers=ver).status_code == 200
     assert client.post(f"{API}/linhas", headers=ver, json={"numero": B, "operadora": "A"}).status_code == 403
+
+
+# --- Planilha ----------------------------------------------------------------
+
+@pytest.fixture
+def sem_backup(monkeypatch):
+    from app.services import backup_service
+
+    feitos = []
+    monkeypatch.setattr(backup_service, "criar_backup", lambda **k: feitos.append(k))
+    return feitos
+
+
+def _enviar(client, h, texto, etapa="analisar"):
+    conteudo = texto if isinstance(texto, bytes) else texto.encode()
+    return client.post(f"{API}/linhas/importar/{etapa}", headers=h, files={"arquivo": ("linhas.csv", conteudo, "text/csv")})
+
+
+def test_planilha_confere_e_grava(client, h, sem_backup):
+    aparelho = _aparelho(client, h)
+    _linha(client, h, B)
+    texto = "\n".join(["Número;Operadora;Plano;Valor por mês;Chip final;Patrimônio;Cor", f"{A};Operadora A;20 GB;R$ 1.049,90;0012;sm-s1;azul",
+                       f"{B};Operadora A;;;;;", f"{C};;;abc;12x;NADA;", "(11) 90000-0012;Operadora A;;;;;", ";;;;;;", "(11) 90000-0044;Operadora B;;;;SM-S1;"])
+    r = _enviar(client, h, texto).json()
+    assert (r["total"], r["validas"], r["colunas_desconhecidas"]) == (5, 1, ["Cor"])
+    boa, repetida, ruim, dobrada, aparelho_dobrado = r["linhas"]
+    assert (boa["telefone"], boa["valor_mensal"], boa["aparelho"], boa["numero"]) == ("11900000012", 1049.9, "SM-S1", 2)
+    assert "já está cadastrada" in repetida["erros"][0] and len(ruim["erros"]) == 4
+    assert "mais de uma vez" in dobrada["erros"][0] and "mais de uma vez" in aparelho_dobrado["erros"][0]
+    assert _tela(client, h)["total"] == 1 and not sem_backup, "a prévia não grava"
+
+    assert _enviar(client, h, texto, "confirmar").json() == {"ok": True, "criados": 1, "ignoradas": 4}
+    assert len(sem_backup) == 1
+    nova = _tela(client, h, search="0012")["items"][0]
+    assert (nova["aparelho"]["id"], nova["em_uso"], nova["chip_final"]) == (aparelho, True, "0012")
+    assert _enviar(client, h, texto, "confirmar").status_code == 409, "de novo, nada é válido"
+
+
+def test_planilha_exportada_volta_e_modelo_serve(client, h, sem_backup):
+    _linha(client, h, plano="20 GB")
+    exportada = client.get(f"{API}/linhas/exportar", headers=h).content
+    client.delete(f"{API}/linhas/{_tela(client, h)['items'][0]['id']}", headers=h)
+    r = _enviar(client, h, exportada).json()
+    assert r["validas"] == 1 and r["linhas"][0]["valor_mensal"] == 45, r
+    modelo = _enviar(client, h, client.get(f"{API}/linhas/importar/modelo", headers=h).content).json()
+    assert modelo["validas"] == 1 and "não está cadastrado" in modelo["linhas"][0]["erros"][0]
+    assert "Faltam colunas" in _enviar(client, h, "numero;plano\n1;2").json()["erro_geral"]
+    assert _enviar(client, h, "").status_code == 400
+
+
+def test_sem_backup_nada_entra(client, h, monkeypatch):
+    from app.services import backup_service
+
+    def falha(**_):
+        raise OSError
+    monkeypatch.setattr(backup_service, "criar_backup", falha)
+    r = _enviar(client, h, f"numero;operadora\n{A};Operadora A", "confirmar")
+    assert r.status_code == 409 and _tela(client, h)["total"] == 0
+
+
+def test_planilha_so_para_administrador(client, h):
+    with TestingSession.begin() as db:
+        db.add(Usuario(id=60, nome="TI", email="ti60@teste.com", senha_hash="x", papel="ti", planta_id=1))
+    ti = {"Authorization": f"Bearer {create_access_token(60, 'ti')}"}
+    assert client.get(f"{API}/linhas", headers=ti).status_code == 200
+    assert _enviar(client, ti, "numero;operadora").status_code == 403
+
+
+# --- Backup em CSV -----------------------------------------------------------
+
+def test_linhas_no_backup_em_csv(client, h):
+    from app.services import csv_service
+
+    aparelho = _aparelho(client, h)
+    _colocar(client, h, aparelho, _linha(client, h)["id"])
+    _linha(client, h, B, valor_mensal=None)
+    with TestingSession() as db:
+        arquivo = csv_service.exportar_zip(db)
+        for linha in db.scalars(select(LinhaMovel)):
+            db.delete(linha)
+        db.commit()
+        assert csv_service.importar_zip(db, arquivo)["tabelas"]["linhas_moveis"]["novos"] == 2
+        csv_service.importar_zip(db, arquivo, dry_run=False)
+        voltou = {i.numero: i for i in db.scalars(select(LinhaMovel))}
+        assert voltou["11900000012"].ativo_id == aparelho and voltou["11900000012"].valor_mensal == 45
+        assert voltou["11900000033"].ativo_id is None and voltou["11900000033"].valor_mensal is None
+        assert csv_service.importar_zip(db, arquivo)["tabelas"]["linhas_moveis"]["duplicados"] == 2
+
+
+# --- Aviso -------------------------------------------------------------------
+
+def test_aviso_de_linha_paga_sem_uso(client, h):
+    from datetime import date, timedelta
+
+    def avisos():
+        return [a for a in client.get(f"{API}/avisos", headers=h).json()["itens"] if a["tipo"] == "linha" and not a["resolvido"]]
+
+    usada, parada, gratis = _linha(client, h), _linha(client, h, B, valor_mensal=1050.5), _linha(client, h, C, valor_mensal=0)
+    aparelho = _aparelho(client, h)
+    _colocar(client, h, aparelho, usada["id"])
+    assert avisos() == [], "acabou de ser guardada"
+    with TestingSession.begin() as db:
+        for linha in db.scalars(select(LinhaMovel)):
+            linha.desde = date.today() - timedelta(days=45)
+    assert gratis and [(a["titulo"], a["detalhe"], a["rota"]) for a in avisos()] == [
+        ("1 linha paga sem ninguém usando", f"R$ 1.050,50/mês · {B}", "#/linhas?situacao=sem_uso")]
+    # O aparelho parado também para a linha.
+    with TestingSession.begin() as db:
+        db.get(Ativo, aparelho).status = StatusAtivo.ESTOQUE
+    assert avisos()[0]["titulo"] == "2 linhas pagas sem ninguém usando"
+    client.delete(f"{API}/linhas/{parada['id']}", headers=h)
+    client.delete(f"{API}/linhas/{usada['id']}", headers=h)
+    assert avisos() == []
+
+
+def test_dados_basicos_nao_abre_linhas(client, h, monkeypatch):
+    from app.routers import linhas as rota
+
+    monkeypatch.setattr(rota, "so_dados_basicos", lambda _: True)
+    assert client.get(f"{API}/linhas", headers=h).status_code == 403

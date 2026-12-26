@@ -1,5 +1,5 @@
 /**
- * Importação de ativos por CSV — as três etapas.
+ * Importação de ativos e de linhas de celular por CSV — as três etapas.
  *
  * ## Por que três, e não um botão de "enviar"
  *
@@ -29,28 +29,47 @@ import { fotoProtegida } from "../fotos.js";
 import { ROTULO_INVENTARIO, state } from "../state.js";
 import { el, icon, toast, dialog, mostrarErro } from "../ui.js";
 import { plural, t, tServidor } from "../idioma.js";
+import { fmtNumero, porMes } from "./linhas.js";
 
-/**
- * Abre o assistente. Chamado pelo botão da tela de ativos, visível apenas
- * para administrador.
- */
-export async function importarAtivos(aoTerminar) {
+const ATIVOS = () => ({
+  titulo: t("Importar ativos por CSV"), rota: "/ativos/importar", modelo: "modelo-ativos.csv",
+  // O inventário vai junto: cada um tem a sua ficha técnica, com colunas próprias.
+  filtro: { dominio: state.dominio },
+  cartao: cartaoPrevia,
+  concluido: (n) => plural(n, "{n} ativo importado", "{n} ativos importados"),
+  pergunta: (n) => plural(n, "Importar {n} ativo?", "Importar {n} ativos?"),
+  botao: (n) => plural(n, "Importar {n} ativo", "Importar {n} ativos"),
+});
+
+const LINHAS = () => ({
+  titulo: t("Importar linhas por planilha"), rota: "/linhas/importar", modelo: "modelo-linhas.csv", filtro: {},
+  cartao: cartaoDeLinha,
+  concluido: (n) => plural(n, "{n} linha importada", "{n} linhas importadas"),
+  pergunta: (n) => plural(n, "Importar {n} linha?", "Importar {n} linhas?"),
+  botao: (n) => plural(n, "Importar {n} linha", "Importar {n} linhas"),
+});
+
+/** Os botões das telas, visíveis apenas para administrador. */
+export const importarAtivos = (aoTerminar) => abrirImportacao(ATIVOS(), aoTerminar);
+export const importarLinhas = (aoTerminar) => abrirImportacao(LINHAS(), aoTerminar);
+
+function abrirImportacao(tipo, aoTerminar) {
   const caixa = el("div", {});
   const estado = { arquivo: null, analise: null };
 
   const dlg = dialog({
-    title: t("Importar ativos por CSV"),
+    title: tipo.titulo,
     wide: true,
     body: caixa,
-    actions: [],
+    actions: [{ label: t("Fechar"), variant: "text" }],
   });
 
   const desenhar = () => {
     caixa.innerHTML = "";
     if (estado.analise) {
-      caixa.append(previa(estado.analise, estado.arquivo, voltar, confirmar));
+      caixa.append(previa(tipo, estado.analise, estado.arquivo, voltar, confirmar));
     } else {
-      caixa.append(etapaModelo(escolher));
+      caixa.append(etapaModelo(tipo, escolher));
     }
   };
 
@@ -58,21 +77,21 @@ export async function importarAtivos(aoTerminar) {
 
   function escolher(arquivo) {
     estado.arquivo = arquivo;
-    analisar(arquivo).then((a) => { estado.analise = a; desenhar(); });
+    analisar(arquivo).then((a) => { estado.analise = a; desenhar(); }).catch((e) => mostrarErro(e));
   }
 
   async function analisar(arquivo) {
     const corpo = new FormData();
     corpo.append("arquivo", arquivo);
-    return api.postForm("/ativos/importar/analisar", corpo);
+    return api.postForm(`${tipo.rota}/analisar`, corpo);
   }
 
   async function confirmar() {
     const corpo = new FormData();
     corpo.append("arquivo", estado.arquivo);
     try {
-      const r = await api.postForm("/ativos/importar/confirmar", corpo);
-      toast(tServidor(r.mensagem) || plural(r.criados, "{n} ativo importado", "{n} ativos importados"));
+      const r = await api.postForm(`${tipo.rota}/confirmar`, corpo);
+      toast(tServidor(r.mensagem) || tipo.concluido(r.criados));
       if (dlg?.close) dlg.close();
       if (aoTerminar) aoTerminar();
     } catch (e) {
@@ -88,14 +107,14 @@ export async function importarAtivos(aoTerminar) {
 // ---------------------------------------------------------------------------
 // Etapa 1 — as colunas e o modelo
 // ---------------------------------------------------------------------------
-function etapaModelo(aoEscolher) {
+// O servidor marca nomes e exemplos com crase; na tela ela só atrapalha.
+const semCrase = (texto) => tServidor(texto).replaceAll("`", "");
+
+function etapaModelo(tipo, aoEscolher) {
   const lista = el("div", { class: "imp-colunas" },
     el("p", { class: "muted" }, t("Carregando as colunas…")));
 
-  // O inventário vai junto: as fichas técnicas de TI e de impressora são
-  // diferentes, e mostrar as duas famílias de colunas na mesma tela dava a
-  // impressão de que o inventário era um só.
-  api.get("/ativos/importar/colunas", { dominio: state.dominio }).then((d) => {
+  api.get(`${tipo.rota}/colunas`, tipo.filtro).then((d) => {
     lista.innerHTML = "";
     lista.append(
       el("p", { class: "muted", style: "margin:0 0 10px" },
@@ -109,7 +128,7 @@ function etapaModelo(aoEscolher) {
           el("code", {}, c.nome),
           el("span", { class: c.obrigatoria ? "chip erro" : "chip" },
             c.obrigatoria ? t("sim") : t("opcional")),
-          el("span", { class: "muted" }, tServidor(c.descricao))))),
+          el("span", { class: "muted" }, semCrase(c.descricao))))),
     );
   }).catch((e) => {
     lista.innerHTML = "";
@@ -143,7 +162,7 @@ function etapaModelo(aoEscolher) {
   return el("div", {},
     el("div", { class: "row between wrap", style: "gap:10px;align-items:center" },
       el("b", {}, t("1. Como preencher a planilha")),
-      el("button", { class: "btn tonal small", onclick: () => baixarModelo(),
+      el("button", { class: "btn tonal small", onclick: () => baixarModelo(tipo),
         html: icon("download", 15) + " " + t("Baixar modelo") })),
     el("div", { style: "margin-top:10px" }, lista),
     el("div", { style: "margin-top:18px" },
@@ -152,7 +171,7 @@ function etapaModelo(aoEscolher) {
   );
 }
 
-function baixarModelo() {
+function baixarModelo(tipo) {
   // O download precisa do token, então não dá para usar um `<a href>` direto:
   // a rota exige administrador. Busca e entrega ao navegador.
   //
@@ -162,8 +181,8 @@ function baixarModelo() {
   //
   // Os outros quatro lugares que usam `api.blob` já tratavam como URL
   // (`const url = await api.blob(...)`). Era só aqui que não.
-  api.blob("/ativos/importar/modelo").then((url) => {
-    const a = el("a", { href: url, download: "modelo-ativos.csv" });
+  api.blob(`${tipo.rota}/modelo`).then((url) => {
+    const a = el("a", { href: url, download: tipo.modelo });
     document.body.append(a);
     a.click();
     a.remove();
@@ -174,7 +193,7 @@ function baixarModelo() {
 // ---------------------------------------------------------------------------
 // Etapa 2 — a prévia
 // ---------------------------------------------------------------------------
-function previa(a, arquivo, aoVoltar, aoConfirmar) {
+function previa(tipo, a, arquivo, aoVoltar, aoConfirmar) {
   if (a.erro_geral) {
     return el("div", {},
       el("div", { class: "recado erro" },
@@ -220,7 +239,7 @@ function previa(a, arquivo, aoVoltar, aoConfirmar) {
 
     // --- linhas ----------------------------------------------------------
     el("div", { class: "imp-previas" },
-      ...validas.slice(0, 100).map(cartaoPrevia),
+      ...validas.slice(0, 100).map(tipo.cartao),
       validas.length > 100
         ? el("p", { class: "muted", style: "margin:8px 0" },
             plural(validas.length - 100, "… e mais {n} linha válida não mostrada.", "… e mais {n} linhas válidas não mostradas."))
@@ -233,7 +252,7 @@ function previa(a, arquivo, aoVoltar, aoConfirmar) {
             ...invalidas.slice(0, 50).map((l) => el("div", { class: "imp-previa imp-erro" },
               el("b", {}, t("Linha {numero}", { numero: l.numero })),
               el("div", { class: "muted", style: "font-size:12.5px" },
-                l.erros.map(tServidor).join(" · "))))))
+                l.erros.map(semCrase).join(" · "))))))
       : null,
 
     // --- confirmação -----------------------------------------------------
@@ -247,12 +266,12 @@ function previa(a, arquivo, aoVoltar, aoConfirmar) {
         class: "btn filled", disabled: bloqueado,
         onclick: () => {
           if (!window.confirm(
-            `${plural(a.validas, "Importar {n} ativo?", "Importar {n} ativos?")}\n\n${t("Um backup será criado antes. As linhas com erro serão ignoradas.")}`
+            `${tipo.pergunta(a.validas)}\n\n${t("Um backup será criado antes. As linhas com erro serão ignoradas.")}`
           )) return;
           aoConfirmar();
         },
-      }, bloqueado ? t("Nada válido para importar") : plural(a.validas, "Importar {n} ativo", "Importar {n} ativos")),
-      el("button", { class: "btn text", onclick: aoVoltar }, t("Cancelar"))),
+      }, bloqueado ? t("Nada válido para importar") : tipo.botao(a.validas)),
+      el("button", { class: "btn text", onclick: aoVoltar }, t("Voltar"))),
   );
 }
 
@@ -279,6 +298,16 @@ function cartaoPrevia(l) {
           ? el("div", { class: "muted" }, l.avisos.map(tServidor).join(" · "))
           : null)),
   );
+}
+
+function cartaoDeLinha(l) {
+  return el("div", { class: "imp-previa" },
+    el("div", { class: "imp-previa-linha1" },
+      el("b", {}, fmtNumero(l.telefone)),
+      el("span", { class: "muted", style: "font-size:12px" }, t("linha {numero}", { numero: l.numero }))),
+    el("div", { class: "muted", style: "font-size:12.5px" },
+      [l.operadora, l.plano, l.valor_mensal == null ? null : porMes(l.valor_mensal)].filter(Boolean).join(" · "),
+      el("div", {}, l.aparelho ? t("No aparelho {codigo}", { codigo: l.aparelho }) : t("Sem aparelho"))));
 }
 
 function numero(valor, rotulo, tom = "") {

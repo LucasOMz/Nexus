@@ -46,7 +46,7 @@ from app.models.enums import (
 from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora
 from app.models.integracao import ChamadoIntegracao
 from app.models.kanban import Atividade, AtividadeItem
-from app.models.smartphone import AtivoSmartphone
+from app.models.smartphone import AtivoSmartphone, LinhaMovel
 from app.models.software import AtribuicaoLicenca, Licenca, Software
 from app.models.termo_entrega import EntregaTermo, ModeloTermoEntrega
 from app.models.ti import AtivoTI
@@ -55,8 +55,8 @@ from app.services.filtros_ia import dias_entre
 from app.services.inventario_ia import HOSTNAME, tipo_do_equipamento, vinculo_no_escopo
 from app.services.niveis_ia import ler_niveis
 from app.services.pdf_relatorio import ROTULOS as ROTULOS_OPCAO
-from app.services.registros_ia import ASSUNTOS as CATALOGO_IA
 from app.services.registros_ia import (
+    _NUMERO_DA_LINHA,
     Contexto,
     _com_ativo,
     _montar_contagens,
@@ -64,6 +64,7 @@ from app.services.registros_ia import (
     _por_planta,
     _tabela_json,
 )
+from app.services.registros_ia import ASSUNTOS as CATALOGO_IA
 
 _ROTULO_PROPRIO = {
     "sem_resposta": "Sem resposta", "sem_endereco": "Sem endereço", "indisponivel": "Indisponível", "falha_na_consulta": "Falha na consulta",
@@ -120,6 +121,8 @@ class Campo:
     data_em_texto: bool = False
     # Só vira coluna, não serve para filtrar.
     so_coluna: bool = False
+    # Telefone: a coluna só com dígitos, para achar o número escrito de qualquer jeito.
+    digitos: Any = None
     # Campos de onde sai um campo calculado: (nome, campo).
     origem: tuple[tuple[str, Campo], ...] = ()
 
@@ -174,13 +177,14 @@ def _da_ia(assunto: str, campo: str, grupo: str, rotulo: str | None = None, **k)
     """Reaproveita a expressão que o assistente já usa para o mesmo dado."""
     origem = CATALOGO_IA[assunto].campos[campo]
     return Campo(rotulo or origem.rotulo.replace(" (R$)", "").replace(" (%)", ""), grupo, origem.expressao,
-                 k.pop("tipo", origem.tipo), origem.opcoes, **k)
+                 k.pop("tipo", origem.tipo), origem.opcoes, digitos=origem.digitos, **k)
 
 
 _IDENT, _LOCAL, _HARD, _COMPRA, _OUTROS = "Identificação", "Uso e local", "Hardware", "Compra e garantia", "Outros"
 _EQUIP = "Equipamento"
 _TIPOS_EQUIPAMENTO = ("notebook", "desktop", "raspberry", "computador", "outro")
 _COMUNICACAO = ("online", "sem_resposta", "sem_endereco", "indisponivel", "falha_na_consulta", "aguardando")
+_LINHA = "Linha de celular"
 _COM_QUEM = func.coalesce(Usuario.nome, Ativo.ultimo_usuario)
 
 _IDENTIFICACAO = {
@@ -515,6 +519,11 @@ def _pessoa(rotulo: str, grupo: str, chave, **k) -> Campo:
     return _c(rotulo, grupo, _nome_vinculado(Usuario, chave), **k)
 
 
+def _da_linha(coluna):
+    """Um dado da linha que está no aparelho."""
+    return select(coluna).where(LinhaMovel.ativo_id == Ativo.id, LinhaMovel.deleted_at.is_(None)).correlate(Ativo).scalar_subquery()
+
+
 def _do_local(rotulo: str, coluna: str, **k) -> Campo:
     return _c(rotulo, "Equipamentos", lambda c: c.fontes["local"].c[coluna], "numero", somar=True, agrupavel=False, **k)
 
@@ -569,11 +578,27 @@ ASSUNTOS: dict[str, Assunto] = {
             "tipo": _op("Tipo de aparelho", _IDENT, AtivoSmartphone.tipo, ("smartphone", "tablet")),
             "imei1": _c("IMEI 1", _IDENT, AtivoSmartphone.imei1, agrupavel=False, reservado=True),
             "imei2": _c("IMEI 2", _IDENT, AtivoSmartphone.imei2, agrupavel=False, reservado=True),
+            "linha": _c("Número da linha", _LINHA, _da_linha(_NUMERO_DA_LINHA), agrupavel=False, reservado=True, digitos=_da_linha(LinhaMovel.numero)),
+            "operadora": _c("Operadora", _LINHA, _da_linha(LinhaMovel.operadora), reservado=True),
             **_USO,
             "armazenamento_gb": _c("Armazenamento", _HARD, AtivoSmartphone.armazenamento_gb, "numero", unidade="GB"),
             "cor": _c("Cor", _HARD, AtivoSmartphone.cor), "so": _c("Sistema", _HARD, AtivoSmartphone.so),
             **_AQUISICAO, **_DIVERSOS,
         }, ("patrimonio", "modelo", "imei1", "com_quem", "status", "departamento", "data_garantia"), "patrimonio", dominio="smartphone", extras=True),
+    "linhas": Assunto(
+        "Linhas de celular", "chip", "número, operadora, custo por mês", "ativos", "linha", "linhas",
+        lambda c, _u: CATALOGO_IA["linhas"].montar(c), {
+            "numero": _da_ia("linhas", "numero", _LINHA, agrupavel=False), "operadora": _da_ia("linhas", "operadora", _LINHA),
+            "plano": _da_ia("linhas", "plano", _LINHA), "chip_final": _da_ia("linhas", "chip_final", _LINHA, agrupavel=False),
+            "valor_mensal": _da_ia("linhas", "valor_mensal", _LINHA, unidade="R$", somar=True, agrupavel=False),
+            "situacao": _da_ia("linhas", "situacao", _LINHA), "desde": _da_ia("linhas", "desde", _LINHA, rotulo="No aparelho ou guardada desde"),
+            "observacoes": _c("Observações", _LINHA, LinhaMovel.observacoes, agrupavel=False),
+            "patrimonio": _da_ia("linhas", "aparelho", "Aparelho", rotulo="Patrimônio"), "marca": _c("Marca", "Aparelho", Ativo.marca),
+            "modelo": _da_ia("linhas", "modelo", "Aparelho"), "status": _op("Status do aparelho", "Aparelho", cast(Ativo.status, String), StatusAtivo),
+            "com_quem": _da_ia("linhas", "com_quem", "Aparelho"), "departamento": _da_ia("linhas", "departamento", "Aparelho"),
+            "planta": _da_ia("linhas", "planta", "Aparelho"),
+        }, ("numero", "operadora", "plano", "valor_mensal", "situacao", "patrimonio", "com_quem", "departamento"), "numero",
+        dominio="smartphone", reservado=True),
     "programas": Assunto(
         "Programas instalados", "software", "nome, versão, onde está", "software", "instalação", "instalações",
         lambda c, _u: CATALOGO_IA["softwares_instalados"].montar(c), {
