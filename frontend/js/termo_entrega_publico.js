@@ -105,8 +105,8 @@ async function preencher(dados) {
     const campo = el("input", { type: c.tipo === "leitura" ? "checkbox" : c.tipo === "data" ? "date" : "text",
       maxlength: 200, required: c.obrigatorio,
       checked: c.tipo === "leitura" && rascunho?.campos[c.id] === true,
-      value: c.tipo === "nome" ? dados.colaborador : c.tipo === "patrimonio" ? dados.equipamento : rascunho?.campos[c.id] || "",
-      readonly: c.tipo === "nome" || c.tipo === "patrimonio" });
+      value: c.tipo === "nome" ? dados.colaborador : c.tipo === "patrimonio" ? dados.equipamento : c.tipo === "acessorios" ? dados.acessorios || "—" : rascunho?.campos[c.id] || "",
+      readonly: ["nome", "patrimonio", "acessorios"].includes(c.tipo) });
     campo.addEventListener("focus", () => carregar(c.pagina, c.id));
     campos[c.id] = campo;
     camposFormulario.append(c.tipo === "leitura"
@@ -165,7 +165,8 @@ async function preencher(dados) {
     finally { enviar.disabled = false; }
   };
   root.replaceChildren(el("header", {},
-    el("h1", {}, "Termo de entrega"), el("p", {}, dados.colaborador + " · " + dados.equipamento)),
+    el("h1", {}, "Termo de entrega"), el("p", {}, dados.colaborador + " · " + dados.equipamento),
+    dados.acessorios || dados.linha ? el("p", {}, [dados.linha && `Linha ${dados.linha}`, dados.acessorios && `Entregue junto: ${dados.acessorios}`].filter(Boolean).join(" · ")) : null),
     el("div", { class: "termo-editor termo-leitura" }, el("section", { class: "card" },
       el("div", { class: "row wrap" }, voltar, legenda, avancar, ampliar), el("div", { class: "termo-folha" }, foto, marcas)), form));
   await carregar(1);

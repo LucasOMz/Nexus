@@ -38,7 +38,7 @@ def _campos():
                                         ("assinatura", "assinatura", "Assinatura", 40))]
 
 
-def _configurar(client, headers, monkeypatch, tmp_path, exigir_agente=False):
+def _configurar(client, headers, monkeypatch, tmp_path, exigir_agente=False, campos=None, aparelho=None):
     monkeypatch.setattr(settings, "media_dir", str(tmp_path))
     monkeypatch.setattr(rotas._TENTATIVAS, "is_allowed", lambda _: True)
     monkeypatch.setattr(rotas._AGENTE, "is_allowed", lambda _: True)
@@ -59,11 +59,12 @@ def _configurar(client, headers, monkeypatch, tmp_path, exigir_agente=False):
         db.add(cfg)
         db.commit()
     config = {"nome": "Termo QA", "url_publica": "https://nexus.empresa.com", "prazo_horas": 12,
-              "exigir_agente": exigir_agente, "campos": _campos()}
+              "exigir_agente": exigir_agente, "campos": campos or _campos()}
     salvo = client.put("/api/v1/admin/termo-entrega", data={"configuracao": json.dumps(config)},
                        files={"arquivo": ("qa.pdf", _pdf(), "application/pdf")}, headers=headers)
     assert salvo.status_code == 200, salvo.text
-    ativo_res = client.post("/api/v1/ativos", json={"dominio": "ti", "patrimonio": "TI-TERMO", "numero_serie": "QA-TERMO"}, headers=headers)
+    ativo_res = client.post("/api/v1/ativos", json={
+        "dominio": "ti", "patrimonio": "TI-TERMO", "numero_serie": "QA-TERMO", **(aparelho or {})}, headers=headers)
     assert ativo_res.status_code == 201, ativo_res.text
     ativo_id = ativo_res.json()["id"]
     atribuir = client.post(f"/api/v1/ativos/{ativo_id}/atribuir", json={"login_ad": "joao"}, headers=headers)
@@ -185,3 +186,23 @@ def test_em_producao_aceita_credenciais_do_ad_pela_origem_configurada(client, au
     assert client.post(endpoint, headers={**convite, "Origin": "http://nexus.empresa.com"}, json=body).status_code == 403
     autorizado = client.post(endpoint, headers={**convite, "Origin": "https://nexus.empresa.com"}, json=body)
     assert autorizado.status_code == 200, autorizado.text
+
+
+def test_celular_leva_acessorios_e_linha_e_dispensa_o_agente(client, auth_headers, monkeypatch, tmp_path):
+    campos = [*_campos(), {**_campos()[0], "id": "junto", "tipo": "acessorios", "rotulo": "Acessórios", "y": 50}]
+    rota, termo_id, ativo_id, emails = _configurar(
+        client, auth_headers, monkeypatch, tmp_path, exigir_agente=True, campos=campos,
+        aparelho={"dominio": "smartphone", "marca": "Samsung", "modelo": "Galaxy A55",
+                  "smartphone": {"imei1": "350000000000006", "acessorios": ["Carregador", "Capa"]}})
+    linha = client.post("/api/v1/linhas", json={"numero": "11900000012", "operadora": "Operadora A"}, headers=auth_headers).json()["id"]
+    assert client.put(f"/api/v1/linhas/aparelho/{ativo_id}", json={"linha_id": linha}, headers=auth_headers).status_code == 204
+    entrega_id, convite = _enviar(client, auth_headers, rota, termo_id, emails)
+    sessao = _autenticar(client, convite)
+    assinado = client.post("/api/v1/termo-entrega/assinar", headers=sessao, json={"campos": {"id": "123", "ok": True}})
+    assert assinado.json().get("estado") == "assinado", assinado.text
+    lido = PdfDocument(client.get(f"{rota}/{entrega_id}/pdf", headers=auth_headers).content)
+    try:
+        folha, prova = (lido[i].get_textpage().get_text_range() for i in range(2))
+    finally:
+        lido.close()
+    assert "Carregador, Capa" in folha and "Carregador, Capa" in prova and "(11) 90000-0012" in prova

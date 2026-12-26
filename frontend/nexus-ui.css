@@ -2044,6 +2044,13 @@ table.data.adm-usuarios { width: 100%; }
 .dv-opcoes .on.ruim { background: #FBE5E3; color: #A1241C; }
 :root[data-theme="dark"] .dv-opcoes .on.alerta { background: #4A3710; color: #F5D08A; }
 :root[data-theme="dark"] .dv-opcoes .on.ruim { background: #4A1F1C; color: #F5B5AF; }
+.dv-aparelho { border-top: 1px solid var(--md-sys-color-outline-variant); }
+.dv-aparelho[hidden] { display: none; }
+.dv-aparelho label { display: flex; align-items: flex-start; gap: 11px; padding: 10px 0; border-bottom: 1px solid var(--md-sys-color-outline-variant); cursor: pointer; }
+.dv-aparelho input[type="checkbox"] { flex: none; width: 19px; height: 19px; margin: 1px 0 0; padding: 0; accent-color: var(--md-sys-color-primary); }
+.dv-aparelho b { display: block; font-size: .92rem; }
+.dv-aparelho small { display: block; margin-top: 2px; font-size: .84rem; color: var(--md-sys-color-on-surface-variant); }
+.dv-falta { margin: 10px 0 0; font-weight: 600; }
 .dv-check button { min-height: 34px; padding: 5px 10px; font-size: .84rem; font-weight: 500; }
 .dv-check .nao { color: var(--md-sys-color-on-surface-variant); text-decoration: line-through; }
 .dv-item { margin-top: 12px; padding: 14px 16px; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 14px; }

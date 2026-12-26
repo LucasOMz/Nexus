@@ -6,7 +6,9 @@ As regras:
   for entregue ou devolvido por outra tela, o pedido se ajusta;
 * o equipamento só sai do nome da pessoa quando a TI confere;
 * o que não voltou mantém o pedido aberto. Para encerrar assim mesmo, a TI
-  escreve uma justificativa e o equipamento continua no nome da pessoa.
+  escreve uma justificativa e o equipamento continua no nome da pessoa;
+* o celular volta para o estoque ao ser recebido, mas o pedido só se conclui
+  com a conta removida, o aparelho apagado e o chip devolvido.
 """
 from __future__ import annotations
 
@@ -23,10 +25,11 @@ from app.models.acesso import AcessoUsuario
 from app.models.core import Ativo, Manutencao, QRZerado, Usuario
 from app.models.desligamento import Desligamento, DesligamentoItem
 from app.models.emprestimo import Emprestimo, EmprestimoItem, MomentoChecklist, SituacaoEmprestimo
-from app.models.enums import StatusAtivo, StatusManut
+from app.models.enums import Dominio, StatusAtivo, StatusManut
 from app.models.funcionario import Funcionario
+from app.models.smartphone import LinhaMovel
 from app.models.ti import AtivoTI
-from app.services import acesso_usuario, donos, emprestimo_volta
+from app.services import acesso_usuario, donos, emprestimo_volta, linhas
 from app.services.audit_service import audit
 from app.services.funcionarios_ad import (
     FUSO,
@@ -45,6 +48,12 @@ RESOLVIDO = (*RECEBIDO, "fora")
 
 def nome_do_ativo(a: Ativo) -> str:
     return " ".join(x for x in (a.marca, a.modelo) if x) or (a.categoria.nome if a.categoria else None) or "Equipamento"
+
+
+def tipo_do_ativo(a: Ativo) -> str | None:
+    if a.categoria:
+        return a.categoria.nome
+    return {"tablet": "Tablet"}.get(a.smartphone.tipo, "Smartphone") if a.smartphone else None
 
 
 # ---------------------------------------------------------------------------
@@ -67,7 +76,7 @@ def descrever(db: Session, ativo_ids: list[int]) -> dict[int, dict]:
         origem = "sem_assinatura"
         if posse is not None:
             origem = "emprestimo" if posse.emprestimo else "termo" if (posse.termo or {}).get("assinado") else origem
-        saida[a.id] = {"ativo_id": a.id, "nome": nome_do_ativo(a)[:200], "tipo": a.categoria.nome if a.categoria else None,
+        saida[a.id] = {"ativo_id": a.id, "nome": nome_do_ativo(a)[:200], "tipo": tipo_do_ativo(a),
                        "patrimonio": a.patrimonio, "numero_serie": a.numero_serie, "origem": origem,
                        "desde": posse.de if posse else None}
     return saida
@@ -188,6 +197,46 @@ def pode_conferir(user: Usuario, item: DesligamentoItem) -> bool:
     return item.ativo is None or eh_admin(user) or pode_inventario(user, item.ativo.dominio.value)
 
 
+def verificacoes(item: DesligamentoItem) -> list[dict]:
+    """O que o celular precisa além de voltar. Vazio para os outros equipamentos."""
+    if item.situacao in RECEBIDO:
+        return [a for a in item.acessorios if a.get("chave")]
+    if item.ativo is None or item.ativo.dominio != Dominio.SMARTPHONE:
+        return []
+    saida = [{"chave": "conta", "rotulo": "Conta Google ou iCloud removida", "ok": False},
+             {"chave": "apagado", "rotulo": "Aparelho apagado", "ok": False}]
+    linha = item.ativo.smartphone.linha if item.ativo.smartphone else None
+    if linha is not None:
+        numero = linhas.fmt_numero(linha.numero)
+        saida.append({"chave": "chip", "rotulo": f"Chip {numero} devolvido", "ok": False, "numero": numero, "linha_id": linha.id})
+    return saida
+
+
+def falta_no_aparelho(item: DesligamentoItem) -> list[str]:
+    """O que ainda falta num celular já recebido."""
+    nomes = {"conta": "remover a conta Google ou iCloud", "apagado": "apagar o aparelho"}
+    return [nomes.get(a["chave"]) or f"chip {a['numero']}" for a in verificacoes(item) if not a["ok"]] if item.situacao in RECEBIDO else []
+
+
+def _terminado(item: DesligamentoItem) -> bool:
+    return item.situacao in RESOLVIDO and not falta_no_aparelho(item)
+
+
+def _verificar(db: Session, user: Usuario, item: DesligamentoItem, feitas: dict[str, bool]) -> None:
+    """Marca o que foi feito no celular. O chip devolvido deixa a linha livre."""
+    lista = [dict(a) for a in item.acessorios]
+    for a in lista:
+        if not a.get("chave") or a["ok"] or not feitas.get(a["chave"]):
+            continue
+        a["ok"] = True
+        if a["chave"] == "chip":
+            linha = db.scalar(select(LinhaMovel).where(LinhaMovel.id == a["linha_id"]).with_for_update(of=LinhaMovel))
+            # Se o aparelho já foi entregue a outra pessoa, a linha está em uso de novo.
+            if linha is not None and linha.ativo_id == item.ativo_id and item.ativo.status not in (StatusAtivo.EM_USO, StatusAtivo.EMPRESTADO):
+                linhas.soltar(db, linha, item.ativo, user, None)
+    item.acessorios = lista
+
+
 def _receber(db: Session, user: Usuario, item: DesligamentoItem) -> None:
     """Tira o equipamento do nome da pessoa e manda para o estoque ou para o conserto."""
     dano, momento = item.situacao == "dano", agora()
@@ -235,22 +284,27 @@ def conferir(db: Session, user: Usuario, pedido: Desligamento, respostas: dict[i
         raise HTTPException(404, "Um dos itens não é desta solicitação. Abra de novo.")
     for item_id, r in respostas.items():
         item = itens[item_id]
+        if falta_no_aparelho(item) and pode_conferir(user, item) and r["situacao"] == item.situacao:
+            _verificar(db, user, item, r["aparelho"])
+            continue
         if item.situacao in RESOLVIDO:
             raise HTTPException(409, f"{item.patrimonio or item.nome} já foi conferido. Abra a solicitação de novo.")
         if not pode_conferir(user, item):
             raise HTTPException(403, "Seu usuário não tem acesso a este inventário.")
         if r["situacao"] == "dano" and not r["observacao"]:
             raise HTTPException(422, f"Escreva qual é o dano de {item.patrimonio or item.nome}.")
+        do_aparelho = verificacoes(item)
         item.situacao, item.observacao = r["situacao"], r["observacao"] or None
-        item.acessorios = r["acessorios"] if item.situacao in RECEBIDO else []
+        item.acessorios = [*do_aparelho, *r["acessorios"]] if item.situacao in RECEBIDO else []
         item.conferido_em, item.conferido_por_id = agora(), user.id
         if r["lido"] and item.lido_em is None:
             item.lido_em = item.conferido_em
         if item.ativo_id and item.situacao in RECEBIDO:
             _receber(db, user, item)
+            _verificar(db, user, item, r["aparelho"])
     audit(db, user, "conferir_devolucao", "desligamento", pedido.id,
           diff={"itens": {str(i): r["situacao"] for i, r in respostas.items()}})
-    if all(i.situacao in RESOLVIDO for i in pedido.itens):
+    if all(_terminado(i) for i in pedido.itens):
         _concluir(db, user, pedido)
 
 
@@ -270,7 +324,8 @@ def encerrar(db: Session, user: Usuario, pedido: Desligamento, justificativa: st
 def _concluir(db: Session, user: Usuario, pedido: Desligamento) -> None:
     pedido.status, pedido.encerrado_em, pedido.encerrado_por_id = "concluido", agora(), user.id
     audit(db, user, "concluir_devolucao", "desligamento", pedido.id,
-          diff={"faltando": sum(i.situacao == "faltando" for i in pedido.itens)})
+          diff={"faltando": sum(i.situacao == "faltando" for i in pedido.itens),
+                "aparelhos_incompletos": sum(bool(falta_no_aparelho(i)) for i in pedido.itens)})
 
 
 def ativo_da_etiqueta(db: Session, codigo: str, ids: list[int]) -> int | None:

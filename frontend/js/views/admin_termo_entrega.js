@@ -6,9 +6,9 @@ import { t } from "../idioma.js";
 const rota = "/admin/termo-entrega";
 // `tipos` vai gravado no modelo e sai no PDF: fica em português. Na tela aparece o traduzido.
 const tiposVisiveis = { leitura: t("Aceite de leitura"), texto: t("Texto livre"), matricula: t("Matrícula"),
-  nome: t("Nome do colaborador"), patrimonio: t("Patrimônio do equipamento"), data: t("Data"), assinatura: t("Assinatura") };
+  nome: t("Nome do colaborador"), patrimonio: t("Patrimônio do equipamento"), acessorios: t("Acessórios entregues"), data: t("Data"), assinatura: t("Assinatura") };
 const tipos = { leitura: "Aceite de leitura", texto: "Texto livre", matricula: "Matrícula",
-  nome: "Nome do colaborador", patrimonio: "Patrimônio do equipamento", data: "Data", assinatura: "Assinatura" };
+  nome: "Nome do colaborador", patrimonio: "Patrimônio do equipamento", acessorios: "Acessórios entregues", data: "Data", assinatura: "Assinatura" };
 
 function input(rotulo, atributos, ...extras) {
   const campo = el("input", atributos);

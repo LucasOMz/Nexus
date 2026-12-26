@@ -117,11 +117,15 @@ def gerar_pdf(modelo, respostas: dict, imagem: bytes | None, comprovante: dict) 
         ("E-mail confirmado", comprovante["destinatario"]),
         ("Identidade no AD", comprovante["login_ad"]),
         ("Patrimônio ou número de série", comprovante["equipamento"]),
+        ("Entregue junto", comprovante.get("acessorios")),
+        ("Linha", comprovante.get("linha")),
         ("Aceite registrado em (UTC)", comprovante["aceite_em"]),
         ("Confirmação pelo agente", comprovante.get("confirmacao_agente", "Não exigida pela política deste termo")),
         ("Hash do aceite (SHA-256)", comprovante["hash_aceite"]),
         ("Selo de integridade do Nexus", comprovante["selo"]),
     ]:
+        if not valor:
+            continue
         pdf.setFont("Helvetica-Bold", 10)
         pdf.drawString(45, y, rotulo)
         pdf.setFont("Helvetica", min(11, 505 / max(1, stringWidth(valor, "Helvetica", 1))))

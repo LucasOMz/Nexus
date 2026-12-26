@@ -19,6 +19,7 @@ from app.core.rate_limit import SlidingWindowLimiter, redis_contadores
 from app.database import get_db
 from app.models.agente import TokenAgente
 from app.models.core import Ativo, ConfiguracaoSistema, Termo
+from app.models.enums import Dominio
 from app.models.funcionario import Funcionario
 from app.models.termo_entrega import EntregaTermo, ModeloTermoEntrega
 from app.schemas.termo_entrega import (
@@ -176,7 +177,7 @@ def enviar(
     termo, modelo, pessoa = _envio(db, ativo_id)
     if termo.id != termo_id or pessoa.email.casefold() != body.email.casefold():
         raise HTTPException(409, "O e-mail ou a atribuição mudou. Confira os dados novamente.")
-    if modelo.exigir_agente and not _agente_atual(db, ativo.id):
+    if _exige_agente(modelo, ativo) and not _agente_atual(db, ativo.id):
         raise HTTPException(409, "O modelo exige confirmação pelo agente. Vincule o agente ao equipamento antes de enviar.")
     entrega, codigo = termos.registrar_envio(db, termo, modelo, pessoa, user, _ip(request))
     link = f"{modelo.url_publica}/termo-entrega.html#{codigo}"
@@ -207,6 +208,11 @@ def pdf_assinado(
         raise HTTPException(409, "A integridade do arquivo não confere com o comprovante.")
     return Response(entrega.pdf_assinado, media_type="application/pdf",
                     headers={**_PRIVADO, "Content-Disposition": f'attachment; filename="termo-entrega-{entrega.id}.pdf"'})
+
+
+def _exige_agente(modelo, ativo: Ativo) -> bool:
+    """O agente só roda em computador: celular assina sem essa etapa."""
+    return modelo.exigir_agente and ativo.dominio != Dominio.SMARTPHONE
 
 
 def _agente_atual(db, ativo_id):
@@ -258,7 +264,7 @@ def autenticar(body: IdentidadeEntrega, request: Request, response: Response, db
     ativo = db.get(Ativo, db.get(Termo, entrega.termo_id).ativo_id)
     dados = {"sessao": sessao, "colaborador": entrega.colaborador, "equipamento": ativo.patrimonio or ativo.numero_serie,
              "campos": entrega.modelo.campos, "paginas": len(entrega.modelo.paginas),
-             "exigir_agente": entrega.modelo.exigir_agente, "agente_vinculado": bool(_agente_atual(db, ativo.id))}
+             "exigir_agente": _exige_agente(entrega.modelo, ativo), **termos.entregue_junto(ativo), "agente_vinculado": bool(_agente_atual(db, ativo.id))}
     db.commit()
     return dados
 
@@ -281,7 +287,7 @@ def assinar(body: AceiteEntrega, request: Request, response: Response, db: Sessi
     ativo = db.get(Ativo, db.get(Termo, entrega.termo_id).ativo_id)
     entrega.respostas, entrega.imagem_assinatura = termos.conferir_respostas(entrega, body, ativo)
     entrega.aceite_em = termos.agora()
-    if entrega.modelo.exigir_agente or body.confirmar_no_agente:
+    if _exige_agente(entrega.modelo, ativo) or body.confirmar_no_agente:
         if not _agente_atual(db, ativo.id):
             raise HTTPException(409, "O agente deste equipamento ainda não está vinculado ao Nexus.")
         codigo = termos.preparar_desafio(entrega)

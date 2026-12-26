@@ -62,6 +62,16 @@ export function seloDoItem(i) {
     dano: () => selo("perde", t("Com dano")), faltando: () => selo("perde", t("Não devolvido")) }[i.situacao]();
 }
 
+/** O que conferir no celular recebido: [título, por quê, nome curto do que falta]. */
+export function textoDaVerificacao(v) {
+  return { conta: [t("Conta Google ou iCloud removida"), t("Sem isso, o aparelho fica travado para a próxima pessoa."), t("remover a conta Google ou iCloud")],
+    apagado: [t("Aparelho apagado"), t("Voltou para a configuração de fábrica."), t("apagar o aparelho")],
+    chip: [t("Chip {numero} devolvido", { numero: v.numero }), t("A linha fica guardada, pronta para outra pessoa."), t("chip {numero}", { numero: v.numero })] }[v.chave];
+}
+/** "Falta no SM-0031: apagar o aparelho, chip (11) 90000-0012." */
+export const faltaNoAparelho = (codigo, verificacoes) => t("Falta no {item}: {falta}.", { item: codigo,
+  falta: verificacoes.filter((v) => !v.ok).map((v) => textoDaVerificacao(v)[2]).join(", ") });
+
 /** "Notebook, monitor e celular"; um só vai com o patrimônio. */
 export function nomesDosItens(itens) {
   if (!itens.length) return t("Nada a recolher");
@@ -147,8 +157,10 @@ export function andamento(p) {
 }
 
 function estadoDoItem(i) {
-  const faltou = (i.acessorios || []).filter((a) => !a.ok).map((a) => a.rotulo);
-  const notas = [i.observacao, faltou.length ? t("Sem: {itens}", { itens: faltou.join(", ") }) : null].filter(Boolean);
+  const faltou = (i.acessorios || []).filter((a) => !a.ok && !a.chave).map((a) => a.rotulo);
+  const noAparelho = (i.acessorios || []).filter((a) => !a.ok && a.chave).map((a) => textoDaVerificacao(a)[2]);
+  const notas = [i.observacao, faltou.length ? t("Sem: {itens}", { itens: faltou.join(", ") }) : null,
+    noAparelho.length ? t("Falta: {itens}", { itens: noAparelho.join(", ") }) : null].filter(Boolean);
   return [seloDoItem(i), notas.length ? el("small", {}, notas.join(" · ")) : ""];
 }
 
