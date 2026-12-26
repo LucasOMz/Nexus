@@ -2,41 +2,24 @@
  * A tela inicial (todos os inventários juntos) e o resumo de cada inventário.
  * @module views/inventario
  */
-import { ICONE_INVENTARIO, ROTULO_INVENTARIO, state } from "../state.js";
+import { state } from "../state.js";
 import { api } from "../api.js";
 import { ctx } from "../context.js";
 import { el, icon, skeleton } from "../ui.js";
-import { etiquetaInventario } from "../filtro_inventario.js";
-import { ehDeInventario, modulosDeInventario } from "../niveis.js";
+import { modulosDeInventario } from "../niveis.js";
+import { cartaoInventario, haQuanto, numero, painelAtencao, painelAtividade, painelGestao } from "../pecas_inicio.js";
 import { renderPainelGestor } from "./painel_gestor.js";
 import { abrirLeituraRapida } from "./leitura_rapida.js";
+import { telaGuardada, montarTela, personalizar, emEdicao } from "./tela_personalizada.js";
 import { cartaoTourNovidades } from "./tour_novidades.js";
-import { LOCALE, LOCALE_NUMEROS, t, tServidor } from "../idioma.js";
+import { t, tServidor } from "../idioma.js";
 
-const numero = new Intl.NumberFormat(LOCALE_NUMEROS);
-const moeda = new Intl.NumberFormat(LOCALE_NUMEROS, { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const TONS_STATUS = [["uso", t("Em uso")], ["estoque", t("Em estoque")], ["manutencao", t("Em manutenção")], ["outros", t("Outros")]];
-const ICONE_ATENCAO = { devolucao: "historico", transferencia: "transferir", garantia: "shield", manutencao: "manutencoes",
-  consumivel: "produtos", conferencia: "contagens", linha: "chip", impressora: "print", desligamento: "porta" };
-const ICONE_ATIVIDADE = { create: "add", status: "refresh", atribuir: "user", emprestimo: "loan", devolucao: "loan",
-  transferir: "transferir", anexo: "arquivo", corrigir_local: "mapPin", certificado_descarte: "certificado" };
-
 function saudacao() {
   const h = new Date().getHours();
   const periodo = h < 5 ? t("Boa noite") : h < 12 ? t("Bom dia") : h < 18 ? t("Boa tarde") : t("Boa noite");
   const primeiro = (state.user?.nome || "").trim().split(/\s+/)[0];
   return primeiro ? `${periodo}, ${primeiro}` : periodo;
-}
-
-function haQuanto(iso) {
-  if (!iso) return "";
-  const min = Math.max(0, Math.round((Date.now() - new Date(iso)) / 60000));
-  if (min < 1) return t("agora");
-  if (min < 60) return t("há {n} min", { n: min });
-  const h = Math.round(min / 60);
-  if (h < 24) return t("há {n} h", { n: h });
-  const d = Math.round(h / 24);
-  return d === 1 ? t("ontem") : t("há {n} dias", { n: d });
 }
 
 /** Abre a tela de ativos já filtrada (por status ou garantia). */
@@ -83,37 +66,6 @@ function cartoesParque(p) {
   ];
 }
 
-/** Leva ao que o item pede, no inventário dele. */
-function resolver(item) {
-  const { destino, dominio, filtro } = item;
-  if (filtro?.status) sessionStorage.setItem("filtro_status", filtro.status);
-  if (filtro?.garantia) sessionStorage.setItem("filtro_garantia", filtro.garantia);
-  if (!state.geral) return ctx.navigate(destino);
-  const [modulo] = destino.split("?");
-  if (ehDeInventario(modulo)) return ctx.abrirNoInventario(dominio || state.dominio, destino);
-  state.filtroGeral = dominio || null;
-  return ctx.navigate(destino);
-}
-
-function painelAtencao(dados) {
-  const itens = dados.atencao || [];
-  const linhas = itens.map(i => el("div", { class: `ini-atencao-linha ${i.tom}` },
-    el("span", { class: "ini-atencao-ic", html: icon(ICONE_ATENCAO[i.tipo] || "alerta", 19) }),
-    el("div", { class: "ini-atencao-txt" }, el("b", {}, tServidor(i.titulo), state.geral ? etiquetaInventario(i.dominio) : null), i.detalhe ? el("span", {}, tServidor(i.detalhe)) : null),
-    el("strong", { class: "ini-atencao-qtd" }, numero.format(i.quantidade)),
-    el("button", { type: "button", class: "btn outline ini-atencao-btn",
-      onclick: () => resolver(i) }, tServidor(i.acao))));
-  const ok = dados.em_ordem || [];
-  const rodape = ok.length ? el("p", { class: "ini-atencao-ok" }, el("span", { html: icon("check", 16) }),
-    ok.map(tServidor).join(" · ").replace(/^./, c => c.toUpperCase())) : null;
-  return el("section", { class: "card ini-atencao" },
-    el("div", { class: "ini-titulo" }, el("h2", { class: "section-title" }, t("Precisa da sua atenção")),
-      state.podeModulo("avisos") ? el("button", { type: "button", class: "btn text", onclick: () => ctx.navigate("avisos") }, t("Ver todas")) : null),
-    linhas.length ? el("div", { class: "ini-atencao-lista" }, ...linhas)
-      : el("p", { class: "ini-vazio" }, el("span", { html: icon("check", 20) }), t("Tudo em dia. Nada pede ação agora.")),
-    linhas.length ? rodape : null);
-}
-
 function painelDepartamentos(deps) {
   const maximo = Math.max(1, ...deps.map(d => d.quantidade));
   return el("section", { class: "card ini-deps" },
@@ -124,20 +76,6 @@ function painelDepartamentos(deps) {
       el("span", { class: "inicio-barra", "aria-hidden": "true" }, el("span", { style: `width:${100 * d.quantidade / maximo}%` })),
       el("strong", {}, numero.format(d.quantidade)))))
       : el("p", { class: "muted" }, t("Nada em uso por departamento neste inventário.")));
-}
-
-function painelAtividade(dados) {
-  const lista = dados.atividade || [];
-  return el("section", { class: "card ini-atividade" },
-    el("div", { class: "ini-titulo" }, el("h2", { class: "section-title" }, t("Atividade recente")),
-      dados.pode_auditoria ? el("button", { type: "button", class: "btn text", onclick: () => { location.hash = "#/auditoria"; } }, t("Auditoria")) : null),
-    lista.length ? el("ul", {}, ...lista.map(a => el("li", {},
-      el("button", { type: "button", class: "ini-atividade-item", onclick: () => { location.hash = `#/ativos?id=${a.ativo_id}`; } },
-        el("span", { class: "ini-atividade-ic", html: icon(ICONE_ATIVIDADE[a.acao] || "edit", 17) }),
-        el("span", { class: "ini-atividade-txt" }, el("span", {}, el("b", {}, tServidor(a.quem)), ` ${tServidor(a.frase)}`),
-          a.detalhe ? el("small", {}, a.detalhe) : null),
-        el("time", { datetime: a.quando, title: a.quando ? new Date(a.quando).toLocaleString(LOCALE) : "" }, haQuanto(a.quando))))))
-      : el("p", { class: "muted" }, t("Nenhuma alteração recente.")));
 }
 
 async function carregarResumo(root) {
@@ -198,25 +136,43 @@ export function renderHome(root) {
 const botaoLer = () => (state.podeModulo("scanner") ? el("button", { type: "button", class: "btn outline",
   onclick: abrirLeituraRapida, html: icon("qr", 18) + " " + t("Ler QR code") }) : null);
 
-/** Tela inicial: os inventários lado a lado, o que pede ação e os totais da empresa. */
+/** A visão geral: a tela que a pessoa montou ou, sem ela, a padrão do sistema. */
 function renderGeral(root) {
   document.title = t("Início — Nexus");
   ctx.setFab(null);
   ctx.setChrome(true);
 
+  const sub = el("p", { class: "page-sub ini-sub" }, t("Visão geral da empresa"));
+  const acoes = el("div", { class: "ini-acoes" }, botaoLer());
+  const corpo = el("div", {}, el("div", { class: "ini-resumo" }, skeleton(3)));
+  root.replaceChildren(
+    el("div", { class: "ini-cabecalho" }, el("div", {}, el("h1", { class: "page-title" }, saudacao()), sub), acoes), corpo);
+  const aoCarregar = (planta) => { sub.textContent = `${t("Visão geral da empresa")} · ${planta || t("todas as plantas")}`; };
+  const abrir = (tela) => {
+    if (!root.isConnected) return;
+    acoes.querySelector(".pz-abrir")?.remove();
+    const editar = () => { acoes.hidden = true; personalizar(corpo, { aoCarregar, aoSair: (nova) => { acoes.hidden = false; abrir(nova); } }); };
+    if (tela && emEdicao()) { editar(); return; }
+    // Sem a resposta do servidor não há o que personalizar: fica a tela padrão.
+    if (tela) acoes.prepend(el("button", { type: "button", class: "btn outline pz-abrir", onclick: editar, html: icon("sliders", 18) + " " + t("Personalizar") }));
+    if (tela?.blocos) montarTela(corpo, tela.blocos, aoCarregar);
+    else visaoPadrao(corpo, aoCarregar);
+  };
+  telaGuardada().then(abrir, () => abrir(null));
+}
+
+/** Os inventários lado a lado, o que pede ação e os totais da empresa. */
+function visaoPadrao(root, aoCarregar) {
   const cartoes = new Map(modulosDeInventario().length ? state.inventariosPermitidos().map(d => [d, cartaoInventario(d)]) : []);
   const resumo = el("div", { class: "ini-resumo" }, skeleton(3));
-  const sub = el("p", { class: "page-sub ini-sub" }, t("Visão geral da empresa"));
   root.replaceChildren(
-    el("div", { class: "ini-cabecalho" }, el("div", {}, el("h1", { class: "page-title" }, saudacao()), sub),
-      el("div", { class: "ini-acoes" }, botaoLer())),
     cartoes.size ? el("div", { class: "inv-cards" }, ...cartoes.values()) : "",
     resumo,
     cartaoTourNovidades() || "");
 
   api.get("/inicio/geral").then((dados) => {
     if (!root.isConnected) return;
-    sub.textContent = `${t("Visão geral da empresa")} · ${dados.planta || t("todas as plantas")}`;
+    aoCarregar(dados.planta);
     for (const inv of dados.inventarios) cartoes.get(inv.dominio)?.replaceWith(cartaoInventario(inv.dominio, inv));
     resumo.replaceChildren(el("div", { class: "ini-grade" }, painelAtencao(dados), painelGestao(dados.gestao)));
   }).catch(() => {
@@ -224,30 +180,6 @@ function renderGeral(root) {
     for (const [dominio, cartao] of cartoes) cartao.replaceWith(cartaoInventario(dominio, { numeros: [], alerta: null }));
     resumo.replaceChildren(el("p", { class: "muted", role: "status" }, t("Os indicadores estão indisponíveis. Os módulos continuam acessíveis no menu.")));
   });
-}
-
-/** `dados` ausente: o cartão já abre o inventário enquanto os números não chegam. */
-function cartaoInventario(dominio, dados = null) {
-  const numeros = dados ? dados.numeros.map(n => el("span", {}, el("strong", {}, numero.format(n.valor)), tServidor(n.rotulo)))
-    : [1, 2].map(() => el("span", { class: "inv-card-espera" }, el("strong", {}, "\u00a0"), "\u00a0"));
-  const alerta = dados?.alerta;
-  return el("button", { type: "button", class: "card inv-card", "aria-busy": dados ? null : "true", onclick: () => ctx.abrirNoInventario(dominio) },
-    el("span", { class: "inv-card-nome" }, el("span", { class: `inv-icone ${dominio}`, html: icon(ICONE_INVENTARIO[dominio], 21) }),
-      ROTULO_INVENTARIO[dominio], el("span", { class: "inv-card-seta", html: icon("setaDir", 19) })),
-    numeros.length ? el("span", { class: "inv-card-numeros" }, ...numeros) : null,
-    dados && !numeros.length && !alerta ? null
-      : el("span", { class: "inv-card-alerta" + (alerta ? ` ${alerta.tom}` : dados ? " ok" : "") },
-        alerta ? `${tServidor(alerta.titulo)}: ${numero.format(alerta.quantidade)}` : dados ? t("Tudo em dia") : "\u00a0"));
-}
-
-function painelGestao(linhas) {
-  if (!linhas.length) return null;
-  const abrir = (destino) => (ehDeInventario(destino) ? ctx.abrirNoInventario("smartphone", destino) : ctx.navigate(destino));
-  return el("section", { class: "card ini-gestao" },
-    el("div", { class: "ini-titulo" }, el("h2", { class: "section-title" }, t("Gestão")),
-      state.podeModulo("relatorios") ? el("button", { type: "button", class: "btn text", onclick: () => ctx.navigate("relatorios") }, t("Relatórios")) : null),
-    ...linhas.map(l => el("button", { type: "button", class: "ini-gestao-linha", onclick: () => abrir(l.destino) },
-      el("span", {}, tServidor(l.rotulo)), el("strong", {}, (l.tipo === "moeda" ? moeda : numero).format(l.valor)))));
 }
 
 /** O resumo de um inventário: indicadores, pendências e atividade só dele. */

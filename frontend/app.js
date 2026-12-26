@@ -1102,6 +1102,7 @@ async function boot() {
   ctx.goHome = () => router.go("home");
   ctx.abrirNoInventario = abrirNoInventario;
   ctx.abrirModulo = abrirModulo;
+  ctx.modulos = MODULOS;
   ctx.rerender = () => renderRoute(currentRoute());
   ctx.atualizarChat = atualizarChat;
   ctx.setChrome = () => {};
