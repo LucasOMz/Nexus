@@ -46,6 +46,7 @@ from app.models.enums import (
 from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora
 from app.models.integracao import ChamadoIntegracao
 from app.models.kanban import Atividade, AtividadeItem
+from app.models.smartphone import AtivoSmartphone
 from app.models.software import AtribuicaoLicenca, Licenca, Software
 from app.models.termo_entrega import EntregaTermo, ModeloTermoEntrega
 from app.models.ti import AtivoTI
@@ -249,6 +250,7 @@ def _montar_ativos(c: Contexto, usados: set[str], dominio: str):
         .outerjoin(Localizacao, vinculo_no_escopo(Localizacao, Ativo.localizacao_id))
         .outerjoin(AtivoTI, AtivoTI.ativo_id == Ativo.id)
         .outerjoin(AtivoImpressora, AtivoImpressora.ativo_id == Ativo.id)
+        .outerjoin(AtivoSmartphone, AtivoSmartphone.ativo_id == Ativo.id)
         .outerjoin(EstadoMonitorImpressora, EstadoMonitorImpressora.ativo_id == Ativo.id)
         .outerjoin(Fornecedor, vinculo_no_escopo(Fornecedor, Ativo.fornecedor_id))
         .outerjoin(Contrato, vinculo_no_escopo(Contrato, Ativo.contrato_id))
@@ -344,10 +346,11 @@ def _montar_locais(c: Contexto, _usados: set[str]):
     ocupados = select(
         a.c.planta_id, a.c.departamento_id, a.c.sala_id, func.count(a.c.id).label("equipamentos"),
         quantos(a.c.dominio == "ti").label("computadores"), quantos(a.c.dominio == "impressora").label("impressoras"),
+        quantos(a.c.dominio == "smartphone").label("smartphones"),
         quantos(a.c.status == "em_uso").label("em_uso"), quantos(a.c.status == "estoque").label("estoque"),
         quantos(a.c.status == "manutencao").label("manutencao"), func.sum(a.c.valor).label("valor"),
     ).where(a.c.dominio.in_(c.dominios)).group_by(a.c.planta_id, a.c.departamento_id, a.c.sala_id).cte("ocupados")
-    zeros = [literal(0)] * 6
+    zeros = [literal(0)] * 7
     # Salas e departamentos sem nenhum equipamento também aparecem.
     salas = select(Localizacao.planta_id, Localizacao.departamento_id, Localizacao.id, *zeros, cast(None, Ativo.valor.type)).where(
         Localizacao.deleted_at.is_(None), ~select(ocupados.c.sala_id).where(ocupados.c.sala_id == Localizacao.id).exists())
@@ -559,6 +562,18 @@ ASSUNTOS: dict[str, Assunto] = {
             "lida_em": _c("Última leitura", "Impressão", EstadoMonitorImpressora.sucesso_em, "data", modulo="monitor"),
             **_TONER, **_AQUISICAO, **_DIVERSOS,
         }, ("patrimonio", "modelo", "status", "departamento", "sala", "ip", "contador_paginas"), "patrimonio", dominio="impressora", extras=True),
+    "smartphones": Assunto(
+        "Smartphones", "celular", "IMEI, com quem está, garantia", "ativos", "aparelho", "aparelhos",
+        lambda c, usados: _montar_ativos(c, usados, "smartphone"), {
+            **{k: v for k, v in _IDENTIFICACAO.items() if k != "hostname"},
+            "tipo": _op("Tipo de aparelho", _IDENT, AtivoSmartphone.tipo, ("smartphone", "tablet")),
+            "imei1": _c("IMEI 1", _IDENT, AtivoSmartphone.imei1, agrupavel=False, reservado=True),
+            "imei2": _c("IMEI 2", _IDENT, AtivoSmartphone.imei2, agrupavel=False, reservado=True),
+            **_USO,
+            "armazenamento_gb": _c("Armazenamento", _HARD, AtivoSmartphone.armazenamento_gb, "numero", unidade="GB"),
+            "cor": _c("Cor", _HARD, AtivoSmartphone.cor), "so": _c("Sistema", _HARD, AtivoSmartphone.so),
+            **_AQUISICAO, **_DIVERSOS,
+        }, ("patrimonio", "modelo", "imei1", "com_quem", "status", "departamento", "data_garantia"), "patrimonio", dominio="smartphone", extras=True),
     "programas": Assunto(
         "Programas instalados", "software", "nome, versão, onde está", "software", "instalação", "instalações",
         lambda c, _u: CATALOGO_IA["softwares_instalados"].montar(c), {
@@ -618,7 +633,7 @@ ASSUNTOS: dict[str, Assunto] = {
             "sigla": _c("Sigla", "Local", Departamento.sigla), "centro_custo": _c("Centro de custo", "Local", Departamento.centro_custo),
             "gestor": _pessoa("Gestor", "Local", Departamento.gestor_id), "descricao": _c("Descrição da sala", "Local", Localizacao.descricao, agrupavel=False),
             **{k: _do_local(rotulo, k) for k, rotulo in (
-                ("equipamentos", "Equipamentos"), ("computadores", "Computadores"), ("impressoras", "Impressoras"),
+                ("equipamentos", "Equipamentos"), ("computadores", "Computadores"), ("impressoras", "Impressoras"), ("smartphones", "Smartphones"),
                 ("em_uso", "Em uso"), ("estoque", "Em estoque"), ("manutencao", "Em manutenção"))},
             "ocupacao": _c("Ocupação", "Equipamentos", lambda c: case((c.fontes["local"].c.equipamentos > 0, func.round(
                 c.fontes["local"].c.em_uso * 100.0 / c.fontes["local"].c.equipamentos))), "numero", unidade="%", agrupavel=False),
@@ -751,7 +766,7 @@ ASSUNTOS: dict[str, Assunto] = {
             "nome": _da_ia("contagens", "nome", "Contagem", agrupavel=False), "status": _da_ia("contagens", "status", "Contagem", rotulo="Situação"),
             "sala": _c("Sala", "Contagem", _nome_vinculado(Localizacao, Contagem.localizacao_id)),
             "categoria": _c("Categoria", "Contagem", _nome_vinculado(Categoria, Contagem.categoria_id)),
-            "inventario": _op("Inventário", "Contagem", Contagem.dominio, ("ti", "impressora")), "planta": _da_ia("contagens", "planta", "Contagem"),
+            "inventario": _op("Inventário", "Contagem", Contagem.dominio, tuple(INVENTARIOS)), "planta": _da_ia("contagens", "planta", "Contagem"),
             "observacoes": _c("Observações", "Contagem", Contagem.observacoes, agrupavel=False),
             "esperados": _c("Esperados", "Resultado", _esperados, "numero", somar=True, agrupavel=False),
             "conferidos": _c("Encontrados", "Resultado", _conferidos, "numero", somar=True, agrupavel=False),

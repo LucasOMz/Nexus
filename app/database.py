@@ -474,6 +474,16 @@ def init_db() -> None:
             db.rollback()
             logging.getLogger("app").exception("Conversão para perfis de acesso não concluída")
 
+    from app.services.smartphones import liberar_acesso
+
+    with SessionLocal() as db:
+        try:
+            liberar_acesso(db)
+            db.commit()
+        except Exception:  # noqa: BLE001
+            db.rollback()
+            logging.getLogger("app").exception("Acesso ao inventário de smartphones não liberado")
+
 
 def _adicionar_valores_enum_faltantes(engine) -> list[str]:
     """Acrescenta ao PostgreSQL valores de enum que só existem no código.

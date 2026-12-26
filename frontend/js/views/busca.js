@@ -43,7 +43,7 @@ let TELAS = {};
  * `palavras` ajudam a achar ("chamado" acha "Abrir manutenção").
  */
 const ACOES = [
-  { id: "novo-ativo", titulo: t("Novo ativo"), icone: "add", rota: "#/ativos?novo=1",
+  { id: "novo-ativo", get titulo() { return state.dominio === "smartphone" ? t("Novo smartphone") : t("Novo ativo"); }, icone: "add", rota: "#/ativos?novo=1",
     palavras: "cadastrar criar equipamento incluir", pode: () => state.podeEditar("ativos") },
   { id: "manutencao", titulo: t("Abrir manutenção"), icone: "manutencoes", rota: "#/manutencoes?novo=1",
     palavras: "chamado conserto reparo defeito os", pode: () => state.podeEditar("manutencoes") },

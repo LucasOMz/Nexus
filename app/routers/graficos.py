@@ -247,7 +247,11 @@ def graficos(
             .all()
         )
         extra["por_ram"] = _serie([(f"{int(r)} GB" if r else "Não informado", c) for r, c in rows])
-    else:
+    elif dominio == Dominio.SMARTPHONE:
+        marca = func.coalesce(func.nullif(func.trim(Ativo.marca), ""), "Não informado")
+        rows = db.query(marca, func.count(Ativo.id)).filter(*cond).group_by(marca).order_by(func.count(Ativo.id).desc()).all()
+        extra["por_marca"] = _serie([(m, c) for m, c in rows])
+    elif dominio == Dominio.IMPRESSORA:
         rows = (
             db.query(Ativo.patrimonio, AtivoImpressora.contador_paginas)
             .join(AtivoImpressora, AtivoImpressora.ativo_id == Ativo.id)

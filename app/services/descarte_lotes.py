@@ -44,6 +44,8 @@ def peso_estimado(ativo: Ativo) -> float:
     nome = _sem_acento(getattr(ativo.categoria, "nome", None))
     if ativo.dominio == Dominio.IMPRESSORA and not nome:
         return 9.0
+    if ativo.dominio == Dominio.SMARTPHONE and not nome:
+        return 0.2
     for chaves, kg in _PESOS:
         if any(_sem_acento(c) in nome for c in chaves):
             return kg

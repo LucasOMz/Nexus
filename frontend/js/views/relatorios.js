@@ -4,7 +4,7 @@
  * @module views/relatorios
  */
 import { api } from "../api.js";
-import { state } from "../state.js";
+import { ICONE_INVENTARIO, state } from "../state.js";
 import { ctx } from "../context.js";
 import { STATUS_LABEL, el, icon, toast, dialog, confirmSheet, skeleton, fmtMoney, fmtMoneyCurto, statusBadge, mostrarErro, emptyState } from "../ui.js";
 import { agendaVisivel, download, fmtNumero, irPara, janelaEnviar, menu, nomeDeArquivo } from "./relatorios_comum.js";
@@ -249,9 +249,9 @@ function kpi(label, valor, icone) {
 /** KPIs do dashboard no topo dos relatórios. Sem dados, não mostra nada. */
 function linhaKpis(stats) {
   if (!stats) return null;
-  const isTI = state.dominio === "ti";
+  const isTI = state.dominio !== "impressora";
   const cards = [
-    kpi(t("Total de ativos"), stats.total ?? 0, isTI ? "ativos" : "print"),
+    kpi(t("Total de ativos"), stats.total ?? 0, ICONE_INVENTARIO[state.dominio]),
     kpi(t("Alocados"), stats.alocados ?? 0, "user"),
     kpi(t("Em manutenção"), stats.por_status?.manutencao ?? 0, "manutencoes"),
     isTI
@@ -373,7 +373,7 @@ async function renderGraficos(container) {
   // A montagem dos gráficos também pode falhar (dado inesperado). Sem este
   // try, o esqueleto de carregamento ficava na tela para sempre e sem aviso.
   try {
-    const isTI = state.dominio === "ti";
+    const isTI = state.dominio !== "impressora";
 
     // `texto` é a versão curta (cabe na barra); `completo` vai no tooltip.
     const valorCategoria = (g.valor_categoria || []).map((d) => ({
@@ -395,7 +395,9 @@ async function renderGraficos(container) {
       chartCard(t("Manutenções por situação"), t("Ordens abertas, em andamento e concluídas"), donut(doSistema(g.manutencoes_status), { campo: "manutencao" })),
     ];
 
-    if (isTI) {
+    if (state.dominio === "smartphone") {
+      cards.push(chartCard(t("Aparelhos por marca"), t("Quantos aparelhos de cada fabricante"), barsH((g.extra || {}).por_marca || [])));
+    } else if (isTI) {
       cards.push(chartCard(t("Sistemas operacionais"), t("Distribuição dos computadores"), barsH((g.extra || {}).por_so || [], { campo: "so" })));
       cards.push(chartCard(t("Memória RAM"), t("Capacidade instalada"), barsH((g.extra || {}).por_ram || [], { campo: "ram" })));
     } else {

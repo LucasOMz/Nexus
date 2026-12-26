@@ -24,6 +24,7 @@ from typing import Any
 TAXA_PADRAO = {
     "ti": 20.0,          # 5 anos
     "impressora": 10.0,  # 10 anos
+    "smartphone": 20.0,  # 5 anos
 }
 TAXA_FALLBACK = 20.0
 

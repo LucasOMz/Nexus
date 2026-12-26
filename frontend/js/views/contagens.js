@@ -11,7 +11,7 @@
  * @module views/contagens
  */
 import { api } from "../api.js";
-import { state } from "../state.js";
+import { ROTULO_INVENTARIO, state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtDate, fmtMoneyCurto, mostrarErro } from "../ui.js";
 import { loadLookups, optionsOf } from "../lookups.js";
@@ -416,10 +416,9 @@ async function abrirNova(root, { sala = null, agendar = false } = {}) {
   const nome = el("input", { placeholder: t("Ex.: contagem mensal (opcional)") });
   const dominio = el("select", {},
     el("option", { value: "" }, t("Todos os inventários")),
-    el("option", { value: "ti" }, t("Computadores")),
-    el("option", { value: "impressora" }, t("Impressoras")),
+    ...Object.entries(ROTULO_INVENTARIO).map(([v, r]) => el("option", { value: v }, r)),
   );
-  if (state.dominio === "ti" || state.dominio === "impressora") dominio.value = state.dominio;
+  dominio.value = state.dominio;
   const categoria = el("select", {}, el("option", { value: "" }, t("Todas as categorias")),
     ...optionsOf(lookupsCache.categorias));
   const data = el("input", { type: "date", min: new Date().toISOString().slice(0, 10) });

@@ -83,6 +83,7 @@ from app.models.notificacao import (
     TemplateNotificacao,
 )
 from app.models.sessao import SessaoUsuario
+from app.models.smartphone import AtivoSmartphone
 from app.models.software import (
     AtribuicaoLicenca,
     Licenca,
@@ -94,6 +95,7 @@ from app.models.ti import AtivoTI
 from app.models.usuario_ativo import UsuarioDoAtivo
 
 __all__ = [
+    "AtivoSmartphone",
     "ChamadoIntegracao",
     "CredencialIntegracao",
     "AcessoUsuario",

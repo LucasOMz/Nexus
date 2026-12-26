@@ -109,7 +109,7 @@ class TestPerfis:
     def test_personalizacao_igual_ao_perfil_nao_e_personalizacao(self, client, auth_headers, base):
         ti = base["perfis"]["ti"]
         u, _ = _criar(client, auth_headers, [{"planta_id": base["aurora"], "perfil_id": ti["id"], "mudancas": {
-            "niveis": {"ativos": 2, "contratos": 0}, "inventarios": ["ti", "impressora"]}}])
+            "niveis": {"ativos": 2, "contratos": 0}, "inventarios": ["ti", "impressora", "smartphone"]}}])
         linha, = client.get(f"{API}/acessos/usuarios", headers=auth_headers).json()[str(u["id"])]
         assert linha["mudancas"] == {"niveis": {"contratos": 0}}
 

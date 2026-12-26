@@ -22,6 +22,7 @@ from sqlalchemy.orm import Session, selectinload
 from app.core.deps import eh_admin, get_current_user, require_admin, require_module, require_write
 from app.core.inventarios import exigir_inventario, todos_os_inventarios
 from app.core.pagination import paginate
+from app.core.permissoes import INVENTARIOS
 from app.core.planta import aplicar_filtro, planta_ativa
 from app.database import get_db
 from app.models.contagem import (
@@ -164,8 +165,8 @@ def criar(
     O escopo é opcional: sem nada preenchido, confere o inventário inteiro da
     planta — que é o caso mais comum na primeira vez.
     """
-    if body.dominio and body.dominio not in ("ti", "impressora"):
-        raise HTTPException(400, "O domínio deve ser 'ti' ou 'impressora'.")
+    if body.dominio and body.dominio not in INVENTARIOS:
+        raise HTTPException(400, "Inventário desconhecido.")
     exigir_inventario(db, body.dominio)
 
     # Conferência de uma sala: a planta é a da sala, mesmo para quem está

@@ -43,14 +43,14 @@ from app.models.core import (
 from app.models.enums import Dominio, FormaAquisicao, StatusAtivo, TipoMov
 from app.models.funcionario import Funcionario
 from app.models.impressora import AtivoImpressora, LeituraContador, SuprimentoImpressora
+from app.models.smartphone import AtivoSmartphone
 from app.models.termo_entrega import EntregaTermo
 from app.models.ti import AtivoTI
 from app.routers.dashboard import dashboard_stats
 from app.schemas.ativos import (
     AtivoCreate,
-    AtivoImpressoraBase,
     AtivoOut,
-    AtivoTIBase,
+    AtivoSmartphoneBase,
     AtivoUpdate,
     AtribuirRequest,
     BuscarColaboradorAD,
@@ -66,6 +66,7 @@ from app.services import (
     campos_extras,
     donos,
     funcionarios_ad,
+    smartphones,
     unicidade,
     zerado_service,
 )
@@ -87,7 +88,7 @@ def _ativo_visivel(ativo: Ativo, user: Usuario):
         return ativo
     return AtivoOut.model_validate(ativo).model_copy(update=dict.fromkeys((
         "valor", "valor_residual", "nota_fiscal", "contrato_id", "contrato_numero", "ultimo_usuario", "ultimo_usuario_em",
-        "emprestado_para_id", "emprestado_para_nome", "numero_chamado", "qr_payload", "ti", "impressora",
+        "emprestado_para_id", "emprestado_para_nome", "numero_chamado", "qr_payload", "ti", "impressora", "smartphone",
     )))
 
 
@@ -124,10 +125,29 @@ def _marcar_termos_assinados(db: Session, ativos: list[Ativo]) -> None:
         ativo.termo_entrega_assinado = ativo.id in assinados
 
 
+def _aplicar_smartphone(db: Session, ativo: Ativo, ficha: AtivoSmartphoneBase, novo: bool) -> None:
+    try:
+        ficha.imei1, ficha.imei2 = smartphones.limpar_imei(ficha.imei1), smartphones.limpar_imei(ficha.imei2)
+    except ValueError as erro:
+        raise HTTPException(400, str(erro)) from None
+    if ficha.imei2 and ficha.imei2 == ficha.imei1:
+        raise HTTPException(400, "O IMEI 2 é igual ao IMEI 1. Deixe vazio se o aparelho só tem um.")
+    if novo and ficha.tipo == "smartphone" and not ficha.imei1:
+        raise HTTPException(400, "Informe o IMEI 1. Para ver, digite *#06# no aparelho.")
+    smartphones.conferir_imei(db, ficha, ativo.id)
+    if ativo.smartphone is None:
+        ativo.smartphone = AtivoSmartphone()
+    for campo, valor in ficha.model_dump().items():
+        setattr(ativo.smartphone, campo, valor)
+
+
 def _apply_extension(
-    ativo: Ativo, dominio: Dominio, ti: AtivoTIBase | None, impressora: AtivoImpressoraBase | None
+    db: Session, ativo: Ativo, body: AtivoCreate | AtivoUpdate, *, novo: bool = False
 ) -> None:
     """Cria/atualiza a extensão 1:1 conforme o domínio."""
+    dominio, ti, impressora = ativo.dominio, body.ti, body.impressora
+    if dominio == Dominio.SMARTPHONE and (body.smartphone is not None or novo):
+        _aplicar_smartphone(db, ativo, body.smartphone or AtivoSmartphoneBase(), novo)
     if dominio == Dominio.TI and ti is not None:
         data = ti.model_dump()
         if ativo.ti is None:
@@ -149,6 +169,9 @@ def _apply_extension(
 # ---------------------------------------------------------------------------
 def _filtrar_busca_ativos(consulta, busca: str):
     termo = f"%{busca}%"
+    # O IMEI costuma ser colado com espaços.
+    sem_espaco = "".join(busca.split())
+    imei = f"%{sem_espaco}%" if sem_espaco.isdigit() else termo
     # A busca também acha o equipamento pela PESSOA: quem o agente viu logado
     # ou quem recebeu o empréstimo. "Onde está o notebook da Ana?" é a
     # pergunta mais comum na tela.
@@ -156,6 +179,7 @@ def _filtrar_busca_ativos(consulta, busca: str):
     return (
         consulta.outerjoin(AtivoTI, AtivoTI.ativo_id == Ativo.id)
         .outerjoin(AtivoImpressora, AtivoImpressora.ativo_id == Ativo.id)
+        .outerjoin(AtivoSmartphone, AtivoSmartphone.ativo_id == Ativo.id)
         .outerjoin(emprestado_para, emprestado_para.id == Ativo.emprestado_para_id)
         .filter(
             or_(
@@ -170,6 +194,8 @@ def _filtrar_busca_ativos(consulta, busca: str):
                 AtivoTI.mac_address.ilike(termo),
                 AtivoImpressora.hostname.ilike(termo),
                 AtivoImpressora.ip.ilike(termo),
+                AtivoSmartphone.imei1.ilike(imei),
+                AtivoSmartphone.imei2.ilike(imei),
             )
         )
     )
@@ -337,7 +363,7 @@ def list_ativos(
         q = q.order_by(Ativo.id.desc())
 
     # Eager load evita N+1 ao serializar extensões.
-    q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.contrato))
+    q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.smartphone), selectinload(Ativo.contrato))
     result = paginate(q, page, size)
     _marcar_termos_assinados(db, result["items"])
     result["items"] = [_ativo_visivel(ativo, user) for ativo in result["items"]]
@@ -378,18 +404,20 @@ def exportar_ativos(
     if status is not None:
         q = q.filter(Ativo.status == status)
     q = _aplicar_garantia(q, garantia)
-    ativos = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora)).order_by(Ativo.patrimonio).all()
+    ativos = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.smartphone)).order_by(Ativo.patrimonio).all()
 
     # No acesso delegado, valor e pessoa ficam de fora — como na própria lista.
     restrito = so_dados_basicos(user)
-    headers = ["Patrimônio", "Hostname", "Nº de série", "Modelo", "Marca", "Categoria", "Status",
+    moveis = dominio == Dominio.SMARTPHONE
+    headers = ["Patrimônio", "IMEI" if moveis else "Hostname", "Nº de série", "Modelo", "Marca", "Categoria", "Status",
                "Departamento", "Localização", "Planta", "Aquisição", "Garantia"]
     if not restrito:
         headers[7:7] = ["Com quem está"]
         headers.append("Valor")
     rows = []
     for a in ativos:
-        hostname = (a.ti.hostname if a.ti else None) or (a.impressora.hostname if a.impressora else None)
+        ficha = a.smartphone
+        hostname = " / ".join(filter(None, [ficha.imei1, ficha.imei2])) if moveis and ficha else (a.ti.hostname if a.ti else None) or (a.impressora.hostname if a.impressora else None)
         linha = [
             a.patrimonio, hostname, a.numero_serie, a.modelo, a.marca,
             a.categoria.nome if a.categoria else "", a.status.value,
@@ -510,7 +538,7 @@ def get_ativo(
     q = db.query(Ativo).filter(Ativo.id == ativo_id, Ativo.deleted_at.is_(None))
     q = aplicar_filtro(q, Ativo, planta_id)
     q = q.filter(Ativo.dominio.in_(permissoes_efetivas(user)["inventarios"]))
-    q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora))
+    q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.smartphone))
     obj = q.first()
     if obj is None:
         raise HTTPException(404, "Ativo não encontrado")
@@ -552,7 +580,7 @@ def create_ativo(
     if body.patrimonio:
         unicidade.liberar(db, Ativo, "patrimonio", body.patrimonio, limite=80)
 
-    data = body.model_dump(exclude={"ti", "impressora"})
+    data = body.model_dump(exclude={"ti", "impressora", "smartphone"})
 
     # Um ativo NÃO nasce emprestado — ver a explicação em `update_ativo`.
     # Criar já com este status daria o mesmo problema: emprestado para
@@ -591,7 +619,7 @@ def create_ativo(
         data["campos_extras"] = ativo.campos_extras
     db.add(ativo)
     db.flush()
-    _apply_extension(ativo, body.dominio, body.ti, body.impressora)
+    _apply_extension(db, ativo, body, novo=True)
 
     # Cadastro a partir de uma ETIQUETA EM BRANCO: o ativo nasce com o payload
     # lido e a etiqueta fica vinculada a ele (leitura futura acha o ativo).
@@ -621,8 +649,8 @@ def update_ativo(
             "Cadastre um novo ativo no outro inventário, se for o caso.",
         )
 
-    data = body.model_dump(exclude_unset=True, exclude={"ti", "impressora", "dominio", "tipo_item"})
-    if so_dados_basicos(user) and (data.keys() - _CAMPOS_DELEGADOS or body.ti or body.impressora):
+    data = body.model_dump(exclude_unset=True, exclude={"ti", "impressora", "smartphone", "dominio", "tipo_item"})
+    if so_dados_basicos(user) and (data.keys() - _CAMPOS_DELEGADOS or body.ti or body.impressora or body.smartphone):
         raise HTTPException(403, "Seu acesso permite editar só patrimônio, modelo, marca e observações.")
 
     # --- "Emprestado" não se define aqui --------------------------------
@@ -656,7 +684,7 @@ def update_ativo(
         setattr(ativo, k, v)
     if ativo.status != antes and ativo.status.value in donos.DEVOLVIDO:
         donos.registrar_volta(db, ativo, user)
-    _apply_extension(ativo, ativo.dominio, body.ti, body.impressora)
+    _apply_extension(db, ativo, body)
     audit(db, user, "update", "ativo", ativo.id, ip=_ip(request), diff=data)
     db.commit()
     db.refresh(ativo)
@@ -1173,6 +1201,7 @@ _ROTULOS_HISTORICO = {
     "print": "Etiqueta impressa",
     "qrcode": "QR Code gerado",
     "scan": "Lido pelo QR Code",
+    "mudar_inventario": "Veio do inventário de computadores",
     "enviar_termo_entrega": "Termo de entrega enviado",
     "assinar_termo_entrega": "Termo de entrega assinado",
     "certificado_descarte": "Certificado de descarte emitido",

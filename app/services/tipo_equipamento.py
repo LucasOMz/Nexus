@@ -69,9 +69,19 @@ def tipo_por_texto(categoria: str | None, modelo: str | None = None, marca: str 
     return "desktop"
 
 
+def tipo_movel(categoria: str | None, modelo: str | None, marca: str | None) -> str | None:
+    """"smartphone", "tablet" ou nada. O "Galaxy Tab" é tablet, embora se chame Galaxy."""
+    tipo = tipo_por_texto(categoria, modelo, marca)
+    if tipo not in ("smartphone", "tablet"):
+        return None
+    return "tablet" if re.search(r"tablet|ipad|galaxy tab|\btab\b", _texto(categoria, modelo, marca)) else tipo
+
+
 def tipo_do_ativo(ativo: Ativo) -> str:
     if ativo.dominio == Dominio.IMPRESSORA:
         return "printer"
+    if ativo.dominio == Dominio.SMARTPHONE:
+        return ativo.smartphone.tipo if ativo.smartphone else "smartphone"
     hostname = ativo.ti.hostname if getattr(ativo, "ti", None) else None
     categoria = ativo.categoria.nome if ativo.categoria else None
     return tipo_por_texto(categoria, ativo.modelo, ativo.marca, hostname)

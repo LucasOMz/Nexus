@@ -24,6 +24,7 @@ from app.models.core import (
 )
 from app.models.enums import Conectividade, Dominio, FormaAquisicao, StatusAtivo, TipoImpressao
 from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora
+from app.models.smartphone import AtivoSmartphone
 from app.models.software import Software, SoftwareInstalado
 from app.models.ti import AtivoTI
 from app.services.filtros_ia import (
@@ -130,15 +131,17 @@ _TIPOS_EQUIPAMENTO = {
     "estacao": _COMPUTADORES, "notebook": ("notebook",), "laptop": ("notebook",), "desktop": ("desktop",),
     "raspberry": ("raspberry",), "impressora": ("impressora",), "outro": ("outro",),
 }
+# O aparelho pode estar em Smartphones ou, por categoria, ainda em Computadores.
+_MOVEIS = {**dict.fromkeys(("celular", "celulare", "smartphone"), ("smartphone", "celular")), "tablet": ("tablet", "tablet")}
 _TODOS_OS_TIPOS = {"ativo", "equipamento", "todo", "todos os ativo", "todos os equipamento", "todo os ativo"}
 _PREFIXO_CADASTRO = re.compile(r"^(?:(?:departamento|setor|planta|unidade)\s+)?(?:d(?:e|a|o|as|os)\s+)?")
 _CONTAGEM_DEPARTAMENTO = re.compile(
-    r"(?:quantos|quantas) (?P<tipo>computadores|pcs|ativos|equipamentos|notebooks|desktops|impressoras)"
+    r"(?:quantos|quantas) (?P<tipo>computadores|pcs|ativos|equipamentos|notebooks|desktops|impressoras|celulares|smartphones|tablets)"
     r"(?: (?:eu |nos )?(?:tenho|temos|tem|ha|existem))?(?: hoje)?"
     r" (?:no|na) (?:departamento|setor) (?:d(?:e|a|o|as|os) )?(?P<nome>.+)"
 )
 _CONTAGEM_SIMPLES = re.compile(
-    r"(?:quantos|quantas) (?P<tipo>computadores|pcs|ativos|equipamentos|notebooks|desktops|impressoras)"
+    r"(?:quantos|quantas) (?P<tipo>computadores|pcs|ativos|equipamentos|notebooks|desktops|impressoras|celulares|smartphones|tablets)"
     r"(?P<verbo> (?:eu |nos )?(?:tenho|temos|tem|ha|existem))?(?: (?:cadastrados|cadastradas))?(?: (?:hoje|atualmente|agora|ao todo|no total))?"
     r"(?P<geral> (?:no|na|em) (?:meu |minha |nosso |nossa )?(?:parque|ambiente|empresa|inventario|sistema|nexus))?"
     r"(?: (?:em|no|na) (?P<planta>.+?))?(?: (?:hoje|atualmente|agora|ao todo|no total))?"
@@ -146,6 +149,7 @@ _CONTAGEM_SIMPLES = re.compile(
 _TIPOS_CONTAGEM = {
     "computadores": "computador", "pcs": "computador", "notebooks": "notebook",
     "desktops": "desktop", "impressoras": "impressora",
+    "celulares": "smartphone", "smartphones": "smartphone", "tablets": "tablet",
 }
 _REFERENCIA_ESCOPO = re.compile(
     r"\b(?:(?P<departamento>departamento|setor)(?: d(?:e|a|o|as|os))?"
@@ -153,7 +157,7 @@ _REFERENCIA_ESCOPO = re.compile(
     r"|(?P<ligacao>de|do|da|dos|das|em|no|na|e|ou)) "
 )
 _ESCOPO_AMBIGUO = re.compile(r"\b(?:ou|versus|vs|contra|compare|comparar|comparacao|exceto|fora de|sem contar)\b")
-_TIPO_PERGUNTADO = re.compile(r"\b(?:quantos|quantas|quais) (?:os |as |sao os |sao as )?(computadores|pcs|notebooks|desktops|impressoras)\b")
+_TIPO_PERGUNTADO = re.compile(r"\b(?:quantos|quantas|quais) (?:os |as |sao os |sao as )?(computadores|pcs|notebooks|desktops|impressoras|celulares|smartphones|tablets)\b")
 
 
 class Filtro(EntradaModelo):
@@ -281,6 +285,9 @@ def tipo_do_equipamento():
     so = func.lower(func.trim(AtivoTI.so))
     return case(
         (Ativo.dominio == Dominio.IMPRESSORA, "impressora"),
+        (select(AtivoSmartphone.ativo_id).where(AtivoSmartphone.ativo_id == Ativo.id, AtivoSmartphone.tipo == "tablet")
+         .correlate(Ativo).exists(), "tablet"),
+        (Ativo.dominio == Dominio.SMARTPHONE, "smartphone"),
         (or_(func.upper(HOSTNAME).regexp_match(r"^N[A-Z]{3}[0-9]{4}([.]|$)"), cat.contains("notebook"), cat.contains("laptop")), "notebook"),
         (or_(func.upper(HOSTNAME).regexp_match(r"^D[A-Z]{3}[0-9]{4}([.]|$)"), cat.contains("desktop")), "desktop"),
         (or_(func.upper(HOSTNAME).regexp_match(r"^R[A-Z]{3}[0-9]{4}([.]|$)"), cat.contains("raspberry")), "raspberry"),
@@ -743,6 +750,9 @@ def _executar(db: Session, consulta: ConsultaInventario, planta_id: int | None, 
             tipo = re.sub(r"s$", "", _normalizar_texto(valor))
             if tipo in _TODOS_OS_TIPOS:
                 return true()
+            if tipo in _MOVEIS:
+                classe_movel, categoria = _MOVEIS[tipo]
+                return or_(coluna == classe_movel, condicao_texto(Categoria.nome, "contém", categoria))
             tipos = _TIPOS_EQUIPAMENTO.get(tipo)
             # Servidor, monitor, tablet e outros tipos são categorias do cadastro.
             condicao = coluna.in_(tipos) if tipos else condicao_texto(Categoria.nome, "contém", re.sub(r"(?<=r)e$", "", tipo))

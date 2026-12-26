@@ -242,7 +242,7 @@ def buscar(
             titulo=_titulo_do_ativo(a),
             detalhe=_linha_do_ativo(a, limpo, transito.get(a.id)),
             rota=f"#/ativos?id={a.id}",
-            icone="print" if str(getattr(a.dominio, "value", a.dominio)) == "impressora" else "ativos",
+            icone={"impressora": "print", "smartphone": "celular"}.get(a.dominio.value, "ativos"),
         )
         for a in ativos
     ]

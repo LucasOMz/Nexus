@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from datetime import date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 from pydantic import ConfigDict, Field, StringConstraints, model_validator
 
@@ -62,6 +62,25 @@ class AtivoImpressoraOut(AtivoImpressoraBase):
     ativo_id: int
 
 
+class AtivoSmartphoneBase(SemVazios):
+    model_config = ConfigDict(extra="forbid")
+
+    tipo: Literal["smartphone", "tablet"] = "smartphone"
+    imei1: str | None = Field(default=None, max_length=30)
+    imei2: str | None = Field(default=None, max_length=30)
+    armazenamento_gb: int | None = Field(default=None, ge=1, le=100_000)
+    cor: str | None = Field(default=None, max_length=40)
+    so: str | None = Field(default=None, max_length=120)
+    acessorios: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]] | None = Field(
+        default=None, max_length=20)
+
+
+class AtivoSmartphoneOut(AtivoSmartphoneBase):
+    model_config = ConfigDict(from_attributes=True)
+
+    ativo_id: int
+
+
 class AtivoBase(SemVazios):
     model_config = ConfigDict(extra="forbid")
 
@@ -110,6 +129,7 @@ class AtivoCreate(AtivoBase):
     qr_payload: str | None = None
     ti: AtivoTIBase | None = None
     impressora: AtivoImpressoraBase | None = None
+    smartphone: AtivoSmartphoneBase | None = None
 
 
 class AtivoUpdate(SemVazios):
@@ -157,6 +177,7 @@ class AtivoUpdate(SemVazios):
     campos_extras: dict[str, Any] | None = None
     ti: AtivoTIBase | None = None
     impressora: AtivoImpressoraBase | None = None
+    smartphone: AtivoSmartphoneBase | None = None
 
 
 class AtivoOut(AtivoBase, DatasComFuso):
@@ -195,6 +216,7 @@ class AtivoOut(AtivoBase, DatasComFuso):
     qr_payload: str | None = None
     ti: AtivoTIOut | None = None
     impressora: AtivoImpressoraOut | None = None
+    smartphone: AtivoSmartphoneOut | None = None
     created_at: datetime
     updated_at: datetime
 

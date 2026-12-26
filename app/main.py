@@ -90,6 +90,7 @@ from app.routers import (
     relatorios_montador,
     reportes,
     scanner,
+    smartphones,
     software,
     software_instalado,
     termo_entrega,
@@ -383,6 +384,7 @@ app.include_router(importacao_ativos.router, prefix=API)
 app.include_router(ativos.router, prefix=API)  # gate no próprio router
 app.include_router(avisos.router, prefix=API, dependencies=[INVENTARIOS_DA_CONTA])
 app.include_router(avisos_email.router, prefix=API, dependencies=[INVENTARIOS_DA_CONTA])
+app.include_router(smartphones.router, prefix=API)
 app.include_router(ativo_ficha.router, prefix=API)
 app.include_router(termo_entrega.router, prefix=API)
 app.include_router(ia.router, prefix=API)

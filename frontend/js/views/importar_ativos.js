@@ -26,7 +26,7 @@
  */
 import { api } from "../api.js";
 import { fotoProtegida } from "../fotos.js";
-import { state } from "../state.js";
+import { ROTULO_INVENTARIO, state } from "../state.js";
 import { el, icon, toast, dialog, mostrarErro } from "../ui.js";
 import { plural, t, tServidor } from "../idioma.js";
 
@@ -264,7 +264,7 @@ function cartaoPrevia(l) {
 
   return el("div", { class: "imp-previa" },
     el("div", { class: "imp-previa-linha1" },
-      el("span", { class: "chip" }, ({ ti: t("Computadores"), impressora: t("Impressoras") })[l.dominio] || "—"),
+      el("span", { class: "chip" }, ROTULO_INVENTARIO[l.dominio] || "—"),
       el("b", {}, l.patrimonio || "—"),
       el("span", { class: "muted", style: "font-size:12px" }, t("linha {numero}", { numero: l.numero }))),
     el("div", { class: "imp-previa-corpo" },

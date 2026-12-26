@@ -5,7 +5,7 @@
  *    permanente de "voltar ao menu inicial" e botão de 3 barras (drawer).
  * @module app
  */
-import { state, ROTULO_INVENTARIO } from "./js/state.js";
+import { state, ICONE_INVENTARIO, ROTULO_INVENTARIO } from "./js/state.js";
 import { api, encerrarSessao, replayOfflineQueue } from "./js/api.js";
 import { monitorarSessao } from "./js/sessao.js";
 import { criarChatIa } from "./js/chat_ia.js";
@@ -282,7 +282,7 @@ function destroyShell() {
 function updateBadge() {
   const b = document.getElementById("inv-badge");
   if (!b) return;
-  b.querySelector("svg").outerHTML = icon(state.dominio === "ti" ? "ativos" : "print", 18);
+  b.querySelector("svg").outerHTML = icon(ICONE_INVENTARIO[state.dominio], 18);
   b.querySelector(".inv-rotulo-longo").textContent = state.dominioLabel;
   b.querySelector(".inv-rotulo-curto").textContent = state.dominioLabel;
   b.setAttribute("aria-label", state.inventariosPermitidos().length > 1
@@ -478,7 +478,7 @@ async function logout() {
 function seletorInventario() {
   const permitidos = state.inventariosPermitidos();
   const atual = state.dominio;
-  const iconeDe = (chave) => icon(chave === "ti" ? "ativos" : "print", 18);
+  const iconeDe = (chave) => icon(ICONE_INVENTARIO[chave], 18);
 
   const botao = el("button", {
     type: "button",
@@ -577,6 +577,10 @@ function modulosPermitidos() {
   return Object.keys(MODULOS).filter(chave => state.podeModulo(chave));
 }
 
+/** Em Smartphones, o menu diz "Smartphones" no lugar de "Ativos". */
+const nomearModulos = () => Object.assign(MODULOS.ativos, state.dominio === "smartphone"
+  ? { rotulo: t("Smartphones"), icone: "celular" } : { rotulo: t("Ativos"), icone: "ativos" });
+
 // ---------------------------------------------------------------------------
 // O número de desligamentos abertos, ao lado do nome no menu
 // ---------------------------------------------------------------------------
@@ -649,6 +653,7 @@ function abertoAgora(chave) {
 }
 
 function updateNav(active) {
+  nomearModulos();
   const permitidos = modulosPermitidos();
   // A Administração tem lugar fixo no rodapé, fora da lista de atalhos.
   const atalhos = barraLateral.atalhos(permitidos, atalhosPadrao()).filter(chave => chave !== "admin");

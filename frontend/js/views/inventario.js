@@ -45,6 +45,8 @@ const INVENTARIOS = {
     desc: t("Computadores, monitores e outros equipamentos de TI") },
   impressora: { titulo: t("Impressoras"), icone: "print", tom: "imp",
     desc: t("Parque de impressão próprio e locado, toner e contadores") },
+  smartphone: { titulo: t("Smartphones"), icone: "celular", tom: "cel",
+    desc: t("Celulares e tablets da empresa") },
 };
 
 /**
@@ -346,7 +348,9 @@ function renderVisaoGeral(root) {
   ctx.setFab(null);
   ctx.setChrome(true);
 
-  const disponiveis = TILES.filter((tela) => state.podeModulo(tela.modulo));
+  const deCelular = state.dominio === "smartphone";
+  const disponiveis = TILES.filter((tela) => state.podeModulo(tela.modulo))
+    .map((tela) => (deCelular && tela.modulo === "ativos" ? { ...tela, rotulo: t("Smartphones"), icone: "celular", desc: t("Cadastro, IMEI e com quem está") } : tela));
   const resumo = el("div", { class: "ini-resumo" }, skeleton(3));
   const podeCadastrar = state.podeEditar("ativos");
 
@@ -362,8 +366,10 @@ function renderVisaoGeral(root) {
       el("div", { class: "ini-acoes" },
         state.podeModulo("scanner") ? el("button", { type: "button", class: "btn outline", onclick: () => ctx.navigate("scanner"),
           html: icon("qr", 18) + " " + t("Ler QR code") }) : null,
-        podeCadastrar ? el("button", { type: "button", class: "btn filled", html: icon("add", 18) + " " + t("Novo ativo"),
-          onclick: async () => { const { abrirNovoAtivo } = await import("./ativos.js"); abrirNovoAtivo(null, () => ctx.rerender()); } }) : null)),
+        podeCadastrar ? el("button", { type: "button", class: "btn filled", html: icon("add", 18) + " " + (deCelular ? t("Novo smartphone") : t("Novo ativo")),
+          onclick: async () => {
+            if (deCelular) { location.hash = "#/ativos?cadastro=1"; return; }
+            const { abrirNovoAtivo } = await import("./ativos.js"); abrirNovoAtivo(null, () => ctx.rerender()); } }) : null)),
     resumo,
     cartaoTourNovidades(),
     el("details", { class: "ini-modulos" },

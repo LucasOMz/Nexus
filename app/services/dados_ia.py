@@ -44,7 +44,7 @@ class ConsultaFicha(EntradaModelo):
 class ConsultaConsumiveis(EntradaModelo):
     termo: str | None = Field(default=None, max_length=160, description="SKU, nome ou trecho do nome.")
     operacao: Literal["listar", "contar", "estoque", "abaixo_minimo", "movimentacoes"] = "listar"
-    dominio: Literal["ti", "impressora"] | None = None
+    dominio: Literal["ti", "impressora", "smartphone"] | None = None
     planta: str | None = Field(default=None, max_length=120)
 
 
@@ -53,7 +53,7 @@ class ConsultaIndicadores(EntradaModelo):
                        "contagens", "garantias_a_vencer", "parque_financeiro"]
     planta: str | None = Field(default=None, max_length=120)
     dias: int = Field(default=30, ge=1, le=365)
-    dominio: Literal["ti", "impressora"] | None = None
+    dominio: Literal["ti", "impressora", "smartphone"] | None = None
 
 
 def _plantas_permitidas(db: Session, planta: str, planta_id: int | None) -> dict[int, str]:

@@ -17,6 +17,7 @@ from datetime import date, datetime, timedelta, timezone
 from sqlalchemy import and_, func, or_
 from sqlalchemy.orm import Session, selectinload
 
+from app.core.permissoes import INVENTARIOS
 from app.models.contagem import Contagem, ContagemItem, StatusContagem
 from app.models.core import Ativo, Localizacao, Planta
 from app.models.enums import Dominio, StatusAtivo
@@ -26,7 +27,7 @@ ENCERRADAS = (StatusContagem.APROVADA, StatusContagem.CANCELADA)
 DIAS_ATRASO = 90
 # Sala cujos ativos somam isto ou mais é "de alto valor" no indicador.
 ALTO_VALOR = 50_000
-ROTULO_DOMINIO = {"ti": "Computadores", "impressora": "Impressoras"}
+ROTULO_DOMINIO = INVENTARIOS
 
 
 def _deps_com_sala(db: Session, planta_id: int | None) -> set[int]:

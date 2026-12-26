@@ -51,6 +51,8 @@ from app.models.enums import (
     TipoImpressao,
     TipoItem,
 )
+from app.services.smartphones import limpar_imei
+from app.services.tipo_equipamento import tipo_movel
 
 # ---------------------------------------------------------------------------
 # As colunas
@@ -59,7 +61,7 @@ from app.models.enums import (
 # A descrição é o que a tela mostra antes de a pessoa abrir o Excel.
 COLUNAS: list[tuple[str, bool, str]] = [
     ("patrimonio", True, "Identificação única do bem. É o que vai na etiqueta. Não pode repetir."),
-    ("dominio", True, "`computadores` ou `impressoras`. Define qual ficha técnica a linha usa."),
+    ("dominio", True, "`computadores`, `impressoras` ou `smartphones`. Define qual ficha técnica a linha usa."),
     ("tipo_item", False, "`ativo` ou `consumivel`. Vazio assume `ativo`."),
     ("numero_serie", False, "Número de série do fabricante."),
     ("modelo", False, "Ex.: Latitude 3420, LaserJet M404."),
@@ -89,6 +91,10 @@ COLUNAS: list[tuple[str, bool, str]] = [
     ("contador_paginas", False, "[Impressora] Contador atual."),
     ("conectividade", False, "[Impressora] rede, usb, wifi, paralela, serial."),
     ("driver", False, "[Impressora] Nome do driver."),
+    # --- ficha de smartphone ---
+    ("imei1", False, "[Smartphone] IMEI do aparelho, 15 números. Digite *#06# para ver."),
+    ("imei2", False, "[Smartphone] Segundo IMEI, se houver."),
+    ("cor", False, "[Smartphone] Cor do aparelho."),
 ]
 
 NOMES = [c[0] for c in COLUNAS]
@@ -118,6 +124,13 @@ EXEMPLOS = [
         "forma_aquisicao": "comprado", "foto": "",
         "ip": "10.0.0.42", "tipo_impressao": "laser", "colorida": "nao",
         "contador_paginas": "48210", "conectividade": "rede",
+    },
+    {
+        "patrimonio": "SM-0001", "dominio": "smartphones", "tipo_item": "ativo",
+        "numero_serie": "SN-CEL789", "modelo": "Galaxy A55", "marca": "Samsung",
+        "status": "estoque", "categoria": "Celular", "localizacao": "Escritório Central", "departamento": "TI",
+        "data_aquisicao": "2026-01-12", "data_garantia": "2027-01-12", "valor": "1899.00",
+        "forma_aquisicao": "comprado", "armazenamento_gb": "128", "imei1": "350000000000006", "cor": "Azul",
     },
 ]
 
@@ -255,7 +268,8 @@ def _booleano(v: str | None) -> bool | None:
     return v.lower() in ("sim", "s", "true", "1", "yes", "y")
 
 
-_NOMES_DO_INVENTARIO = {"computadores": "ti", "computador": "ti", "impressoras": "impressora"}
+_NOMES_DO_INVENTARIO = {"computadores": "ti", "computador": "ti", "impressoras": "impressora", "smartphones": "smartphone",
+                         "celular": "smartphone", "celulares": "smartphone", "tablet": "smartphone", "tablets": "smartphone"}
 
 
 def _enum_seguro(enum_cls: Any, valor: str | None, padrao: Any = None) -> Any:
@@ -378,7 +392,7 @@ def analisar(conteudo: bytes, db: Session, planta_id: int | None) -> Analise:
             inventario = _texto(col("dominio"))
             dominio = _enum_seguro(Dominio, _NOMES_DO_INVENTARIO.get((inventario or "").lower(), inventario))
             if dominio is None:
-                linha.erros.append("`dominio` vazio (use `computadores` ou `impressoras`)")
+                linha.erros.append("`dominio` vazio (use `computadores`, `impressoras` ou `smartphones`)")
 
             linha.dados = {
                 "patrimonio": patrimonio,
@@ -522,6 +536,12 @@ def _ficha(dominio: Any, col: Any) -> dict[str, Any] | None:
             "contador_paginas": _inteiro(col("contador_paginas")),
             "conectividade": _enum_seguro(Conectividade, _texto(col("conectividade"))),
         }
+    if nome == "smartphone":
+        return {
+            "tipo": tipo_movel(_texto(col("categoria")), _texto(col("modelo")), _texto(col("marca"))) or "smartphone",
+            "imei1": limpar_imei(_texto(col("imei1"))), "imei2": limpar_imei(_texto(col("imei2"))), "so": _texto(col("so")),
+            "cor": _texto(col("cor")), "armazenamento_gb": _inteiro(col("armazenamento_gb")),
+        }
     return None
 
 
@@ -585,7 +605,9 @@ def importar(conteudo: bytes, db: Session, planta_id: int | None,
     from app.models.core import Ativo, Categoria, Departamento, Fornecedor, Localizacao
     from app.models.enums import StatusAtivo, TipoItem
     from app.models.impressora import AtivoImpressora
+    from app.models.smartphone import AtivoSmartphone
     from app.models.ti import AtivoTI
+    from app.services.smartphones import conferir_imei
 
     MODELO_POR_CHAVE = {
         "categoria": Categoria, "fornecedor": Fornecedor,
@@ -701,6 +723,11 @@ def importar(conteudo: bytes, db: Session, planta_id: int | None,
                 if limpa:
                     if getattr(ativo.dominio, "value", ativo.dominio) == "ti":
                         db.add(AtivoTI(ativo_id=ativo.id, **limpa))
+                    elif ativo.dominio == Dominio.SMARTPHONE:
+                        aparelho = AtivoSmartphone(ativo_id=ativo.id, **limpa)
+                        conferir_imei(db, aparelho, ativo.id)
+                        db.add(aparelho)
+                        db.flush()
                     else:
                         db.add(AtivoImpressora(ativo_id=ativo.id, **limpa))
 

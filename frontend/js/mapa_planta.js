@@ -1,4 +1,5 @@
 import { el, icon } from "./ui.js";
+import { ICONE_INVENTARIO } from "./state.js";
 import { t } from "./idioma.js";
 
 export function criarPlantaConsulta(selecionar, signal) {
@@ -83,7 +84,7 @@ export function criarPlantaConsulta(selecionar, signal) {
         const impressora = eq.ativo.dominio === "impressora";
         pino = el("button", { type: "button", class: `mapa-pino${impressora ? " impressora" : ""}`,
           onclick: () => selecionar(eq.id), "aria-label": eq.name, title: eq.name },
-        el("span", { html: icon(impressora ? "print" : "ativos", 16), "aria-hidden": "true" }),
+        el("span", { html: icon(ICONE_INVENTARIO[eq.ativo.dominio], 16), "aria-hidden": "true" }),
         el("span", { class: "mapa-pino-rotulo", "aria-hidden": "true" }, eq.name));
         pinos.set(eq.id, pino);
         marcadores.append(pino);

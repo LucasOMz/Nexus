@@ -221,7 +221,8 @@ export function toast(message, actionLabel, actionFn, duration) {
   document.body.append(snackbarEl);
   // Tempo proporcional ao tamanho: ~4s para textos curtos, até 14s nos longos.
   const tempo = duration ?? Math.min(14000, Math.max(4500, 3500 + texto.length * 90));
-  setTimeout(() => snackbarEl?.remove(), tempo);
+  const este = snackbarEl; // o relógio de um aviso antigo não pode apagar o novo
+  setTimeout(() => este.remove(), tempo);
 }
 
 /** Abre um diálogo M3 (bottom sheet no mobile). */

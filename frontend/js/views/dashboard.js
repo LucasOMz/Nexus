@@ -3,7 +3,7 @@
  * @module views/dashboard
  */
 import { api } from "../api.js";
-import { state } from "../state.js";
+import { ICONE_INVENTARIO, state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, skeleton, toast, mostrarErro } from "../ui.js";
 import { t } from "../idioma.js";
@@ -35,9 +35,9 @@ export async function renderDashboard(root) {
     const s = await api.get("/dashboard/stats", { dominio: state.dominio });
     root.innerHTML = "";
 
-    const isTI = state.dominio === "ti";
+    const isTI = state.dominio !== "impressora";
     const cards = [
-      kpi(t("Total de ativos"), s.total, isTI ? "ativos" : "print"),
+      kpi(t("Total de ativos"), s.total, ICONE_INVENTARIO[state.dominio]),
       kpi(t("Alocados"), s.alocados, "user"),
       kpi(t("Em manutenção"), s.por_status.manutencao, "manutencoes"),
       kpi(isTI ? t("Em estoque") : t("Contador total"), isTI ? s.por_status.estoque : (s.extra.contador_total ?? 0), isTI ? "produtos" : "counter"),
@@ -54,15 +54,15 @@ export async function renderDashboard(root) {
       bar(t("90 dias"), s.garantias["90"], maxGar),
     );
 
-    let extraCard;
-    if (isTI) {
+    let extraCard = null;
+    if (state.dominio === "ti") {
       const soRows = Object.entries(s.extra.por_so || {});
       const maxSo = Math.max(1, ...soRows.map(([, c]) => c));
       extraCard = el("div", { class: "card" },
         el("h3", { style: "margin:0 0 12px" }, t("Distribuição por Sistema Operacional")),
         ...(soRows.length ? soRows.map(([k, c]) => bar(k, c, maxSo)) : [el("p", { class: "muted" }, t("Sem dados"))]),
       );
-    } else {
+    } else if (!isTI) {
       extraCard = el("div", { class: "card" },
         el("h3", { style: "margin:0 0 12px" }, t("Indicadores de Impressão")),
         bar(t("Contador total (págs)"), s.extra.contador_total ?? 0, Math.max(1, s.extra.contador_total || 1)),

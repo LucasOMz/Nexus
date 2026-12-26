@@ -2,14 +2,14 @@
 import { api } from "../api.js";
 import { ctx } from "../context.js";
 import { criarPlantaConsulta } from "../mapa_planta.js";
-import { state } from "../state.js";
+import { ICONE_INVENTARIO, ROTULO_INVENTARIO, state } from "../state.js";
 import { dialog, el, icon, mostrarErro, skeleton, STATUS_LABEL as statusAtivo, toast } from "../ui.js";
 import { abrirDetalhes } from "./ativo_detalhes.js";
 import { renderMapaSalas, seletorVisao } from "./mapa_salas.js";
 import { abrirMonitoramentoImpressora, barraSuprimento, comunicacaoImpressora, consultarSituacaoImpressora } from "./monitor_impressoras.js";
 import { LOCALE_NUMEROS, plural, t } from "../idioma.js";
 
-const tipoAtivo = { ti: t("Computadores"), impressora: t("Impressoras") };
+const tipoAtivo = ROTULO_INVENTARIO;
 const passoLista = 60;
 const formatar = (valor, casas = 1) =>
   Number(valor).toLocaleString(LOCALE_NUMEROS, { maximumFractionDigits: casas });
@@ -236,7 +236,8 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
 
   const legenda = el("div", { class: "mapa-legenda" },
     el("span", {}, pontoTipo("ti"), t("Computadores")),
-    departamento ? null : el("span", {}, pontoTipo("impressora"), t("Impressoras")));
+    departamento ? null : el("span", {}, pontoTipo("impressora"), t("Impressoras")),
+    departamento ? null : el("span", {}, pontoTipo("smartphone"), t("Smartphones")));
   const dimensoes = el("span", { class: "mapa-dimensoes" });
   const cobertura = el("span", { class: "mapa-cobertura" });
   const estado = el("span", { class: "mapa-save", role: "status" });
@@ -247,7 +248,7 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
   const cabAcoes = el("div", { class: "mapa-cab-acoes" }, estado, tentarSalvar, porSalas, canWrite ? editar : null);
 
   const busca = el("input", { type: "search", placeholder: t("Buscar patrimônio, nome ou modelo"), "aria-label": t("Buscar equipamentos") });
-  const dominios = filtro(t("Tipo de ativo"), [["", t("Todos os tipos")], ["ti", t("Computadores")], ["impressora", t("Impressoras")]], refiltrar);
+  const dominios = filtro(t("Tipo de ativo"), [["", t("Todos os tipos")], ...Object.entries(ROTULO_INVENTARIO)], refiltrar);
   const setores = Array.from(new Set(store.project.equipment.map(eq => eq.sector).filter(Boolean))).sort((a, b) => a.localeCompare(b, "pt-BR"));
   const setoresFiltro = filtro(t("Departamento"), [["", t("Todos os setores")], ...setores.map(s => [s, s])], refiltrar);
   const situacoes = filtro(t("Situação do ativo"), [["", t("Todos os status")], ...Object.entries(statusAtivo)], refiltrar);
@@ -793,7 +794,7 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
 }
 
 function pontoTipo(tipo) {
-  return el("span", { class: `mapa-ponto ${tipo === "impressora" ? "impressora" : "ti"}` });
+  return el("span", { class: `mapa-ponto ${tipo}` });
 }
 
 function papelTipo(tipo) {
@@ -803,8 +804,8 @@ function papelTipo(tipo) {
 function botaoAtivo(eq, selecionado, acao) {
   const a = eq.ativo;
   return el("button", { type: "button", class: "mapa-ativo", "aria-pressed": String(selecionado), onclick: acao },
-    el("span", { class: `mapa-ativo-icone ${a.dominio === "impressora" ? "impressora" : "ti"}`,
-      html: icon(a.dominio === "impressora" ? "print" : "ativos", 19) }),
+    el("span", { class: `mapa-ativo-icone ${a.dominio}`,
+      html: icon(ICONE_INVENTARIO[a.dominio], 19) }),
     el("span", { class: "mapa-ativo-texto" }, el("strong", {}, eq.name),
       el("small", {}, a.hostname || a.modelo || a.localizacao || tipoAtivo[a.dominio])),
     el("span", { class: "mapa-ativo-seta", html: icon("chevR", 15) }));

@@ -61,7 +61,7 @@ def dashboard_stats(
             .all()
         )
         extra["por_ram"] = {str(r or 0): c for r, c in rows}
-    else:
+    elif dominio == Dominio.IMPRESSORA:
         contador_total = (
             base.join(AtivoImpressora, AtivoImpressora.ativo_id == Ativo.id)
             .with_entities(func.coalesce(func.sum(AtivoImpressora.contador_paginas), 0))
