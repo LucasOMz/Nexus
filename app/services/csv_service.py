@@ -14,13 +14,15 @@ import csv
 import io
 import json
 import zipfile
-from datetime import datetime
+from datetime import date, datetime
 from typing import Any, Callable
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
 from app import __version__
 from app.core.permissoes import email_da_conta_root
+from app.core.planta import exigir_planta
 from app.models.core import (
     Ativo,
     Categoria,
@@ -33,6 +35,8 @@ from app.models.core import (
     Produto,
     Usuario,
 )
+from app.models.smartphone import LinhaMovel
+from app.services import linhas
 
 # ---------------------------------------------------------------------------
 # Exportação
@@ -51,6 +55,7 @@ _COLUNAS: dict[str, list[str]] = {
     "ativos_ti": ["patrimonio", "hostname", "mac_address", "ip", "so", "dominio_ad", "cpu", "ram_gb", "armazenamento_gb"],
     "ativos_impressora": ["patrimonio", "ip", "hostname", "driver", "tipo_impressao", "colorida", "contador_paginas", "conectividade"],
     "ativos_smartphone": ["patrimonio", "tipo", "imei1", "imei2", "armazenamento_gb", "cor", "so", "acessorios"],
+    "linhas_moveis": ["numero", "operadora", "plano", "chip_final", "valor_mensal", "patrimonio", "desde", "observacoes"],
     "produtos": ["sku", "nome", "descricao", "categoria", "fornecedor", "dominio", "tipo_item", "unidade", "estoque_minimo", "preco_unitario"],
     "movimentacoes": ["tipo", "patrimonio", "produto_sku", "quantidade", "data_mov", "observacoes"],
     "manutencoes": ["patrimonio", "status", "descricao", "custo", "data_abertura", "data_conclusao", "tecnico", "observacoes"],
@@ -132,6 +137,12 @@ def _linhas(db: Session) -> dict[str, list[dict[str, str]]]:
             })
     dados["ativos"] = lista_ativos
     dados["ativos_smartphone"] = ativos_sm
+    dados["linhas_moveis"] = [
+        {"numero": linha.numero, "operadora": linha.operadora, "plano": linha.plano or "", "chip_final": linha.chip_final or "",
+         "valor_mensal": _fmt(linha.valor_mensal), "patrimonio": (ativo.patrimonio or "") if ativo else "", "desde": _fmt(linha.desde),
+         "observacoes": linha.observacoes or ""}
+        for linha, ativo in db.execute(linhas.consulta(None).order_by(LinhaMovel.numero))
+    ]
     dados["ativos_ti"] = ativos_ti
     dados["ativos_impressora"] = ativos_imp
 
@@ -431,6 +442,37 @@ def importar_zip(db: Session, conteudo: bytes, dry_run: bool = True, atualizar: 
                     armazenamento_gb=_num(linha.get("armazenamento_gb")),
                     acessorios=[x.strip() for x in (linha.get("acessorios") or "").split("|") if x.strip()] or None,
                 )
+                db.flush()
+
+        # --- Linhas de celular (chave: número) --------------------------------
+        numeros = set(db.scalars(select(LinhaMovel.numero).where(LinhaMovel.deleted_at.is_(None))))
+        ocupados = set(db.scalars(select(LinhaMovel.ativo_id).where(LinhaMovel.deleted_at.is_(None), LinhaMovel.ativo_id.is_not(None))))
+        for linha in _ler_csv(zf, "linhas_moveis"):
+            operadora = (linha.get("operadora") or "").strip()[:80]
+            try:
+                numero = linhas.limpar_numero(linha.get("numero") or "")
+                desde = date.fromisoformat((linha.get("desde") or "").strip()) if (linha.get("desde") or "").strip() else None
+            except ValueError:
+                numero = ""
+            if not numero or not operadora:
+                contar("linhas_moveis", "ignorados")
+                continue
+            if numero in numeros:
+                contar("linhas_moveis", "duplicados")
+                continue
+            numeros.add(numero)
+            contar("linhas_moveis", "novos")
+            if not dry_run:
+                ativo = ativos.get((linha.get("patrimonio") or "").strip().lower())
+                if ativo is not None and (ativo.dominio != Dominio.SMARTPHONE or ativo.status == StatusAtivo.DESCARTADO or ativo.id in ocupados):
+                    ativo = None
+                if ativo is not None:
+                    ocupados.add(ativo.id)
+                db.add(LinhaMovel(
+                    numero=numero, operadora=operadora, desde=desde, valor_mensal=_num(linha.get("valor_mensal")),
+                    plano=(linha.get("plano") or "").strip()[:80] or None, chip_final=(linha.get("chip_final") or "").strip()[-6:] or None,
+                    observacoes=(linha.get("observacoes") or "").strip() or None, ativo_id=ativo.id if ativo else None,
+                    planta_id=(ativo.planta_id if ativo else None) or exigir_planta(db, None, "importar as linhas")))
                 db.flush()
 
         # --- Produtos (chave: SKU) --------------------------------------------

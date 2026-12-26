@@ -2394,6 +2394,15 @@ body:has(.barra-opcoes-admin) #view { padding-bottom: 120px; }
 }
 
 .imp-linha code { font-size: 12px; overflow-wrap: anywhere; }
+.imp-linha .chip { justify-self: start; }
+.imp-colunas > p { padding: 10px 12px 0; }
+
+@media (max-width: 600px) {
+  /* A explicação vai para baixo do nome: ao lado, sobrava uma palavra por linha. */
+  .imp-linha { grid-template-columns: minmax(0, 1fr) auto; gap: 4px 10px; }
+  .imp-linha > :last-child { grid-column: 1 / -1; }
+  .imp-cabecalho > :last-child { display: none; }
+}
 
 /* --- etapa 1: a área de soltar o arquivo ------------------------------ */
 .imp-soltar {

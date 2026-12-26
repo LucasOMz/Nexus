@@ -28,6 +28,7 @@ from app.core.permissoes import (
     pode_inventario,
     pode_modulo,
     pode_nivel,
+    so_dados_basicos,
 )
 from app.core.planta import aplicar_filtro
 from app.models.aviso import AvisoUsuario
@@ -38,6 +39,7 @@ DIAS_RETENCAO = 90
 DIAS_DEVOLUCAO = 3
 MINUTOS_SEM_RESPOSTA = 30
 DIAS_CONTAGEM_APROVADA = 7
+DIAS_LINHA_PARADA = 30
 DIAS_DESLIGAMENTO_CONCLUIDO = 7
 ORDEM_NIVEL = {"info": 0, "aviso": 1, "urgente": 2, "erro": 3}
 
@@ -52,6 +54,7 @@ TIPOS: dict[str, tuple[str, str]] = {
     "agente": ("Agente", "ativos"),
     "funcionario": ("Funcionários", "user"),
     "desligamento": ("Desligamentos", "porta"),
+    "linha": ("Linhas", "chip"),
 }
 
 
@@ -417,13 +420,47 @@ def _desligamentos(db: Session, user: Usuario, escopo: int | None) -> list[dict]
     return saida
 
 
+def _linhas(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
+    """Linha paga que ninguém usa há um mês: ou volta a ser usada, ou é cancelada na operadora."""
+    if not pode_nivel(user, "ativos", EDITAR) or not pode_inventario(user, "smartphone") or so_dados_basicos(user):
+        return []
+    from app.models.smartphone import LinhaMovel
+    from app.services import donos, linhas
+
+    corte = agora().date() - timedelta(days=DIAS_LINHA_PARADA)
+    # Valor zero é linha sem custo; sem valor é só um cadastro incompleto.
+    q = linhas.consulta(escopo).where(~linhas.EM_USO | Ativo.id.is_(None), func.coalesce(LinhaMovel.valor_mensal, 1) > 0,
+                                      func.coalesce(LinhaMovel.desde, corte) <= corte)
+    pares = db.execute(q.order_by(LinhaMovel.numero).execution_options(**TODOS)).all()
+    if not pares:
+        return []
+    # O aparelho que voltou há pouco conta a partir da devolução.
+    posses = donos.posses(db, [a.id for _, a in pares if a is not None], termos=False)
+    paradas = []
+    for linha, ativo in pares:
+        volta = max((_utc(p.ate).date() for p in posses.get(ativo.id, []) if p.ate), default=None) if ativo is not None else None
+        desde = max(filter(None, (linha.desde, volta)), default=corte)
+        if desde <= corte:
+            paradas.append((desde, linha))
+    if not paradas:
+        return []
+    n = len(paradas)
+    custo = float(sum(linha.valor_mensal or 0 for _, linha in paradas))
+    numeros = ", ".join(linhas.fmt_numero(linha.numero) for _, linha in paradas[:3]) + (f" e mais {n - 3}" if n > 3 else "")
+    partes = [f"R$ {custo:,.2f}/mês".translate(str.maketrans(",.", ".,"))] if custo else []
+    # A linha que passar do prazo depois muda a chave e o aviso volta como não lido.
+    return [{"chave": f"linha:parada:{max(d for d, _ in paradas).isoformat()}", "tipo": "linha", "nivel": "aviso",
+             "titulo": f"{n} linhas pagas sem ninguém usando" if n > 1 else "1 linha paga sem ninguém usando",
+             "detalhe": " · ".join([*partes, numeros])[:200], "rota": "#/linhas?situacao=sem_uso", "acao": "Ver linhas", "pede_acao": True}]
+
+
 def atuais(db: Session, user: Usuario) -> list[dict]:
     escopo = _escopo(user)
     if escopo is None and not acessa_todas_as_plantas(user):
         return []
     return [*_emprestimos(db, user, escopo), *_transferencias(db, user), *_contratos(db, user, escopo),
             *_impressoras(db, user, escopo), *_contagens(db, user, escopo), *_agente(db, user), *_backup(user),
-            *_funcionarios(db, user, escopo), *_desligamentos(db, user, escopo)]
+            *_funcionarios(db, user, escopo), *_desligamentos(db, user, escopo), *_linhas(db, user, escopo)]
 
 
 # ---------------------------------------------------------------------------

@@ -11,7 +11,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, model_validator
 from sqlalchemy import (
@@ -74,9 +74,11 @@ from app.models.enums import (
 )
 from app.models.impressora import EventoMonitorImpressora
 from app.models.kanban import Atividade, AtividadeResponsavel, Bucket
+from app.models.smartphone import LinhaMovel
 from app.models.software import AtribuicaoLicenca, Licenca
 from app.models.termo_entrega import EntregaTermo
 from app.models.usuario_ativo import UsuarioDoAtivo
+from app.services import linhas
 from app.services.conhecimento_ia import link_nexus
 from app.services.dados_ia import informacoes
 from app.services.filtros_ia import (
@@ -126,6 +128,8 @@ class Campo:
     opcoes: tuple[str, ...] = ()
     # Saldo de consumível não é separado por planta e depende do módulo de movimentações.
     consolidado: bool = False
+    # Telefone: a coluna só com dígitos, para achar o número escrito de qualquer jeito.
+    digitos: Any = None
 
 
 @dataclass(frozen=True)
@@ -144,6 +148,8 @@ class Assunto:
     # Oculto para quem consulta uma planta que não é a sua, como na tela de Ativos.
     reservado: bool = False
     so_consolidado: bool = False
+    # Inventário que a conta precisa ver.
+    dominio: str | None = None
     crescente: bool = False
 
 
@@ -304,6 +310,16 @@ def _montar_licencas(c: Contexto):
         Software, and_(Software.id == Licenca.software_id, Software.deleted_at.is_(None)))
 
 
+def _montar_linhas(c: Contexto):
+    """As linhas da tela de Linhas: a que está num aparelho acompanha a planta dele."""
+    planta = func.coalesce(Ativo.planta_id, LinhaMovel.planta_id)
+    consulta = (c.db.query(LinhaMovel.id).select_from(LinhaMovel).outerjoin(Ativo, linhas.NO_APARELHO)
+                .outerjoin(Planta, and_(Planta.id == planta, Planta.deleted_at.is_(None)))
+                .outerjoin(Departamento, and_(vinculo_no_escopo(Departamento, Ativo.departamento_id), linhas.EM_USO))
+                .filter(LinhaMovel.deleted_at.is_(None)))
+    return consulta if c.planta_id is None else consulta.filter(planta == c.planta_id)
+
+
 def _montar_tarefas(c: Contexto):
     consulta = c.db.query(Atividade.id).select_from(Atividade).join(Bucket, Bucket.id == Atividade.bucket_id).outerjoin(
         Planta, Planta.id == Bucket.planta_id).filter(
@@ -341,6 +357,10 @@ _RESPONSAVEIS = select(func.aggregate_strings(Usuario.nome, ", ")).join(
     AtividadeResponsavel.atividade_id == Atividade.id, AtividadeResponsavel.deleted_at.is_(None),
 ).correlate(Atividade).scalar_subquery()
 _CONTRATO_ATIVOS = _ativos_do_cadastro(Ativo.contrato_id, Contrato.id)
+_NUMERO_DA_LINHA = case(
+    (func.length(LinhaMovel.numero).in_((10, 11)), literal("(") + func.substr(LinhaMovel.numero, 1, 2) + ") "
+     + func.substr(LinhaMovel.numero, 3, func.length(LinhaMovel.numero) - 6) + "-" + func.substr(LinhaMovel.numero, func.length(LinhaMovel.numero) - 3, 4)),
+    else_=literal("+") + LinhaMovel.numero)
 _ABERTAS = (StatusManut.ABERTA, StatusManut.EM_ANDAMENTO)
 _ITENS_DESCARTE = select(func.count(ItemDescarte.id)).where(
     ItemDescarte.lote_id == LoteDescarte.id, ItemDescarte.deleted_at.is_(None)).correlate(LoteDescarte).scalar_subquery()
@@ -459,6 +479,19 @@ ASSUNTOS: dict[str, Assunto] = {
             "comprada_em": _d("Comprada em", Licenca.data_compra), "numero_pedido": _t("Pedido", Licenca.numero_pedido),
             "fornecedor": _t("Fornecedor", _nome_vinculado(Fornecedor, Licenca.fornecedor_id)), "planta": _t("Planta", Planta.nome),
         }, ("programa", "tipo", "situacao", "compradas", "em_uso", "livres", "validade"), "programa", unidade="licenças", tela="software", crescente=True),
+    "linhas": Assunto(
+        "Linhas de celular", "números e chips da empresa, operadora, custo por mês, aparelho e quem usa; sem_uso é paga sem ninguém usando", "ativos",
+        _montar_linhas, {
+            "numero": _t("Número", _NUMERO_DA_LINHA, digitos=LinhaMovel.numero), "operadora": _t("Operadora", LinhaMovel.operadora),
+            "plano": _t("Plano", LinhaMovel.plano), "chip_final": _t("Final do chip", LinhaMovel.chip_final),
+            "valor_mensal": _n("Valor por mês (R$)", LinhaMovel.valor_mensal),
+            "situacao": _o("Situação", case((linhas.EM_USO, "em_uso"), else_="sem_uso"), ("em_uso", "sem_uso")),
+            "desde": _d("Desde", LinhaMovel.desde), "aparelho": _t("Aparelho", func.coalesce(Ativo.patrimonio, Ativo.numero_serie)),
+            "modelo": _t("Modelo", Ativo.modelo),
+            "com_quem": _t("Com quem está", case((linhas.EM_USO, func.coalesce(_nome_vinculado(Usuario, Ativo.emprestado_para_id), Ativo.ultimo_usuario)))),
+            "departamento": _t("Departamento", Departamento.nome), "planta": _t("Planta", Planta.nome),
+        }, ("numero", "operadora", "valor_mensal", "situacao", "aparelho", "com_quem"), "numero", unidade="linhas", tela="linhas",
+        reservado=True, dominio="smartphone", crescente=True),
     "catalogo_programas": Assunto(
         "Catálogo de programas", "programas cadastrados pela TI, homologados, obrigatórios e proibidos", "software",
         _por_planta(Software, corporativo=True), {
@@ -640,16 +673,16 @@ def _validar_filtro(filtro: FiltroRegistro, campo: Campo) -> None:
         {"numero": ler_numero, "data": ler_data, "sim_nao": ler_sim_nao}[campo.tipo](filtro.valor)
 
 
-def assuntos_permitidos(modulos: frozenset[str], *, reservados: bool = True) -> dict[str, Assunto]:
+def assuntos_permitidos(modulos: frozenset[str], *, reservados: bool = True, dominios: tuple[str, ...] | None = None) -> dict[str, Assunto]:
     return {nome: a for nome, a in ASSUNTOS.items()
-            if a.modulo in modulos and (reservados or not a.reservado)}
+            if a.modulo in modulos and (reservados or not a.reservado) and (dominios is None or a.dominio is None or a.dominio in dominios)}
 
 
-def descrever_catalogo(modulos: frozenset[str], *, reservados: bool = True) -> str:
+def descrever_catalogo(modulos: frozenset[str], *, reservados: bool = True, dominios: tuple[str, ...] | None = None) -> str:
     """Texto curto com os assuntos e campos que a conta pode consultar."""
     comuns = ", ".join(_CAMPOS_ATIVO)
     linhas = [f"[equipamento] = {comuns}"]
-    for nome, assunto in assuntos_permitidos(modulos, reservados=reservados).items():
+    for nome, assunto in assuntos_permitidos(modulos, reservados=reservados, dominios=dominios).items():
         partes = []
         for campo, dados in assunto.campos.items():
             if campo in _CAMPOS_ATIVO and assunto.campos[campo] is _CAMPOS_ATIVO[campo]:
@@ -690,6 +723,8 @@ def _condicao(c: Contexto, filtro: FiltroRegistro, campo: Campo, *, aproximar: b
         if tipo in {"ativo", "equipamento"}:
             return coluna.isnot(None)
         return condicao_texto(coluna, "contém", tipo)
+    if campo.digitos is not None and (numero := linhas.numero_da_busca(valor)):
+        coluna, valor = campo.digitos, numero
     return condicao_texto(coluna, "contém" if aproximar and operador == "igual" else operador, valor)
 
 
@@ -697,7 +732,7 @@ def consultar_registros(db: Session, consulta: ConsultaRegistros, planta_id: int
                         modulos: frozenset[str], usuario_id: int, *, reservados: bool = True, completo: bool = False) -> dict:
     assunto = ASSUNTOS[consulta.assunto]
     exigidos = {assunto.modulo}
-    if not exigidos <= modulos or (assunto.reservado and not reservados):
+    if not exigidos <= modulos or (assunto.reservado and not reservados) or (assunto.dominio and assunto.dominio not in dominios):
         return informacoes(f"Sua conta não tem acesso a {assunto.rotulo}.")
     links = [link_nexus(assunto.tela)] if assunto.tela else []
     if assunto.so_consolidado and planta_id is not None:

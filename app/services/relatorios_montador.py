@@ -36,6 +36,7 @@ from app.services.filtros_ia import (
     versao_atende,
 )
 from app.services.inventario_ia import FiltroSoftware, _existe_software, _versoes_comparadas
+from app.services.linhas import numero_da_busca
 from app.services.registros_ia import Contexto
 from app.services.relatorios_assuntos import ASSUNTOS, Assunto, Campo, _c, rotulo_opcao
 from app.services.relatorios_calculados import MAX_CALCULADOS, Calculado, campos_calculados
@@ -253,8 +254,13 @@ class Consulta:
                 return self._versao(item)
             if campo.tipo == "opcao" and item.op in {"um_destes", "nenhum_destes"} and set(rf.ler_lista(item.valor)) - set(campo.opcoes):
                 raise ValueError("Escolha um dos valores da lista.")
-            coluna = self.expressao(item.campo)
-            return rf.condicao(coluna, campo.tipo, item.op, item.valor, self.acesso.agora,
+            coluna, valor = self.expressao(item.campo), item.valor
+            if campo.digitos is not None and item.op not in {"vazio", "preenchido"}:
+                partes = rf.ler_lista(valor) if isinstance(valor, list) else [rf.ler_texto(valor)]
+                numeros = [numero_da_busca(p) for p in partes]
+                if all(numeros):
+                    coluna, valor = campo.digitos, numeros if isinstance(valor, list) else numeros[0]
+            return rf.condicao(coluna, campo.tipo, item.op, valor, self.acesso.agora,
                                com_hora=campo.tipo == "data" and tem_hora(coluna), data_em_texto=campo.data_em_texto)
         except ValueError as e:
             raise HTTPException(422, f"Filtro “{campo.rotulo}”: {e}") from None

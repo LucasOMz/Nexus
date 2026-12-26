@@ -64,7 +64,7 @@ _usuario_inventario = require_module("ativos")
 _limite_chat = SlidingWindowLimiter(8, 60, redis=redis_contadores, grupo="ia_chat")
 _FERRAMENTAS = {
     "consultar_inventario": (ConsultaInventario, "Computadores, impressoras e demais equipamentos: contar, listar, agrupar, percentual, soma, média, com software, versão, hardware ou nível de toner."),
-    "consultar_registros": (ConsultaRegistros, "Demais dados do Nexus: manutenções, empréstimos, contratos, licenças, programas, níveis de toner, consumíveis, movimentações, contagens, tarefas, usuários e cadastros."),
+    "consultar_registros": (ConsultaRegistros, "Demais dados do Nexus: manutenções, empréstimos, contratos, licenças, linhas de celular, programas, níveis de toner, consumíveis, movimentações, contagens, tarefas, usuários e cadastros."),
     "consultar_ficha_ativo": (ConsultaFicha, "Ficha completa de um único equipamento, por patrimônio, número de série ou hostname exato."),
     "orientar_nexus": (ConsultaTelas, "Explica como usar uma tela do Nexus e devolve o link."),
     # Atendem respostas já gravadas no histórico. O modelo usa consultar_registros.
@@ -112,7 +112,7 @@ Toda pergunta sobre dados exige chamar uma ferramenta. Nunca responda números d
 
 QUAL FERRAMENTA
 - Equipamentos (computadores, notebooks, impressoras, celulares, ativos): consultar_inventario.
-- Outros dados (manutenções, empréstimos, contratos, licenças, versões de programas, consumíveis, pessoas, cadastros): consultar_registros.
+- Outros dados (manutenções, empréstimos, contratos, licenças, linhas de celular, versões de programas, consumíveis, pessoas, cadastros): consultar_registros.
 - Tudo sobre um único equipamento identificado: consultar_ficha_ativo.
 - Como usar, onde clicar, telas e links: orientar_nexus (redefinir MFA de outra pessoa = admin_usuarios).
 Combine quantos filtros a pergunta pedir. Todos valem ao mesmo tempo (E). Faça até três chamadas para comparar ou para OU.
@@ -136,6 +136,7 @@ EXEMPLOS
 "notebooks do financeiro sem antivírus X e com menos de 8 GB" → consultar_inventario {"operacao":"listar","filtros":[{"campo":"tipo_equipamento","operador":"igual","valor":"notebook"},{"campo":"departamento","operador":"igual","valor":"financeiro"},{"campo":"ram_gb","operador":"menor_que","valor":"8"}],"softwares":[{"nome":"antivírus X","situacao":"ausente"}]}
 "quais versões do Office existem e em quantas máquinas" → consultar_registros {"assunto":"softwares_instalados","operacao":"contar","filtros":[{"campo":"programa","operador":"contém","valor":"Office"}],"agrupar_por":["programa","versao"]}
 "quanto gastamos com manutenção este ano por fornecedor" → consultar_registros {"assunto":"manutencoes","operacao":"somar","medida":"custo","filtros":[{"campo":"aberta_em","operador":"desde","valor":"ANO-01-01"}],"agrupar_por":["fornecedor"]}
+"quantas linhas de celular pagamos sem ninguém usar" → consultar_registros {"assunto":"linhas","operacao":"contar","filtros":[{"campo":"situacao","operador":"igual","valor":"sem_uso"}]}
 
 Use perguntas_anteriores para entender continuações ("e em Curitiba?"): repita os filtros anteriores e troque só o que mudou. Pergunta completa usa os próprios filtros.
 referencias_de_escopo traz plantas e departamentos reconhecidos na pergunta: use-os.
@@ -486,7 +487,7 @@ def _responder(db: Session, destino: DestinoOllama | DestinoExterno, modelo: str
     if referencias:
         pedido["referencias_de_escopo"] = referencias
     mensagens = [
-        {"role": "system", "content": _INSTRUCOES + descrever_catalogo(modulos, reservados=_dados_reservados_visiveis(user))
+        {"role": "system", "content": _INSTRUCOES + descrever_catalogo(modulos, reservados=_dados_reservados_visiveis(user), dominios=dominios)
          + f"\n\nData de hoje: {hoje.isoformat()}."
          + (f"\nA pessoa usa o Nexus em {idioma}: escreva para ela em {idioma}. Os valores dos filtros continuam como na pergunta e no cadastro." if idioma else "")},
         {"role": "user", "content": json.dumps(pedido, ensure_ascii=False)},

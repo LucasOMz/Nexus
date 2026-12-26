@@ -29,7 +29,7 @@ from app.models.emprestimo import Emprestimo
 from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora
 from app.models.integracao import ChamadoIntegracao
 from app.models.kanban import Atividade, AtividadeItem, AtividadeResponsavel, Bucket
-from app.models.smartphone import AtivoSmartphone
+from app.models.smartphone import AtivoSmartphone, LinhaMovel
 from app.models.software import AtribuicaoLicenca, Licenca, Software, SoftwareInstalado
 from app.models.termo_entrega import EntregaTermo, ModeloTermoEntrega
 from app.models.ti import AtivoTI
@@ -79,6 +79,8 @@ def parque(client):
         db.add(Ativo(id=8, planta_id=1, dominio="smartphone", patrimonio="SM-8", numero_serie="S8", modelo="Galaxy A55", status="em_uso", qr_payload="s8"))
         db.flush()
         db.add(AtivoSmartphone(ativo_id=8, imei1="350000000000006", armazenamento_gb=128, cor="Azul"))
+        db.add_all([LinhaMovel(numero="11900000012", operadora="Operadora A", valor_mensal=45, planta_id=1, ativo_id=8, desde=_dias(-40)),
+                    LinhaMovel(numero="1533000001", operadora="Operadora B", valor_mensal=30, planta_id=1, desde=_dias(-5))])
         db.add_all([CampoExtra(id=1, nome="Lacre", tipo="texto"), CampoExtra(id=2, nome="Ramal", tipo="numero"),
                     CampoExtra(id=3, nome="Seguro", tipo="sim_nao"), CampoExtra(id=4, nome="Vistoria", tipo="data")])
         chrome = Software(id=1, nome="Google Chrome", fabricante="Google")
@@ -193,6 +195,19 @@ def _exemplo(campo: dict, op: str):
     if campo["tipo"] == "programa":
         return {"nome": "Chrome", "versao": "120"}
     return 10 if campo["tipo"] == "numero" else "10"
+
+
+def test_linhas_de_celular(client, auth_headers, parque):
+    h = auth_headers
+    campos = ("numero", "valor_mensal", "situacao", "patrimonio")
+    corpo = _consultar(client, h, _def("linhas", campos))
+    assert [linha["v"][0] for linha in corpo["linhas"]] == ["(11) 90000-0012", "(15) 3300-0001"]
+    # O número é achado escrito de qualquer jeito.
+    for op, valor in (("contem", "11900000012"), ("contem", "(11) 90000"), ("comeca", "11 9"), ("um_destes", ["(11) 90000-0012"])):
+        achadas = _consultar(client, h, _def("linhas", campos, filtro=_filtro(("numero", op, valor))))
+        assert [linha["v"][3] for linha in achadas["linhas"]] == ["SM-8"], (op, valor)
+    assert _consultar(client, h, _def("linhas", campos, filtro=_filtro(("situacao", "um_destes", ["sem_uso"]))))["total"] == 1
+    assert _patrimonios(client, h, ("linha", "contem", "0012"), assunto="smartphones") == ["SM-8"]
 
 
 def test_ti_e_computadores_no_inventario_e_ti_no_perfil(client, auth_headers):

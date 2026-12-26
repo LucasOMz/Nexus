@@ -5,21 +5,29 @@ from datetime import date, datetime, timezone
 from decimal import Decimal
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import Response
 from pydantic import ConfigDict, Field, StringConstraints
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.deps import get_current_user, require_delete, require_module, require_write
-from app.core.permissoes import pode_inventario
+from app.core.deps import (
+    get_current_user,
+    require_admin,
+    require_delete,
+    require_module,
+    require_write,
+)
+from app.core.permissoes import pode_inventario, so_dados_basicos
 from app.core.planta import exigir_planta, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import Ativo, Usuario
 from app.models.enums import Dominio
 from app.models.smartphone import LinhaMovel
+from app.routers.importacao_ativos import ler_csv
 from app.schemas.common import SemVazios
-from app.services import linhas
+from app.services import importar_linhas, linhas
 from app.services.audit_service import audit
 
 LINHAS_NO_ARQUIVO = 5000
@@ -28,6 +36,9 @@ LINHAS_NO_ARQUIVO = 5000
 def _ve_smartphones(user: Usuario = Depends(get_current_user)) -> None:
     if not pode_inventario(user, "smartphone"):
         raise HTTPException(403, "Sem acesso a este inventário")
+    # Quem só vê os dados básicos não vê valor nem com quem está, como em Ativos.
+    if so_dados_basicos(user):
+        raise HTTPException(403, "Sem acesso às linhas nesta planta")
 
 
 router = APIRouter(prefix="/linhas", tags=["linhas"],
@@ -130,6 +141,49 @@ def exportar(
               i["aparelho"] and i["aparelho"]["codigo"], i["aparelho"] and i["aparelho"]["nome"], i["com_quem"], i["departamento"],
               "Em uso" if i["em_uso"] else "Sem uso", i["desde"]] for i in linhas.listar(db, q, limite=LINHAS_NO_ARQUIVO)]
     return _deliver(formato, f"linhas.{formato}", "Linhas", cabecalho, dados, db=db, user=user)
+
+
+# --- Importação por planilha --------------------------------------------------
+
+@router.get("/importar/colunas")
+def colunas_da_importacao(_: Usuario = Depends(require_admin)) -> dict:
+    return {"colunas": [{"nome": n, "obrigatoria": o, "descricao": d} for n, o, d in importar_linhas.COLUNAS]}
+
+
+@router.get("/importar/modelo")
+def modelo_da_importacao(_: Usuario = Depends(require_admin)) -> Response:
+    return Response(importar_linhas.modelo_csv(), media_type="text/csv; charset=utf-8",
+                    headers={"Content-Disposition": 'attachment; filename="modelo-linhas.csv"', "Cache-Control": "no-store"})
+
+
+@router.post("/importar/analisar")
+def analisar_importacao(
+    arquivo: UploadFile = File(...), db: Session = Depends(get_db), _: Usuario = Depends(require_admin),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
+) -> dict:
+    """Confere o arquivo sem gravar nada."""
+    a = importar_linhas.analisar(ler_csv(arquivo), db, planta_id)
+    return {
+        "erro_geral": a.erro_geral, "colunas_desconhecidas": a.colunas_desconhecidas, "total": len(a.linhas),
+        "validas": len(a.validas), "invalidas": len(a.invalidas),
+        "linhas": [{
+            "numero": i.numero, "ok": i.ok, "erros": i.erros, "telefone": i.dados.get("numero"), "operadora": i.dados.get("operadora"),
+            "plano": i.dados.get("plano"), "valor_mensal": float(v) if (v := i.dados.get("valor_mensal")) is not None else None,
+            "aparelho": (ativo.patrimonio or ativo.numero_serie) if (ativo := i.dados.get("ativo")) else None,
+        } for i in a.linhas],
+    }
+
+
+@router.post("/importar/confirmar")
+def confirmar_importacao(
+    request: Request, arquivo: UploadFile = File(...), db: Session = Depends(get_db), user: Usuario = Depends(require_admin),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
+) -> dict:
+    """Confere de novo e grava, com um backup antes."""
+    resultado = importar_linhas.importar(ler_csv(arquivo), db, planta_id, user, _ip(request))
+    if not resultado["ok"]:
+        raise HTTPException(409, resultado["mensagem"])
+    return resultado
 
 
 @router.post("", status_code=201)

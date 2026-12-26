@@ -25,6 +25,7 @@ from app.models import (
     Usuario,
 )
 from app.models.impressora import EstadoMonitorImpressora
+from app.models.smartphone import LinhaMovel
 from app.models.software import Licenca
 from app.models.usuario_ativo import UsuarioDoAtivo
 from app.routers import ia
@@ -251,7 +252,7 @@ def conferir_assunto(db, nome, exemplo):
                 pedidos.append({"operacao": "media", "medida": campo})
             for pedido in pedidos:
                 consulta = ConsultaRegistros.model_validate({"assunto": nome, **pedido})
-                assert consultar_registros(db, consulta, planta, ("ti", "impressora"), TUDO, 1)["tipo"] == "informacoes"
+                assert consultar_registros(db, consulta, planta, ("ti", "impressora", "smartphone"), TUDO, 1)["tipo"] == "informacoes"
 
 
 def test_modelo_recebe_o_erro_e_corrige_a_consulta(client, auth_headers, parque, monkeypatch):
@@ -299,6 +300,26 @@ def test_permissoes_e_planta_valem_para_as_consultas_novas(perguntar):
         # Sem o inventário de impressoras, nem os níveis aparecem.
         niveis = consultar_registros(db, ConsultaRegistros(assunto="niveis_toner"), None, ("ti",), TUDO, 1)
         assert niveis["blocos"] == []
+
+
+def test_linhas_de_celular(perguntar):
+    with TestingSession.begin() as db:
+        db.add(Ativo(id=21, planta_id=1, dominio="smartphone", numero_serie="C1", patrimonio="SM-1", modelo="Galaxy", status="em_uso", ultimo_usuario="Ana Lima"))
+        db.flush()
+        db.add_all([LinhaMovel(numero="11900000012", operadora="Operadora A", valor_mensal=45, planta_id=1, ativo_id=21, desde=date(2026, 1, 5)),
+                    LinhaMovel(numero="11900000033", operadora="Operadora B", valor_mensal=30, planta_id=2)])
+    filtro = [{"campo": "numero", "operador": "igual", "valor": "11 90000-0012"}]
+    dados = perguntar("com quem está a linha?", "consultar_registros", {"assunto": "linhas", "filtros": filtro})
+    assert "Ana Lima" in str(dados["resultados"]) and "1 registro" in dados["resposta"], dados
+    todas = perguntar("quais linhas temos?", "consultar_registros", {"assunto": "linhas"})["resultados"][0]["blocos"]
+    assert [b["titulo"] for b in todas] == ["(11) 90000-0012", "(11) 90000-0033"], "cada linha uma vez, pelo número"
+    dados = perguntar("quanto pagamos à toa?", "consultar_registros", {
+        "assunto": "linhas", "operacao": "somar", "medida": "valor_mensal", "filtros": [{"campo": "situacao", "operador": "igual", "valor": "sem_uso"}]})
+    assert "30" in dados["resposta"], dados
+    # Esta conta só tem Computadores e Impressoras.
+    leitor = {"Authorization": f"Bearer {create_access_token(2, 'leitor')}"}
+    assert "não tem acesso a Linhas" in perguntar("linhas", "consultar_registros", {"assunto": "linhas"}, leitor)["resposta"]
+    assert "- linhas:" in descrever_catalogo(TUDO) and "- linhas:" not in descrever_catalogo(TUDO, dominios=("ti",))
 
 
 def test_catalogo_enviado_ao_modelo_segue_as_permissoes_e_nao_tem_segredos():

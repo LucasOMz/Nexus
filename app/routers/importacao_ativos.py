@@ -112,8 +112,8 @@ def modelo(_: Usuario = Depends(require_admin)) -> Response:
     )
 
 
-async def _ler(arquivo: UploadFile) -> bytes:
-    conteudo = await arquivo.read()
+def ler_csv(arquivo: UploadFile) -> bytes:
+    conteudo = arquivo.file.read()
     if not conteudo:
         raise HTTPException(400, "O arquivo está vazio.")
     if len(conteudo) > TAMANHO_MAX:
@@ -161,7 +161,7 @@ def _serializar(a: importar_ativos.Analise) -> dict:
 
 
 @router.post("/analisar")
-async def analisar(
+def analisar(
     arquivo: UploadFile = File(...),
     db: Session = Depends(get_db),
     _: Usuario = Depends(require_admin),
@@ -173,12 +173,12 @@ async def analisar(
     quantas linhas entram, quais falham e o que sera criado — e desiste ainda
     a tempo.
     """
-    conteudo = await _ler(arquivo)
+    conteudo = ler_csv(arquivo)
     return _serializar(importar_ativos.analisar(conteudo, db, planta_id))
 
 
 @router.post("/confirmar")
-async def confirmar(
+def confirmar(
     arquivo: UploadFile = File(...),
     db: Session = Depends(get_db),
     user: Usuario = Depends(require_admin),
@@ -189,7 +189,7 @@ async def confirmar(
     Reanalisa em vez de confiar na previa anterior: entre uma etapa e outra o
     mundo muda, e o que precisa entrar e o que e valido **agora**.
     """
-    conteudo = await _ler(arquivo)
+    conteudo = ler_csv(arquivo)
     resultado = importar_ativos.importar(conteudo, db, planta_id, usuario=user)
     if not resultado.get("ok"):
         # 409: o pedido era valido, o estado do sistema e que nao permite.

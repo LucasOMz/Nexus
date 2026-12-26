@@ -133,10 +133,12 @@ export function cartaoDaLinha(ativo, recarregar) {
 export async function renderLinhas(root) {
   ctx.setTitle(t("Linhas"));
   const consulta = new URLSearchParams(location.hash.split("?")[1] || "");
-  if (consulta.has("busca")) history.replaceState(null, "", "#/linhas");
-  let situacao = "", pagina = 1, operadora = "", pedido = 0, espera;
+  if (consulta.has("busca") || consulta.has("situacao")) history.replaceState(null, "", "#/linhas");
+  let situacao = consulta.get("situacao") === "sem_uso" ? "sem_uso" : "", pagina = 1, operadora = "", pedido = 0, espera;
   const podeEditar = state.podeEditar("ativos");
   const nova = () => abrirLinha(null, () => { pagina = 1; carregarOperadoras(); carregar(); });
+  // Só quem importa carrega o assistente da planilha.
+  const importar = async () => (await import("./importar_ativos.js")).importarLinhas(() => { pagina = 1; carregarOperadoras(); carregar(); });
   ctx.setFab(podeEditar ? { label: t("Nova linha"), icon: "add", onClick: nova } : null);
 
   const busca = el("input", { type: "search", value: consulta.get("busca") ? fmtNumero(consulta.get("busca")) : "",
@@ -167,6 +169,7 @@ export async function renderLinhas(root) {
   const lista = el("div", {}, skeleton(5));
   root.replaceChildren(
     topo(t("Linhas"), t("Números e chips da empresa"),
+      state.isAdmin ? el("button", { type: "button", class: "btn outline", html: icon("upload", 18) + " " + t("Importar"), onclick: importar }) : null,
       el("button", { type: "button", class: "btn outline", "aria-haspopup": "menu", html: icon("download", 18) + " " + t("Exportar"),
         onclick: (e) => menuDeAcoes(e.currentTarget, [[t("Planilha (CSV)"), "grade", () => exportar("csv")], ["PDF", "doc", () => exportar("pdf")]]) }),
       podeEditar ? el("button", { type: "button", class: "btn filled ln-nova", html: icon("add", 18) + " " + t("Nova linha"), onclick: nova }) : null),
