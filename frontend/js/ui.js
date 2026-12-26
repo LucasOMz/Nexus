@@ -110,6 +110,7 @@ const ICONS = {
   wifi: '<path d="M5 12.55a11 11 0 0 1 14 0"/><path d="M1.42 9a16 16 0 0 1 21.16 0"/><path d="M8.53 16.11a6 6 0 0 1 6.95 0"/><path d="M12 20h.01"/>',
   antena: '<path d="M12 11v11"/><path d="M8 22h8"/><circle cx="12" cy="9" r="2"/><path d="M8.5 5.5a5 5 0 0 1 7 0"/><path d="M5.6 2.6a9 9 0 0 1 12.8 0"/>',
   switchRede: '<rect x="2" y="8" width="20" height="8" rx="2"/><path d="M6 12h.01M10 12h.01M14 12h.01M18 12h.01"/>',
+  chip: '<path d="M7 2h7l5 5v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2z"/><rect x="8.5" y="11" width="7" height="7" rx="1"/><path d="M12 11v7M8.5 14.5h7"/>',
   celular: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
   notebook: '<path d="M4 5h16v11H4z"/><path d="M2 19h20"/>',
   bateria: '<rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 11v2"/><path d="M6 11h6"/>',

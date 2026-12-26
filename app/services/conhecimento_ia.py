@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 TelaNexus = Literal[
-    "ativos", "produtos", "movimentacoes", "manutencoes", "scanner", "contagens",
+    "ativos", "linhas", "produtos", "movimentacoes", "manutencoes", "scanner", "contagens",
     "financeiro", "contratos", "descarte", "software", "emprestimos", "monitor",
     "seguranca", "relatorios", "calendario", "kanban", "mapa", "impressao",
     "cadastros", "reporte", "avisos", "admin", "admin_usuarios", "admin_funcionarios", "admin_plantas", "rh", "desligamentos",
@@ -20,6 +20,7 @@ class ConsultaTelas(BaseModel):
 # Rótulo, instrução e aba administrativa quando necessária.
 TELAS = {
     "ativos": ("Ativos", "Escolha o inventário: Computadores, Impressoras ou Smartphones. Busque por patrimônio, hostname ou número de série. Abra Detalhes para ver a ficha e o inventário coletado."),
+    "linhas": ("Linhas", "Em Smartphones, abra Linhas para ver os números e chips da empresa, em que aparelho estão, o custo por mês e as que ninguém está usando. A linha é colocada na ficha do aparelho, em Trocar linha."),
     "produtos": ("Consumíveis", "Busque o consumível pelo nome ou SKU. Use as ações do item para ver o histórico, cadastrar entradas e saídas ou registrar a instalação em um ativo."),
     "movimentacoes": ("Transferências", "Consulte transferências e movimentações. Use os filtros da tela para localizar o registro do equipamento."),
     "manutencoes": ("Manutenções", "Registre e acompanhe ordens de manutenção, do chamado à conclusão com laudo."),
@@ -57,6 +58,9 @@ def link_nexus(tela: str, *, rotulo: str | None = None, consulta: str = "", domi
     entrada = TELAS[tela]
     modulo = "admin" if tela.startswith("admin") else tela
     sufixo = f"?aba={entrada[2]}" if len(entrada) == 3 else consulta
+    if tela == "linhas":
+        # Quem abre os aparelhos abre as linhas; a tela só existe em Smartphones.
+        return {"rotulo": rotulo or entrada[0], "rota": "#/linhas", "modulo": "ativos", "dominio": "smartphone"}
     return {"rotulo": rotulo or entrada[0], "rota": f"#/{modulo}{sufixo}", "modulo": modulo, "dominio": dominio}
 
 

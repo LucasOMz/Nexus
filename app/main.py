@@ -71,6 +71,7 @@ from app.routers import (
     integracao,
     kanban,
     lgpd,
+    linhas,
     manutencao_admin,
     manutencoes,
     mapa,
@@ -385,6 +386,7 @@ app.include_router(ativos.router, prefix=API)  # gate no próprio router
 app.include_router(avisos.router, prefix=API, dependencies=[INVENTARIOS_DA_CONTA])
 app.include_router(avisos_email.router, prefix=API, dependencies=[INVENTARIOS_DA_CONTA])
 app.include_router(smartphones.router, prefix=API)
+app.include_router(linhas.router, prefix=API)
 app.include_router(ativo_ficha.router, prefix=API)
 app.include_router(termo_entrega.router, prefix=API)
 app.include_router(ia.router, prefix=API)

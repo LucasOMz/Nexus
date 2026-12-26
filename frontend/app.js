@@ -18,6 +18,7 @@ import { renderLogin } from "./js/views/login.js";
 import { renderSelecao, renderHome } from "./js/views/inventario.js";
 import { mostrarConviteDoTour } from "./js/views/tour_novidades.js";
 import { renderAtivos } from "./js/views/ativos.js";
+import { renderLinhas } from "./js/views/linhas.js";
 import { renderImpressao } from "./js/views/impressao.js";
 import { renderCalendario } from "./js/views/calendario.js";
 import { renderKanban } from "./js/views/kanban.js";
@@ -52,6 +53,7 @@ import { IDIOMA, IDIOMAS, t, guardarIdioma, escolhaNaEntrada } from "./js/idioma
 
 const MODULOS = {
   ativos: { rotulo: t("Ativos"), icone: "ativos" },
+  linhas: { rotulo: t("Linhas"), icone: "chip" },
   produtos: { rotulo: t("Consumíveis"), icone: "produtos" },
   movimentacoes: { rotulo: t("Transferências"), icone: "movimentacoes" },
   manutencoes: { rotulo: t("Manutenções"), icone: "manutencoes" },
@@ -81,6 +83,7 @@ const MODULOS = {
 const VIEWS = {
   home: renderHome,
   ativos: renderAtivos,
+  linhas: renderLinhas,
   auditoria: renderHistorico,
   produtos: renderProdutos,
   movimentacoes: renderMovimentacoes,
@@ -108,7 +111,7 @@ const VIEWS = {
 };
 
 // O RH aparece para quem é do RH; o administrador tem tudo e o encontra em "Todos os módulos".
-const NAVEGACAO_PRINCIPAL = ["rh", "ativos", "desligamentos", "produtos", "manutencoes", "emprestimos", "monitor", "mapa", "relatorios", "admin"];
+const NAVEGACAO_PRINCIPAL = ["rh", "ativos", "linhas", "desligamentos", "produtos", "manutencoes", "emprestimos", "monitor", "mapa", "relatorios", "admin"];
 const BOTTOM_NAV = ["relatorios", "ativos", "scanner"];
 
 const router = new Router();
@@ -570,6 +573,8 @@ function trocarInventario(chave) {
   if (rota !== "home" && !MODULOS[rota]) {
     location.hash = "#/";
   }
+  // Linhas só existe em Smartphones.
+  if (rota === "linhas" && chave !== "smartphone") location.replace("#/");
   location.reload();
 }
 
@@ -856,6 +861,13 @@ function renderRoute(path) {
   // Sem inventário permitido → volta para a seleção.
   if (!state.podeInventario(state.dominio)) {
     router.go("selecao");
+    return;
+  }
+
+  // Link de uma linha (busca, assistente) aberto em outro inventário.
+  if (path === "linhas" && state.dominio !== "smartphone" && state.podeInventario("smartphone") && state.podeModulo("ativos")) {
+    state.setDominio("smartphone");
+    location.reload();
     return;
   }
 

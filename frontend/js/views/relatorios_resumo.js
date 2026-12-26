@@ -46,7 +46,7 @@ export function controles(resumo, campos, plural, grafico, aoMudar) {
     return servem.length ? el("optgroup", { label: nome }, ...servem.map((c) => el("option", { value: `${op}|${c.chave}` }, `${nome}: ${c.rotulo}`))) : null;
   }).filter(Boolean)];
   return el("div", { class: "rm-controles" },
-    selecao(grafico ? t("Comparar por") : t("Linhas"), opcoes(eixos), escrever(resumo.linhas), (v) => {
+    selecao(grafico ? t("Comparar por") : t("Linhas da tabela"), opcoes(eixos), escrever(resumo.linhas), (v) => {
       resumo.linhas = ler(v);
       if (escrever(resumo.colunas) === v) resumo.colunas = null;
     }),

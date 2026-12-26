@@ -29,6 +29,7 @@ from app.models.core import (
     Usuario,
 )
 from app.models.enums import Dominio, StatusAtivo, StatusManut
+from app.services import linhas
 
 router = APIRouter(prefix="/inicio", tags=["inicio"])
 
@@ -248,6 +249,7 @@ _VERBOS = {
     "enviar_termo_entrega": "enviou o termo de entrega de", "assinar_termo_entrega": "registrou a assinatura do termo de",
     "certificado_descarte": "emitiu o certificado de descarte de", "corrigir_local": "corrigiu o local de",
     "mudar_inventario": "levou para Smartphones o aparelho",
+    "colocar_linha": "colocou linha no aparelho", "tirar_linha": "tirou a linha do aparelho",
     "excluir": "excluiu", "delete": "excluiu", "exercer_compra": "registrou a compra de",
 }
 _ROTULO_STATUS = {"estoque": "estoque", "reservado": "reservado", "em_uso": "em uso", "manutencao": "manutenção",
@@ -376,10 +378,14 @@ def inventarios(
         total = base.with_entities(func.count(Ativo.id)).scalar() if ve_numeros else None
         atencao, _ = _atencao(db, user, base, dominio, planta_id, None, agora)
         alertas = sum(int(i.get("quantidade") or 0) for i in atencao)
-        if dominio != Dominio.IMPRESSORA:
+        if dominio == Dominio.SMARTPHONE:
+            uso = linhas.resumir(db, linhas.consulta(planta_id)) if ve_numeros else None
+            numeros = [{"valor": total, "rotulo": "aparelhos"}, {"valor": uso and uso.total, "rotulo": "linhas"},
+                       {"valor": uso and uso.sem_uso, "rotulo": "linhas sem uso"}]
+        elif dominio != Dominio.IMPRESSORA:
             manutencao = (base.filter(Ativo.status == StatusAtivo.MANUTENCAO)
                           .with_entities(func.count(Ativo.id)).scalar()) if ve_numeros else None
-            numeros = [{"valor": total, "rotulo": "aparelhos" if dominio == Dominio.SMARTPHONE else "ativos"},
+            numeros = [{"valor": total, "rotulo": "ativos"},
                        {"valor": manutencao, "rotulo": "em manutenção"},
                        {"valor": alertas, "rotulo": "alertas" if alertas != 1 else "alerta"}]
         else:

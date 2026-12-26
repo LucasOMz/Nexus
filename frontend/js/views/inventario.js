@@ -12,6 +12,7 @@ import { LOCALE, LOCALE_NUMEROS, t, tServidor } from "../idioma.js";
 
 const TILES = [
   { path: "ativos", modulo: "ativos", rotulo: t("Ativos"), icone: "ativos", desc: t("Cadastro, patrimônio e QR Code") },
+  { path: "linhas", modulo: "linhas", rotulo: t("Linhas"), icone: "chip", desc: t("Números, chips e o que ninguém está usando") },
   { path: "produtos", modulo: "produtos", rotulo: t("Consumíveis"), icone: "produtos", desc: t("Toners, cabos, lotes e mínimo") },
   { path: "movimentacoes", modulo: "movimentacoes", rotulo: t("Transferências"), icone: "movimentacoes", desc: t("Entradas, saídas e transferências") },
   { path: "manutencoes", modulo: "manutencoes", rotulo: t("Manutenções"), icone: "manutencoes", desc: t("Ordens, custos e anexos") },
@@ -46,7 +47,7 @@ const INVENTARIOS = {
   impressora: { titulo: t("Impressoras"), icone: "print", tom: "imp",
     desc: t("Parque de impressão próprio e locado, toner e contadores") },
   smartphone: { titulo: t("Smartphones"), icone: "celular", tom: "cel",
-    desc: t("Celulares e tablets da empresa") },
+    desc: t("Celulares e tablets da empresa, linhas e chips") },
 };
 
 /**

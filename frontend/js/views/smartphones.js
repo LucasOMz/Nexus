@@ -14,6 +14,7 @@ import { topo, trilha } from "../devolucao.js";
 import { dialog, el, emptyState, fmtDate, fmtMoney, icon, mostrarErro, skeleton, statusBadge, STATUS_LABEL, toast } from "../ui.js";
 import { loadLookups, optionsOf } from "../lookups.js";
 import { camposExtras, diaMesAno, lerCamposExtras, nomeEquipamento } from "./ativos.js";
+import { cartaoDaLinha, escolhaDeLinha } from "./linhas.js";
 import { plural, t, tServidor } from "../idioma.js";
 
 const ACESSORIOS = ["Carregador", "Cabo USB-C", "Capa", "Película", "Fone"];
@@ -113,9 +114,9 @@ function campoAcessorios(marcados) {
 
 /** O formulário e a função que salva. Serve à página e à janela aberta pela leitura. */
 async function montarFormulario(ativo, opcoes = {}) {
-  const [lookups, extras, fotos] = await Promise.all([
+  const [lookups, extras, fotos, linha] = await Promise.all([
     loadLookups(), api.get("/campos-extras", { dominio: "smartphone", todos: true }).catch(() => []),
-    api.get("/admin/fotos", { dominio: "smartphone" }).catch(() => [])]);
+    api.get("/admin/fotos", { dominio: "smartphone" }).catch(() => []), escolhaDeLinha(ativo?.smartphone?.linha).catch(() => null)]);
   const a = { ...(opcoes.preencher || {}), ...(ativo || {}) };
   const s = a.smartphone || {};
   const novo = !ativo;
@@ -160,6 +161,7 @@ async function montarFormulario(ativo, opcoes = {}) {
             campo(t("Aquisição"), escolha("forma_aquisicao", [["", t("— Não informado —")], ["comprado", t("Comprado")], ["locado", t("Locado")]], a.forma_aquisicao)),
             campo(t("Nota fiscal"), texto("nota_fiscal", a.nota_fiscal, { maxlength: 60 }))))),
       el("div", { class: "sm-col" },
+        linha ? cartao(t("Linha (opcional)"), linha.corpo) : null,
         cartao(t("Onde fica"),
           campo(t("Departamento"), lista("departamento_id", lookups.departamentos, a.departamento_id)),
           campo(t("Localização"), lista("localizacao_id", lookups.localizacoes, a.localizacao_id)),
@@ -204,6 +206,8 @@ async function montarFormulario(ativo, opcoes = {}) {
     try {
       const salvo = ativo ? await api.put(`/ativos/${ativo.id}`, corpo) : await api.post("/ativos", corpo);
       toast(ativo ? t("Aparelho atualizado") : t("Aparelho cadastrado"));
+      // O aparelho já está salvo: se a linha falhar, ela é colocada na ficha.
+      if (d.status !== "descartado") await linha?.salvar(salvo.id).catch((e) => mostrarErro(e, t("colocar a linha")));
       return salvo;
     } catch (e) { mostrarErro(e, ativo ? t("salvar as alterações do ativo") : t("cadastrar o ativo")); return null; }
   }
@@ -261,7 +265,7 @@ export async function renderCadastro(root, id) {
 // Ficha
 // ---------------------------------------------------------------------------
 /** O que é só do aparelho: usado pela ficha (`ativo_ficha.js`). */
-export function cartoesDoAparelho(ativo, ficha) {
+export function cartoesDoAparelho(ativo, ficha, recarregar) {
   const s = ativo.smartphone || {};
   const g = ficha.garantia;
   const dado = (rotulo, valor) => (valor ? el("div", {}, el("small", {}, rotulo), el("b", {}, valor)) : null);
@@ -279,6 +283,7 @@ export function cartoesDoAparelho(ativo, ficha) {
         ...(ficha.campos_extras || []).map((c) => dado(c.nome, c.valor))),
       semImei ? el("div", { class: "fn-faixa aviso" }, el("span", { class: "fn-ic", html: icon("alerta", 18) }),
         el("span", {}, t("Falta o IMEI deste aparelho.")), el("a", { href: `#/ativos?editar=${ativo.id}` }, t("Preencher"))) : null),
+    cartaoDaLinha(ativo, recarregar),
     cartao(t("Entregue junto"), s.acessorios?.length
       ? el("div", { class: "sm-tags" }, ...s.acessorios.map((x) => el("span", { class: "sm-tag on" }, el("span", { html: icon("check", 15) }), NOME_ACESSORIO[x] || x)))
       : el("p", { class: "muted sm-dica" }, t("Nenhum acessório anotado."))),
