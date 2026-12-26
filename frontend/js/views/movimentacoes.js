@@ -277,18 +277,22 @@ function legenda(transf) {
   }
 }
 
+/** O que dá para fazer agora com a transferência: `[nome, ação]`. A primeira é a principal. */
+export function acoesDaTransferencia(transf, lotes, recarregar) {
+  return [
+    ...(podeDecidir(transf) ? [[t("Aprovar"), () => aprovar(transf, recarregar)], [t("Recusar"), () => recusar(transf, recarregar)]] : []),
+    podeEnviar(transf) ? [t("Registrar envio"), () => enviar(transf, lotes, recarregar)] : null,
+    podeReceber(transf) ? [t("Conferir chegada"), () => receber(transf, recarregar)] : null,
+  ].filter(Boolean);
+}
+
 function cartao(transf, lotes, recarregar) {
   const qtdLote = transf.lote ? lotes.get(transf.lote) || 1 : 1;
   const selo = atrasada(transf) ? el("span", { class: "tr-selo aviso" }, t("Atrasada"))
     : qtdLote > 1 ? el("span", { class: "tr-selo" }, t("Lote {qtdLote} itens", { qtdLote }))
     : podeDecidir(transf) ? el("span", { class: "tr-selo acao" }, t("Sua aprovação")) : null;
-  const acoes = [];
-  if (podeDecidir(transf)) {
-    acoes.push(el("button", { type: "button", class: "btn filled small", onclick: () => aprovar(transf, recarregar) }, t("Aprovar")),
-      el("button", { type: "button", class: "btn outline small", onclick: () => recusar(transf, recarregar) }, t("Recusar")));
-  }
-  if (podeEnviar(transf)) acoes.push(el("button", { type: "button", class: "btn filled small", onclick: () => enviar(transf, lotes, recarregar) }, t("Registrar envio")));
-  if (podeReceber(transf)) acoes.push(el("button", { type: "button", class: "btn filled small", onclick: () => receber(transf, recarregar) }, t("Conferir chegada")));
+  const recusa = t("Recusar");
+  const acoes = acoesDaTransferencia(transf, lotes, recarregar).map(([nome, ao]) => el("button", { type: "button", class: `btn ${nome === recusa ? "outline" : "filled"} small`, onclick: ao }, nome));
   const avaria = transf.avaria_pendente ? [
     el("p", { class: "tr-avaria", html: icon("reporte", 16) }, t("Recebida com avaria: {avaria}", { avaria: transf.avaria })),
     noDestino(transf) && state.podeEditar("movimentacoes") ? el("div", { class: "tr-acoes" },

@@ -116,7 +116,7 @@ async function mudarStatus(m, novoStatus) {
  * O botão só libera com o campo preenchido — e o backend também recusa sem
  * comentário, porque a regra não pode depender só da tela.
  */
-function concluirManutencao(m) {
+export function concluirManutencao(m, aoConcluir = () => renderManutencoes(document.getElementById("view"))) {
   const comentario = el("textarea", {
     placeholder: t("O que foi feito nesta manutenção?"),
     rows: "4",
@@ -136,7 +136,7 @@ function concluirManutencao(m) {
         });
         fecharDialogo();
         toast(t("Manutenção concluída"));
-        renderManutencoes(document.getElementById("view"));
+        aoConcluir();
       } catch (e) { mostrarErro(e, t("concluir a manutenção")); }
     },
   }, t("Concluir manutenção"));

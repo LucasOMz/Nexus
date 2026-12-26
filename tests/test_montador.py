@@ -215,11 +215,11 @@ def test_saldo_de_consumivel_so_com_todas_as_plantas(client, auth_headers, parqu
 
 def test_guarda_a_montagem_e_a_aparencia(client, auth_headers):
     b = bloco("barras", separar=["marca"]) | {"nome": "Marcas", "aparencia": {"cor": "roxo", "fundo": "faixa", "esconder": ["seta"], "icone": "printerMonitor"}}
-    assert client.put(ROTA, json={"blocos": [b]}, headers=auth_headers).status_code == 200
-    lido = client.get(ROTA, headers=auth_headers).json()["blocos"][0]
+    assert client.put(ROTA, json={"telas": [{"id": "inicio", "blocos": [b]}]}, headers=auth_headers).status_code == 200
+    lido = client.get(ROTA, headers=auth_headers).json()["telas"][0]["blocos"][0]
     assert lido["aparencia"]["cor"] == "roxo" and lido["opcoes"]["montagem"]["separar"] == ["marca"]
     b["aparencia"]["cor"] = "url(x)"
-    assert client.put(ROTA, json={"blocos": [b]}, headers=auth_headers).status_code == 422
+    assert client.put(ROTA, json={"telas": [{"id": "inicio", "blocos": [b]}]}, headers=auth_headers).status_code == 422
 
 
 def test_departamento_de_outra_planta_nao_aparece(client, auth_headers):

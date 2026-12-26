@@ -4,9 +4,11 @@
  *
  * @module blocos_inicio
  */
+import { TEM_ACAO, botoesDe } from "./acoes_de_bloco.js";
 import { ctx } from "./context.js";
 import { LOCALE, plural, t, tServidor } from "./idioma.js";
 import { desenharMontado, nomeMontado, telaDoAssunto } from "./bloco_montado.js";
+import { desenharBotoes, desenharContagem, desenharLista, desenharNumeros, desenharRecado, desenharTitulo } from "./blocos_livres.js";
 import { ehDeInventario } from "./niveis.js";
 import { barras, dia, esperando, ficha, inteiro, linha, lista, mesCurto, nomeQueAbre, numero, quadro, recado, rosca } from "./pecas_bloco.js";
 import { cartaoInventario, painelAtencao, painelAtividade, painelGestao, resolver } from "./pecas_inicio.js";
@@ -29,11 +31,12 @@ const MOSTRAR = {
   paginas: t("Páginas em 30 dias"), contador: t("Contador"), modelo: t("Modelo"), endereco: t("Endereço IP"),
 };
 export const TAMANHOS = { pequeno: [t("Pequeno"), 3, 2], medio: [t("Médio"), 4, 3], grande: [t("Grande"), 6, 4], toda: [t("Largura toda"), 12, 4] };
-export const GRUPOS = { inventarios: t("Inventários"), dia: t("Dia a dia"), impressao: t("Impressão"), custos: t("Custos"), seus: t("Montados por você") };
+export const GRUPOS = { inventarios: t("Inventários"), dia: t("Dia a dia"), impressao: t("Impressão"), custos: t("Custos"), livres: t("Livres"), seus: t("Montados por você") };
 
 /**
  * `pede`: as opções que o bloco oferece. `campos` e `padrao`: o que dá para
  * mostrar de cada item e o que já vem marcado. `quais`: os filtros além de "Todos".
+ * `livre`: a pessoa escreve o conteúdo, o servidor não calcula nada.
  * `soAlerta`: formatos que nascem mostrando só o que pede ação.
  */
 export const TIPOS = {
@@ -95,6 +98,18 @@ export const TIPOS = {
     padrao: ["em_uso", "licencas", "validade", "gasto"], pede: ["mostrar"], destino: "software", desenhar: software },
   contratos: { nome: t("Contratos"), sobre: t("Custo e vencimentos"), grupo: "custos", icone: "contract", tamanho: [3, 2],
     formatos: ["numero", "lista"], pede: ["dias"], dias: 60, destino: "contratos", desenhar: contratos },
+  recado: { nome: t("Recado"), sobre: t("Um texto seu, para não esquecer"), grupo: "livres", icone: "reporte", tamanho: [4, 3], livre: true,
+    aparencia: { cor: "laranja", fundo: "colorido" }, pede: ["texto"], destino: "", desenhar: desenharRecado },
+  minha_lista: { nome: t("Minha lista"), sobre: t("Tarefas para marcar conforme faz"), grupo: "livres", icone: "contagens", tamanho: [4, 4], livre: true,
+    pede: ["itens"], destino: "", desenhar: desenharLista },
+  botoes: { nome: t("Meus botões"), sobre: t("Telas do sistema e sites que você usa"), grupo: "livres", icone: "modulos", tamanho: [4, 2], livre: true,
+    pede: ["botoes"], destino: "", desenhar: desenharBotoes },
+  numeros: { nome: t("Vários números"), sobre: t("Até 6 números seus num bloco só"), grupo: "livres", icone: "graficos", tamanho: [6, 2],
+    pede: ["numeros"], destino: "", desenhar: desenharNumeros },
+  contagem_regressiva: { nome: t("Contagem regressiva"), sobre: t("Quantos dias faltam para uma data"), grupo: "livres", icone: "calendario", tamanho: [3, 2], livre: true,
+    pede: ["ate"], destino: "", desenhar: desenharContagem },
+  titulo: { nome: t("Título"), sobre: t("Separa a tela em partes"), grupo: "livres", icone: "bandeira", tamanho: [12, 1], minimo: 1, livre: true,
+    aparencia: { fundo: "sem" }, pede: ["texto"], destino: "", desenhar: desenharTitulo },
   montado: { nome: t("Monte o seu bloco"), sobre: t("Escolha o assunto, a conta e o desenho"), grupo: "seus", icone: "sliders", tamanho: [4, 3],
     formatos: ["numero", "medidor", "barras", "colunas", "empilhado", "rosca", "linha", "mapa", "calendario", "lista", "tabela", "cartoes"],
     pede: [], destino: "", desenhar: desenharMontado },
@@ -105,7 +120,9 @@ export const nomeDoFormato = (tipo, formato) => TIPOS[tipo].nomes?.[formato] || 
 export const camposDe = (b) => b.opcoes.mostrar || TIPOS[b.tipo].padrao || [];
 export const quaisDe = (b) => b.opcoes.quais || (TIPOS[b.tipo].soAlerta?.includes(formatoDe(b)) ? "alerta" : "todas");
 /** Cabe em meia tela no celular. */
-export const ehPequeno = (b) => b.largura <= 4 && ["numero", "medidor"].includes(formatoDe(b));
+export const ehPequeno = (b) => b.largura <= 4 && (b.tipo === "contagem_regressiva" || ["numero", "medidor"].includes(formatoDe(b)));
+/** Listas em que dá para resolver ali mesmo, com um botão em cada linha. */
+export const podeAgir = (b) => ["lista", "tabela"].includes(formatoDe(b)) && TEM_ACAO.includes(b.tipo === "montado" ? b.opcoes.montagem?.assunto : b.tipo);
 
 /** Número cabe em bloco pequeno; gráfico e lista precisam de espaço para serem lidos. */
 export const tamanhoPara = (b, formato) => formato === "numero" ? [3, 2] : formato === "calendario" ? [Math.max(5, b.largura), 6]
@@ -164,22 +181,28 @@ export function abrirDestino(b) {
   }
 }
 
-export function desenharConteudo(b, dados) {
+/** `tela`: `{ filtro, aceita, recarregar, aoMudarLista }`, o que o bloco precisa saber de onde está. */
+export function desenharConteudo(b, dados, tela = {}) {
+  if (TIPOS[b.tipo].livre) return TIPOS[b.tipo].desenhar(null, { ...b.opcoes, ...tela, id: b.id, nome: nomeDe(b) });
   if (!dados) return esperando();
   if (dados.sem_acesso) return recado(t("Sua conta não tem acesso a esta informação."));
   if (dados.erro) return recado(t("Não foi possível carregar este bloco agora."));
-  return TIPOS[b.tipo].desenhar(dados, { ...b.opcoes, formato: formatoDe(b), mostrar: camposDe(b), quais: quaisDe(b), largura: b.largura, altura: b.altura, id: b.id, nome: nomeDe(b) });
+  return TIPOS[b.tipo].desenhar(dados, { ...b.opcoes, ...tela, formato: formatoDe(b), mostrar: camposDe(b), quais: quaisDe(b), largura: b.largura, altura: b.altura, id: b.id, nome: nomeDe(b) });
 }
 
 /** `colunas`: `{ chave: item => texto | [texto, tom] }`, na ordem de `campos`. */
 function tabela(tipo, itens, o, primeira, nome, colunas, vazio) {
   if (!itens.length) return recado(vazio);
   const chaves = Object.keys(TIPOS[tipo].campos).filter(c => o.mostrar.includes(c));
+  const botoes = itens.map(i => agir(tipo, o, i));
   return el("table", { class: "pz-tabela" },
-    el("thead", {}, el("tr", {}, el("th", {}, primeira), ...chaves.map(c => el("th", {}, TIPOS[tipo].campos[c])))),
-    el("tbody", {}, ...itens.map(i => el("tr", {}, el("td", {}, nomeQueAbre(nome(i), ficha(i))),
-      ...chaves.map(c => { const [texto, tom] = [colunas[c](i)].flat(); return el("td", {}, tom ? el("span", { class: `pz-baixo ${tom}` }, texto) : texto || "—"); })))));
+    el("thead", {}, el("tr", {}, el("th", {}, primeira), ...chaves.map(c => el("th", {}, TIPOS[tipo].campos[c])), botoes.some(Boolean) ? el("th", {}) : null)),
+    el("tbody", {}, ...itens.map((i, n) => el("tr", {}, el("td", {}, nomeQueAbre(nome(i), ficha(i))),
+      ...chaves.map(c => { const [texto, tom] = [colunas[c](i)].flat(); return el("td", {}, tom ? el("span", { class: `pz-baixo ${tom}` }, texto) : texto || "—"); }), botoes.some(Boolean) ? el("td", { class: "pz-col-acao" }, botoes[n]) : null))));
 }
+
+/** O botão da linha. Manutenção com orçamento esperando resposta não se conclui daqui. */
+const agir = (tipo, o, i) => (o.agir ? botoesDe(tipo, { registro: i.orcamento_pendente ? null : i.id, codigo: i.codigo, dominio: i.dominio, pessoa: i.pessoa, pedido: i.pedido }, o.recarregar) : null);
 
 // ---------------------------------------------------------------------------
 // Conteúdo de cada bloco
@@ -233,7 +256,7 @@ function manutencoes(d, o) {
       [t("orçamentos a aprovar"), inteiro.format(r.orcamentos_pendentes), r.orcamentos_pendentes ? "aviso" : ""], [t("gasto no mês"), fmtMoneyCurto(r.custo_mes)],
       [t("tempo médio de reparo"), r.tempo_medio_dias == null ? "—" : plural(r.tempo_medio_dias, "{n} dia", "{n} dias")], [t("evitado pela garantia"), fmtMoneyCurto(r.evitado_garantia_mes)]]);
   }
-  if (o.formato === "lista") return lista(d.itens.map(i => [`${i.os} · ${i.codigo || "—"}`, dias(i), i.fora_prazo ? "erro" : "", i.nome, ficha(i)]), vazio);
+  if (o.formato === "lista") return lista(d.itens.map(i => [`${i.os} · ${i.codigo || "—"}`, dias(i), i.fora_prazo ? "erro" : "", i.nome, ficha(i), agir("manutencoes", o, i)]), vazio);
   return numero(inteiro.format(d.total), d.fora_prazo ? t("{n} fora do prazo", { n: d.fora_prazo }) : d.total ? t("todas no prazo") : t("nenhuma aberta"), d.fora_prazo ? "erro" : "ok");
 }
 
@@ -245,7 +268,7 @@ function emprestimos(d, o) {
     volta: i => (i.atraso ? [atraso(i), "erro"] : dia(i.volta) || t("sem data")) }, vazio);
   if (o.formato === "semana") return semana(d);
   if (o.formato === "lista") return lista(d.itens.map(i => [i.codigo || "—", i.atraso ? atraso(i)
-    : i.volta ? t("volta em {data}", { data: dia(i.volta) }) : t("sem data"), i.atraso ? "erro" : "", i.pessoa, ficha(i)]), vazio);
+    : i.volta ? t("volta em {data}", { data: dia(i.volta) }) : t("sem data"), i.atraso ? "erro" : "", i.pessoa, ficha(i), agir("emprestimos", o, i)]), vazio);
   return numero(inteiro.format(d.total), d.atrasados ? plural(d.atrasados, "{n} atrasado", "{n} atrasados") : d.total ? t("todos no prazo") : t("nada emprestado"), d.atrasados ? "erro" : "ok");
 }
 
@@ -295,7 +318,7 @@ function transferencias(d, o) {
   if (o.formato === "tabela") return tabela("transferencias", d.itens, o, t("Equipamento"), i => i.codigo || "—", {
     modelo: i => i.modelo, origem: i => i.origem, destino: i => i.destino, etapa, pedido_por: i => i.pedido_por, quando: i => dia(i.quando) }, vazio);
   if (o.formato === "barras") return barras(d.etapas.map(e => ({ nome: ETAPAS[e.chave], valor: e.valor, texto: inteiro.format(e.valor) })), t("Nenhuma transferência em andamento."));
-  if (o.formato === "lista") return lista(d.itens.map(i => [i.codigo || "—", ...etapa(i), `${i.origem || "—"} → ${i.destino || "—"}`, ficha(i)]), vazio);
+  if (o.formato === "lista") return lista(d.itens.map(i => [i.codigo || "—", ...etapa(i), `${i.origem || "—"} → ${i.destino || "—"}`, ficha(i), agir("transferencias", o, i)]), vazio);
   return numero(inteiro.format(d.total), d.decidir ? plural(d.decidir, "{n} espera a sua decisão", "{n} esperam a sua decisão") : d.total ? t("em andamento") : t("nenhuma em andamento"), d.decidir ? "aviso" : "ok");
 }
 

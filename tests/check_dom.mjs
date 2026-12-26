@@ -806,8 +806,8 @@ verificar("a navegacao auxiliar some na impressao",
   verificar("todo formato de bloco tem nome e é aceito pelo servidor",
     Object.values(TIPOS).every((d) => (d.formatos || []).every((f) => FORMATOS[f] && aceitos.includes(`"${f}"`))));
   verificar("todo tipo está em um grupo e tem desenho", Object.values(TIPOS).every((d) => GRUPOS[d.grupo] && typeof d.desenhar === "function"));
-  verificar("tamanhos cabem na grade", [...Object.values(TAMANHOS).map((x) => x.slice(1)), ...Object.values(TIPOS).map((d) => d.tamanho)]
-    .every(([l, a]) => l >= 2 && l <= 12 && a >= 2 && a <= 12));
+  verificar("tamanhos cabem na grade", [...Object.values(TAMANHOS).map((x) => x.slice(1)), ...Object.values(TIPOS).map((d) => [...d.tamanho, d.minimo])]
+    .every(([l, a, minimo = 2]) => l >= 2 && l <= 12 && a >= minimo && a <= 12));
   const b = { tipo: "valor", largura: 3, altura: 2, opcoes: { formato: "numero" } };
   verificar("bloco de número é pequeno", ehPequeno(b));
   verificar("gráfico ganha espaço ao sair do número", tamanhoPara(b, "rosca").join() === "4,3");

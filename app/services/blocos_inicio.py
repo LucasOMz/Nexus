@@ -43,16 +43,21 @@ _USO = (StatusAtivo.EM_USO, StatusAtivo.EMPRESTADO)
 class Contexto:
     """O que os blocos de um mesmo pedido têm em comum, calculado uma vez só."""
 
-    def __init__(self, db: Session, user: Usuario, planta_id: int | None) -> None:
+    def __init__(self, db: Session, user: Usuario, planta_id: int | None, departamento: str | None = None, periodo: str | None = None) -> None:
         self.db, self.user, self.planta_id = db, user, planta_id
+        self.departamento, self.periodo = departamento, periodo
         self.hoje = date.today()
 
     def dominios(self, op: Any) -> list[Dominio]:
         return [d for d in Dominio if pode_inventario(self.user, d.value) and op.inventario in (None, d)]
 
+    def do_departamento(self) -> list:
+        """A condição do filtro geral da tela, para consultas que têm o equipamento."""
+        return [montador.do_departamento(self.departamento)] if self.departamento else []
+
     def ativos(self, op: Any):
         return aplicar_filtro(self.db.query(Ativo).filter(
-            Ativo.deleted_at.is_(None), Ativo.status != StatusAtivo.DESCARTADO, Ativo.dominio.in_(self.dominios(op))),
+            Ativo.deleted_at.is_(None), Ativo.status != StatusAtivo.DESCARTADO, Ativo.dominio.in_(self.dominios(op)), *self.do_departamento()),
             Ativo, self.planta_id)
 
     @cached_property
@@ -164,7 +169,7 @@ def _desligamentos(c: Contexto, op: Any) -> dict:
 def _manutencoes(c: Contexto, op: Any) -> dict:
     from app.routers.manutencoes import SLA_DIAS_UTEIS, _data, _dias_uteis, painel
     q = (aplicar_filtro(c.db.query(Manutencao).join(Ativo, Ativo.id == Manutencao.ativo_id).outerjoin(Fornecedor, Fornecedor.id == Manutencao.fornecedor_id).filter(
-        Manutencao.deleted_at.is_(None), Ativo.deleted_at.is_(None), Ativo.dominio.in_(c.dominios(op)),
+        Manutencao.deleted_at.is_(None), Ativo.deleted_at.is_(None), Ativo.dominio.in_(c.dominios(op)), *c.do_departamento(),
         Manutencao.status.in_((StatusManut.ABERTA, StatusManut.EM_ANDAMENTO))), Ativo, c.planta_id)
         .with_entities(Manutencao.id, Manutencao.descricao, Manutencao.data_abertura, Manutencao.prazo_dias, Manutencao.custo,
                        Manutencao.orcamento, Manutencao.orcamento_status, Fornecedor.nome.label("fornecedor"), Ativo.id.label("ativo_id"),
@@ -175,7 +180,7 @@ def _manutencoes(c: Contexto, op: Any) -> dict:
         dias = _dias_uteis(_data(m.data_abertura), c.hoje)
         pendente = m.orcamento_status == "pendente"
         custo = m.orcamento if pendente else m.custo
-        itens.append({"os": f"OS-{m.id:04d}", **_do_ativo(m), "nome": m.descricao, "dias": dias, "fora_prazo": dias > (m.prazo_dias or SLA_DIAS_UTEIS),
+        itens.append({"id": m.id, "os": f"OS-{m.id:04d}", **_do_ativo(m), "nome": m.descricao, "dias": dias, "fora_prazo": dias > (m.prazo_dias or SLA_DIAS_UTEIS),
                       "fornecedor": m.fornecedor, "custo": float(custo) if custo is not None else None, "orcamento_pendente": pendente})
     saida = {"total": len(itens), "fora_prazo": sum(i["fora_prazo"] for i in itens)}
     if op.formato == "barras":
@@ -199,12 +204,12 @@ def _emprestimos(c: Contexto, op: Any) -> dict:
     from app.routers.emprestimos import _item_painel
     q = aplicar_filtro(c.db.query(Emprestimo).join(Ativo, Ativo.id == Emprestimo.ativo_id).filter(
         Emprestimo.deleted_at.is_(None), Emprestimo.situacao == SituacaoEmprestimo.RETIRADO,
-        Ativo.deleted_at.is_(None), Ativo.dominio.in_(c.dominios(op))), Emprestimo, c.planta_id)
+        Ativo.deleted_at.is_(None), Ativo.dominio.in_(c.dominios(op)), *c.do_departamento()), Emprestimo, c.planta_id)
     itens = [_item_painel(e, c.hoje) for e in q]
     itens.sort(key=lambda i: (-i["dias_atraso"], i["fim"]))
     visiveis = [i for i in itens if op.quais != "alerta" or i["atrasado"]]
     return {"total": len(itens), "atrasados": sum(i["atrasado"] for i in itens), "hoje": c.hoje.isoformat(), "itens": [
-        {"ativo_id": i["ativo_id"], "dominio": i["dominio"], "codigo": i["patrimonio"], "modelo": i["modelo"], "pessoa": i["pessoa"],
+        {"id": i["id"], "ativo_id": i["ativo_id"], "dominio": i["dominio"], "codigo": i["patrimonio"], "modelo": i["modelo"], "pessoa": i["pessoa"],
          "finalidade": i["finalidade"], "desde": i["inicio"], "atraso": i["dias_atraso"],
          "volta": i["devolucao_prevista"].date().isoformat() if i["devolucao_prevista"] else None} for i in visiveis[:LIMITE_DA_LISTA]]}
 
@@ -225,7 +230,7 @@ def _consumiveis(c: Contexto, op: Any) -> dict:
 
 
 def _linhas(c: Contexto, op: Any) -> dict:
-    q = linhas.consulta(c.planta_id)
+    q = linhas.consulta(c.planta_id).where(*c.do_departamento())
     r = linhas.resumir(c.db, q)
     saida = {"total": r.total, "sem_uso": r.sem_uso, "custo": r.custo, "custo_sem_uso": r.custo_sem_uso}
     if op.formato == "barras":
@@ -295,7 +300,7 @@ def _contagens(c: Contexto, op: Any) -> dict:
 def _transferencias(c: Contexto, op: Any) -> dict:
     from app.routers.transferencias import _em_andamento, _serializar, pendentes_para_mim
     q = c.db.query(Transferencia).join(Ativo, Ativo.id == Transferencia.ativo_id).filter(
-        Ativo.dominio.in_(c.dominios(op)), Transferencia.status.in_(("aguardando_destino", "aguardando_admin", "aprovada", "em_transito")))
+        Ativo.dominio.in_(c.dominios(op)), *c.do_departamento(), Transferencia.status.in_(("aguardando_destino", "aguardando_admin", "aprovada", "em_transito")))
     if c.planta_id is not None:
         q = q.filter(or_(Transferencia.planta_origem_id == c.planta_id, Transferencia.planta_destino_id == c.planta_id))
     abertas = [t for t in q.order_by(Transferencia.id) if _em_andamento(t)]
@@ -308,7 +313,7 @@ def _transferencias(c: Contexto, op: Any) -> dict:
         d = _serializar(t)
         itens.append({"ativo_id": t.ativo_id, "dominio": t.ativo.dominio.value, "codigo": t.ativo.patrimonio or t.ativo.numero_serie,
                       "modelo": " ".join(filter(None, [t.ativo.marca, t.ativo.modelo])) or None, "origem": d["planta_origem"], "destino": d["planta_destino"],
-                      "etapa": t.status, "pedido_por": d["solicitado_por"], "quando": d["criado_em"], "decidir": t.id in minhas})
+                      "etapa": t.status, "pedido_por": d["solicitado_por"], "quando": d["criado_em"], "decidir": t.id in minhas, "pedido": d})
     return {"total": len(abertas), "decidir": sum(t.id in minhas for t in abertas),
             "etapas": [{"chave": e, "valor": etapas[e]} for e in ("aguardando_destino", "aguardando_admin", "aprovada", "em_transito") if etapas[e]],
             "itens": itens[:LIMITE_DA_LISTA]}
@@ -355,7 +360,7 @@ def _impressoras(c: Contexto, op: Any) -> dict:
     escolhidas = set(op.ids or [])
     itens, online, vigiadas = [], 0, 0
     for p in c.painel_impressoras["itens"]:
-        if quais == "escolhidas" and p["ativo_id"] not in escolhidas:
+        if (quais == "escolhidas" and p["ativo_id"] not in escolhidas) or (c.departamento and p["departamento"] != c.departamento):
             continue
         leitura = c.leituras.get(p["ativo_id"]) or {}
         dias = {a["indice"]: a["estimativa"]["dias_restantes"] for a in leitura.get("alertas", [])
@@ -384,7 +389,28 @@ def _impressoras(c: Contexto, op: Any) -> dict:
 def _montado(c: Contexto, op: Any) -> dict:
     if op.montagem is None:
         return {"montar": True}
-    return montador.montar(c.db, c.user, c.planta_id, op.montagem, op.formato, op.inventario.value if op.inventario else None)
+    return montador.montar(c.db, c.user, c.planta_id, op.montagem, op.formato, op.inventario.value if op.inventario else None, c.departamento, c.periodo)
+
+
+def _numeros(c: Contexto, op: Any) -> dict:
+    """Vários números num bloco só. O que a conta não pode ver não derruba os outros."""
+    saida = []
+    for n in op.numeros or []:
+        if n.inventario and not pode_inventario(c.user, n.inventario.value):
+            saida.append({"sem_acesso": True})
+            continue
+        saida.append({**montador.montar(c.db, c.user, c.planta_id, n.montagem, "numero", n.inventario.value if n.inventario else None, c.departamento, c.periodo),
+                      "aceita": montador.aceita(n.montagem, "numero")})
+    return {"numeros": saida}
+
+
+def _livre(c: Contexto, op: Any) -> dict:
+    """O que a pessoa escreveu já está no próprio bloco."""
+    return {}
+
+
+def _todos(u: Usuario) -> bool:
+    return True
 
 
 # ---------------------------------------------------------------------------
@@ -429,15 +455,41 @@ TIPOS: dict[str, tuple] = {
     "transferencias": (_modulo("movimentacoes"), _transferencias),
     "atalhos": (lambda u: True, lambda c, op: {}),
     "montado": (montador.pode_montar, _montado),
+    "numeros": (montador.pode_montar, _numeros),
+    "recado": (_todos, _livre),
+    "minha_lista": (_todos, _livre),
+    "botoes": (_todos, _livre),
+    "contagem_regressiva": (_todos, _livre),
+    "titulo": (_todos, _livre),
 }
+
+
+# Os prontos que obedecem ao filtro de departamento. Os outros avisam na tela que não mudam.
+_POR_DEPARTAMENTO = {"equipamentos", "valor", "taxa_uso", "garantias", "atividade", "manutencoes", "emprestimos", "transferencias", "linhas", "impressoras"}
+
+
+def aceita(b: Any) -> list[str]:
+    """Quais filtros gerais mudam este bloco."""
+    op = b.opcoes
+    if b.tipo == "montado":
+        return montador.aceita(op.montagem, op.formato) if op.montagem else []
+    if b.tipo == "numeros":
+        return sorted({f for n in op.numeros or [] for f in montador.aceita(n.montagem, "numero")})
+    # O resumo de manutenções traz números do mês inteiro, que não se separam.
+    return ["departamento"] if b.tipo in _POR_DEPARTAMENTO and not (b.tipo == "manutencoes" and op.formato == "resumo") else []
+
+
+def _departamentos(c: Contexto) -> list[str]:
+    q = aplicar_filtro(c.db.query(Departamento.nome).filter(Departamento.deleted_at.is_(None)), Departamento, c.planta_id)
+    return [nome for (nome,) in q.distinct().order_by(Departamento.nome)]
 
 
 def disponiveis(user: Usuario) -> list[str]:
     return [tipo for tipo, (pode, _) in TIPOS.items() if pode(user)]
 
 
-def montar(db: Session, user: Usuario, planta_id: int | None, blocos: list) -> dict:
-    c = Contexto(db, user, planta_id)
+def montar(db: Session, user: Usuario, planta_id: int | None, blocos: list, departamento: str | None = None, periodo: str | None = None) -> dict:
+    c = Contexto(db, user, planta_id, departamento, periodo)
     saida: dict[str, dict] = {}
     for b in blocos:
         pode, conteudo = TIPOS[b.tipo]
@@ -451,4 +503,6 @@ def montar(db: Session, user: Usuario, planta_id: int | None, blocos: list) -> d
             db.rollback()
             saida[b.id] = {"erro": True}
     planta = db.get(Planta, planta_id) if planta_id else None
-    return {"planta": planta.nome if planta else None, "gerado_em": datetime.now(timezone.utc).isoformat(), "blocos": saida}
+    filtros = {b.id: aceita(b) for b in blocos}
+    return {"planta": planta.nome if planta else None, "gerado_em": datetime.now(timezone.utc).isoformat(), "blocos": saida, "filtros": filtros,
+            "departamentos": _departamentos(c) if any("departamento" in f for f in filtros.values()) else []}

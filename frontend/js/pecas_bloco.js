@@ -28,11 +28,11 @@ export const quadro = (itens) => el("div", { class: "pz-resumo" }, ...itens.map(
 export const esperando = () => el("div", { class: "pz-espera", "aria-busy": "true" }, el("span", { class: "skeleton" }), el("span", { class: "skeleton" }));
 export const dia = (iso) => (iso ? fmtDate(`${iso.slice(0, 10)}T12:00`) : null);
 
-/** Linhas de texto: `[texto, valor, tom, detalhe, abrir]`. */
+/** Linhas de texto: `[texto, valor, tom, detalhe, abrir, botoes]`. */
 export function lista(linhas, vazio) {
   if (!linhas.length) return recado(vazio);
-  return el("ul", { class: "pz-lista" }, ...linhas.map(([texto, valor, tom, detalhe, abrir]) =>
-    el("li", {}, abrir ? nomeQueAbre(texto, abrir, detalhe) : el("span", {}, texto, detalhe ? el("small", {}, detalhe) : null), el("b", { class: tom || "" }, valor))));
+  return el("ul", { class: "pz-lista" }, ...linhas.map(([texto, valor, tom, detalhe, abrir, botoes]) =>
+    el("li", {}, abrir ? nomeQueAbre(texto, abrir, detalhe) : el("span", {}, texto, detalhe ? el("small", {}, detalhe) : null), el("b", { class: tom || "" }, valor), botoes)));
 }
 
 export function barras(itens, vazio) {

@@ -1,4 +1,5 @@
 """Tela inicial personalizada: a arrumação é de cada conta e cada bloco respeita a permissão."""
+import json
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -64,34 +65,118 @@ def parque(client):
         return {"p1": p1.id, "p2": p2.id, "n1": n1.id}
 
 
-def test_guarda_a_tela_na_conta_e_volta_ao_padrao(client, auth_headers):
+def telas(client, headers):
+    return client.get(ROTA, headers=headers).json()["telas"]
+
+
+def guardar(client, headers, *lista):
+    return client.put(ROTA, json={"telas": list(lista)}, headers=headers)
+
+
+def tela(*blocos, id="inicio", **extra):
+    return {"id": id, "blocos": list(blocos), **extra}
+
+
+PADRAO = [{"id": "inicio", "blocos": None}]
+
+
+def test_guarda_as_telas_na_conta_e_volta_ao_padrao(client, auth_headers):
     inicio = client.get(ROTA, headers=auth_headers).json()
-    assert inicio["blocos"] is None and set(inicio["disponiveis"]) == set(blocos_inicio.TIPOS)
-    meus = [{**bloco("equipamentos", separar="status", formato="rosca"), "nome": "Meu parque"}, bloco("atalhos", atalhos=["scanner"])]
-    assert client.put(ROTA, json={"blocos": meus}, headers=auth_headers).json()["blocos"] == meus
-    assert client.get(ROTA, headers=auth_headers).json()["blocos"] == meus
+    assert inicio["telas"] == PADRAO and set(inicio["disponiveis"]) == set(blocos_inicio.TIPOS)
+    primeira = tela({**bloco("equipamentos", separar="status", formato="rosca"), "nome": "Meu parque"}, bloco("atalhos", atalhos=["scanner"]))
+    segunda = tela(bloco("recado", texto="Ligar"), id="t2", nome="Impressoras")
+    assert guardar(client, auth_headers, primeira, segunda).json()["telas"] == [primeira, segunda]
+    assert telas(client, auth_headers) == [primeira, segunda]
     with TestingSession.begin() as db:
         outra, _ = token_usuario(db, 1, "outra", ["ativos"])
-    assert client.get(ROTA, headers=outra).json()["blocos"] is None, "a tela de um não aparece para o outro"
-    assert client.put(ROTA, json={"blocos": []}, headers=auth_headers).json()["blocos"] == [], "tela vazia é escolha, não é o padrão"
-    assert client.delete(ROTA, headers=auth_headers).json()["blocos"] is None
+    assert telas(client, outra) == PADRAO, "a tela de um não aparece para o outro"
+    assert guardar(client, auth_headers, tela(), {"id": "t2"}).json()["telas"] == [tela(), {"id": "t2", "blocos": None}], "tela vazia é escolha, não é o padrão"
+    assert client.delete(ROTA, headers=auth_headers).json()["telas"] == PADRAO
+
+
+def test_tela_gravada_antes_de_existirem_as_abas_continua_igual(client, auth_headers):
+    client.put(ROTA, json={"telas": [tela()]}, headers=auth_headers)
+    with TestingSession.begin() as db:
+        u = db.query(Usuario).filter(Usuario.tela_inicial.isnot(None)).one()
+        u.tela_inicial = json.dumps([bloco("atencao"), {"id": "x", "tipo": "aposentado", "largura": 4, "altura": 3}])
+    # O bloco que deixou de existir sai, sem derrubar os outros.
+    assert telas(client, auth_headers) == [tela(bloco("atencao"))]
 
 
 @pytest.mark.parametrize("errado", [
     {"tipo": "senhas"}, {"largura": 13}, {"altura": 0}, {"id": "<b>"}, {"nome": "x" * 61}, {"opcoes": {"sql": "1"}},
     {"opcoes": {"abrir": "javascript:x"}}, {"opcoes": {"dias": 31}}, {"opcoes": {"ids": [0]}},
+    {"opcoes": {"botoes": [{"nome": "x", "url": "javascript:alert(1)"}]}}, {"opcoes": {"botoes": [{"nome": "x", "url": "https://"}]}},
+    {"opcoes": {"itens": [{"texto": " "}]}}, {"opcoes": {"texto": "x" * 2001}},
 ])
 def test_recusa_bloco_fora_do_combinado(client, auth_headers, errado):
-    assert client.put(ROTA, json={"blocos": [{**bloco("equipamentos"), **errado}]}, headers=auth_headers).status_code == 422
-    assert client.put(ROTA, json={"blocos": [bloco("atalhos")] * 41}, headers=auth_headers).status_code == 422
+    assert guardar(client, auth_headers, tela({**bloco("equipamentos"), **errado})).status_code == 422
+    assert telas(client, auth_headers) == PADRAO
 
 
-def test_bloco_antigo_que_deixou_de_existir_nao_derruba_a_tela(client, auth_headers):
-    client.put(ROTA, json={"blocos": [bloco("atencao")]}, headers=auth_headers)
+def test_limites_das_telas(client, auth_headers):
+    assert guardar(client, auth_headers, tela(*[bloco("atalhos")] * 41)).status_code == 422
+    assert guardar(client, auth_headers, *[tela(id=f"t{n}") for n in range(9)]).status_code == 422
+    assert guardar(client, auth_headers, tela(), tela()).status_code == 422, "duas telas com o mesmo id"
+    assert guardar(client, auth_headers).status_code == 422
+
+
+def test_marcar_na_lista_grava_so_ela(client, auth_headers):
+    lista = bloco("minha_lista", itens=[{"texto": "Toner", "feito": False}])
+    guardar(client, auth_headers, tela(bloco("recado", texto="Oi")), tela(lista, id="t2"))
+    feito = [{"texto": "Toner", "feito": True}, {"texto": "Etiquetas", "feito": False}]
+    assert client.put(f"{ROTA}/lista/minha_lista", json=feito, headers=auth_headers).status_code == 204
+    assert telas(client, auth_headers) == [tela(bloco("recado", texto="Oi")), tela(bloco("minha_lista", itens=feito), id="t2")]
+    assert client.put(f"{ROTA}/lista/recado", json=feito, headers=auth_headers).status_code == 404
     with TestingSession.begin() as db:
-        u = db.query(Usuario).filter(Usuario.tela_inicial.isnot(None)).one()
-        u.tela_inicial = u.tela_inicial[:-1] + ', {"id": "x", "tipo": "aposentado", "largura": 4, "altura": 3}]'
-    assert [b["tipo"] for b in client.get(ROTA, headers=auth_headers).json()["blocos"]] == ["atencao"]
+        outra, _ = token_usuario(db, 1, "outra", ["ativos"])
+    assert client.put(f"{ROTA}/lista/minha_lista", json=[], headers=outra).status_code == 404
+
+
+def filtrados(client, headers, filtro, *blocos):
+    r = client.post(f"{ROTA}/dados", json={"blocos": list(blocos), "filtro": filtro}, headers=headers)
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_filtro_por_departamento_vale_para_quem_tem_a_informacao(client, auth_headers, parque):
+    tipos = ["equipamentos", "valor", "taxa_uso", "garantias", "atividade", "manutencoes", "emprestimos", "transferencias", "linhas", "impressoras", "contratos", "recado"]
+    r = filtrados(client, auth_headers, {"departamento": "Engenharia"}, *map(bloco, tipos))
+    d = r["blocos"]
+    assert not [t for t in tipos if d[t].get("erro")]
+    assert (d["equipamentos"]["total"], d["valor"]["total"], d["taxa_uso"]["total"], d["garantias"]["total"]) == (1, 100, 1, 1)
+    assert d["manutencoes"]["total"] == d["emprestimos"]["total"] == d["linhas"]["total"] == 0 and d["impressoras"]["itens"] == []
+    # Contrato não tem departamento: continua igual, e a tela avisa.
+    assert d["contratos"]["total"] == 1 and r["filtros"]["contratos"] == r["filtros"]["recado"] == [] and r["filtros"]["valor"] == ["departamento"]
+    assert r["departamentos"] == ["Engenharia"]
+    assert filtrados(client, auth_headers, {}, bloco("contratos"))["departamentos"] == [], "sem bloco que use, nem pergunta"
+
+
+def test_filtro_por_periodo_nos_montados(client, auth_headers, parque):
+    def montado(id, assunto, **m):
+        return {**bloco("montado", formato="numero", montagem={"assunto": assunto, **m}), "id": id}
+
+    blocos = [montado("man", "manutencoes"), montado("emp", "emprestimos"), montado("eq", "equipamentos"),
+              bloco("numeros", numeros=[{"montagem": {"assunto": "manutencoes"}}, {"nome": "Todos", "montagem": {"assunto": "equipamentos"}}])]
+    livre = filtrados(client, auth_headers, {}, *blocos)["blocos"]
+    r = filtrados(client, auth_headers, {"periodo": "30_dias"}, *blocos)
+    assert (livre["man"]["total"], livre["emp"]["total"]) == (1, 1)
+    assert (r["blocos"]["man"]["total"], r["blocos"]["emp"]["total"]) == (0, 1), "a manutenção abriu há 30 dias; o empréstimo, há 9"
+    assert r["blocos"]["eq"]["total"] == 6 and r["filtros"]["eq"] == ["departamento"] and r["filtros"]["man"] == ["departamento", "periodo"]
+    assert [n["total"] for n in r["blocos"]["numeros"]["numeros"]] == [0, 6]
+    itens = client.post(f"{ROTA}/montador/itens", json={"montagem": {"assunto": "emprestimos"}, "filtro": {"departamento": "Engenharia"}}, headers=auth_headers).json()
+    assert itens["quantos"] == 0, "a lista do clique segue o mesmo filtro do número"
+
+
+def test_lista_montada_diz_o_que_da_para_resolver(client, auth_headers, parque):
+    montados = [{**bloco("montado", formato="lista", montagem={"assunto": a}), "id": a} for a in ("emprestimos", "manutencoes", "equipamentos")]
+    d = dados(client, auth_headers, *montados)
+    emprestimo, manutencao = d["emprestimos"]["itens"][0], d["manutencoes"]["itens"][0]
+    assert emprestimo["registro"] and emprestimo["pessoa"] == "Ana" and manutencao["registro"]
+    assert all("registro" not in i for i in d["equipamentos"]["itens"])
+    with TestingSession.begin() as db:
+        db.query(Manutencao).update({"orcamento_status": "pendente"})
+    assert "registro" not in dados(client, auth_headers, montados[1])["manutencoes"]["itens"][0], "orçamento sem resposta: não se conclui daqui"
 
 
 def test_todos_os_blocos_respondem(client, auth_headers, parque):
@@ -213,7 +298,7 @@ def test_so_o_que_a_conta_pode_ver(client, parque):
     assert {"impressoras", "paginas", "linhas", "valor", "contratos", "desligamentos", "emprestimos"} <= {t for t, v in d.items() if "sem_acesso" in v}
     assert [g["chave"] for g in d["equipamentos"]["grupos"]] == ["ti"]
     assert dados(client, ti, bloco("equipamentos", inventario="impressora"))["equipamentos"] == {"sem_acesso": True}
-    assert {t for t, v in dados(client, rh, *todos).items() if "sem_acesso" not in v} == {"atencao", "atalhos"}
+    assert {t for t, v in dados(client, rh, *todos).items() if "sem_acesso" not in v} == {"atencao", "atalhos", "recado", "minha_lista", "botoes", "contagem_regressiva", "titulo"}
     assert client.post(f"{ROTA}/dados", json={"blocos": []}).status_code == 401
 
 
