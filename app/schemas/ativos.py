@@ -75,10 +75,22 @@ class AtivoSmartphoneBase(SemVazios):
         default=None, max_length=20)
 
 
+class LinhaDoAparelho(SemVazios):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    numero: str
+    operadora: str
+    plano: str | None = None
+    valor_mensal: float | None = None
+    desde: date | None = None
+
+
 class AtivoSmartphoneOut(AtivoSmartphoneBase):
     model_config = ConfigDict(from_attributes=True)
 
     ativo_id: int
+    linha: LinhaDoAparelho | None = None
 
 
 class AtivoBase(SemVazios):

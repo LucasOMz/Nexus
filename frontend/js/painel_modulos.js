@@ -10,7 +10,7 @@ import { el, icon } from "./ui.js";
 import { t } from "./idioma.js";
 
 const GRUPOS = [
-  [t("Inventário"), ["ativos", "produtos", "movimentacoes", "contagens", "scanner", "mapa"]],
+  [t("Inventário"), ["ativos", "linhas", "produtos", "movimentacoes", "contagens", "scanner", "mapa"]],
   [t("Dia a dia"), ["manutencoes", "emprestimos", "desligamentos", "rh", "monitor", "impressao", "calendario", "kanban"]],
   [t("Gestão"), ["relatorios", "financeiro", "contratos", "software", "descarte"]],
   [t("Sistema"), ["cadastros", "auditoria", "avisos", "seguranca", "reporte", "admin"]],

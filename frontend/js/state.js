@@ -321,6 +321,8 @@ export const state = {
   },
 
   podeModulo(modulo) {
+    // As linhas de celular fazem parte dos aparelhos: quem abre um abre o outro.
+    if (modulo === "linhas") return this.dominio === "smartphone" && this.podeInventario("smartphone") && !this.soDadosBasicos && this.podeModulo("ativos");
     // Os avisos são de cada pessoa: não dependem de permissão.
     return this.isAdmin || modulo === "avisos" || this.modulosPermitidos().includes(modulo);
   },

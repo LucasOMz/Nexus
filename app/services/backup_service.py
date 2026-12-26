@@ -36,7 +36,7 @@ from app.database import caminho_sqlite
 
 # Campos que formam o "resumo" exibido na listagem/validação.
 _TABELAS_RESUMO = [
-    "usuarios", "ativos", "ativos_ti", "ativos_impressora", "ativos_smartphone", "produtos",
+    "usuarios", "ativos", "ativos_ti", "ativos_impressora", "ativos_smartphone", "linhas_moveis", "produtos",
     "movimentacoes", "manutencoes", "imagens", "dispositivos_impressao",
 ]
 _TABELAS_OBRIGATORIAS = ["usuarios", "ativos", "categorias"]

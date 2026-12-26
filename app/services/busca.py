@@ -18,13 +18,15 @@ from dataclasses import dataclass, field
 from typing import Any
 from urllib.parse import quote
 
-from sqlalchemy import String, and_, cast, func, or_
+from sqlalchemy import String, and_, cast, func, or_, select
 from sqlalchemy.orm import Session, aliased
 
 from app.models.core import Ativo, Localizacao, Planta, Produto, Transferencia, Usuario
 from app.models.impressora import AtivoImpressora
+from app.models.smartphone import AtivoSmartphone, LinhaMovel
 from app.models.software import Software
 from app.models.ti import AtivoTI
+from app.services import linhas
 
 # Quantos resultados por grupo. A busca mostra os primeiros de cada tipo; quem
 # quer a lista completa vai para a tela do módulo.
@@ -210,8 +212,9 @@ def buscar(
     if permissoes is not None:
         inventarios = permissoes["inventarios"]
         q = q.filter(Ativo.dominio.in_(inventarios if "ativos" in permissoes["modulos"] else []))
+    por_palavra = []
     for palavra in _palavras(limpo):
-        q = q.filter(or_(
+        por_palavra.append(or_(
             _contem(Ativo.patrimonio, palavra),
             _contem(Ativo.numero_serie, palavra),
             _contem(Ativo.modelo, palavra),
@@ -229,6 +232,16 @@ def buscar(
             _contem(pessoa.nome, palavra),
             _contem(Localizacao.nome, palavra),
         ))
+    casa = [and_(*por_palavra)]
+    # Número de telefone ou IMEI: costuma vir com espaço, traço e parênteses.
+    numero = linhas.numero_da_busca(limpo)
+    numero = numero if numero and len(numero) >= 4 else None
+    if numero:
+        casa.append(Ativo.id.in_(select(LinhaMovel.ativo_id).where(
+            LinhaMovel.deleted_at.is_(None), LinhaMovel.ativo_id.is_not(None), LinhaMovel.numero.contains(numero))))
+        casa.append(Ativo.id.in_(select(AtivoSmartphone.ativo_id).where(
+            or_(AtivoSmartphone.imei1.contains(numero), AtivoSmartphone.imei2.contains(numero)))))
+    q = q.filter(or_(*casa))
     total_ativos = q.with_entities(func.count(func.distinct(Ativo.id))).scalar() or 0
     # Patrimônio idêntico ao digitado vem primeiro: quem digita "PAT-1047"
     # quer aquele, não o PAT-10470.
@@ -246,6 +259,16 @@ def buscar(
         )
         for a in ativos
     ]
+
+    # --- Linhas de celular ------------------------------------------------
+    if numero and (permissoes is None or (
+            "ativos" in permissoes["modulos"] and "smartphone" in permissoes["inventarios"])):
+        achadas = linhas.listar(db, linhas.consulta(planta_id).where(LinhaMovel.numero.contains(numero)), limite=POR_GRUPO)
+        r.grupos["Linhas"] = [
+            Achado(grupo="Linhas", titulo=linhas.fmt_numero(i["numero"]),
+                   detalhe=" · ".join(filter(None, [i["operadora"], i["aparelho"]["codigo"] if i["aparelho"] else "Sem aparelho", i["com_quem"]])),
+                   rota=f"#/linhas?busca={i['numero']}", icone="chip")
+            for i in achadas]
 
     # --- Produtos ---------------------------------------------------------
     # `sku` é o código do produto; `nome` é o que se digita no dia a dia.

@@ -300,7 +300,7 @@ table.data td, table.data th { padding: 11px 14px; }
 .ativos-modelo { font: inherit; font-weight: 675; text-align: left; padding: 0; color: inherit;
   border: 0; background: none; cursor: pointer; }
 .ativos-modelo:hover { text-decoration: underline; color: var(--md-sys-color-primary); }
-body:has(.ativos-novo) > .fab { display: none; }
+body:has(:is(.ativos-novo, .ln-nova)) > .fab { display: none; }
 
 .mapa-workspace .mapa-palco, .mapa-workspace .mapa-lateral { border-radius: var(--nexus-radius); }
 .mapa-workspace .mapa-cabecalho h1 { font-size: clamp(1.55rem, 2.6vw, 2.18rem); letter-spacing: -.04em; }
@@ -3635,6 +3635,22 @@ button.sm-tag:focus-visible { outline: 2px solid var(--md-sys-color-primary); ou
 .mapa-workspace .mapa-ponto.smartphone { background: #7a45c0; }
 .mapa-workspace .mapa-ativo-icone.smartphone { color: #7a45c0; background: color-mix(in srgb, #7a45c0 14%, var(--mapa-painel)); }
 :root[data-theme="dark"] .mapa-workspace .mapa-ativo-icone.smartphone { color: #cbaaf5; }
+.sm-col .field .sm-dica { margin-top: 8px; }
+.ln-cartao { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.ln-cartao > div { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.ln-cartao small { display: block; margin-top: 2px; }
+.ln-cartao > strong { white-space: nowrap; }
+.ln-numeros .aviso { background: #FFF6E3; border-color: #EBCB86; }
+.ln-numeros .aviso :is(b, span) { color: #6B4A00; }
+:root[data-theme="dark"] .ln-numeros .aviso { background: #33270F; border-color: #6B5320; }
+:root[data-theme="dark"] .ln-numeros .aviso :is(b, span) { color: #F5D08A; }
+.ln-operadora { width: auto; max-width: 100%; height: 40px; padding: 0 12px; font: inherit; font-size: .92rem; color: var(--md-sys-color-on-surface);
+  border: 1px solid var(--md-sys-color-outline-variant); border-radius: 8px; background: var(--md-sys-color-surface); }
+.ativos-filtros:has(> .ln-operadora) .ativos-busca { flex-basis: 340px; }
+table.data.ln-lista td.actions { display: table-cell; }
+.ln-lista tbody tr { cursor: default; }
+.ln-forte { font-weight: 650; }
+.ln-lista :is(.ln-n, .ln-valor) { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .dialog .sm-duo { grid-template-columns: 1fr; }
 @media (max-width: 1100px) { .sm-duo { grid-template-columns: 1fr; } }
 @media (max-width: 700px) {
@@ -3650,5 +3666,16 @@ button.sm-tag:focus-visible { outline: 2px solid var(--md-sys-color-primary); ou
   .sm-lista td.c-equipamento { grid-row: 1; }
   table.data.ativos-lista.sm-lista td.actions { display: block; grid-column: 3; grid-row: 1; position: static; align-self: center; }
   .sm-lista :is(td.c-garantia, td.c-outra) { display: none; }
+  .ln-lista, .ln-lista tbody { display: block; width: 100%; min-width: 0; }
+  .ln-lista thead { display: none; }
+  .ln-lista tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px 10px; align-items: center; padding: 13px 14px; border-bottom: 1px solid var(--md-sys-color-outline-variant); }
+  .ln-lista tbody td { padding: 0; border: 0; background: none; }
+  .ln-lista :is(.ln-op, .ln-quem) { grid-column: 1 / -1; }
+  .ln-lista .ln-sit { grid-column: 2; grid-row: 1; }
+  table.data.ln-lista td.actions { display: block; grid-column: 3; grid-row: 1; }
+  .ln-numeros .card { padding: 14px; }
+  .ln-numeros b { font-size: 1.15rem; }
+  .ln-lista .ln-valor { grid-column: 2 / -1; grid-row: 3; text-align: right; }
+  .ln-lista .ln-ap { grid-column: 1; grid-row: 3; }
   .sm-rodape { display: flex; justify-content: flex-end; gap: 8px; margin-top: 14px; }
 }

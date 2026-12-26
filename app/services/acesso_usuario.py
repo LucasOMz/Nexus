@@ -28,7 +28,7 @@ from app.models.core import Planta, Usuario
 _MODULOS_DA_ROTA: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = tuple(
     (re.compile(padrao), modulos) for padrao, modulos in (
         (r"/ativos/\{ativo_id\}/(emprestimo|devolucao)$", ("ativos", "emprestimos")),
-        (r"/(ativos|smartphones|qrcode|acoes-agente|admin/agentes)(/|$)", ("ativos",)),
+        (r"/(ativos|smartphones|linhas|qrcode|acoes-agente|admin/agentes)(/|$)", ("ativos",)),
         (r"/(zerados|scanner)(/|$)", ("scanner",)),
         (r"/(print|admin/dispositivos|admin/etiquetas)(/|$)", ("ativos", "scanner", "impressao")),
         (r"/(movimentacoes|transferencias)(/|$)", ("movimentacoes",)),

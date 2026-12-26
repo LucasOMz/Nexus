@@ -43,7 +43,7 @@ from app.models.core import (
 from app.models.enums import Dominio, FormaAquisicao, StatusAtivo, TipoMov
 from app.models.funcionario import Funcionario
 from app.models.impressora import AtivoImpressora, LeituraContador, SuprimentoImpressora
-from app.models.smartphone import AtivoSmartphone
+from app.models.smartphone import AtivoSmartphone, LinhaMovel
 from app.models.termo_entrega import EntregaTermo
 from app.models.ti import AtivoTI
 from app.routers.dashboard import dashboard_stats
@@ -66,6 +66,7 @@ from app.services import (
     campos_extras,
     donos,
     funcionarios_ad,
+    linhas,
     smartphones,
     unicidade,
     zerado_service,
@@ -172,6 +173,7 @@ def _filtrar_busca_ativos(consulta, busca: str):
     # O IMEI costuma ser colado com espaços.
     sem_espaco = "".join(busca.split())
     imei = f"%{sem_espaco}%" if sem_espaco.isdigit() else termo
+    numero = linhas.numero_da_busca(busca)
     # A busca também acha o equipamento pela PESSOA: quem o agente viu logado
     # ou quem recebeu o empréstimo. "Onde está o notebook da Ana?" é a
     # pergunta mais comum na tela.
@@ -180,6 +182,7 @@ def _filtrar_busca_ativos(consulta, busca: str):
         consulta.outerjoin(AtivoTI, AtivoTI.ativo_id == Ativo.id)
         .outerjoin(AtivoImpressora, AtivoImpressora.ativo_id == Ativo.id)
         .outerjoin(AtivoSmartphone, AtivoSmartphone.ativo_id == Ativo.id)
+        .outerjoin(LinhaMovel, (LinhaMovel.ativo_id == Ativo.id) & LinhaMovel.deleted_at.is_(None))
         .outerjoin(emprestado_para, emprestado_para.id == Ativo.emprestado_para_id)
         .filter(
             or_(
@@ -196,6 +199,7 @@ def _filtrar_busca_ativos(consulta, busca: str):
                 AtivoImpressora.ip.ilike(termo),
                 AtivoSmartphone.imei1.ilike(imei),
                 AtivoSmartphone.imei2.ilike(imei),
+                *([LinhaMovel.numero.contains(numero)] if numero else []),
             )
         )
     )
@@ -241,6 +245,18 @@ def _filtrar_garantia_vencida_em_uso(consulta):
                            Ativo.data_garantia < date.today())
 
 
+SEM_LINHA = "-"
+
+
+def _filtrar_operadora(consulta, operadora: str | None):
+    if not operadora:
+        return consulta
+    com_linha = select(LinhaMovel.ativo_id).where(LinhaMovel.deleted_at.is_(None), LinhaMovel.ativo_id.is_not(None))
+    if operadora == SEM_LINHA:
+        return consulta.filter(Ativo.dominio == Dominio.SMARTPHONE, Ativo.id.not_in(com_linha))
+    return consulta.filter(Ativo.id.in_(com_linha.where(LinhaMovel.operadora == operadora)))
+
+
 def _consulta_filtrada(
     db: Session,
     user: Usuario,
@@ -253,6 +269,7 @@ def _consulta_filtrada(
     forma_aquisicao: FormaAquisicao | None,
     contrato_id: int | None,
     search: str | None,
+    operadora: str | None = None,
 ):
     """Ativos visíveis ao usuário com os filtros da lista, menos o de status.
 
@@ -286,7 +303,7 @@ def _consulta_filtrada(
         q = q.filter(Ativo.contrato_id == contrato_id)
     if search:
         q = _filtrar_busca_ativos(q, search)
-    return q
+    return _filtrar_operadora(q, operadora)
 
 
 @router.get("/contagem")
@@ -298,6 +315,7 @@ def contar_ativos(
     forma_aquisicao: FormaAquisicao | None = Query(default=None),
     contrato_id: int | None = Query(default=None),
     search: str | None = Query(default=None),
+    operadora: str | None = Query(default=None, max_length=80),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
@@ -310,7 +328,7 @@ def contar_ativos(
     q = _consulta_filtrada(
         db, user, planta_id, dominio=dominio, categoria_id=categoria_id,
         departamento_id=departamento_id, localizacao_id=localizacao_id,
-        forma_aquisicao=forma_aquisicao, contrato_id=contrato_id, search=search,
+        forma_aquisicao=forma_aquisicao, contrato_id=contrato_id, search=search, operadora=operadora,
     )
     linhas = q.with_entities(Ativo.status, func.count(Ativo.id)).group_by(Ativo.status).all()
     por_status = {s.value: 0 for s in StatusAtivo}
@@ -340,6 +358,7 @@ def list_ativos(
     forma_aquisicao: FormaAquisicao | None = Query(default=None),
     contrato_id: int | None = Query(default=None),
     search: str | None = Query(default=None),
+    operadora: str | None = Query(default=None, max_length=80),
     garantia: FiltroGarantia | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=200),
@@ -351,7 +370,7 @@ def list_ativos(
     q = _consulta_filtrada(
         db, user, planta_id, dominio=dominio, categoria_id=categoria_id,
         departamento_id=departamento_id, localizacao_id=localizacao_id,
-        forma_aquisicao=forma_aquisicao, contrato_id=contrato_id, search=search,
+        forma_aquisicao=forma_aquisicao, contrato_id=contrato_id, search=search, operadora=operadora,
     )
     if status is not None:
         q = q.filter(Ativo.status == status)
@@ -363,7 +382,7 @@ def list_ativos(
         q = q.order_by(Ativo.id.desc())
 
     # Eager load evita N+1 ao serializar extensões.
-    q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.smartphone), selectinload(Ativo.contrato))
+    q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.smartphone).selectinload(AtivoSmartphone.linha), selectinload(Ativo.contrato))
     result = paginate(q, page, size)
     _marcar_termos_assinados(db, result["items"])
     result["items"] = [_ativo_visivel(ativo, user) for ativo in result["items"]]
@@ -383,6 +402,7 @@ def exportar_ativos(
     forma_aquisicao: FormaAquisicao | None = Query(default=None),
     contrato_id: int | None = Query(default=None),
     search: str | None = Query(default=None),
+    operadora: str | None = Query(default=None, max_length=80),
     garantia: FiltroGarantia | None = Query(default=None),
     formato: Literal["csv", "pdf"] = Query(default="csv"),
     db: Session = Depends(get_db),
@@ -399,34 +419,35 @@ def exportar_ativos(
     q = _consulta_filtrada(
         db, user, planta_id, dominio=dominio, categoria_id=categoria_id,
         departamento_id=departamento_id, localizacao_id=localizacao_id,
-        forma_aquisicao=forma_aquisicao, contrato_id=contrato_id, search=search,
+        forma_aquisicao=forma_aquisicao, contrato_id=contrato_id, search=search, operadora=operadora,
     )
     if status is not None:
         q = q.filter(Ativo.status == status)
     q = _aplicar_garantia(q, garantia)
-    ativos = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.smartphone)).order_by(Ativo.patrimonio).all()
+    ativos = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.smartphone).selectinload(AtivoSmartphone.linha)).order_by(Ativo.patrimonio).all()
 
     # No acesso delegado, valor e pessoa ficam de fora — como na própria lista.
     restrito = so_dados_basicos(user)
     moveis = dominio == Dominio.SMARTPHONE
-    headers = ["Patrimônio", "IMEI" if moveis else "Hostname", "Nº de série", "Modelo", "Marca", "Categoria", "Status",
+    headers = ["Patrimônio", *(["Linha"] if moveis else []), "IMEI" if moveis else "Hostname", "Nº de série", "Modelo", "Marca", "Categoria", "Status",
                "Departamento", "Localização", "Planta", "Aquisição", "Garantia"]
+    pos = headers.index("Departamento")
     if not restrito:
-        headers[7:7] = ["Com quem está"]
+        headers.insert(pos, "Com quem está")
         headers.append("Valor")
     rows = []
     for a in ativos:
         ficha = a.smartphone
         hostname = " / ".join(filter(None, [ficha.imei1, ficha.imei2])) if moveis and ficha else (a.ti.hostname if a.ti else None) or (a.impressora.hostname if a.impressora else None)
         linha = [
-            a.patrimonio, hostname, a.numero_serie, a.modelo, a.marca,
+            a.patrimonio, *([linhas.fmt_numero(ficha.linha.numero) if ficha and ficha.linha else ""] if moveis else []), hostname, a.numero_serie, a.modelo, a.marca,
             a.categoria.nome if a.categoria else "", a.status.value,
             a.departamento.nome if a.departamento else "",
             a.localizacao.nome if a.localizacao else "",
             a.planta_sigla, a.forma_aquisicao.value if a.forma_aquisicao else "", a.data_garantia,
         ]
         if not restrito:
-            linha[7:7] = [a.ultimo_usuario or a.emprestado_para_nome or ""]
+            linha[pos:pos] = [a.ultimo_usuario or a.emprestado_para_nome or ""]
             linha.append(a.valor)
         rows.append(linha)
     nome = f"ativos_{dominio.value if dominio else 'todos'}.{formato}"
@@ -440,7 +461,7 @@ def exportar_ativos(
 # estoque", "Locados da Produção") e elas viram abas. Ficam no banco para
 # acompanhar a pessoa em qualquer computador.
 TIPO_VISAO = "ativos_visao"
-_CHAVES_VISAO = {"status", "garantia", "categoria_id", "departamento_id", "localizacao_id", "forma_aquisicao", "search"}
+_CHAVES_VISAO = {"status", "garantia", "categoria_id", "departamento_id", "localizacao_id", "forma_aquisicao", "search", "operadora"}
 
 
 class VisaoIn(BaseModel):
@@ -538,7 +559,7 @@ def get_ativo(
     q = db.query(Ativo).filter(Ativo.id == ativo_id, Ativo.deleted_at.is_(None))
     q = aplicar_filtro(q, Ativo, planta_id)
     q = q.filter(Ativo.dominio.in_(permissoes_efetivas(user)["inventarios"]))
-    q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.smartphone))
+    q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.smartphone).selectinload(AtivoSmartphone.linha))
     obj = q.first()
     if obj is None:
         raise HTTPException(404, "Ativo não encontrado")
@@ -1091,6 +1112,7 @@ class ExclusaoLoteIn(BaseModel):
     localizacao_id: int | None = None
     forma_aquisicao: FormaAquisicao | None = None
     search: str | None = None
+    operadora: str | None = None
     garantia: FiltroGarantia | None = None
 
 
@@ -1130,6 +1152,7 @@ def excluir_lote(
             consulta = consulta.filter(Ativo.forma_aquisicao == body.forma_aquisicao)
         if body.search:
             consulta = _filtrar_busca_ativos(consulta, body.search)
+        consulta = _filtrar_operadora(consulta, body.operadora)
         consulta = _aplicar_garantia(consulta, body.garantia)
     else:
         if not body.ids:
@@ -1238,6 +1261,8 @@ def _descrever_evento(log: LogAuditoria, nomes: dict[int, str]) -> str:
         return f"Entregue para {nome}" if nome else "Entregue a um colaborador"
     if log.acao == "emprestimo" and diff.get("numero_chamado"):
         return f"Emprestado · chamado {diff['numero_chamado']}"
+    if log.acao in ("colocar_linha", "tirar_linha"):
+        return f"Linha {diff.get('linha')} {'colocada' if log.acao == 'colocar_linha' else 'retirada'}"
     if log.acao == "leitura_contador":
         return f"Leitura de contador: {diff.get('contador')}"
     if log.acao == "transferir":

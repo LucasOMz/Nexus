@@ -288,6 +288,25 @@ CREATE TABLE ativos_smartphone (
 CREATE INDEX ix_ativos_smartphone_imei1 ON ativos_smartphone (imei1);
 CREATE INDEX ix_ativos_smartphone_imei2 ON ativos_smartphone (imei2);
 
+CREATE TABLE linhas_moveis (
+    id            SERIAL PRIMARY KEY,
+    planta_id     INTEGER NOT NULL REFERENCES plantas(id),
+    numero        VARCHAR(15) NOT NULL,
+    operadora     VARCHAR(80) NOT NULL,
+    plano         VARCHAR(80),
+    chip_final    VARCHAR(6),
+    valor_mensal  NUMERIC(10, 2),
+    observacoes   TEXT,
+    ativo_id      INTEGER UNIQUE REFERENCES ativos(id) ON DELETE SET NULL,
+    desde         DATE,
+    deleted_at    TIMESTAMPTZ,
+    created_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+
+CREATE UNIQUE INDEX uq_linhas_moveis_numero ON linhas_moveis (numero) WHERE deleted_at IS NULL;
+CREATE INDEX ix_linhas_moveis_planta_id ON linhas_moveis (planta_id);
+
 CREATE TABLE suprimentos_impressora (
     id                  SERIAL PRIMARY KEY,
     ativo_id            INTEGER NOT NULL REFERENCES ativos(id) ON DELETE CASCADE,

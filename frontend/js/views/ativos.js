@@ -16,6 +16,7 @@ import { loadLookups, optionsOf } from "../lookups.js";
 import { renderLabelSVG, renderAvisos } from "../label.js";
 import { importarAtivos } from "./importar_ativos.js";
 import { abrirCadastro, botaoTrazer, fmtGb, fmtImei, renderCadastro, resumoDoAparelho, TIPO_APARELHO } from "./smartphones.js";
+import { fmtNumero } from "./linhas.js";
 import { precisaListaDelegada, renderAtivosDelegados } from "./ativos_delegados.js";
 import { openForm as abrirManutencao } from "./manutencoes.js";
 import { blocoAvisos, carregarAvisos } from "./avisos_email.js";
@@ -47,7 +48,7 @@ function aplicarDestaqueDaUrl() {
     filtroLocalizacao = local ? local[1] : "";
     filtroCategoria = categoria ? categoria[1] : "";
     filtroSearch = "";
-    filtroStatus = filtroGarantia = filtroForma = filtroDepartamento = "";
+    filtroStatus = filtroGarantia = filtroForma = filtroDepartamento = filtroOperadora = "";
     page = 1;
   }
   if (busca) filtroSearch = decodeURIComponent(busca[1]);
@@ -59,6 +60,8 @@ let filtroStatus = "";
 // Filtro por natureza patrimonial. A lista provoca a pergunta "quais são
 // locados?" — o chip mostra, mas sem o filtro não dá para isolar.
 let filtroForma = "";
+// A operadora da linha que está no aparelho; "-" é sem linha. Só em Smartphones.
+let filtroOperadora = "";
 let filtroSearch = "";
 let filtroDepartamento = "";
 let filtroCategoria = "";
@@ -716,6 +719,7 @@ function filtrosAtivos() {
     status: filtroStatus || null,
     garantia: filtroGarantia || null,
     forma_aquisicao: filtroForma || null,
+    operadora: filtroOperadora || null,
     search: filtroSearch || null,
     departamento_id: filtroDepartamento === "" ? null : Number(filtroDepartamento),
     categoria_id: Number(filtroCategoria) || null,
@@ -1066,6 +1070,7 @@ export const ICONE_DOMINIO = { ti: "ativos", impressora: "printerMonitor", smart
 // `texto(ativo, lookups)` monta a célula; sem ele, a célula é desenhada na lista.
 const COLUNAS = [
   { chave: "equipamento", rotulo: t("Equipamento"), grupo: t("Principais") },
+  { chave: "sm_linha", rotulo: t("Linha"), grupo: t("Principais"), dominio: "smartphone" },
   { chave: "status", rotulo: t("Status"), grupo: t("Principais") },
   { chave: "pessoa", rotulo: t("Com quem está"), grupo: t("Principais") },
   { chave: "local", rotulo: t("Local"), grupo: t("Principais"), classe: "col-secundaria" },
@@ -1108,7 +1113,7 @@ const COLUNAS = [
   { chave: "atualizado", rotulo: t("Atualizado em"), grupo: t("Cadastro"), texto: (a) => fmtDate(a.updated_at, true) },
   { chave: "observacoes", rotulo: t("Observações"), grupo: t("Cadastro"), texto: (a) => a.observacoes },
 ];
-const COLUNAS_PADRAO = ["equipamento", "status", "pessoa", "garantia"];
+const COLUNAS_PADRAO = ["equipamento", "sm_linha", "status", "pessoa", "garantia"];
 const CHAVE_COLUNAS = "nexus.ativos.colunas";
 
 // Campos que a empresa criou em Cadastros → Campos extras, deste inventário.
@@ -1459,6 +1464,8 @@ async function renderList(root, lookups, contexto) {
               openDetail(a);
             } }, nomeEquipamento(a)),
             resumoDoAparelho(a.smartphone) || categoria ? el("small", { class: "muted" }, resumoDoAparelho(a.smartphone) || categoria) : null))),
+        sm_linha: el("td", {}, a.smartphone?.linha ? el("div", { class: "ativos-duas-linhas" }, el("span", {}, fmtNumero(a.smartphone.linha.numero)),
+          el("small", { class: "muted" }, a.smartphone.linha.operadora)) : el("span", { class: "muted" }, t("Sem linha"))),
         status: el("td", {}, el("span", { html: statusBadge(a.status) }),
           a.termo_entrega_assinado ? el("div", { class: "ativos-termo" }, el("span", { class: "badge ok" }, t("Termo assinado"))) : null),
         pessoa: el("td", {}, celulaPessoa(a, departamento)),
@@ -1583,6 +1590,7 @@ export async function renderAtivos(root) {
 
   let lookups = null;
   let plantas = [];
+  let operadoras = [];
   let listRoot = null;
   let contagem = null;
   let visoes = [];
@@ -1698,6 +1706,7 @@ export async function renderAtivos(root) {
     filtroDepartamento = f.departamento_id != null ? String(f.departamento_id) : "";
     filtroLocalizacao = f.localizacao_id ? String(f.localizacao_id) : "";
     filtroForma = f.forma_aquisicao || "";
+    filtroOperadora = f.operadora || "";
     filtroSearch = f.search || "";
     campoBusca.value = filtroSearch;
     limparSelecao();
@@ -1785,7 +1794,7 @@ export async function renderAtivos(root) {
   // --- Busca e filtros -------------------------------------------------------
   const campoBusca = el("input", {
     type: "search",
-    placeholder: deCelular ? t("Patrimônio, IMEI ou pessoa") : t("Patrimônio, série, hostname ou pessoa"),
+    placeholder: deCelular ? t("Patrimônio, IMEI, linha ou pessoa") : t("Patrimônio, série, hostname ou pessoa"),
     "aria-label": t("Buscar ativos"),
     value: filtroSearch,
     oninput: (e) => {
@@ -1807,6 +1816,8 @@ export async function renderAtivos(root) {
       obter: () => filtroLocalizacao, definir: (v) => { filtroLocalizacao = v; } },
     { rotulo: t("Aquisição"), icone: "wallet", opcoes: () => [["comprado", t("Comprados")], ["locado", t("Locados")]],
       obter: () => filtroForma, definir: (v) => { filtroForma = v; } },
+    ...(deCelular ? [{ rotulo: t("Operadora"), icone: "chip", opcoes: () => [...operadoras.map((o) => [o, o]), ["-", t("Sem linha")]],
+      obter: () => filtroOperadora, definir: (v) => { filtroOperadora = v; } }] : []),
   ];
 
   // Trocar um filtro atualiza a lista E as contagens, e limpa a seleção em lote.
@@ -1845,7 +1856,7 @@ export async function renderAtivos(root) {
   const limpar = el("button", {
     type: "button", class: "btn text small", hidden: true,
     onclick: () => {
-      filtroSearch = ""; filtroDepartamento = ""; filtroCategoria = ""; filtroForma = ""; filtroLocalizacao = "";
+      filtroSearch = ""; filtroDepartamento = ""; filtroCategoria = ""; filtroForma = ""; filtroLocalizacao = ""; filtroOperadora = "";
       campoBusca.value = "";
       mudouFiltro();
     },
@@ -1859,7 +1870,7 @@ export async function renderAtivos(root) {
   function atualizarToolbar() {
     botoesTamanho.forEach(([valor, botao]) => botao.classList.toggle("selected", pageSize === valor));
     desenharChips();
-    limpar.hidden = !(filtroSearch || filtroDepartamento || filtroCategoria || filtroForma || filtroLocalizacao);
+    limpar.hidden = !(filtroSearch || filtroDepartamento || filtroCategoria || filtroForma || filtroLocalizacao || filtroOperadora);
   }
 
   const botaoColunas = el("button", {
@@ -1931,13 +1942,15 @@ export async function renderAtivos(root) {
   });
 
   listRoot = root.querySelector("#ativos-list");
-  [lookups, plantas] = await Promise.all([loadLookups(), api.get("/plantas/opcoes").catch(() => []), carregarColunasExtras()]);
+  [lookups, plantas, operadoras] = await Promise.all([loadLookups(), api.get("/plantas/opcoes").catch(() => []),
+    deCelular ? api.get("/linhas/operadoras").catch(() => []) : [], carregarColunasExtras()]);
   if (!listRoot.isConnected) return;
   // Um filtro guardado que não existe mais nesta planta é descartado.
   const existe = (itens, valor) => (itens || []).some(item => String(item.id) === String(valor));
   if (filtroDepartamento !== "0" && !existe(lookups.departamentos, filtroDepartamento)) filtroDepartamento = "";
   if (!existe(lookups.categorias, filtroCategoria)) filtroCategoria = "";
   if (!existe(lookups.localizacoes, filtroLocalizacao)) filtroLocalizacao = "";
+  if (!deCelular || (filtroOperadora !== "-" && !operadoras.includes(filtroOperadora))) filtroOperadora = "";
   const novo = root.querySelector(".ativos-novo");
   if (novo) novo.disabled = false;
   ctx.setFab(state.podeEditar("ativos") ? { label: deCelular ? novoRotulo : t("Novo Ativo"), icon: "add", onClick: () => openForm(null, lookups) } : null);

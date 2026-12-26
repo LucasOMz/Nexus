@@ -24,6 +24,7 @@ import {
   menuDeAcoes, diaMesAno, nomeEquipamento,
   CONEXAO, ICONE_DOMINIO, TIPO_IMPRESSAO,
 } from "./ativos.js";
+import { trocarLinha } from "./linhas.js";
 import { cartaoComQuemEsta, cartoesDoAparelho, devolver } from "./smartphones.js";
 import { LOCALE, LOCALE_NUMEROS, plural, t, tServidor } from "../idioma.js";
 
@@ -107,6 +108,8 @@ export async function renderFichaAtivo(root, id) {
       el("p", { class: "page-sub" }, [ativo.patrimonio, ativo.numero_serie && `NS ${ativo.numero_serie}`, ficha.categoria,
         ativo.planta_sigla].filter(Boolean).join(" · "))),
     deCelular ? el("div", { class: "fa-acoes" },
+      podeEditar && ativo.smartphone?.linha && ativo.status !== "descartado" ? el("button", { type: "button", class: "btn outline",
+        html: icon("chip", 18) + " " + t("Trocar linha"), onclick: () => trocarLinha(ativo, recarregar) }) : null,
       podeEditar && state.podeModulo("manutencoes") ? el("button", { type: "button", class: "btn outline", html: icon("manutencoes", 18) + " " + t("Manutenção"),
         onclick: () => abrirManutencao(lookups, ativo) }) : null,
       podeEditar ? el("button", { type: "button", class: "btn outline", html: icon("edit", 18) + " " + t("Editar"), onclick: () => openForm(ativo, lookups) }) : null,
@@ -436,7 +439,7 @@ export async function renderFichaAtivo(root, id) {
     // As abas ficam abaixo do aparelho; ao lado, com quem está e o prazo da garantia.
     if (cartaoTermo) cartaoTermo.classList.replace("card", "sm-termo");
     root.replaceChildren(cabecalho, el("div", { class: "sm-duo sm-ficha" },
-      el("div", { class: "sm-col" }, ...cartoesDoAparelho(ativo, ficha), el("div", { class: "fa-dir" }, barra, painel)),
+      el("div", { class: "sm-col" }, ...cartoesDoAparelho(ativo, ficha, recarregar), el("div", { class: "fa-dir" }, barra, painel)),
       el("div", { class: "sm-col fa-esq" }, cartaoComQuemEsta(ativo, ficha, cartaoTermo, recarregar), cartaoGarantia)));
     selecionarAba(abaAtual);
     return;
