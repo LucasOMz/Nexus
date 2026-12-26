@@ -6,7 +6,7 @@
  * @module views/montador
  */
 import { api } from "../api.js";
-import { FORMATOS, TAMANHOS, nomeDe, tamanhoPara } from "../blocos_inicio.js";
+import { FORMATOS, TAMANHOS, nomeDe, podeAgir, tamanhoPara } from "../blocos_inicio.js";
 import { DIVISOES, mostraItens } from "../bloco_montado.js";
 import { t } from "../idioma.js";
 import { ASSUNTOS, COM_NUMERO, DINHEIRO, OPERADORES, PORCENTO, nomeDoCampo, nomeDoValor } from "../montador_nomes.js";
@@ -114,8 +114,9 @@ const pronta = (campo, c) => (pedeNumero(campo, c) ? c.numero != null : comLista
 /**
  * `bloco`: o que será montado (ou mudado). `moldura`: desenha o bloco como na
  * tela. `buscar`: traz os dados. `aoSalvar(bloco)` recebe o bloco pronto.
+ * `soNumero`: monta um número para o bloco "Vários números", sem escolher desenho.
  */
-export async function abrirMontador({ bloco, ehNovo, moldura, buscar, aoSalvar }) {
+export async function abrirMontador({ bloco, ehNovo, moldura, buscar, aoSalvar, soNumero = false }) {
   const assuntos = await catalogo();
   const b = JSON.parse(JSON.stringify(bloco));
   let m, condicoes, parte = "conteudo", dados = null, vez = 0, espera = 0;
@@ -131,16 +132,16 @@ export async function abrirMontador({ bloco, ehNovo, moldura, buscar, aoSalvar }
   const abas = el("div", { class: "pz-opcoes pz-abas" });
   const corpo = el("div", { class: "pz-montador-corpo" }, el("div", { class: "pz-previa" }, el("small", { class: "muted" }, t("Como vai ficar, com os seus dados")), previa), el("div", {}, abas, passos));
   const mudou = () => JSON.stringify({ ...b, opcoes: { ...b.opcoes, montagem: { ...m, condicoes } } }) !== inicial;
-  const j = janela(ehNovo ? t("Monte o seu bloco") : t("Mudar o bloco"), corpo, "pz-montador", [
+  const j = janela(soNumero ? (ehNovo ? t("Adicionar número") : t("Mudar o número")) : ehNovo ? t("Monte o seu bloco") : t("Mudar o bloco"), corpo, "pz-montador", [
     { label: t("Cancelar"), variant: "text", onClick: () => j.close() },
-    { label: ehNovo ? t("Colocar na tela") : t("Pronto"), variant: "filled", onClick: () => { const pronto = montado(); j.fecharJa(); aoSalvar(pronto); } },
+    { label: ehNovo && !soNumero ? t("Colocar na tela") : t("Pronto"), variant: "filled", onClick: () => { const pronto = montado(); j.fecharJa(); aoSalvar(pronto); } },
   ], { fixa: true, antesDeFechar: async () => !mudou() || confirmSheet(t("Sair sem guardar?"), t("O que você montou aqui será descartado."), { confirmLabel: t("Descartar"), cancelLabel: t("Continuar montando") }) });
 
   function comecar(assunto) {
     const a = assuntos.get(assunto), pede = DIVISAO_INICIAL[assunto];
     const paginas = assunto === "leituras_contador";
-    b.opcoes = { formato: paginas ? "linha" : "barras", ...(a.tem_inventario && b.opcoes.inventario ? { inventario: b.opcoes.inventario } : {}),
-      montagem: { ...NOVA, condicoes: [], assunto, separar: [a.campos.has(pede) ? pede : separaveis(a)[0]].filter(Boolean), ...(paginas ? { calculo: "somar", medida: "paginas_impressas" } : {}) } };
+    b.opcoes = { formato: soNumero ? "numero" : paginas ? "linha" : "barras", ...(a.tem_inventario && b.opcoes.inventario ? { inventario: b.opcoes.inventario } : {}),
+      montagem: { ...NOVA, condicoes: [], assunto, separar: soNumero ? [] : [a.campos.has(pede) ? pede : separaveis(a)[0]].filter(Boolean), ...(paginas ? { calculo: "somar", medida: "paginas_impressas" } : {}) } };
     m = b.opcoes.montagem;
     condicoes = m.condicoes;
   }
@@ -206,7 +207,7 @@ export async function abrirMontador({ bloco, ehNovo, moldura, buscar, aoSalvar }
   // --- os passos --------------------------------------------------------------
   function montarPassos() {
     const foco = document.activeElement?.dataset?.chave, rolagem = passos.scrollTop, dlg = j.dlg.scrollTop;
-    abas.replaceChildren(opcao(t("Conteúdo"), parte === "conteudo", () => { parte = "conteudo"; montarPassos(); }), opcao(t("Aparência"), parte === "aparencia", () => { parte = "aparencia"; montarPassos(); }));
+    if (!soNumero) abas.replaceChildren(opcao(t("Conteúdo"), parte === "conteudo", () => { parte = "conteudo"; montarPassos(); }), opcao(t("Aparência"), parte === "aparencia", () => { parte = "aparencia"; montarPassos(); }));
     passos.replaceChildren(...(parte === "conteudo" ? conteudo() : [tamanho(), ...secoesDeAparencia(b, a => { if (a) b.aparencia = a; else delete b.aparencia; atualizar(false); })]).filter(Boolean));
     if (foco) j.dlg.querySelector(`[data-chave="${CSS.escape(foco)}"]`)?.focus({ preventScroll: true });
     passos.scrollTop = rolagem;
@@ -230,17 +231,18 @@ export async function abrirMontador({ bloco, ehNovo, moldura, buscar, aoSalvar }
         ...invs.map(i => opcao(ROTULO_INVENTARIO[i], b.opcoes.inventario === i, () => { b.opcoes.inventario = i; atualizar(); }))) : null),
       passo(t("Só os que têm"), ...condicoes.map((c, i) => linhaDaCondicao(a, c, i)), condicoes.length ? null : el("p", { class: "muted" }, t("Sem nenhuma condição, entram todos.")),
         condicoes.length < 8 ? el("button", { type: "button", class: "btn text pz-sozinho", "data-chave": "mais", onclick: () => { condicoes.push(nova(a)); atualizar(false); }, html: icon("add", 17) + " " + t("Adicionar condição") }) : null),
-      passo(t("Como exibir"), el("div", { class: "pz-formatos" }, ...formatosDe(a).map(x => el("button", { type: "button", "data-chave": `f-${x}`, "aria-pressed": String(x === f), onclick: () => trocarFormato(x) }, desenhinho(x), FORMATOS[x])))),
+      soNumero ? null : passo(t("Como exibir"), el("div", { class: "pz-formatos" }, ...formatosDe(a).map(x => el("button", { type: "button", "data-chave": `f-${x}`, "aria-pressed": String(x === f), onclick: () => trocarFormato(x) }, desenhinho(x), FORMATOS[x])))),
+      podeAgir(b) ? passo(t("Botões"), chaves("", [["agir", t("Resolver direto na lista")]], b.opcoes.agir ? ["agir"] : [], v => { if (v.length) b.opcoes.agir = true; else delete b.opcoes.agir; atualizar(false); }).querySelector(".pz-chaves")) : null,
       f === "calendario" ? passo(t("Qual data vai no calendário"), selecionar("data", t("Data"), nomes(datas(a).map(c => c.campo)), m.data, v => mudar({ data: v }))) : null,
       itens ? passo(t("O que mostrar de cada um"), oQueMostrar(a)) : passo(t("O que calcular"), ...calculo(a, numeros)),
       itens && f !== "calendario" && numeros.length ? passo(t("Ordenar por"), selecionar("ordenar", t("Ordenar por"), [[null, t("Automático")], ...nomes(numeros)], m.medida, v => mudar({ medida: v })), m.medida ? ordem() : null) : null,
-      itens && f !== "tabela" ? null : passo(t("Separar por"), ...separar(a, f)),
+      soNumero || (itens && f !== "tabela") ? null : passo(t("Separar por"), ...separar(a, f)),
       f === "calendario" ? null : passo(t("Período"), ...periodo(a, itens)),
       itens && !m.medida ? null : passo(t("Avisar com cor"), ...limites(itens)),
       itens ? null : passo(t("Ao clicar"), el("div", { class: "pz-opcoes" }, ...[["ver", t("Ver a lista aqui mesmo")], ["abrir", t("Abrir a tela do assunto")], ["nada", t("Nada")]].map(([v, nome]) => opcao(nome, m.clicar === v, () => mudar({ clicar: v }, false))))),
-      passo(t("Nome do bloco"), el("input", { type: "text", maxlength: 60, "data-chave": "nome", value: b.nome || "", placeholder: nomeDe({ ...b, nome: "" }), "aria-label": t("Nome do bloco"),
+      passo(soNumero ? t("Nome do número") : t("Nome do bloco"), el("input", { type: "text", maxlength: 60, "data-chave": "nome", value: b.nome || "", placeholder: nomeDe({ ...b, nome: "" }), "aria-label": t("Nome do bloco"),
         oninput: (e) => { const nome = e.target.value.trim(); if (nome) b.nome = nome; else delete b.nome; mostrarPrevia(); } })),
-      tamanho(),
+      soNumero ? null : tamanho(),
     ];
   }
   const passo = (titulo, ...conteudo) => { const s = secao(titulo, ...conteudo); s.classList.add("pz-passo"); return s; };

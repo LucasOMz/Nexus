@@ -9,94 +9,100 @@
  */
 import { api } from "../api.js";
 import { abrirMontador, catalogo, daReceita, receitasDisponiveis, secoesDeAparencia } from "./montador.js";
-import { GRUPOS, SEPARAR, TAMANHOS, TIPOS, abrirDestino, camposDe, complementoDe, desenharConteudo, destinoDe, ehPequeno, formatoDe, nomeDe, nomeDoFormato, quaisDe, tamanhoPara } from "../blocos_inicio.js";
+import { GRUPOS, SEPARAR, TAMANHOS, TIPOS, abrirDestino, camposDe, complementoDe, desenharConteudo, destinoDe, ehPequeno, formatoDe, nomeDe, nomeDoFormato, podeAgir, quaisDe, tamanhoPara } from "../blocos_inicio.js";
+import { secoesLivres } from "./config_livres.js";
+import { MODELOS, ROTA, disponivel, doModelo, escolherTela, estaTela, gravarBlocos, inventarios, modelosDaConta, novo, podeUsar, telaAtual, usuario } from "./telas.js";
 import { ctx } from "../context.js";
 import { plural, t } from "../idioma.js";
 import { chaves, escolhas, janela, opcao, secao } from "../pecas_janela.js";
 import { ROTULO_INVENTARIO, state } from "../state.js";
 import { confirmSheet, el, icon, mostrarErro, toast } from "../ui.js";
 
-const ROTA = "/inicio/tela";
 const ATUALIZAR_MS = 60000;
 const MAXIMO = 40;
 const ATALHOS_PADRAO = ["scanner", "manutencoes", "emprestimos", "relatorios"];
 const LIMITES = [10, 15, 25];
 
-let guardada = null; // { usuario, blocos, disponiveis }
-let rascunho = null; // { usuario, blocos }: sair da tela no meio não perde a arrumação
+let rascunho = null; // { usuario, tela, blocos }: sair no meio não perde a arrumação
+const filtros = new Map(); // "usuário/tela" -> { departamento, periodo }: vale até sair do sistema
 
-const usuario = () => state.user?.id;
 const copiar = (blocos) => JSON.parse(JSON.stringify(blocos));
 
-/** A tela desta conta. Vem do servidor uma vez por sessão. */
-export async function telaGuardada() {
-  if (guardada?.usuario !== usuario()) guardada = { usuario: usuario(), ...await api.get(ROTA) };
-  return guardada;
+export function emEdicao() {
+  if (rascunho?.usuario !== usuario()) return false;
+  escolherTela(rascunho.tela);
+  return true;
 }
-
-export const emEdicao = () => rascunho?.usuario === usuario();
-
-// ---------------------------------------------------------------------------
-// Modelos
-// ---------------------------------------------------------------------------
-let sequencia = 0;
-function novo(tipo, largura, altura, opcoes = {}) {
-  return { id: `b${Date.now().toString(36)}${(sequencia++).toString(36)}`, tipo, largura: largura || TIPOS[tipo].tamanho[0], altura: altura || TIPOS[tipo].tamanho[1], opcoes };
-}
-
-const inventarios = () => state.inventariosPermitidos();
-const podeUsar = (b) => guardada.disponiveis.includes(b.tipo);
-
-const MODELOS = {
-  padrao: [t("Padrão"), t("Inventários, pendências e gestão"), () => [
-    ...inventarios().map(inventario => novo("inventario", Math.floor(12 / inventarios().length), 3, { inventario })), novo("atencao", 7, 7), novo("gestao", 5, 5)]],
-  dia: [t("Dia a dia"), t("Pendências, empréstimos e manutenções"), () => [
-    novo("atencao", 8, 5), novo("desligamentos", 4, 2), novo("manutencoes", 4, 3, { formato: "lista" }), novo("emprestimos", 6, 4), novo("consumiveis", 6, 4)]],
-  gestao: [t("Gestão"), t("Valores, custos e gráficos"), () => [
-    novo("valor", 3, 2), novo("linhas", 3, 2), novo("garantias", 3, 2), novo("taxa_uso", 3, 2), novo("equipamentos", 4, 3), novo("paginas", 8, 3),
-    novo("equipamentos", 6, 4, { separar: "departamento", formato: "barras" }), novo("emprestimos", 6, 4)]],
-  impressao: [t("Impressoras"), t("Toner, situação e páginas"), () => [
-    novo("impressoras", 3, 3, { formato: "numero" }), novo("paginas", 3, 3, { formato: "numero" }), novo("impressoras", 6, 3, { formato: "alertas" }),
-    novo("impressoras", 12, 6), novo("paginas", 12, 3)]],
-};
-
-const doModelo = (chave) => MODELOS[chave][2]().filter(podeUsar);
 
 // ---------------------------------------------------------------------------
 // A tela pronta
 // ---------------------------------------------------------------------------
-const buscar = (blocos) => api.request("POST", `${ROTA}/dados`, { body: { blocos }, enfileirar: false });
+const buscar = (blocos, filtro = {}) => api.request("POST", `${ROTA}/dados`, { body: { blocos, filtro }, enfileirar: false });
 
-export function montarTela(root, blocos, aoCarregar) {
-  const visiveis = blocos.filter(podeUsar);
+const PERIODOS = [["", t("Período de cada bloco")], ["mes", t("Este mês")], ["30_dias", t("Últimos 30 dias")], ["ano", t("Este ano")], ["12_meses", t("Últimos 12 meses")]];
+
+/** O filtro geral: só aparece o que muda algum bloco desta tela. */
+function filtroGeral(filtro, servem, departamentos, trocar) {
+  const seletor = (chave, rotulo, pares) => el("select", { "data-chave": chave, "aria-label": rotulo, class: filtro[chave] ? "on" : null, onchange: (e) => trocar({ ...filtro, [chave]: e.target.value || undefined }) },
+    ...pares.map(([v, nome]) => el("option", { value: v, selected: v === (filtro[chave] || "") }, nome)));
+  const nomes = departamentos.includes(filtro.departamento) || !filtro.departamento ? departamentos : [filtro.departamento, ...departamentos];
+  const partes = [servem.has("departamento") && nomes.length ? seletor("departamento", t("Departamento"), [["", t("Todos os departamentos")], ...nomes.map(n => [n, n])]) : null,
+    servem.has("periodo") ? seletor("periodo", t("Período"), PERIODOS) : null].filter(Boolean);
+  if (!partes.length) return [];
+  return [el("span", {}, t("Filtrar tudo")), ...partes,
+    Object.values(filtro).some(Boolean) ? el("button", { type: "button", class: "pz-controle", title: t("Limpar filtros"), "aria-label": t("Limpar filtros"), onclick: () => trocar({}), html: icon("close", 16) }) : null].filter(Boolean);
+}
+
+/** `faixa`: onde fica o filtro geral, ao lado das abas. */
+export function montarTela(root, tela, { aoCarregar, faixa }) {
+  const visiveis = tela.blocos.filter(podeUsar);
   if (!visiveis.length) {
     root.replaceChildren(el("div", { class: "card pz-vazia" }, el("b", {}, t("Sua tela está vazia")), el("p", {}, t("Toque em Personalizar para escolher o que ver aqui."))));
     return;
   }
-  let dados = {};
+  const chave = `${usuario()}/${tela.id}`;
+  let dados = {}, aceitos = {}, vez = 0;
+  const filtro = () => filtros.get(chave) || {};
   const grade = el("div", { class: "pz-grade" });
-  const desenhar = () => grade.replaceChildren(...visiveis.map(b => moldura(b, dados[b.id])));
+  const lugarDoFiltro = el("div", { class: "pz-filtro" });
+  faixa.append(lugarDoFiltro);
+  const desenhar = () => grade.replaceChildren(...visiveis.map(b => moldura(b, dados[b.id], null, { filtro: filtro(), aceita: aceitos[b.id], recarregar: () => carregar(true), aoMudarLista: (itens) => { b.opcoes.itens = itens; } })));
   root.replaceChildren(el("div", { class: "pz-tela" }, grade));
   desenhar();
 
-  const carregar = async () => {
+  const trocarFiltro = (novo) => {
+    filtros.set(chave, Object.fromEntries(Object.entries(novo).filter(([, v]) => v)));
+    grade.setAttribute("aria-busy", "true");
+    carregar(true);
+  };
+  /** `agora`: a pessoa mudou algo e espera ver, mesmo com o foco dentro de um bloco. */
+  async function carregar(agora = false) {
+    const minha = ++vez;
     try {
-      const r = await buscar(visiveis);
-      if (!grade.isConnected) return;
+      const r = await buscar(visiveis, filtro());
+      if (!grade.isConnected || minha !== vez) return;
       const rolagem = visiveis.map((b, i) => grade.children[i].querySelector(".pz-corpo").scrollTop);
       dados = r.blocos;
+      aceitos = r.filtros;
       const foco = grade.contains(document.activeElement);
       // Quem está com o teclado dentro de um bloco não perde o lugar por causa da atualização.
-      if (!foco || !grade.dataset.pronta) desenhar();
+      if (agora || !foco || !grade.dataset.pronta) desenhar();
       grade.dataset.pronta = "1";
       visiveis.forEach((b, i) => { grade.children[i].querySelector(".pz-corpo").scrollTop = rolagem[i]; });
+      if (!lugarDoFiltro.contains(document.activeElement) || agora) {
+        const eraFoco = lugarDoFiltro.contains(document.activeElement) && document.activeElement.dataset.chave;
+        lugarDoFiltro.replaceChildren(...filtroGeral(filtro(), new Set(Object.values(aceitos).flat()), r.departamentos, trocarFiltro));
+        if (eraFoco) lugarDoFiltro.querySelector(`[data-chave="${eraFoco}"]`)?.focus();
+      }
       aoCarregar(r.planta);
-    } catch {
-      if (!grade.isConnected || grade.dataset.pronta) return;
+    } catch (e) {
+      if (!grade.isConnected || minha !== vez) return;
+      if (agora) mostrarErro(e, t("atualizar a tela"));
+      if (grade.dataset.pronta) return;
       dados = Object.fromEntries(visiveis.map(b => [b.id, { erro: true }]));
       desenhar();
-    }
-  };
+    } finally { if (minha === vez) grade.removeAttribute("aria-busy"); }
+  }
   carregar();
   const relogio = setInterval(() => {
     if (!grade.isConnected) clearInterval(relogio);
@@ -104,8 +110,14 @@ export function montarTela(root, blocos, aoCarregar) {
   }, ATUALIZAR_MS);
 }
 
-/** `edicao`: `{ mover, tamanho, configurar, tirar }` põe os controles no lugar do link. */
-function moldura(b, dados, edicao = null) {
+/** O filtro ligado que este bloco não tem como seguir: a pessoa precisa saber. */
+function ignoraFiltro(b, dados, tela) {
+  if (!tela?.filtro || !dados || dados.sem_acesso || dados.erro || TIPOS[b.tipo].livre || ["numeros", "atalhos"].includes(b.tipo)) return false;
+  return Object.keys(tela.filtro).some(f => !tela.aceita?.includes(f));
+}
+
+/** `edicao`: `{ mover, tamanho, configurar, tirar }` põe os controles no lugar do link. `tela`: o filtro e como atualizar. */
+function moldura(b, dados, edicao = null, tela = undefined) {
   const cartao = b.tipo === "inventario" && dados && !dados.sem_acesso && !dados.erro;
   const nome = nomeDe(b);
   const complemento = complementoDe(b);
@@ -118,11 +130,13 @@ function moldura(b, dados, edicao = null) {
     ? el("header", { class: "pz-cabeca" },
       el("button", { type: "button", class: "pz-controle pz-alca", title: t("Arrastar"), "aria-label": t("Mover {nome}. Use as setas do teclado.", { nome }), onkeydown: (e) => edicao.mover(e), html: icon("grip", 18) }),
       ...titulo, controle("settings", t("Configurar"), edicao.configurar, "pz-engrenagem"), controle("close", t("Tirar da tela"), edicao.tirar))
-    : cartao || oculto("titulo") ? null
+    : cartao || b.tipo === "titulo" || oculto("titulo") ? null
       : el("header", { class: "pz-cabeca" }, ...titulo,
         destino && !oculto("seta") ? el("button", { type: "button", class: "pz-controle pz-link", title: t("Abrir {tela}", { tela: ctx.modulos[destino]?.rotulo || nome }), "aria-label": t("Abrir {tela}", { tela: ctx.modulos[destino]?.rotulo || nome }),
           onclick: () => abrirDestino(b), html: icon("abrir", 16) }) : null);
-  const corpo = el("div", { class: "pz-corpo", inert: edicao ? true : null }, desenharConteudo(b, dados));
+  const corpo = el("div", { class: "pz-corpo", inert: edicao ? true : null }, desenharConteudo(b, dados, tela));
+  const semFiltro = ignoraFiltro(b, dados, tela) ? el("small", { class: "pz-sem-filtro", title: t("Este bloco não tem como seguir o filtro geral.") }, t("sem filtro")) : null;
+  if (semFiltro) (cabeca?.querySelector("h2") || corpo.firstChild).after(semFiltro);
   const no = el("section", { class: `card pz-b pz-t-${b.tipo}` + (cartao && !edicao ? " pz-cartao" : "") + (ehPequeno(b) ? " pz-pequeno" : "") + (edicao ? " pz-editavel" : ""), "data-bloco": b.id, "aria-label": nome, "data-cor": a.cor, "data-fundo": a.fundo, "data-numero": a.numero, "data-espaco": a.espaco,
     "data-sem-texto": a.esconder?.includes("texto") ? "" : null }, cabeca, corpo,
     edicao ? el("button", { type: "button", class: "pz-canto", title: t("Mudar o tamanho"), "aria-label": t("Mudar o tamanho de {nome}. Use as setas do teclado.", { nome }), onkeydown: (e) => edicao.tamanho(e) }) : null);
@@ -141,7 +155,7 @@ function dimensionar(no, b) {
 // Personalizar
 // ---------------------------------------------------------------------------
 export function personalizar(root, { aoCarregar, aoSair }) {
-  if (!emEdicao()) rascunho = { usuario: usuario(), blocos: copiar(guardada.blocos || doModelo("padrao")) };
+  if (!emEdicao()) rascunho = { usuario: usuario(), tela: telaAtual().id, blocos: copiar(telaAtual().blocos || doModelo("padrao")) };
   const blocos = rascunho.blocos;
   let dados = {};
   const grade = el("div", { class: "pz-grade pz-edita" });
@@ -151,7 +165,7 @@ export function personalizar(root, { aoCarregar, aoSair }) {
     el("div", { class: "card pz-barra" },
       el("div", {}, el("b", {}, t("Personalizando a sua tela")), el("p", {}, t("Arraste para mudar de lugar. Puxe o canto para mudar o tamanho.")),
         el("p", { class: "pz-toque" }, t("Arraste pelos pontinhos para mudar de lugar. O tamanho fica na engrenagem."))),
-      botao("add", t("Adicionar bloco"), adicionar), botao("grade", t("Modelos"), modelos), botao("refresh", t("Voltar ao padrão"), padrao),
+      botao("add", t("Adicionar bloco"), adicionar), botao("grade", t("Modelos"), modelos), botao("tela", t("Esta tela"), () => estaTela(rascunho.tela, { aoSair: sair })),
       el("button", { type: "button", class: "btn text", onclick: cancelar }, t("Cancelar")), concluir),
     grade));
   desenhar();
@@ -190,7 +204,7 @@ export function personalizar(root, { aoCarregar, aoSair }) {
   function sair() {
     rascunho = null;
     document.removeEventListener("keydown", teclaSair);
-    aoSair(guardada);
+    aoSair();
   }
   function teclaSair(e) {
     if (!grade.isConnected) document.removeEventListener("keydown", teclaSair);
@@ -201,7 +215,7 @@ export function personalizar(root, { aoCarregar, aoSair }) {
   async function salvar() {
     concluir.disabled = true;
     try {
-      guardada = { usuario: usuario(), ...await api.request("PUT", ROTA, { body: { blocos }, enfileirar: false }) };
+      await gravarBlocos(rascunho.tela, blocos);
       toast(t("Sua tela foi salva"));
       sair();
     } catch (e) { mostrarErro(e, t("salvar a sua tela")); }
@@ -209,17 +223,9 @@ export function personalizar(root, { aoCarregar, aoSair }) {
   }
 
   async function cancelar() {
-    const mudou = JSON.stringify(semId(blocos)) !== JSON.stringify(semId(guardada.blocos || doModelo("padrao")));
+    const mudou = JSON.stringify(semId(blocos)) !== JSON.stringify(semId(telaAtual().blocos || doModelo("padrao")));
     if (mudou && !await confirmSheet(t("Sair sem salvar?"), t("As mudanças que você fez nesta tela serão descartadas."), { confirmLabel: t("Descartar"), cancelLabel: t("Continuar editando") })) return;
     sair();
-  }
-
-  async function padrao() {
-    if (!await confirmSheet(t("Voltar ao padrão?"), t("A sua tela volta a ser a original do sistema. A arrumação atual será apagada."), { confirmLabel: t("Voltar ao padrão") })) return;
-    try {
-      guardada = { usuario: usuario(), ...await api.request("DELETE", ROTA, { enfileirar: false }) };
-      sair();
-    } catch (e) { mostrarErro(e, t("voltar ao padrão")); }
   }
 
   function tirar(b) {
@@ -244,7 +250,7 @@ export function personalizar(root, { aoCarregar, aoSair }) {
 
   function mudarTamanho(b, largura, altura) {
     b.largura = Math.min(12, Math.max(2, largura));
-    b.altura = Math.min(12, Math.max(2, altura));
+    b.altura = Math.min(12, Math.max(TIPOS[b.tipo].minimo || 2, altura));
     const no = noDe(b);
     dimensionar(no, b);
     no.classList.toggle("pz-pequeno", ehPequeno(b));
@@ -354,12 +360,12 @@ export function personalizar(root, { aoCarregar, aoSair }) {
   // --- adicionar, modelos e configurar --------------------------------------
   function adicionar() {
     if (blocos.length >= MAXIMO) { toast(t("O limite é de {n} blocos por tela.", { n: MAXIMO })); return; }
-    const tipos = Object.keys(TIPOS).filter(c => c !== "montado" && guardada.disponiveis.includes(c));
+    const tipos = Object.keys(TIPOS).filter(c => c !== "montado" && disponivel(c));
     let grupo = "", receitas = [], aba = "prontos";
     const lista = el("div", { class: "pz-catalogo" });
     const filtros = el("div", { class: "pz-opcoes" });
     const abas = el("div", { class: "pz-opcoes pz-abas" });
-    const montar = guardada.disponiveis.includes("montado") ? el("button", { type: "button", class: "pz-montar", onclick: () => { j.close(); montarNovo(); } },
+    const montar = disponivel("montado") ? el("button", { type: "button", class: "pz-montar", onclick: () => { j.close(); montarNovo(); } },
       el("span", { class: "pz-item-ic", html: icon(TIPOS.montado.icone, 26) }), el("span", {}, el("b", {}, t("Monte o seu bloco")), el("small", {}, t("Você escolhe o assunto, as condições, a conta e o desenho"))), el("span", { html: icon("setaDir", 20) })) : null;
     const j = janela(t("Adicionar bloco"), el("div", {}, montar, abas, filtros, lista), "pz-larga");
     if (montar) catalogo().then(c => { receitas = receitasDisponiveis(c); if (j.overlay.isConnected) mostrar(); }, () => {});
@@ -401,6 +407,20 @@ export function personalizar(root, { aoCarregar, aoSair }) {
 
   const comId = (b) => ({ ...novo("montado"), ...b });
   const montador = (bloco, ehNovo, aoSalvar) => abrirMontador({ bloco, ehNovo, aoSalvar, buscar, moldura }).catch(e => mostrarErro(e, t("abrir o montador")));
+  /** Um dos "Vários números" passa pelo mesmo montador; depois a janela do bloco volta. */
+  function montarNumero(b, i) {
+    const atual = b.opcoes.numeros?.[i];
+    const bloco = { ...novo("montado", 3, 2, atual ? { formato: "numero", montagem: atual.montagem, ...(atual.inventario ? { inventario: atual.inventario } : {}) } : {}), ...(atual?.nome ? { nome: atual.nome } : {}) };
+    abrirMontador({ bloco, ehNovo: !atual, soNumero: true, buscar, moldura, aoSalvar: ({ nome, opcoes: { montagem, inventario } }) => {
+      const numeros = [...(b.opcoes.numeros || [])];
+      numeros[i] = { montagem, ...(nome ? { nome } : {}), ...(inventario ? { inventario } : {}) };
+      b.opcoes.numeros = numeros;
+      delete dados[b.id];
+      redesenhar(b);
+      carregar([b]);
+      configurar(b);
+    } }).catch(e => mostrarErro(e, t("abrir o montador")));
+  }
   const montarNovo = () => montador(novo("montado"), true, colocar);
 
   function mudarMontado(b) {
@@ -415,7 +435,7 @@ export function personalizar(root, { aoCarregar, aoSair }) {
   }
 
   function modelos() {
-    const chaves = Object.keys(MODELOS).filter(c => c !== "impressao" || guardada.disponiveis.includes("impressoras"));
+    const chaves = modelosDaConta();
     const j = janela(t("Começar por um modelo"), el("div", {}, el("p", { class: "muted" }, t("Escolha um e depois mude o que quiser. Ele entra no lugar dos blocos atuais.")),
       el("div", { class: "pz-modelos" }, ...chaves.map(c => el("button", { type: "button", class: "pz-modelo", onclick: () => {
         blocos.splice(0, blocos.length, ...doModelo(c));
@@ -436,6 +456,8 @@ export function personalizar(root, { aoCarregar, aoSair }) {
     noDe(b)?.classList.add("pz-escolhido");
     const pede = def.pede;
     let opcoesDeItem = null, parte = "conteudo";
+    const livres = { mudar: (m) => mudar(m, !def.livre), montarNumero: (i) => { close(); montarNumero(b, i); },
+      escrever: (m) => { for (const [k, v] of Object.entries(m)) if (v == null) delete b.opcoes[k]; else b.opcoes[k] = v; redesenhar(b); noDe(b)?.classList.add("pz-escolhido"); } };
 
     const mudar = (mudancas, buscarDeNovo = true) => {
       for (const [k, v] of Object.entries(mudancas)) if (v == null) delete b.opcoes[k]; else b.opcoes[k] = v;
@@ -468,10 +490,12 @@ export function personalizar(root, { aoCarregar, aoSair }) {
         ...secoesDeItens(o, formato),
         pede.includes("atalhos") ? chaves(t("Quais atalhos"), Object.entries(ctx.modulos).filter(([c]) => state.podeModulo(c)).map(([c, m]) => [c, m.rotulo]), o.atalhos || [],
           v => { if (v.length > 12) { toast(t("Escolha até 12 atalhos.")); montar(); } else mudar({ atalhos: v }, false); }) : null,
+        ...secoesLivres(b, livres),
+        podeAgir(b) ? chaves(t("Botões"), [["agir", t("Resolver direto na lista")]], o.agir ? ["agir"] : [], v => mudar({ agir: v.length ? true : null }, false)) : null,
         tamanhos(),
-        b.tipo === "inventario" ? null : secao(t("Nome do bloco"), el("input", { type: "text", maxlength: 60, "data-chave": "nome", value: b.nome || "", placeholder: nomeDe({ ...b, nome: "" }), "aria-label": t("Nome do bloco"),
+        b.tipo === "inventario" ? null : secao(b.tipo === "titulo" ? t("Título") : t("Nome do bloco"), el("input", { type: "text", maxlength: 60, "data-chave": "nome", value: b.nome || "", placeholder: nomeDe({ ...b, nome: "" }), "aria-label": t("Nome do bloco"),
           oninput: (e) => { const nome = e.target.value.trim(); if (nome) b.nome = nome; else delete b.nome; redesenhar(b); noDe(b)?.classList.add("pz-escolhido"); } })),
-        ["inventario", "atalhos"].includes(b.tipo) ? null : secao(t("A seta do bloco abre"), destinos(o)),
+        ["inventario", "atalhos"].includes(b.tipo) || def.grupo === "livres" ? null : secao(t("A seta do bloco abre"), destinos(o)),
       ].filter(Boolean));
       if (foco) corpo.querySelector(`[data-chave="${foco}"]`)?.focus();
       const dlg = corpo.closest(".dialog");

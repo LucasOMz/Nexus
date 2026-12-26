@@ -4,6 +4,7 @@
  *
  * @module bloco_montado
  */
+import { TEM_ACAO, botoesDe } from "./acoes_de_bloco.js";
 import { api } from "./api.js";
 import { LOCALE, plural, t } from "./idioma.js";
 import { DINHEIRO, PORCENTO, nomeDoAssunto, nomeDoCampo, nomeDoValor } from "./montador_nomes.js";
@@ -88,13 +89,16 @@ function tomDe(m, n) {
 // ---------------------------------------------------------------------------
 // O clique
 // ---------------------------------------------------------------------------
-function tabelaDeItens(m, d, limite = Infinity) {
+const agir = (o, i) => (o?.agir && TEM_ACAO.includes(o.montagem.assunto) ? botoesDe(o.montagem.assunto, i, o.recarregar) : null);
+
+function tabelaDeItens(m, d, o = null) {
+  const botoes = d.itens.map(i => agir(o, i));
   const comCodigo = d.itens.some(i => i.codigo);
   const colunas = comCodigo ? d.colunas : d.colunas.slice(1);
   const primeira = comCodigo ? t("Equipamento") : nomeDoCampo(d.colunas[0]);
-  return el("table", { class: "pz-tabela" }, el("thead", {}, el("tr", {}, el("th", {}, primeira), ...colunas.map(c => el("th", {}, nomeDoCampo(c))))),
-    el("tbody", {}, ...d.itens.slice(0, limite).map(i => el("tr", {}, el("td", {}, nomeQueAbre(nomeDoItem(m, d, i), ficha(i))),
-      ...colunas.map(c => el("td", {}, colorida(m, c, i.valores[c])))))));
+  return el("table", { class: "pz-tabela" }, el("thead", {}, el("tr", {}, el("th", {}, primeira), ...colunas.map(c => el("th", {}, nomeDoCampo(c))), botoes.some(Boolean) ? el("th", {}) : null)),
+    el("tbody", {}, ...d.itens.map((i, n) => el("tr", {}, el("td", {}, nomeQueAbre(nomeDoItem(m, d, i), ficha(i))),
+      ...colunas.map(c => el("td", {}, colorida(m, c, i.valores[c]))), botoes.some(Boolean) ? el("td", { class: "pz-col-acao" }, botoes[n]) : null))));
 }
 const nomeDoItem = (m, d, i) => i.codigo || celula(m, d.colunas[0], i.valores[d.colunas[0]]);
 const colorida = (m, campo, valor) => { const tom = campo === m.medida && tomDe(m, valor); const texto = celula(m, campo, valor);
@@ -106,7 +110,7 @@ async function verItens(o, grupo, titulo) {
   const corpo = el("div", { class: "pz-ver" }, esperando());
   janela(titulo || o.nome, corpo, "pz-larga");
   try {
-    const d = await api.request("POST", `${ROTA}/montador/itens`, { body: { montagem: m, inventario: o.inventario || null, grupo: grupo.map(g => (g == null ? null : String(g))) }, enfileirar: false });
+    const d = await api.request("POST", `${ROTA}/montador/itens`, { body: { montagem: m, inventario: o.inventario || null, grupo: grupo.map(g => (g == null ? null : String(g))), filtro: o.filtro || {} }, enfileirar: false });
     if (d.sem_acesso) corpo.replaceChildren(recado(t("Sua conta não tem acesso a esta informação.")));
     else if (!d.itens.length) corpo.replaceChildren(recado(t("Nada para mostrar.")));
     else corpo.replaceChildren(el("p", { class: "muted" }, d.quantos > d.itens.length ? t("Mostrando {n} de {total}", { n: d.itens.length, total: inteiro.format(d.quantos) }) : plural(d.quantos, "{n} registro", "{n} registros")), tabelaDeItens(m, d));
@@ -149,6 +153,14 @@ function numeroMontado(m, d, formatar) {
   const no = numero(formatar(d.total), [passou ? (m.sentido === "abaixo" ? t("abaixo do limite") : t("acima do limite")) : "", legenda(m, d)].filter(Boolean).join(" · "), tom);
   if (passou) no.classList.add(tom);
   return no;
+}
+
+/** Um dos "Vários números": menor, com o nome embaixo. */
+export function numeroPequeno(d, o) {
+  const m = o.montagem, tom = tomDe(m, d.total);
+  const no = el("div", {}, el("strong", { class: tom === "ok" ? "" : tom }, d.sem_acesso || d.so_geral ? "—" : formatador(m)(d.total)), el("span", {}, o.nome),
+    d.so_geral ? el("span", {}, t("só com todas as plantas")) : legenda(m, d) ? el("span", {}, legenda(m, d)) : null);
+  return d.sem_acesso || d.so_geral ? no : comClique(no, aoClicar(o, []), `${o.nome}: ${formatador(m)(d.total)}`);
 }
 
 function comClique(no, acao, rotulo) {
@@ -225,7 +237,7 @@ function calendario(m, d, o) {
   const pedir = async (mes) => {
     mesesVistos.set(o.id, mes);
     try {
-      const r = await api.request("POST", `${ROTA}/dados`, { body: { blocos: [{ id: "mes", tipo: "montado", largura: 4, altura: 4, opcoes: { formato: "calendario", inventario: o.inventario || null, montagem: { ...m, mes } } }] }, enfileirar: false });
+      const r = await api.request("POST", `${ROTA}/dados`, { body: { blocos: [{ id: "mes", tipo: "montado", largura: 4, altura: 4, opcoes: { formato: "calendario", inventario: o.inventario || null, montagem: { ...m, mes } } }], filtro: o.filtro || {} }, enfileirar: false });
       if (mesesVistos.get(o.id) === mes) desenhar(r.blocos.mes);
     } catch { /* Continua no mês que está à vista. */ }
   };
@@ -258,8 +270,10 @@ function calendario(m, d, o) {
 }
 
 export function desenharMontado(d, o) {
-  const m = o.montagem;
-  if (!m || d.montar) return recado(t("Toque em Personalizar e depois na engrenagem para montar este bloco."));
+  if (!o.montagem || d.montar) return recado(t("Toque em Personalizar e depois na engrenagem para montar este bloco."));
+  // Com o período geral ligado, a legenda fala dele, não do período do bloco.
+  const geral = o.aceita?.includes("periodo") && o.filtro?.periodo;
+  const m = geral ? { ...o.montagem, periodo: geral, comparar: o.montagem.periodo ? o.montagem.comparar : null } : o.montagem;
   if (d.so_geral) return recado(t("O estoque não é separado por planta. Escolha todas as plantas no topo para ver este bloco."));
   const f = o.formato, formatar = formatador(m);
   if (f === "calendario") return calendario(m, d, o);
@@ -267,13 +281,13 @@ export function desenharMontado(d, o) {
     if (!d.itens) return esperando();
     if (!d.itens.length) return recado(t("Nada para mostrar."));
     const resto = d.quantos > d.itens.length ? el("p", { class: "pz-sem" }, t("Mostrando {n} de {total}", { n: d.itens.length, total: inteiro.format(d.quantos) })) : null;
-    if (f === "tabela") return el("div", {}, tabelaDeItens(m, d), resto);
+    if (f === "tabela") return el("div", {}, tabelaDeItens(m, d, o), resto);
     if (f === "cartoes") return el("div", {}, cartoes(m, d), resto);
     const campos = d.itens.some(i => i.codigo) ? d.colunas : d.colunas.slice(1);
     // À direita, o que interessa: o número escolhido ou a última coluna.
     const destaque = campos.includes(m.medida) ? m.medida : campos.at(-1);
     return el("div", {}, lista(d.itens.map(i => { const tom = destaque === m.medida ? tomDe(m, i.valores[destaque]) : "";
-      return [nomeDoItem(m, d, i), destaque ? celula(m, destaque, i.valores[destaque]) : "", tom === "ok" ? "" : tom, campos.filter(c => c !== destaque && i.valores[c] != null && i.valores[c] !== "").map(c => celula(m, c, i.valores[c])).join(" · "), ficha(i)]; }), NADA), resto);
+      return [nomeDoItem(m, d, i), destaque ? celula(m, destaque, i.valores[destaque]) : "", tom === "ok" ? "" : tom, campos.filter(c => c !== destaque && i.valores[c] != null && i.valores[c] !== "").map(c => celula(m, c, i.valores[c])).join(" · "), ficha(i), agir(o, i)]; }), NADA), resto);
   }
   if (d.itens || d.dias || !("total" in d)) return esperando();
   if (f === "numero") return comClique(numeroMontado(m, d, formatar), aoClicar(o, []), `${o.nome}: ${formatar(d.total)}`);

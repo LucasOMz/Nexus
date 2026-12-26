@@ -10,7 +10,8 @@ import { modulosDeInventario } from "../niveis.js";
 import { cartaoInventario, haQuanto, numero, painelAtencao, painelAtividade, painelGestao } from "../pecas_inicio.js";
 import { renderPainelGestor } from "./painel_gestor.js";
 import { abrirLeituraRapida } from "./leitura_rapida.js";
-import { telaGuardada, montarTela, personalizar, emEdicao } from "./tela_personalizada.js";
+import { montarTela, personalizar, emEdicao } from "./tela_personalizada.js";
+import { abasDasTelas, telaAtual, telasGuardadas } from "./telas.js";
 import { cartaoTourNovidades } from "./tour_novidades.js";
 import { t, tServidor } from "../idioma.js";
 
@@ -144,21 +145,33 @@ function renderGeral(root) {
 
   const sub = el("p", { class: "page-sub ini-sub" }, t("Visão geral da empresa"));
   const acoes = el("div", { class: "ini-acoes" }, botaoLer());
+  const faixa = el("div", { class: "pz-faixa" });
   const corpo = el("div", {}, el("div", { class: "ini-resumo" }, skeleton(3)));
   root.replaceChildren(
-    el("div", { class: "ini-cabecalho" }, el("div", {}, el("h1", { class: "page-title" }, saudacao()), sub), acoes), corpo);
+    el("div", { class: "ini-cabecalho" }, el("div", {}, el("h1", { class: "page-title" }, saudacao()), sub), acoes), faixa, corpo);
   const aoCarregar = (planta) => { sub.textContent = `${t("Visão geral da empresa")} · ${planta || t("todas as plantas")}`; };
-  const abrir = (tela) => {
+  const editar = () => {
+    if (!root.isConnected) return;
+    acoes.hidden = true;
+    faixa.replaceChildren();
+    personalizar(corpo, { aoCarregar, aoSair: () => { acoes.hidden = false; abrir(true); } });
+  };
+  // Antes de editar, pega o que mudou em outro aparelho; sem rede, segue com o que tem.
+  const comecarEdicao = () => telasGuardadas(true).catch(() => {}).then(editar);
+  const abrir = (comTelas) => {
     if (!root.isConnected) return;
     acoes.querySelector(".pz-abrir")?.remove();
-    const editar = () => { acoes.hidden = true; personalizar(corpo, { aoCarregar, aoSair: (nova) => { acoes.hidden = false; abrir(nova); } }); };
-    if (tela && emEdicao()) { editar(); return; }
+    faixa.replaceChildren();
+    if (comTelas && emEdicao()) { editar(); return; }
     // Sem a resposta do servidor não há o que personalizar: fica a tela padrão.
-    if (tela) acoes.prepend(el("button", { type: "button", class: "btn outline pz-abrir", onclick: editar, html: icon("sliders", 18) + " " + t("Personalizar") }));
-    if (tela?.blocos) montarTela(corpo, tela.blocos, aoCarregar);
+    if (!comTelas) { visaoPadrao(corpo, aoCarregar); return; }
+    acoes.prepend(el("button", { type: "button", class: "btn outline pz-abrir", onclick: comecarEdicao, html: icon("sliders", 18) + " " + t("Personalizar") }));
+    faixa.append(abasDasTelas({ aoTrocar: () => abrir(true), aoCriar: editar }) || "");
+    const tela = telaAtual();
+    if (tela.blocos) montarTela(corpo, tela, { aoCarregar, faixa });
     else visaoPadrao(corpo, aoCarregar);
   };
-  telaGuardada().then(abrir, () => abrir(null));
+  telasGuardadas().then(() => abrir(true), () => abrir(false));
 }
 
 /** Os inventários lado a lado, o que pede ação e os totais da empresa. */

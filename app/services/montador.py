@@ -33,8 +33,8 @@ from app.models import (
     Planta,
     Usuario,
 )
-from app.models.emprestimo import Emprestimo
-from app.models.enums import FormaAquisicao, StatusAtivo
+from app.models.emprestimo import Emprestimo, SituacaoEmprestimo
+from app.models.enums import FormaAquisicao, StatusAtivo, StatusManut
 from app.services import donos
 from app.services.filtros_ia import (
     FUSO_INVENTARIO,
@@ -325,6 +325,35 @@ def _contexto(db: Session, user: Usuario, planta_id: int | None, inventario: str
     return Contexto(db, planta_id, dominios, user.id, datetime.now(timezone.utc))
 
 
+# O período geral da tela vale pela data que diz quando a coisa aconteceu.
+DATA_DO_ASSUNTO = {"manutencoes": "aberta_em", "emprestimos": "retirado_em", "movimentacoes": "data", "transferencias": "solicitada_em",
+                   "leituras_contador": "lido_em", "contagens": "aberta_em", "descartes": "criado_em"}
+
+
+def do_departamento(nome: str):
+    """Equipamentos do departamento. Pelo nome: o mesmo pode existir em várias plantas."""
+    return Ativo.departamento_id.in_(select(Departamento.id).where(Departamento.nome == nome, Departamento.deleted_at.is_(None)))
+
+
+def _tem_departamento(m: Montagem) -> bool:
+    # Todo assunto com um destes campos traz o equipamento junto.
+    return bool({"departamento", "patrimonio"} & ASSUNTOS[m.assunto].campos.keys())
+
+
+def aceita(m: Montagem, formato: str | None) -> list[str]:
+    """Os filtros gerais da tela que mudam este bloco."""
+    com_periodo = formato != "calendario" and (m.periodo and m.data or m.assunto in DATA_DO_ASSUNTO)
+    return ["departamento"] * _tem_departamento(m) + ["periodo"] * bool(com_periodo)
+
+
+def no_periodo(m: Montagem, formato: str | None, periodo: str | None) -> Montagem:
+    """A montagem com o período geral no lugar do seu."""
+    if not periodo or "periodo" not in aceita(m, formato):
+        return m
+    proprio = bool(m.periodo and m.data)
+    return m.model_copy(update={"periodo": periodo, "data": m.data if proprio else DATA_DO_ASSUNTO[m.assunto], "comparar": m.comparar if proprio else None})
+
+
 def _hoje(c: Contexto) -> date:
     return c.agora.astimezone(FUSO).date()
 
@@ -436,10 +465,12 @@ def _simples(v):
 
 
 class _Consulta:
-    def __init__(self, c: Contexto, m: Montagem) -> None:
+    def __init__(self, c: Contexto, m: Montagem, departamento: str | None = None) -> None:
         self.c, self.m, self.assunto = c, m, ASSUNTOS[m.assunto]
         self.campos = self.assunto.campos
         self.base = self.assunto.montar(c)
+        if departamento and _tem_departamento(m):
+            self.base = self.base.filter(do_departamento(departamento))
         self.condicao = _filtro(c, m)
 
     def _no_periodo(self, consulta, antes: bool = False):
@@ -536,9 +567,19 @@ def _identificacao(q: _Consulta) -> list:
     return [Ativo.id, Ativo.dominio, func.coalesce(Ativo.patrimonio, Ativo.numero_serie)]
 
 
+def _acao(q: _Consulta) -> list:
+    """O registro que a lista pode resolver ali mesmo (vazio quando já foi) e com quem está."""
+    if q.m.assunto == "manutencoes":
+        parada = and_(Manutencao.status.in_((StatusManut.ABERTA, StatusManut.EM_ANDAMENTO)), func.coalesce(Manutencao.orcamento_status, "") != "pendente")
+        return [case((parada, Manutencao.id)), literal(None, String)]
+    if q.m.assunto == "emprestimos":
+        return [case((Emprestimo.situacao == SituacaoEmprestimo.RETIRADO, Emprestimo.id)), q.campos["pessoa"].expressao(q.c)]
+    return []
+
+
 def _itens(q: _Consulta, colunas: list[str], consulta=None, limite: int = MAXIMO_DE_ITENS) -> dict:
     consulta = q.selecao() if consulta is None else consulta
-    identificacao = _identificacao(q)
+    identificacao = [*_identificacao(q), *_acao(q)]
     ordem = q.m.medida or q.m.data or q.assunto.ordem
     if ordem not in q.campos:
         ordem = colunas[0]
@@ -554,6 +595,8 @@ def _itens(q: _Consulta, colunas: list[str], consulta=None, limite: int = MAXIMO
         item = {"valores": {nome: _simples(v) for nome, v in zip(colunas, linha[n:], strict=True)}}
         if identificacao and linha[0] is not None:
             item |= {"ativo_id": linha[0], "dominio": _simples(linha[1]), "codigo": linha[2]}
+            if n > 3 and linha[3] is not None:
+                item |= {"registro": linha[3], "pessoa": linha[4]}
         itens.append(item)
     return {"itens": itens, "quantos": total, "colunas": colunas}
 
@@ -588,13 +631,15 @@ def _calendario(q: _Consulta, colunas: list[str]) -> dict:
             "dias": [{"dia": dia, "itens": itens} for dia, itens in sorted(dias.items())]}
 
 
-def montar(db: Session, user: Usuario, planta_id: int | None, m: Montagem, formato: str | None, inventario: str | None) -> dict:
+def montar(db: Session, user: Usuario, planta_id: int | None, m: Montagem, formato: str | None, inventario: str | None,
+           departamento: str | None = None, periodo: str | None = None) -> dict:
     """O conteúdo do bloco. Permissão conferida por quem chama e de novo aqui."""
     if not pode(user, m):
         return {"sem_acesso": True}
     if _so_no_geral(m, planta_id):
         return {"so_geral": True}
-    q = _Consulta(_contexto(db, user, planta_id, inventario), m)
+    m = no_periodo(m, formato, periodo)
+    q = _Consulta(_contexto(db, user, planta_id, inventario), m, departamento)
     if formato == "calendario":
         return _calendario(q, _colunas(user, m, planta_id))
     if formato in ("lista", "tabela", "cartoes") and not m.separar:
@@ -607,11 +652,13 @@ def montar(db: Session, user: Usuario, planta_id: int | None, m: Montagem, forma
     return saida
 
 
-def detalhar(db: Session, user: Usuario, planta_id: int | None, m: Montagem, inventario: str | None, grupo: list[str | None]) -> dict:
+def detalhar(db: Session, user: Usuario, planta_id: int | None, m: Montagem, inventario: str | None, grupo: list[str | None],
+             departamento: str | None = None, periodo: str | None = None) -> dict:
     """Os registros por trás de um número ou de uma fatia do gráfico."""
     if not pode(user, m) or _so_no_geral(m, planta_id):
         return {"sem_acesso": True}
-    q = _Consulta(_contexto(db, user, planta_id, inventario), m)
+    m = no_periodo(m, None, periodo)
+    q = _Consulta(_contexto(db, user, planta_id, inventario), m, departamento)
     consulta = q.selecao()
     for nome, valor in zip(m.separar, grupo, strict=False):
         chave = _chave(q.c, q.campos[nome])
