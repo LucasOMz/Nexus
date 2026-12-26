@@ -4,6 +4,7 @@ from datetime import date, datetime, timedelta, timezone
 from app.models.aviso import AvisoUsuario
 from app.models.core import Ativo, Usuario
 from app.models.impressora import EstadoMonitorImpressora
+from app.services import avisos
 from tests.conftest import TestingSession
 from tests.test_painel_gestor import token_usuario
 
@@ -113,3 +114,18 @@ def test_lidos_somem_depois_de_90_dias(client, auth_headers):
     d = client.get(ROTA, headers=auth_headers).json()
     assert "Antigo" not in [a["titulo"] for a in d["itens"]]
     assert d["retencao_dias"] == 90
+
+
+def test_duas_abas_ao_mesmo_tempo_nao_dao_erro(client, auth_headers, monkeypatch):
+    """A outra aba grava os mesmos avisos entre a leitura e a gravação desta."""
+    with TestingSession.begin() as db:
+        _emprestado(db, "PAT-0870", -5)
+    gravar = avisos._gravar_novos
+
+    def outra_aba_antes(db, novos):
+        gravar(db, [dict(a) for a in novos])
+        gravar(db, novos)
+
+    monkeypatch.setattr(avisos, "_gravar_novos", outra_aba_antes)
+    assert client.get("/api/v1/notificacoes", headers=auth_headers).status_code == 200
+    assert client.get(ROTA, headers=auth_headers).json()["contagens"]["todos"] == 1

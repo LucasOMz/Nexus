@@ -15,6 +15,8 @@ from __future__ import annotations
 from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import func, select
+from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.inventarios import TODOS
@@ -430,15 +432,26 @@ def atuais(db: Session, user: Usuario) -> list[dict]:
 CAMPOS = ("tipo", "nivel", "titulo", "detalhe", "rota", "acao", "pede_acao")
 
 
+def _gravar_novos(db: Session, novos: list[dict]) -> None:
+    """Duas abas abertas juntas acham os mesmos avisos: o que a outra já gravou é ignorado."""
+    if not novos:
+        return
+    inserir = pg_insert if db.get_bind().dialect.name == "postgresql" else sqlite_insert
+    # Sempre na mesma ordem, para uma aba não travar a outra.
+    novos.sort(key=lambda a: a["chave"])
+    db.execute(inserir(AvisoUsuario).on_conflict_do_nothing(index_elements=["usuario_id", "chave"]), novos)
+
+
 def sincronizar(db: Session, user: Usuario) -> None:
     momento = agora()
     fatos = {f["chave"]: f for f in atuais(db, user)}
     guardados = {a.chave: a for a in db.scalars(select(AvisoUsuario).where(AvisoUsuario.usuario_id == user.id))}
+    novos = []
     for chave, f in fatos.items():
         aviso = guardados.get(chave)
         if aviso is None:
-            db.add(AvisoUsuario(usuario_id=user.id, chave=chave, criado_em=f.get("momento") or momento,
-                                atualizado_em=momento, **{k: f.get(k) for k in CAMPOS}))
+            novos.append({"usuario_id": user.id, "chave": chave, "criado_em": f.get("momento") or momento,
+                          "atualizado_em": momento, **{k: f.get(k) for k in CAMPOS}})
             continue
         piorou = ORDEM_NIVEL.get(f["nivel"], 0) > ORDEM_NIVEL.get(aviso.nivel, 0)
         if aviso.resolvido_em is not None:
@@ -460,6 +473,7 @@ def sincronizar(db: Session, user: Usuario) -> None:
         if (lido and lido < corte) or (resolvido and resolvido < corte):
             db.delete(aviso)
     db.flush()
+    _gravar_novos(db, novos)
 
 
 def silenciado(aviso: AvisoUsuario, momento: datetime | None = None) -> bool:
