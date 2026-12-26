@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from app.models.acesso import AcessoUsuario
     from app.models.contrato import Contrato
     from app.models.impressora import AtivoImpressora, SuprimentoImpressora
+    from app.models.smartphone import AtivoSmartphone
     from app.models.ti import AtivoTI
 
 from sqlalchemy import (
@@ -585,6 +586,9 @@ class Ativo(BaseModel, Base):
     impressora: Mapped[AtivoImpressora | None] = relationship(
         back_populates="ativo", cascade="all, delete-orphan", uselist=False
     )
+    smartphone: Mapped[AtivoSmartphone | None] = relationship(
+        back_populates="ativo", cascade="all, delete-orphan", uselist=False
+    )
     # Sem `cascade`: o contrato existe por si. Apagar um ativo não pode
     # apagar o contrato que cobre outros cinquenta.
     # --- quem usa esta máquina, segundo o agente ------------------------
@@ -933,6 +937,8 @@ class ConfiguracaoSistema(BaseModel, Base):
     ollama_modelo: Mapped[str | None] = mapped_column(String(250))
     ollama_chat_ativo: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     ollama_historico_dias: Mapped[int | None] = mapped_column(Integer)
+    # A atualização já deu acesso a Smartphones a quem abria Computadores.
+    smartphones_liberados: Mapped[bool | None] = mapped_column(Boolean)
     ia_provedor_externo: Mapped[str | None] = mapped_column(String(20))
     ia_externa_ativa: Mapped[bool | None] = mapped_column(Boolean)
     ia_modelo_externo: Mapped[str | None] = mapped_column(String(250))

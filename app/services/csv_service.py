@@ -50,11 +50,15 @@ _COLUNAS: dict[str, list[str]] = {
     ],
     "ativos_ti": ["patrimonio", "hostname", "mac_address", "ip", "so", "dominio_ad", "cpu", "ram_gb", "armazenamento_gb"],
     "ativos_impressora": ["patrimonio", "ip", "hostname", "driver", "tipo_impressao", "colorida", "contador_paginas", "conectividade"],
+    "ativos_smartphone": ["patrimonio", "tipo", "imei1", "imei2", "armazenamento_gb", "cor", "so", "acessorios"],
     "produtos": ["sku", "nome", "descricao", "categoria", "fornecedor", "dominio", "tipo_item", "unidade", "estoque_minimo", "preco_unitario"],
     "movimentacoes": ["tipo", "patrimonio", "produto_sku", "quantidade", "data_mov", "observacoes"],
     "manutencoes": ["patrimonio", "status", "descricao", "custo", "data_abertura", "data_conclusao", "tecnico", "observacoes"],
     "imagens": ["nome", "descricao", "tags", "dominio"],
 }
+
+
+_DOMINIOS = {"ti", "impressora", "smartphone"}
 
 
 def _fmt(valor: Any) -> str:
@@ -87,7 +91,7 @@ def _linhas(db: Session) -> dict[str, list[dict[str, str]]]:
         for i in db.query(Imagem).filter(Imagem.deleted_at.is_(None))
     ]
 
-    ativos_ti, ativos_imp = [], []
+    ativos_ti, ativos_imp, ativos_sm = [], [], []
     lista_ativos = []
     # Carregamento em lote: sem isto cada ativo buscava categoria, fornecedor,
     # local, departamento, foto e fichas um por um (60 mil consultas com
@@ -95,7 +99,7 @@ def _linhas(db: Session) -> dict[str, list[dict[str, str]]]:
     consulta_ativos = db.query(Ativo).filter(Ativo.deleted_at.is_(None)).options(
         selectinload(Ativo.categoria), selectinload(Ativo.fornecedor), selectinload(Ativo.localizacao),
         selectinload(Ativo.departamento), selectinload(Ativo.foto), selectinload(Ativo.ti),
-        selectinload(Ativo.impressora),
+        selectinload(Ativo.impressora), selectinload(Ativo.smartphone),
     )
     for a in consulta_ativos:
         lista_ativos.append({
@@ -120,7 +124,14 @@ def _linhas(db: Session) -> dict[str, list[dict[str, str]]]:
                 "colorida": str(a.impressora.colorida), "contador_paginas": _fmt(a.impressora.contador_paginas),
                 "conectividade": _fmt(a.impressora.conectividade),
             })
+        if a.smartphone:
+            ativos_sm.append({
+                "patrimonio": a.patrimonio, "tipo": a.smartphone.tipo, "imei1": a.smartphone.imei1 or "",
+                "imei2": a.smartphone.imei2 or "", "armazenamento_gb": _fmt(a.smartphone.armazenamento_gb),
+                "cor": a.smartphone.cor or "", "so": a.smartphone.so or "", "acessorios": " | ".join(a.smartphone.acessorios or []),
+            })
     dados["ativos"] = lista_ativos
+    dados["ativos_smartphone"] = ativos_sm
     dados["ativos_ti"] = ativos_ti
     dados["ativos_impressora"] = ativos_imp
 
@@ -268,7 +279,7 @@ def importar_zip(db: Session, conteudo: bytes, dry_run: bool = True, atualizar: 
                 from app.models.enums import Dominio
 
                 obj = Categoria(nome=nome, descricao=(linha.get("descricao") or "").strip() or None)
-                if chave[1] in ("ti", "impressora"):
+                if chave[1] in _DOMINIOS:
                     obj.dominio = Dominio(chave[1])
                 db.add(obj)
                 db.flush()
@@ -342,7 +353,7 @@ def importar_zip(db: Session, conteudo: bytes, dry_run: bool = True, atualizar: 
                 numero_serie=(linha.get("numero_serie") or "").strip() or None,
                 modelo=(linha.get("modelo") or "").strip() or None,
                 marca=(linha.get("marca") or "").strip() or None,
-                dominio=Dominio(dominio_txt) if dominio_txt in ("ti", "impressora") else Dominio.TI,
+                dominio=Dominio(dominio_txt) if dominio_txt in _DOMINIOS else Dominio.TI,
                 tipo_item=TipoItem.ATIVO,
                 qr_payload=(linha.get("qr_payload") or "").strip() or None,
                 observacoes=(linha.get("observacoes") or "").strip() or None,
@@ -361,6 +372,7 @@ def importar_zip(db: Session, conteudo: bytes, dry_run: bool = True, atualizar: 
         # Extensões TI / Impressora (vinculadas pelo patrimônio).
         from app.models.enums import Conectividade, TipoImpressao
         from app.models.impressora import AtivoImpressora
+        from app.models.smartphone import AtivoSmartphone
         from app.models.ti import AtivoTI
 
         for linha in _ler_csv(zf, "ativos_ti"):
@@ -403,6 +415,24 @@ def importar_zip(db: Session, conteudo: bytes, dry_run: bool = True, atualizar: 
                 )
                 db.flush()
 
+        for linha in _ler_csv(zf, "ativos_smartphone"):
+            ativo = ativos.get((linha.get("patrimonio") or "").strip().lower())
+            if not ativo:
+                contar("ativos_smartphone", "ignorados")
+                continue
+            if getattr(ativo, "smartphone", None) is not None:
+                contar("ativos_smartphone", "duplicados")
+                continue
+            contar("ativos_smartphone", "novos")
+            if not dry_run:
+                texto = {k: (linha.get(k) or "").strip() or None for k in ("imei1", "imei2", "cor", "so")}
+                ativo.smartphone = AtivoSmartphone(
+                    tipo="tablet" if (linha.get("tipo") or "").strip().lower() == "tablet" else "smartphone", **texto,
+                    armazenamento_gb=_num(linha.get("armazenamento_gb")),
+                    acessorios=[x.strip() for x in (linha.get("acessorios") or "").split("|") if x.strip()] or None,
+                )
+                db.flush()
+
         # --- Produtos (chave: SKU) --------------------------------------------
         for linha in _ler_csv(zf, "produtos"):
             sku = (linha.get("sku") or "").strip()
@@ -418,7 +448,7 @@ def importar_zip(db: Session, conteudo: bytes, dry_run: bool = True, atualizar: 
                 db.add(Produto(
                     sku=sku, nome=(linha.get("nome") or sku).strip(),
                     descricao=(linha.get("descricao") or "").strip() or None,
-                    dominio=Dominio(dom) if dom in ("ti", "impressora") else Dominio.TI,
+                    dominio=Dominio(dom) if dom in _DOMINIOS else Dominio.TI,
                     tipo_item=TipoItem.CONSUMIVEL,
                     unidade=(linha.get("unidade") or "un").strip(),
                     estoque_minimo=int(_num(linha.get("estoque_minimo")) or 0),

@@ -29,6 +29,7 @@ from app.models.emprestimo import Emprestimo
 from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora
 from app.models.integracao import ChamadoIntegracao
 from app.models.kanban import Atividade, AtividadeItem, AtividadeResponsavel, Bucket
+from app.models.smartphone import AtivoSmartphone
 from app.models.software import AtribuicaoLicenca, Licenca, Software, SoftwareInstalado
 from app.models.termo_entrega import EntregaTermo, ModeloTermoEntrega
 from app.models.ti import AtivoTI
@@ -75,6 +76,9 @@ def parque(client):
             db.add(AtivoImpressora(ativo_id=id_, ip=f"192.0.2.{id_}", contador_paginas=1000 * id_))
             db.add(EstadoMonitorImpressora(ativo_id=id_, comunicacao="online", sucesso_em=AGORA, suprimentos=[
                 {"descricao": "Black Cartridge", "percentual": preto, "tipo": 3}, {"descricao": "Cyan Cartridge", "percentual": 50, "tipo": 3}]))
+        db.add(Ativo(id=8, planta_id=1, dominio="smartphone", patrimonio="SM-8", numero_serie="S8", modelo="Galaxy A55", status="em_uso", qr_payload="s8"))
+        db.flush()
+        db.add(AtivoSmartphone(ativo_id=8, imei1="350000000000006", armazenamento_gb=128, cor="Azul"))
         db.add_all([CampoExtra(id=1, nome="Lacre", tipo="texto"), CampoExtra(id=2, nome="Ramal", tipo="numero"),
                     CampoExtra(id=3, nome="Seguro", tipo="sim_nao"), CampoExtra(id=4, nome="Vistoria", tipo="data")])
         chrome = Software(id=1, nome="Google Chrome", fabricante="Google")
@@ -314,8 +318,8 @@ def test_departamentos_e_salas_contam_cada_equipamento_uma_vez(client, auth_head
                                                   filtro=_filtro(("planta", "um_destes", ["Matriz"])), ordem=[{"campo": "departamento"}, {"campo": "sala"}]))
     assert [linha["v"] for linha in corpo["linhas"]] == [
         ["Engenharia", "Engenharia", "2", "2", "100%", "R$ 3.000,00"], ["Financeiro", "Almoxarifado", "1", "0", "0%", "R$ 3.000,00"],
-        ["Jurídico", "—", "0", "0", "—", "—"], ["—", "Sala vazia", "0", "0", "—", "—"], ["—", "—", "3", "2", "67%", "—"]]
-    assert corpo["totais"]["equipamentos"] == "6"
+        ["Jurídico", "—", "0", "0", "—", "—"], ["—", "Sala vazia", "0", "0", "—", "—"], ["—", "—", "4", "3", "75%", "—"]]
+    assert corpo["totais"]["equipamentos"] == "7"
 
 
 def test_contagem_tem_os_mesmos_numeros_da_tela(client, auth_headers, parque):

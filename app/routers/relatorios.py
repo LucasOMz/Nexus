@@ -11,7 +11,7 @@ from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
-from app.core.permissoes import permissoes_efetivas, pode_inventario
+from app.core.permissoes import INVENTARIOS, permissoes_efetivas, pode_inventario
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import (
@@ -113,7 +113,7 @@ def relatorio_inventario(
 
     headers = ["Patrimônio", "Modelo", "Marca", "S/N", "Status", "Localização", "Departamento", "Garantia", "Valor"]
     return _deliver(formato, f"inventario_{dominio.value}.{formato}", "Inventário de Ativos", headers, rows,
-                    "Impressoras" if dominio == Dominio.IMPRESSORA else "Computadores", db=db, user=user)
+                    INVENTARIOS[dominio.value], db=db, user=user)
 
 
 @router.get("/ativos-por-usuario")

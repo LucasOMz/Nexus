@@ -16,7 +16,7 @@ BEGIN;
 -- ---------------------------------------------------------------------
 -- ENUMs
 -- ---------------------------------------------------------------------
-CREATE TYPE dominio AS ENUM ('ti', 'impressora');
+CREATE TYPE dominio AS ENUM ('ti', 'impressora', 'smartphone');
 CREATE TYPE tipo_item AS ENUM ('ativo', 'consumivel');
 CREATE TYPE status_ativo AS ENUM ('estoque', 'reservado', 'em_uso', 'manutencao', 'descartado', 'emprestado');
 CREATE TYPE tipo_mov AS ENUM ('entrada', 'saida', 'transferencia', 'atribuicao', 'devolucao', 'baixa');
@@ -274,6 +274,20 @@ CREATE TABLE ativos_impressora (
     conectividade     conectividade NOT NULL DEFAULT 'rede'
 );
 
+CREATE TABLE ativos_smartphone (
+    ativo_id          INTEGER PRIMARY KEY REFERENCES ativos(id) ON DELETE CASCADE,
+    tipo              VARCHAR(20) NOT NULL DEFAULT 'smartphone',
+    imei1             VARCHAR(15),
+    imei2             VARCHAR(15),
+    armazenamento_gb  INTEGER,
+    cor               VARCHAR(40),
+    so                VARCHAR(120),
+    acessorios        JSON
+);
+
+CREATE INDEX ix_ativos_smartphone_imei1 ON ativos_smartphone (imei1);
+CREATE INDEX ix_ativos_smartphone_imei2 ON ativos_smartphone (imei2);
+
 CREATE TABLE suprimentos_impressora (
     id                  SERIAL PRIMARY KEY,
     ativo_id            INTEGER NOT NULL REFERENCES ativos(id) ON DELETE CASCADE,
@@ -481,6 +495,7 @@ CREATE TABLE configuracoes (
     -- Política do vínculo dos agentes (1.2): fila de aprovação e AD.
     agente_aprovacao_automatica   BOOLEAN NOT NULL DEFAULT TRUE,
     agente_dominios_permitidos    TEXT,
+    smartphones_liberados         BOOLEAN,
     agente_verificar_conta_ad     BOOLEAN NOT NULL DEFAULT TRUE,
     agente_aprovar_com_codigo     BOOLEAN NOT NULL DEFAULT FALSE,
     agente_exigir_codigo          BOOLEAN NOT NULL DEFAULT FALSE,

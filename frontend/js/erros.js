@@ -75,7 +75,7 @@ const NOMES_CAMPOS = {
   confirmacao: t("Confirmação"), arquivo: t("Arquivo"), titulo: t("Título"), rodape: t("Rodapé"),
   qr_tamanho_mm: t("Tamanho do QR"), qr_ecc: t("Correção de erro"), alinhamento: t("Alinhamento"),
   fonte_mm: t("Tamanho da fonte"), margem_mm: t("Margem"), campos: t("Campos exibidos"),
-  impressora: t("Impressora"), ti: "TI", suprimentos: t("Suprimentos"), usuario: t("Usuário"),
+  impressora: t("Impressora"), smartphone: t("Smartphone"), imei1: t("IMEI 1"), imei2: t("IMEI 2"), ti: "TI", suprimentos: t("Suprimentos"), usuario: t("Usuário"),
 };
 
 /** Traduções das mensagens do Pydantic/FastAPI. */

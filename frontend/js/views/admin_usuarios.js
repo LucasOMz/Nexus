@@ -105,7 +105,9 @@ function quadro(catalogo, valor, padrao, aoMudar) {
     return item;
   });
 
-  const nomesInventario = { "ti,impressora": t("Computadores e Impressoras"), ti: t("Somente Computadores"), impressora: t("Somente Impressoras") };
+  const nomesInventario = {
+    "ti,impressora,smartphone": t("Todos"), "ti,impressora": t("Computadores e Impressoras"), "ti,smartphone": t("Computadores e Smartphones"),
+    "impressora,smartphone": t("Impressoras e Smartphones"), ti: t("Somente Computadores"), impressora: t("Somente Impressoras"), smartphone: t("Somente Smartphones") };
   const inventario = el("select", { "aria-label": t("Inventários que enxerga"),
     onchange: () => { valor.inventarios = inventario.value.split(","); itemInventario.marcar(); aoMudar?.(); } },
   ...Object.entries(nomesInventario).map(([v, r]) => el("option", { value: v, selected: v === valor.inventarios.join() }, r)));

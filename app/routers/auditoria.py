@@ -93,7 +93,7 @@ ROTULO_ACAO = {
     "cobrar": "Cobrou a devolução",
     "coletar_snmp": "Leu a impressora",
     "coletar_snmp_lote": "Leu as impressoras (lote)",
-    "corrigir_local": "Corrigiu o local",
+    "corrigir_local": "Corrigiu o local", "mudar_inventario": "Mudou de inventário",
     "criar": "Criou",
     "criar_padrao": "Criou o padrão",
     "desvincular": "Desvinculou",

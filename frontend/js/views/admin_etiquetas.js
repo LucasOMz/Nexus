@@ -94,6 +94,7 @@ function abrirTemplate(template) {
           <option value="">${t("Ambos")}</option>
           <option value="ti" ${modeloEtq.dominio === "ti" ? "selected" : ""}>${t("Computadores")}</option>
           <option value="impressora" ${modeloEtq.dominio === "impressora" ? "selected" : ""}>${t("Impressoras")}</option>
+          <option value="smartphone" ${modeloEtq.dominio === "smartphone" ? "selected" : ""}>${t("Smartphones")}</option>
         </select>
       </div>
     </div>

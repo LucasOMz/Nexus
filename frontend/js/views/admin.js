@@ -5,7 +5,7 @@
  */
 import { api } from "../api.js";
 import { fotoProtegida } from "../fotos.js";
-import { state } from "../state.js";
+import { ROTULO_INVENTARIO, state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, skeleton, emptyState, mostrarErro } from "../ui.js";
 import { loadLookups } from "../lookups.js";
@@ -225,6 +225,7 @@ async function abrirDispositivo(disp) {
           <option value="">${t("Ambos")}</option>
           <option value="ti" ${d.dominio === "ti" ? "selected" : ""}>${t("Computadores")}</option>
           <option value="impressora" ${d.dominio === "impressora" ? "selected" : ""}>${t("Impressoras")}</option>
+          <option value="smartphone" ${d.dominio === "smartphone" ? "selected" : ""}>${t("Smartphones")}</option>
         </select>
       </div>
       <div class="field span-2"><label>${t("Observações")}</label><textarea name="observacoes">${esc(d.observacoes)}</textarea></div>
@@ -321,7 +322,7 @@ function abrirUploadFoto() {
   const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif" });
   const nome = el("input", { placeholder: t("Ex.: Notebook Dell Latitude") });
   const tags = el("input", { placeholder: t("notebook, dell, ti") });
-  const dominio = el("select", {}, el("option", { value: "" }, t("Ambos")), el("option", { value: "ti" }, t("Computadores")), el("option", { value: "impressora" }, t("Impressoras")));
+  const dominio = el("select", {}, el("option", { value: "" }, t("Todos")), ...Object.entries(ROTULO_INVENTARIO).map(([v, r]) => el("option", { value: v }, r)));
   const descricao = el("textarea", { placeholder: t("Descrição (opcional)") });
 
   dialog({

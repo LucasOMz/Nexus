@@ -30,6 +30,10 @@ const EXEMPLOS = {
     [t("Só coloridas"), { campo: "colorida", op: "sim" }], [t("Mais de 100 mil páginas"), { campo: "contador_paginas", op: "minimo", valor: "100000" }],
     [t("Garantia vence em 90 dias"), { campo: "data_garantia", op: "proximos", valor: dias(90) }],
   ],
+  smartphones: [
+    [t("Falta o IMEI"), { campo: "imei1", op: "vazio" }], [t("Sem ninguém vinculado"), { campo: "com_quem", op: "vazio" }],
+    [t("Garantia vence em 90 dias"), { campo: "data_garantia", op: "proximos", valor: dias(90) }], [t("Só tablets"), { campo: "tipo", op: "um_destes", valor: ["tablet"] }],
+  ],
   programas: [
     [t("Um programa"), { campo: "programa", op: "contem", valor: "" }], [t("Versão antiga"), { campo: "versao", op: "anterior", valor: "" }],
     [t("Proibidos"), { campo: "proibido", op: "sim" }], [t("Fora do catálogo"), { campo: "no_catalogo", op: "nao" }],

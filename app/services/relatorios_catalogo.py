@@ -178,7 +178,8 @@ def _base(titulo: str, total: int, unidade: str, fonte: str, **resto) -> dict:
 
 
 def _fonte_inventario(dominio: Dominio) -> str:
-    return {"ti": "inventário de computadores", "impressora": "inventário de impressoras"}.get(dominio.value, f"inventário {dominio.value}")
+    return {"ti": "inventário de computadores", "impressora": "inventário de impressoras",
+            "smartphone": "inventário de smartphones"}.get(dominio.value, f"inventário {dominio.value}")
 
 
 # ---------------------------------------------------------------------------

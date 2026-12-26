@@ -24,6 +24,7 @@ from typing import Any
 import httpx
 
 from app.config import settings
+from app.core.permissoes import INVENTARIOS
 from app.services.label_layout import (
     montar_layout,
     normalizar_config,
@@ -46,7 +47,7 @@ def dados_do_ativo(ativo: Any, payload_qr: str | None = None) -> dict[str, str]:
         "modelo": ativo.modelo or "",
         "marca": ativo.marca or "",
         "status": getattr(ativo.status, "value", ativo.status) or "",
-        "dominio": "Computadores" if getattr(ativo.dominio, "value", ativo.dominio) == "ti" else "Impressoras",
+        "dominio": INVENTARIOS.get(getattr(ativo.dominio, "value", ativo.dominio), ""),
         "valor": f"R$ {float(ativo.valor):.2f}".replace(".", ",") if ativo.valor else "",
         "garantia": ativo.data_garantia.strftime("%d/%m/%Y") if ativo.data_garantia else "",
         "categoria": getattr(getattr(ativo, "categoria", None), "nome", "") or "",

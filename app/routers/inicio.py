@@ -247,6 +247,7 @@ _VERBOS = {
     "devolucao": "recebeu a devolução de", "transferir": "transferiu", "anexo": "anexou um arquivo a",
     "enviar_termo_entrega": "enviou o termo de entrega de", "assinar_termo_entrega": "registrou a assinatura do termo de",
     "certificado_descarte": "emitiu o certificado de descarte de", "corrigir_local": "corrigiu o local de",
+    "mudar_inventario": "levou para Smartphones o aparelho",
     "excluir": "excluiu", "delete": "excluiu", "exercer_compra": "registrou a compra de",
 }
 _ROTULO_STATUS = {"estoque": "estoque", "reservado": "reservado", "em_uso": "em uso", "manutencao": "manutenção",
@@ -365,7 +366,7 @@ def inventarios(
     agora = datetime.now(timezone.utc)
     ve_numeros = pode_modulo(user, "ativos") or pode_modulo(user, "relatorios")
     saida = []
-    for dominio in (Dominio.TI, Dominio.IMPRESSORA):
+    for dominio in Dominio:
         if not pode_inventario(user, dominio.value):
             continue
         base = aplicar_filtro(
@@ -375,10 +376,10 @@ def inventarios(
         total = base.with_entities(func.count(Ativo.id)).scalar() if ve_numeros else None
         atencao, _ = _atencao(db, user, base, dominio, planta_id, None, agora)
         alertas = sum(int(i.get("quantidade") or 0) for i in atencao)
-        if dominio == Dominio.TI:
+        if dominio != Dominio.IMPRESSORA:
             manutencao = (base.filter(Ativo.status == StatusAtivo.MANUTENCAO)
                           .with_entities(func.count(Ativo.id)).scalar()) if ve_numeros else None
-            numeros = [{"valor": total, "rotulo": "ativos"},
+            numeros = [{"valor": total, "rotulo": "aparelhos" if dominio == Dominio.SMARTPHONE else "ativos"},
                        {"valor": manutencao, "rotulo": "em manutenção"},
                        {"valor": alertas, "rotulo": "alertas" if alertas != 1 else "alerta"}]
         else:

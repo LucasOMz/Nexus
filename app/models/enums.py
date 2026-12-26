@@ -11,6 +11,7 @@ from enum import StrEnum
 class Dominio(StrEnum):
     TI = "ti"
     IMPRESSORA = "impressora"
+    SMARTPHONE = "smartphone"
 
 
 class TipoItem(StrEnum):

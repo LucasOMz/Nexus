@@ -9,6 +9,7 @@
  */
 import { api } from "../api.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, mostrarErro } from "../ui.js";
+import { ROTULO_INVENTARIO } from "../state.js";
 import { loadLookups, optionsOf } from "../lookups.js";
 import { plural, t } from "../idioma.js";
 
@@ -92,8 +93,7 @@ async function abrirForm(item, root) {
   categoria.value = e.categoria_id ?? "";
   const dominio = el("select", {},
     el("option", { value: "" }, t("Todos os inventários")),
-    el("option", { value: "ti" }, t("Computadores")),
-    el("option", { value: "impressora" }, t("Impressoras")));
+    ...Object.entries(ROTULO_INVENTARIO).map(([v, r]) => el("option", { value: v }, r)));
   dominio.value = e.dominio || "";
 
   const cbEntrega = el("input", { type: "checkbox" });

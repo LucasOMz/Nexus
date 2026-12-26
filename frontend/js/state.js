@@ -32,13 +32,16 @@ function identificarSessao(token) {
   }
 }
 
-const ROTULO_INVENTARIO = {
+export const ROTULO_INVENTARIO = {
   ti: t("Computadores"),
   impressora: t("Impressoras"),
+  smartphone: t("Smartphones"),
 };
+export const ICONE_INVENTARIO = { ti: "ativos", impressora: "print", smartphone: "celular" };
 const INVENTARIO_NA_FRASE = {
   ti: t("inventário de computadores"),
   impressora: t("inventário de impressoras"),
+  smartphone: t("inventário de smartphones"),
 };
 
 export const state = {
@@ -249,7 +252,7 @@ export const state = {
   // Permissões (vêm do backend em `permissoes_efetivas`)
   // ------------------------------------------------------------------
   get perms() {
-    const base = this.user?.permissoes_efetivas || { inventarios: ["ti", "impressora"], modulos: [], pode_escrever: false, pode_excluir: false };
+    const base = this.user?.permissoes_efetivas || { inventarios: Object.keys(ROTULO_INVENTARIO), modulos: [], pode_escrever: false, pode_excluir: false };
     return { ...base, ...this.escopoAcesso };
   },
 
@@ -312,9 +315,9 @@ export const state = {
 
   /** Inventários que este usuário pode abrir. */
   inventariosPermitidos() {
-    if (this.isAdmin) return ["ti", "impressora"];
+    if (this.isAdmin) return Object.keys(ROTULO_INVENTARIO);
     const inv = this.perms.inventarios || [];
-    return inv.length || this.escopoAcesso ? inv : ["ti", "impressora"];
+    return inv.length || this.escopoAcesso ? inv : Object.keys(ROTULO_INVENTARIO);
   },
 
   podeModulo(modulo) {
@@ -352,5 +355,3 @@ export const state = {
     return Array.isArray(extras) && extras.includes(permissao);
   },
 };
-
-export { ROTULO_INVENTARIO };

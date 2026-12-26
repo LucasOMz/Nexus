@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import re
 from datetime import datetime, timezone
+from itertools import combinations
 from time import monotonic
 from typing import Annotated
 from uuid import UUID, uuid4
@@ -110,7 +111,7 @@ _INSTRUCOES = """Você é o assistente do Nexus, sistema de inventário de TI e 
 Toda pergunta sobre dados exige chamar uma ferramenta. Nunca responda números de memória. O Nexus executa a consulta e aplica as permissões.
 
 QUAL FERRAMENTA
-- Equipamentos (computadores, notebooks, impressoras, ativos): consultar_inventario.
+- Equipamentos (computadores, notebooks, impressoras, celulares, ativos): consultar_inventario.
 - Outros dados (manutenções, empréstimos, contratos, licenças, versões de programas, consumíveis, pessoas, cadastros): consultar_registros.
 - Tudo sobre um único equipamento identificado: consultar_ficha_ativo.
 - Como usar, onde clicar, telas e links: orientar_nexus (redefinir MFA de outra pessoa = admin_usuarios).
@@ -118,7 +119,7 @@ Combine quantos filtros a pergunta pedir. Todos valem ao mesmo tempo (E). Faça 
 
 REGRAS DE consultar_inventario
 - Quantos = contar. Quais, liste, mostre = listar. "Por departamento/planta/modelo" = agrupar_por.
-- PC, computador ou máquina: tipo_equipamento igual computador. Impressora: tipo_equipamento igual impressora. Servidor, monitor e tablet: tipo_equipamento com esse nome.
+- PC, computador ou máquina: tipo_equipamento igual computador. Impressora: tipo_equipamento igual impressora. Celular: tipo_equipamento igual smartphone. Servidor, monitor e tablet: tipo_equipamento com esse nome.
 - Cidade, unidade ou sigla de unidade: campo planta. Setor: campo departamento. Use o nome da pergunta, com operador igual. "TI" depois de setor ou departamento é departamento, não dominio.
 - Programa instalado: softwares, com nome sem a versão e a versão em versao. A versão 120 inclui 120.0.1. Use anterior_a, ate, a_partir_de ou acima_de para comparar versões. Sem o programa: situacao ausente.
 - Nível de toner ou tinta: suprimentos, com operador e percentual. "Algum toner abaixo de 10%" = {"tipo":"toner","operador":"menor_que","percentual":10}. Uma cor específica vai em cor.
@@ -195,6 +196,11 @@ def _dominios(user: Usuario) -> tuple[str, ...]:
     return tuple(sorted(set(permissoes_efetivas(user)["inventarios"])))
 
 
+def _recortes(dominios: tuple[str, ...]) -> list[str]:
+    """Conversas feitas com menos inventários continuam visíveis; com mais, não."""
+    return [",".join(grupo) for n in range(len(dominios) + 1) for grupo in combinations(dominios, n)]
+
+
 def _modulos(user: Usuario) -> frozenset[str]:
     modulos = set(permissoes_efetivas(user)["modulos"])
     if eh_admin(user):
@@ -257,7 +263,7 @@ def disponibilidade(resposta: Response, user: Usuario = Depends(get_current_user
 
 def _historico(db: Session, usuario_id: int, planta_id: int | None, dominios: tuple[str, ...], dias: int | None):
     base = db.query(MensagemChat).filter(MensagemChat.usuario_id == usuario_id, MensagemChat.planta_id == planta_id,
-                                        MensagemChat.inventarios == ",".join(dominios))
+                                        MensagemChat.inventarios.in_(_recortes(dominios)))
     limite = limite_historico(dias)
     return base.filter(MensagemChat.created_at >= limite) if limite is not None else base
 

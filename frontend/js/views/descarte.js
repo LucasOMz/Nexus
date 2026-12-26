@@ -133,7 +133,7 @@ export async function renderDescarte(root) {
 
   function linhaItem(lote, it) {
     const tom = it.valor_contabil > 0 ? "perda" : (it.tratamento ? "" : "falta");
-    const simbolo = it.dominio === "impressora" || /impressora/i.test(it.categoria || "") ? "print"
+    const simbolo = it.dominio === "impressora" || /impressora/i.test(it.categoria || "") ? "print" : it.dominio === "smartphone" ? "celular"
       : /notebook|laptop/i.test(it.categoria || "") ? "ativos" : "tela";
     let sub;
     if (!it.tratamento) sub = t("falta registrar o que foi feito com os dados");

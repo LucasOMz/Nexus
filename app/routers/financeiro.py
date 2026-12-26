@@ -173,7 +173,7 @@ def _paginado(itens: list, page: int, size: int) -> dict:
 # ---------------------------------------------------------------------------
 @router.get("/resumo")
 def resumo(
-    dominio: str | None = Query(default=None, pattern="^(ti|impressora)$"),
+    dominio: str | None = Query(default=None, pattern="^(ti|impressora|smartphone)$"),
     db: Session = Depends(get_db),
     _: Usuario = Depends(_FINANCEIRO),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
@@ -257,7 +257,7 @@ def _data_iso(valor) -> date | None:
 @router.get("/painel")
 def painel(
     meses: int = Query(default=12, ge=3, le=24),
-    dominio: str | None = Query(default=None, pattern="^(ti|impressora)$"),
+    dominio: str | None = Query(default=None, pattern="^(ti|impressora|smartphone)$"),
     db: Session = Depends(get_db),
     _: Usuario = Depends(_FINANCEIRO),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
@@ -419,7 +419,7 @@ def painel(
 
 @router.get("/depreciacao")
 def depreciacao(
-    dominio: str | None = Query(default=None, pattern="^(ti|impressora)$"),
+    dominio: str | None = Query(default=None, pattern="^(ti|impressora|smartphone)$"),
     page: int = Query(default=1, ge=1),
     size: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
@@ -469,7 +469,7 @@ def garantias(
 
 @router.get("/tco")
 def tco(
-    dominio: str | None = Query(default=None, pattern="^(ti|impressora)$"),
+    dominio: str | None = Query(default=None, pattern="^(ti|impressora|smartphone)$"),
     page: int = Query(default=1, ge=1),
     size: int = Query(default=50, ge=1, le=200),
     db: Session = Depends(get_db),
@@ -496,7 +496,7 @@ def tco(
 
 @router.get("/rateio")
 def rateio(
-    dominio: str | None = Query(default=None, pattern="^(ti|impressora)$"),
+    dominio: str | None = Query(default=None, pattern="^(ti|impressora|smartphone)$"),
     db: Session = Depends(get_db),
     _: Usuario = Depends(_FINANCEIRO),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),

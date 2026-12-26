@@ -4,7 +4,7 @@ Cada pessoa tem uma linha de acesso por planta (`AcessoUsuario`), e cada linha
 aponta para um **perfil** (`PerfilAcesso`), que é um modelo pronto e editável:
 
   - niveis      : módulo -> 0 (sem acesso), 1 (ver), 2 (editar), 3 (excluir)
-  - inventarios : quais inventários pode abrir ("ti", "impressora")
+  - inventarios : quais inventários pode abrir ("ti", "impressora", "smartphone")
   - especiais   : o que não é por módulo (ações do agente, chaves de licença...)
 
 A linha guarda só o que é diferente do perfil (`mudancas`). O nível maior
@@ -54,7 +54,7 @@ MODULOS: dict[str, str] = {
     "desligamentos": "Desligamentos",
 }
 
-INVENTARIOS: dict[str, str] = {"ti": "Computadores", "impressora": "Impressoras"}
+INVENTARIOS: dict[str, str] = {"ti": "Computadores", "impressora": "Impressoras", "smartphone": "Smartphones"}
 
 ACOES: tuple[str, ...] = ("pode_escrever", "pode_excluir")
 

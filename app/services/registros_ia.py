@@ -469,7 +469,7 @@ ASSUNTOS: dict[str, Assunto] = {
     "consumiveis": Assunto(
         "Consumíveis em estoque", "itens de consumo do catálogo, preço, saldo e estoque mínimo", "produtos", _montar_produtos, {
             "sku": _t("SKU", Produto.sku), "consumivel": _t("Consumível", Produto.nome),
-            "inventario": _o("Inventário", cast(Produto.dominio, String), ("ti", "impressora")),
+            "inventario": _o("Inventário", cast(Produto.dominio, String), tuple(INVENTARIOS)),
             "categoria": _t("Categoria", _nome_vinculado(Categoria, Produto.categoria_id)),
             "fornecedor": _t("Fornecedor", _nome_vinculado(Fornecedor, Produto.fornecedor_id)), "saldo": _n("Saldo", _SALDO, consolidado=True),
             "estoque_minimo": _n("Estoque mínimo", Produto.estoque_minimo), "abaixo_do_minimo": _s("Abaixo do mínimo", _SALDO < Produto.estoque_minimo, consolidado=True),

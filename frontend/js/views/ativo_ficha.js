@@ -22,12 +22,12 @@ import { cartaoAvisosImpressora } from "./avisos_email.js";
 import {
   openForm, acaoQR, escolherDispositivo, alterarStatus, excluirAtivo, abrirTransferencia,
   menuDeAcoes, diaMesAno, nomeEquipamento,
-  CONEXAO, TIPO_IMPRESSAO,
+  CONEXAO, ICONE_DOMINIO, TIPO_IMPRESSAO,
 } from "./ativos.js";
+import { cartaoComQuemEsta, cartoesDoAparelho, devolver } from "./smartphones.js";
 import { LOCALE, LOCALE_NUMEROS, plural, t, tServidor } from "../idioma.js";
 
 const MANUT = { aberta: t("Aberta"), em_andamento: "Em andamento", concluida: t("Concluída"), cancelada: t("Cancelada") };
-const ICONE_DOMINIO = { ti: "ativos", impressora: "printerMonitor" };
 
 function tempoAtras(iso) {
   if (!iso) return t("nunca");
@@ -80,6 +80,8 @@ export async function renderFichaAtivo(root, id) {
   ctx.setTitle(codigo);
   const recarregar = () => renderFichaAtivo(root, id);
   const ehTI = ativo.dominio === "ti";
+  const deCelular = ativo.dominio === "smartphone";
+  const nomeDaLista = deCelular ? t("Smartphones") : t("Ativos");
   const podeEditar = state.podeEditar("ativos");
   const c = ficha.contagens;
 
@@ -90,6 +92,7 @@ export async function renderFichaAtivo(root, id) {
       podeEditar && [t("Atribuir a alguém"), "user", () => atribuir(ativo, recarregar)],
       podeEditar && [t("Alterar status"), "alternar", () => alterarStatus(ativo)],
       podeEditar && state.podeModulo("manutencoes") && [t("Abrir manutenção"), "manutencoes", () => abrirManutencao(lookups, ativo)],
+      podeEditar && deCelular && [t("Transferir"), "transferir", () => abrirTransferencia([ativo], lookups, plantas, recarregar)],
       podeEditar && [t("QR Code e etiqueta"), "qr", () => acaoQR(ativo)],
       [t("Termo de entrega"), "contract", () => abrirTermoEntrega(ativo.id)],
       ehTI && !ficha.restrito && [t("Coleta completa do agente"), "doc", () => abrirDetalhes(ativo)],
@@ -98,12 +101,19 @@ export async function renderFichaAtivo(root, id) {
   const cabecalho = el("div", { class: "fa-cab" },
     el("div", {},
       el("nav", { class: "fa-trilha", "aria-label": t("Caminho") },
-        el("a", { href: "#/ativos", html: icon("back", 16) + " " + t("Ativos") }), el("span", { "aria-hidden": "true" }, "/"),
+        el("a", { href: "#/ativos", html: icon("back", 16) + " " + nomeDaLista }), el("span", { "aria-hidden": "true" }, "/"),
         el("span", {}, codigo)),
       el("h1", { class: "page-title" }, nomeEquipamento(ativo)),
       el("p", { class: "page-sub" }, [ativo.patrimonio, ativo.numero_serie && `NS ${ativo.numero_serie}`, ficha.categoria,
         ativo.planta_sigla].filter(Boolean).join(" · "))),
-    el("div", { class: "fa-acoes" },
+    deCelular ? el("div", { class: "fa-acoes" },
+      podeEditar && state.podeModulo("manutencoes") ? el("button", { type: "button", class: "btn outline", html: icon("manutencoes", 18) + " " + t("Manutenção"),
+        onclick: () => abrirManutencao(lookups, ativo) }) : null,
+      podeEditar ? el("button", { type: "button", class: "btn outline", html: icon("edit", 18) + " " + t("Editar"), onclick: () => openForm(ativo, lookups) }) : null,
+      podeEditar && ["em_uso", "emprestado"].includes(ativo.status) ? el("button", { type: "button", class: "btn filled",
+        onclick: () => devolver(ativo, ficha.responsavel?.nome, recarregar) }, t("Devolver")) : null,
+      maisAcoes)
+    : el("div", { class: "fa-acoes" },
       podeEditar ? el("button", { type: "button", class: "btn outline", html: icon("qr", 18) + " " + t("Imprimir etiqueta"),
         onclick: () => escolherDispositivo([ativo]) }) : null,
       podeEditar ? el("button", { type: "button", class: "btn outline", html: icon("transferir", 18) + " " + t("Transferir"),
@@ -151,7 +161,7 @@ export async function renderFichaAtivo(root, id) {
           el("span", { class: "muted" }, t("Ao ser lido numa conferência, o local e a data aparecem aqui."))]))),
     el("dl", { class: "fa-dados" },
       ...par(t("Responsável"), r ? [r.nome, r.departamento].filter(Boolean).join(" · ") : "—"),
-      ...par(t("Local"), ativo.dominio === "ti" || ativo.dominio === "impressora"
+      ...par(t("Local"), ativo.dominio
         ? el("span", {}, `${local} `, state.podeModulo("mapa") && local !== "—" && ativo.status !== "descartado"
           ? el("a", { class: "fa-link-ic", href: `#/mapa?ativo=${id}`, title: t("Ver no mapa 3D"),
             "aria-label": t("Ver onde fica no mapa 3D"), html: icon("cube3d", 15) }) : null)
@@ -222,20 +232,21 @@ export async function renderFichaAtivo(root, id) {
 
   // --- Abas ---------------------------------------------------------------
   const ABAS = [
-    ["hardware", ehTI ? t("Hardware") : t("Impressora"), ehTI ? "server" : "printerMonitor", null],
+    deCelular ? null : ["hardware", ehTI ? t("Hardware") : t("Impressora"), ehTI ? "server" : "printerMonitor", null],
     ehTI && state.podeModulo("software") ? ["software", t("Software"), "software", c.software] : null,
+    deCelular ? ["historico", t("Histórico"), "historico", c.historico] : null,
     ["manutencoes", t("Manutenções"), "manutencoes", c.manutencoes],
-    ["historico", t("Histórico"), "historico", c.historico],
+    deCelular ? null : ["historico", t("Histórico"), "historico", c.historico],
     ["anexos", t("Anexos"), "arquivo", c.anexos],
   ].filter(Boolean);
   const abaPedida = new URLSearchParams(location.hash.split("?")[1] || "").get("aba");
-  let abaAtual = ABAS.some((a) => a[0] === abaPedida) ? abaPedida : "hardware";
+  let abaAtual = ABAS.some((a) => a[0] === abaPedida) ? abaPedida : ABAS[0][0];
   const barra = el("div", { class: "fa-abas", role: "tablist", "aria-label": t("Detalhes do ativo") });
   const painel = el("div", { class: "fa-painel", role: "tabpanel" });
 
   function selecionarAba(chave) {
     abaAtual = chave;
-    history.replaceState(null, "", `#/ativos?id=${id}${chave === "hardware" ? "" : `&aba=${chave}`}`);
+    history.replaceState(null, "", `#/ativos?id=${id}${chave === ABAS[0][0] ? "" : `&aba=${chave}`}`);
     barra.replaceChildren(...ABAS.map(([k, rotulo, ic, n]) => el("button", {
       type: "button", role: "tab", class: k === abaAtual ? "on" : null, "aria-selected": String(k === abaAtual),
       onclick: () => selecionarAba(k), html: `${icon(ic, 17)} ${rotulo}${n != null ? ` <em>${n}</em>` : ""}`,
@@ -421,6 +432,15 @@ export async function renderFichaAtivo(root, id) {
         : emptyState("arquivo", t("Nenhum anexo"), t("Guarde aqui a nota fiscal, laudos e fotos do equipamento (PDF ou imagem)."))));
   }
 
+  if (deCelular) {
+    // As abas ficam abaixo do aparelho; ao lado, com quem está e o prazo da garantia.
+    if (cartaoTermo) cartaoTermo.classList.replace("card", "sm-termo");
+    root.replaceChildren(cabecalho, el("div", { class: "sm-duo sm-ficha" },
+      el("div", { class: "sm-col" }, ...cartoesDoAparelho(ativo, ficha), el("div", { class: "fa-dir" }, barra, painel)),
+      el("div", { class: "sm-col fa-esq" }, cartaoComQuemEsta(ativo, ficha, cartaoTermo, recarregar), cartaoGarantia)));
+    selecionarAba(abaAtual);
+    return;
+  }
   root.replaceChildren(
     cabecalho,
     el("div", { class: "fa-layout" },

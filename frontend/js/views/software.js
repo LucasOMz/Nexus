@@ -1010,7 +1010,7 @@ function formAtribuir(caixa, licencas, softwares) {
     for (const a of itens) {
       // Licença de software é para computador. Impressora não instala
       // programa — e aparecer aqui só confundia na hora de escolher.
-      if (a.dominio === "impressora") continue;
+      if (a.dominio !== "ti") continue;
 
       const rotulo = [a.patrimonio, a.numero_serie].filter(Boolean).join(" · ");
       const extra = a.modelo || a.descricao || "";
