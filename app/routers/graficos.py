@@ -13,7 +13,7 @@ from sqlalchemy import and_, func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, require_module
-from app.core.permissoes import pode_inventario
+from app.core.inventarios import InventarioOuTodos, inventarios_pedidos
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.contrato import Contrato
@@ -60,7 +60,7 @@ def _serie(rows: list[tuple], rotulos: dict[str, str] | None = None) -> list[dic
 
 
 def _condicoes(
-    dominio: Dominio,
+    dominios: tuple[Dominio, ...],
     *,
     inicio: date | None = None,
     fim: date | None = None,
@@ -88,7 +88,7 @@ def _condicoes(
     antigo e uma substituição textual a transformaria numa lista que se
     espalha dentro de si mesma — estourando com `UnboundLocalError`.
     """
-    cond = [Ativo.dominio == dominio, Ativo.deleted_at.is_(None)]
+    cond = [Ativo.dominio.in_(dominios), Ativo.deleted_at.is_(None)]
     if inicio is not None:
         cond.append(Ativo.data_aquisicao >= inicio)
     if fim is not None:
@@ -104,7 +104,7 @@ def _condicoes(
 
 @router.get("")
 def graficos(
-    dominio: Dominio = Query(default=Dominio.TI),
+    dominio: InventarioOuTodos = Query(default="ti"),
     meses: int = Query(default=6, ge=1, le=24),
     # --- Filtros personalizados -------------------------------------------
     # Valem para TODOS os blocos. `inicio`/`fim` são sobre a DATA DE
@@ -118,8 +118,7 @@ def graficos(
     user: Usuario = Depends(get_current_user),
     planta_ativa: int | None = Depends(planta_ativa_obrigatoria),
 ) -> dict:
-    if not pode_inventario(user, dominio.value):
-        raise HTTPException(403, "Sem acesso a este inventário")
+    dominios = inventarios_pedidos(user, dominio)
     if planta_ativa is not None and planta_id not in (None, planta_ativa):
         raise HTTPException(403, "Selecione a planta no escopo atual do relatório")
     planta_id = planta_ativa if planta_ativa is not None else planta_id
@@ -127,7 +126,7 @@ def graficos(
     # As condições são calculadas UMA vez e espalhadas em todos os blocos.
     # É o que faz um filtro valer no relatório inteiro.
     cond = _condicoes(
-        dominio, inicio=inicio, fim=fim, planta_id=planta_id,
+        dominios, inicio=inicio, fim=fim, planta_id=planta_id,
         forma_aquisicao=forma_aquisicao, contrato_id=contrato_id,
     )
     base = db.query(Ativo).filter(*cond)
@@ -198,7 +197,7 @@ def graficos(
     if planta_id is None:
         escopo_mov = or_(
             escopo_mov,
-            Movimentacao.produto_id.in_(select(Produto.id).where(Produto.dominio == dominio)),
+            Movimentacao.produto_id.in_(select(Produto.id).where(Produto.dominio.in_(dominios))),
         )
     movs = db.query(Movimentacao.tipo, Movimentacao.data_mov).filter(
         escopo_mov, Movimentacao.deleted_at.is_(None), Movimentacao.data_mov >= limite,
@@ -283,7 +282,7 @@ def graficos(
     parque = _parque(db, cond, planta_id)
 
     return {
-        "dominio": dominio.value,
+        "dominio": dominio,
         "status": status,
         "categoria": categoria,
         "localizacao": localizacao,

@@ -268,7 +268,7 @@ export function renderLogin(root, avisoInicial) {
       if (data.acao_requerida === "trocar_senha") { mostrarTrocaSenha(); return; }
       credenciais.senha = "";
       if (data.acao_requerida === "cadastrar_mfa") { await ctx.entrar("seguranca"); return; }
-      await ctx.entrar("selecao");
+      await ctx.entrar("");
     } catch (err) {
       mostrarErro(err);
       return false;

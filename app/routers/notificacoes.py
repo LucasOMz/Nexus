@@ -86,6 +86,7 @@ def listar(
                 "titulo": f"Devolução atrasada há {abs(dias)} dia(s)",
                 "detalhe": f"{a.patrimonio} — {a.modelo or 'sem modelo'}{onde}. Chamado {chamado}{quem}.",
                 "ativo_id": a.id,
+                "dominio": a.dominio.value,
                 "patrimonio": a.patrimonio,
                 "dias": dias,
             })
@@ -96,6 +97,7 @@ def listar(
                 "titulo": "Devolução é HOJE",
                 "detalhe": f"Pegar {a.patrimonio} — {a.modelo or 'sem modelo'}{onde}. Chamado {chamado}{quem}.",
                 "ativo_id": a.id,
+                "dominio": a.dominio.value,
                 "patrimonio": a.patrimonio,
                 "dias": 0,
             })
@@ -106,6 +108,7 @@ def listar(
                 "titulo": f"Devolução {_texto_dias(dias)}",
                 "detalhe": f"{a.patrimonio} — {a.modelo or 'sem modelo'}{onde}. Chamado {chamado}{quem}.",
                 "ativo_id": a.id,
+                "dominio": a.dominio.value,
                 "patrimonio": a.patrimonio,
                 "dias": dias,
             })
@@ -294,6 +297,7 @@ def _transferencias_pendentes(db: Session, user: Usuario) -> list[dict]:
             "detalhe": f"{(t.ativo.patrimonio if t.ativo else '?')} — {origem} → {destino}. "
                        f"{motivo}, pedido por {(t.solicitado_por.nome if t.solicitado_por else '—')}.",
             "transferencia_id": t.id,
+            "dominio": t.ativo.dominio.value if t.ativo else None,
             "patrimonio": t.ativo.patrimonio if t.ativo else None,
             "dias": 0,
         })

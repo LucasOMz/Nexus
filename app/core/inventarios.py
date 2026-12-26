@@ -18,19 +18,23 @@ from __future__ import annotations
 from collections.abc import Generator
 from contextlib import contextmanager
 from functools import lru_cache
+from typing import Literal
 
 from fastapi import Depends, HTTPException
 from sqlalchemy import and_, event, or_, select
 from sqlalchemy.orm import Session, with_loader_criteria
 
 from app.core.deps import get_current_user
-from app.core.permissoes import INVENTARIOS, eh_admin, permissoes_efetivas
+from app.core.permissoes import INVENTARIOS, eh_admin, permissoes_efetivas, pode_inventario
 from app.database import get_db
 from app.models.base import Base
 from app.models.contagem import Contagem
 from app.models.core import Ativo, Produto, Usuario
+from app.models.enums import Dominio
 
 _CHAVE = "inventarios_da_conta"
+# O que os relatórios aceitam em `dominio`.
+InventarioOuTodos = Literal["ti", "impressora", "smartphone", "todos"]
 TODOS = {"todos_inventarios": True}
 # O total de licenças em uso vale para a empresa toda: esconder um lugar
 # ocupado deixaria atribuir acima do contratado.
@@ -99,6 +103,15 @@ def todos_os_inventarios(db: Session) -> Generator[None, None, None]:
     finally:
         if antes is not None:
             db.info[_CHAVE] = antes
+
+
+def inventarios_pedidos(user: Usuario, dominio: str | None) -> tuple[Dominio, ...]:
+    """O inventário pedido ou, com "todos", os que a conta pode ver."""
+    if dominio == "todos":
+        return tuple(Dominio(i) for i in INVENTARIOS if pode_inventario(user, i))
+    if not pode_inventario(user, dominio or "ti"):
+        raise HTTPException(403, SEM_ACESSO)
+    return (Dominio(dominio or "ti"),)
 
 
 def exigir_inventario(db: Session, dominio) -> None:

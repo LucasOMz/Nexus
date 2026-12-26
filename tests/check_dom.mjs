@@ -36,6 +36,8 @@ class NoFalso {
 
 const bodyFalso = new NoFalso("body");
 
+globalThis.matchMedia ??= () => ({ matches: false, addEventListener() {} });
+globalThis.sessionStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
 globalThis.localStorage ??= { getItem: () => null, setItem() {}, removeItem() {} };
 globalThis.document = {
   documentElement: {},
@@ -192,7 +194,6 @@ verificar("a caixa da linha e criada antes da linha", posCriaTr > fonteAtivos.in
 
 // 15) Uma tela que quebra não pode deixar a página em branco.
 const fonteApp = fs.readFileSync(new URL("../frontend/app.js", import.meta.url), "utf8");
-const fonteInventario = fs.readFileSync(new URL("../frontend/js/views/inventario.js", import.meta.url), "utf8");
 const fonteUiApi = fs.readFileSync(new URL("../frontend/js/api.js", import.meta.url), "utf8");
 verificar("renderRoute protege a montagem da tela", /try \{\s*const resultado = view\(/.test(fonteApp));
 verificar("existe tela de erro legivel", fonteApp.includes("function mostrarTelaQuebrada"));
@@ -247,7 +248,7 @@ verificar("ui: dialog aceita elemento proprio", /if \(a\.elemento\)/.test(fonteU
 //     o resto ficava inalcançável.
 const fonteSeletor = fs.readFileSync(new URL("../frontend/js/seletor_ativo.js", import.meta.url), "utf8");
 verificar("existe o seletor de ativo com busca", fonteSeletor.includes("export function seletorDeAtivo"));
-verificar("o seletor consulta o servidor", /api\.get\("\/ativos", \{ dominio: state\.dominio, search: alvo/.test(fonteSeletor));
+verificar("o seletor consulta o servidor", /api\.get\("\/ativos", \{ dominio: state\.dominioConsulta, search: alvo/.test(fonteSeletor));
 verificar("a busca espera a digitacao parar", /setTimeout\(\(\) => buscar\(campo\.value\), ESPERA_MS\)/.test(fonteSeletor));
 verificar("ignora resposta de busca antiga", fonteSeletor.includes("ultimaBusca !== alvo"));
 verificar("existe cartao do ativo escolhido", fonteSeletor.includes("seletor-escolhido"));
@@ -263,7 +264,7 @@ verificar("leitura de QR nao pede busca", /ativoFixo \? null : seletorDeAtivo/.t
 //     filtrado e com o item DESTACADO — antes só navegava e a pessoa se perdia.
 const fonteRel = fs.readFileSync(new URL("../frontend/js/views/relatorios.js", import.meta.url), "utf8");
 verificar("relatorio passa o item escolhido na URL",
-  /location\.hash = `#\/ativos\?busca=\$\{encodeURIComponent\(a\.patrimonio\)\}&destaque=\$\{a\.id\}`/.test(fonteRel));
+  /location\.hash = `#\/ativos\?busca=\$\{encodeURIComponent\(a\.patrimonio\)\}&destaque=\$\{a\.id\}&inventario=\$\{a\.dominio\}`/.test(fonteRel));
 verificar("relatorio nao navega mais sem contexto",
   !/location\.hash = "#\/ativos";/.test(fonteRel));
 
@@ -288,13 +289,13 @@ verificar("a gaveta lista TODOS os modulos permitidos",
   /function modulosPermitidos\(\) \{\s*return Object\.keys\(MODULOS\)\.filter\(chave => state\.podeModulo\(chave\)\)/.test(fonteApp));
 verificar("a barra usa a MESMA fonte da gaveta",
   /barraLateral\.atalhos\(permitidos, atalhosPadrao\(\)\)/.test(fonteApp)
-  && (fonteApp.match(/const permitidos = modulosPermitidos\(\);/g) || []).length === 3);
+  && (fonteApp.match(/const permitidos = modulosGerais\(\);/g) || []).length === 2);
 verificar("o desktop mostra os atalhos com o acesso a personalizacao",
-  /navButton\("home", active\),[\s\S]{0,600}\.\.\.atalhos\.map\(/.test(fonteApp)
+  /menuGeral\(active, atalhos, \{ editar: true \}\)/.test(fonteApp)
   && /class: "barra-editar"[\s\S]{0,160}openDrawer\(true\)/.test(fonteApp)
   && !/nexus-menu-desktop/.test(fonteApp));
 verificar("o desktop tem acesso a todos os modulos",
-  /"barra-todos", "modulos", t\("Todos os módulos"\), abrirTodosOsModulos/.test(fonteApp));
+  /classe: "barra-todos", acao: abrirTodosOsModulos/.test(fonteApp));
 verificar("a tela fora dos atalhos aparece marcada na barra",
   /foraDosAtalhos \? abertoAgora\(active\)/.test(fonteApp));
 verificar("o menu mobile abre a gaveta de modulos",
@@ -328,7 +329,6 @@ verificar("'ambos' vira a lista completa no envio",
   /valor\.inventarios = inventario\.value\.split\(","\)/.test(fonteUsuarios));
 verificar("nao sobraram os checkboxes antigos de inventario",
   !/name="inv_\$\{/.test(fonteAdmin) && !/invAtuais/.test(fonteAdmin));
-verificar("reporte aparece no menu inicial", /path: "reporte", modulo: "reporte"/.test(fonteInventario));
 
 // 22) Arquivo protegido NÃO pode ser aberto por link/`src` direto.
 //     O navegador não envia o cabeçalho Authorization nesses casos, e o
@@ -451,13 +451,13 @@ verificar("a estrela fica no editor da barra",
   /class: "drawer-linha", "data-chave": key[\s\S]{0,500}class: "favorito"/.test(fonteApp));
 verificar("a barra personalizada mostra os favoritos na ordem salva",
   /favoritosOrdenados\(disponiveis\) \{[\s\S]{0,140}filter\(\(c\) => ehFavorito\(c\)\)/.test(fonteBarra)
-  && /barra_personalizada[\s\S]{0,240}return favoritosOrdenados\(base\)/.test(fonteBarra));
+  && /barra_personalizada[\s\S]{0,640}return favoritosOrdenados\(base\)/.test(fonteBarra));
 verificar("favoritar salva preferencias sem navegar",
   /onclick: \(\) => salvar\(\(\) => barraLateral\.alternar\(key, ativos\)/.test(fonteApp));
 verificar("a gaveta continua aberta e repinta ao favoritar",
   /if \(painel\.open\) \{\s*pintarLista\(\)/.test(fonteApp));
 verificar("o Menu inicial nao e favoritavel",
-  /navButton\("home", active\),[\s\S]{0,600}\.\.\.atalhos\.map\(/.test(fonteApp) && !/^  home: \{ rotulo:/m.test(fonteApp));
+  /return \[\s*navButton\("home", active\)/.test(fonteApp) && !/^  home: \{ rotulo:/m.test(fonteApp));
 verificar("o atalho para personalizar fica disponivel mesmo sem favoritos",
   /class: "barra-editar"[\s\S]{0,160}openDrawer\(true\)/.test(fonteApp));
 verificar("a estrela marcada fica amarela",
@@ -473,13 +473,31 @@ const blocoModulos = /const MODULOS = \{([\s\S]*?)\n\};/.exec(fonteApp);
 const chavesModulos = blocoModulos
   ? [...blocoModulos[1].matchAll(/^ {2}(\w+):/gm)].map((m) => m[1])
   : [];
-const tilesDoMenu = [...fonteInventario.matchAll(/path: "(\w+)"/g)].map((m) => m[1]);
 
-verificar("todo modulo esta registrado em MODULOS", chavesModulos.length >= 10);
-verificar("todo modulo tem card no menu inicial",
-  chavesModulos.every((c) => tilesDoMenu.includes(c)));
-verificar("nenhum modulo esta fora do menu inicial",
-  tilesDoMenu.every((c) => chavesModulos.includes(c)));
+verificar("todo modulo esta registrado em MODULOS", chavesModulos.length >= 26);
+// Todo módulo tem lugar: no menu de algum inventário ou num grupo da parte
+// geral. Fora dos dois, ele existiria sem ninguém conseguir chegar nele.
+{
+  const { state } = await import("../frontend/js/state.js");
+  const niveis = await import("../frontend/js/niveis.js");
+  const painel = await import("../frontend/js/painel_modulos.js");
+  state.user = { papel: "admin" };
+  const nosInventarios = Object.fromEntries(["ti", "impressora", "smartphone"].map((d) => [d, niveis.modulosDoInventario(d)]));
+  const gerais = niveis.GRUPOS_GERAIS.flatMap(([, chaves]) => chaves);
+  const alcancados = new Set([...gerais, ...Object.values(nosInventarios).flat()]);
+  verificar("os 26 modulos continuam alcancaveis", chavesModulos.every((c) => alcancados.has(c)) && alcancados.size === chavesModulos.length);
+  verificar("o painel lista todos, sem cair em Outros",
+    JSON.stringify(painel.agrupar(chavesModulos).flatMap(([, c]) => c).sort()) === JSON.stringify([...chavesModulos].sort())
+    && painel.agrupar(chavesModulos).length === 4);
+  verificar("monitor so em Impressoras, linhas so em Smartphones, software so em Computadores",
+    ["monitor", "linhas", "software"].every((m, i) => Object.entries(nosInventarios).filter(([, l]) => l.includes(m)).map(([d]) => d).join() === ["impressora", "smartphone", "ti"][i]));
+  verificar("o que e de inventario nao se repete na parte geral", gerais.every((c) => !niveis.ehDeInventario(c)));
+  // Conta com um inventário só, que não é o do módulo: o módulo liberado continua abrindo.
+  state.user = { papel: "tecnico", permissoes_efetivas: { inventarios: ["smartphone"], modulos: ["ativos", "monitor"] } };
+  verificar("modulo liberado sem o inventario dele continua alcancavel", niveis.modulosDoInventario("smartphone").includes("monitor"));
+  verificar("quem tem um inventario so entra direto nele", niveis.telaDeEntrada() === "inventario");
+  state.user = null;
+}
 verificar("nenhum modulo e excluido de favoritar",
   !/FORA_DA_BARRA|naoFavoritavel|semFavorito/.test(fonteApp));
 verificar("a gaveta itera MODULOS (aba nova entra sozinha)",
@@ -560,7 +578,7 @@ verificar("os ouvintes sao removidos ao terminar",
 // 33) Atalho de troca de inventário na barra superior.
 //     Só aparece para quem tem acesso aos dois — e o indicador nunca some.
 verificar("o indicador de inventario virou botao",
-  /const badge = state\.soRh \? null : seletorInventario\(\);/.test(fonteApp));
+  /state\.soRh \|\| state\.geral \? "" : state\.dominio/.test(fonteApp));
 verificar("respeita o acesso do usuario",
   /const permitidos = state\.inventariosPermitidos\(\)/.test(fonteApp)
   && /if \(permitidos\.length < 2\) \{/.test(fonteApp));
@@ -595,8 +613,8 @@ const corpoTroca = /function trocarInventario\(chave\) \{([\s\S]*?)\n\}/.exec(fo
 verificar("a troca preserva a tela atual",
   /location\.reload\(\)/.test(corpoTroca)
   && !/location\.hash = "#\/";\s*\n\s*location\.reload/.test(corpoTroca));
-verificar("tela inexistente cai no menu",
-  /if \(rota !== "home" && !MODULOS\[rota\]\)/.test(corpoTroca));
+verificar("tela que o outro inventario nao tem abre o resumo dele",
+  /modulosDoInventario\(chave\)\]\.includes\(rota\)\) location\.replace\("#\/inventario"\)/.test(corpoTroca));
 
 // 36) O FAB usa { label, icon, onClick } — em inglês.
 //     Nomes trocados (icone/titulo/onclick) produzem um botão que APARECE e

@@ -14,6 +14,7 @@ import { renderFichaAtivo } from "./ativo_ficha.js";
 import { abrirColetaAgenteLote } from "./coleta_agente_lote.js";
 import { loadLookups, optionsOf } from "../lookups.js";
 import { renderLabelSVG, renderAvisos } from "../label.js";
+import { escolherInventario } from "../filtro_inventario.js";
 import { importarAtivos } from "./importar_ativos.js";
 import { abrirCadastro, botaoTrazer, fmtGb, fmtImei, renderCadastro, resumoDoAparelho, TIPO_APARELHO } from "./smartphones.js";
 import { fmtNumero } from "./linhas.js";
@@ -302,7 +303,7 @@ export async function openForm(ativo, lookups, opcoes = {}) {
      el("div", { style: "font-size:13px" }, t("Ao salvar, esta etiqueta fica vinculada ao equipamento. Depois disso a leitura abre o ativo normalmente."))) : null;
 
   dialog({
-    title: isEdit ? t("Editar ativo") : (qrPayload ? t("Cadastrar equipamento") : t("Novo ativo")),
+    title: isEdit ? t("Editar ativo") : (qrPayload ? t("Cadastrar equipamento") : state.itens.novo),
     body: el("div", {}, aviso, form),
     wide: true,
     actions: [
@@ -362,11 +363,13 @@ function refreshView() {
  * @param {(ativo: object) => void} [onSaved]
  */
 export async function abrirNovoAtivo(preencher, onSaved) {
+  if (!(await escolherInventario())) return;
   const lookups = await loadLookups();
   openForm(null, lookups, { preencher, onSaved, semAtualizar: true });
 }
 
-export async function abrirNovoAtivoComQR(qrPayload, codigo, onSaved) {
+export async function abrirNovoAtivoComQR(qrPayload, codigo, onSaved, dominio = null) {
+  if (!(await escolherInventario(dominio))) return;
   const lookups = await loadLookups();
   openForm(null, lookups, { qrPayload, codigo, onSaved, semAtualizar: true });
 }
@@ -1579,8 +1582,8 @@ export async function renderAtivos(root) {
   const consulta = new URLSearchParams(location.hash.split("?")[1] || "");
   const editar = Number(consulta.get("editar"));
   if (state.podeEditar("ativos") && (editar > 0 || (deCelular && consulta.get("cadastro")))) return renderCadastro(root, editar);
-  const novoRotulo = deCelular ? t("Novo smartphone") : t("Novo ativo");
-  ctx.setTitle(deCelular ? t("Smartphones") : t("Ativos"));
+  const novoRotulo = state.itens.novo;
+  ctx.setTitle(state.itens.lista);
   ctx.setFab(null);
   limparSelecao();
 
@@ -1915,7 +1918,7 @@ export async function renderAtivos(root) {
   root.innerHTML = "";
   root.append(
     el("div", { class: "ativos-topo row between wrap" },
-      el("div", {}, el("h1", { class: "page-title" }, deCelular ? t("Smartphones") : t("Ativos")), subtitulo),
+      el("div", {}, el("h1", { class: "page-title" }, state.itens.lista), subtitulo),
       el("div", { class: "row wrap ativos-topo-acoes" },
         lugarTrazer,
         state.dominio === "ti" && state.perms.pode_acoes_agente
@@ -1953,7 +1956,7 @@ export async function renderAtivos(root) {
   if (!deCelular || (filtroOperadora !== "-" && !operadoras.includes(filtroOperadora))) filtroOperadora = "";
   const novo = root.querySelector(".ativos-novo");
   if (novo) novo.disabled = false;
-  ctx.setFab(state.podeEditar("ativos") ? { label: deCelular ? novoRotulo : t("Novo Ativo"), icon: "add", onClick: () => openForm(null, lookups) } : null);
+  ctx.setFab(state.podeEditar("ativos") ? { label: novoRotulo, icon: "add", onClick: () => openForm(null, lookups) } : null);
   // Vindo da busca (Ctrl+K → "Novo ativo"): abre o cadastro uma vez e limpa o endereço.
   if (/[?&]novo=1/.test(location.hash)) {
     history.replaceState(null, "", "#/ativos");

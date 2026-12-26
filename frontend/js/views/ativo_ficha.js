@@ -69,20 +69,26 @@ export async function renderFichaAtivo(root, id) {
   } catch (e) {
     if (!root.isConnected) return;
     root.replaceChildren(
-      el("a", { class: "fa-voltar", href: "#/ativos", html: icon("back", 16) + " " + t("Ativos") }),
+      el("a", { class: "fa-voltar", href: "#/ativos", html: icon("back", 16) + " " + state.itens.lista }),
       emptyState("ativos", t("Ativo não encontrado"), e.status === 404
         ? t("Ele pode ter sido excluído, ou pertence a uma planta que você não acessa.")
         : e.message));
     return;
   }
   if (!root.isConnected) return;
+  // Link vindo de uma tela geral: a ficha abre dentro do inventário do equipamento.
+  if (ativo.dominio !== state.dominio && state.podeInventario(ativo.dominio)) {
+    state.setDominio(ativo.dominio);
+    location.reload();
+    return;
+  }
 
   const codigo = ativo.patrimonio || ativo.numero_serie;
   ctx.setTitle(codigo);
   const recarregar = () => renderFichaAtivo(root, id);
   const ehTI = ativo.dominio === "ti";
   const deCelular = ativo.dominio === "smartphone";
-  const nomeDaLista = deCelular ? t("Smartphones") : t("Ativos");
+  const nomeDaLista = state.itens.lista;
   const podeEditar = state.podeEditar("ativos");
   const c = ficha.contagens;
 

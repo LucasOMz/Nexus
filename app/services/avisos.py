@@ -147,7 +147,7 @@ def _transferencias(db: Session, user: Usuario) -> list[dict]:
         saida.append({"chave": f"transferencia:{t.id}:{t.status}", "tipo": "transferencia", "nivel": "urgente",
                       "titulo": titulo,
                       "detalhe": f"{a.patrimonio if a else '?'} · {_equipamento(a) if a else ''} · saiu de {origem} {saiu}",
-                      "rota": "#/movimentacoes", "acao": acao, "pede_acao": True, "momento": quando})
+                      "rota": "#/movimentacoes" + (f"?inventario={a.dominio.value}" if a else ""), "acao": acao, "pede_acao": True, "momento": quando})
     return saida
 
 
@@ -241,12 +241,13 @@ def _contagens(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
                      .filter(ContagemItem.contagem_id == c.id).group_by(ContagemItem.resultado).all())
         conformes = lidos.get(ResultadoItem.CONFORME, 0)
         fora = lidos.get(ResultadoItem.NAO_CADASTRADO, 0)
+        rota = "#/contagens" + (f"?inventario={c.dominio}" if c.dominio else "")
         if c.status == StatusContagem.FINALIZADA:
             saida.append({"chave": f"contagem:{c.id}:finalizada", "tipo": "contagem", "nivel": "aviso",
                           "titulo": f"{nome} aguarda decisão",
                           "detalhe": f"{conformes} conferido{'s' if conformes != 1 else ''}"
                                      + (f" · {fora} fora do cadastro" if fora else ""),
-                          "rota": "#/contagens", "acao": "Revisar", "pede_acao": True,
+                          "rota": rota, "acao": "Revisar", "pede_acao": True,
                           "momento": _utc(c.finalizada_em)})
         else:
             div = (c.baixados or 0) + fora
@@ -254,7 +255,7 @@ def _contagens(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
                           "titulo": f"{nome} aprovada",
                           "detalhe": f"{conformes} conferido{'s' if conformes != 1 else ''} · "
                                      + ("nenhuma divergência" if not div else f"{div} divergência{'s' if div > 1 else ''}"),
-                          "rota": "#/contagens", "acao": None, "pede_acao": False, "momento": _utc(c.aprovada_em)})
+                          "rota": rota, "acao": None, "pede_acao": False, "momento": _utc(c.aprovada_em)})
     return saida
 
 

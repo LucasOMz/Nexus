@@ -11,7 +11,8 @@ from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
-from app.core.permissoes import INVENTARIOS, permissoes_efetivas, pode_inventario
+from app.core.inventarios import InventarioOuTodos, inventarios_pedidos
+from app.core.permissoes import INVENTARIOS, permissoes_efetivas
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import (
@@ -26,7 +27,7 @@ from app.models.core import (
     Produto,
     Usuario,
 )
-from app.models.enums import Dominio, TipoMov
+from app.models.enums import TipoMov
 from app.schemas.relatorios import FiltroSalvoCreate, FiltroSalvoOut, FiltroSalvoUpdate
 from app.services import pdf_relatorio
 from app.services.audit_service import audit
@@ -89,17 +90,15 @@ def _deliver(
 # ---------------------------------------------------------------------------
 @router.get("/inventario")
 def relatorio_inventario(
-    dominio: Dominio = Query(default=Dominio.TI),
+    dominio: InventarioOuTodos = Query(default="ti"),
     status: str | None = Query(default=None),
     formato: str = Query(default="csv"),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ):
-    if not pode_inventario(user, dominio.value):
-        raise HTTPException(403, "Sem acesso a este inventário")
     q = aplicar_filtro(
-        db.query(Ativo).filter(Ativo.deleted_at.is_(None), Ativo.dominio == dominio),
+        db.query(Ativo).filter(Ativo.deleted_at.is_(None), Ativo.dominio.in_(inventarios_pedidos(user, dominio))),
         Ativo,
         planta_id,
     )
@@ -112,8 +111,8 @@ def relatorio_inventario(
             .order_by(Ativo.patrimonio, Ativo.id).all())
 
     headers = ["Patrimônio", "Modelo", "Marca", "S/N", "Status", "Localização", "Departamento", "Garantia", "Valor"]
-    return _deliver(formato, f"inventario_{dominio.value}.{formato}", "Inventário de Ativos", headers, rows,
-                    INVENTARIOS[dominio.value], db=db, user=user)
+    return _deliver(formato, f"inventario_{dominio}.{formato}", "Inventário de Ativos", headers, rows,
+                    INVENTARIOS.get(dominio, "Todos os inventários"), db=db, user=user)
 
 
 @router.get("/ativos-por-usuario")
@@ -228,7 +227,7 @@ def relatorio_garantias(
 
 @router.get("/consumiveis-minimo")
 def relatorio_consumiveis_minimo(
-    dominio: Dominio = Query(default=Dominio.TI),
+    dominio: InventarioOuTodos = Query(default="ti"),
     formato: str = Query(default="csv"),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
@@ -251,7 +250,7 @@ def relatorio_consumiveis_minimo(
     produtos = (
         db.query(Produto, saldo.label("saldo"))
         .outerjoin(Movimentacao, Movimentacao.produto_id == Produto.id)
-        .filter(Produto.deleted_at.is_(None), Produto.dominio == dominio, Produto.estoque_minimo > 0)
+        .filter(Produto.deleted_at.is_(None), Produto.dominio.in_(inventarios_pedidos(user, dominio)), Produto.estoque_minimo > 0)
         .group_by(Produto.id)
         .order_by(Produto.nome)
         .all()

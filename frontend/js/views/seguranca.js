@@ -223,7 +223,7 @@ function mostrarCodigos(codigos, root, primeiroAcesso) {
         close();
         toast(t("Verificação em duas etapas ativada"));
         if (primeiroAcesso) {
-          await ctx.entrar("selecao");
+          await ctx.entrar("");
           return;
         }
         await carregar(document.getElementById("view"), root);

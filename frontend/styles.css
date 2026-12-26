@@ -995,44 +995,6 @@ text.chart-label { font-size: 11px; fill: var(--md-sys-color-on-surface-variant)
 text.chart-value { font-size: 11px; font-weight: 600; fill: var(--md-sys-color-on-surface); }
 
 /* ------------------------------------------------------------------ */
-/* Seleção de inventário (tela inicial pós-login)                      */
-/* ------------------------------------------------------------------ */
-.inv-select { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 32px 20px; }
-.inv-select .inv-title { font-size: 26px; font-weight: 700; margin: 0; }
-.inv-select .inv-sub { color: var(--md-sys-color-on-surface-variant); margin: 0 0 28px; }
-.inv-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 340px)); gap: 20px; justify-content: center; width: 100%; }
-.inv-card {
-  background: var(--md-sys-color-surface); border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-xl); padding: 32px 26px; cursor: pointer; text-align: center;
-  box-shadow: var(--md-elevation-1); transition: transform var(--dur), box-shadow var(--dur), border-color var(--dur);
-  color: var(--md-sys-color-on-surface);
-}
-.inv-card:hover { transform: translateY(-4px); box-shadow: var(--md-elevation-3); border-color: var(--md-sys-color-primary); }
-.inv-card .inv-icon { width: 84px; height: 84px; margin: 0 auto 18px; border-radius: var(--shape-lg); display: flex; align-items: center; justify-content: center; background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
-.inv-card .inv-icon svg { width: 44px; height: 44px; }
-/* Título em destaque: branco (no escuro) e negrito. */
-.inv-card h3 { margin: 0 0 6px; font-size: 19px; font-weight: 700; color: var(--md-sys-color-on-surface); }
-.inv-card p { margin: 0; color: var(--md-sys-color-on-surface-variant); font-size: 13.5px; }
-
-/* ------------------------------------------------------------------ */
-/* Menu inicial do inventário (home)                                  */
-/* ------------------------------------------------------------------ */
-.home-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 16px; }
-.home-tile {
-  background: var(--md-sys-color-surface); border: 1px solid var(--md-sys-color-outline-variant);
-  border-radius: var(--shape-lg); padding: 22px 20px; cursor: pointer; text-align: left;
-  box-shadow: var(--md-elevation-1); transition: transform var(--dur), box-shadow var(--dur), border-color var(--dur);
-  display: flex; flex-direction: column; gap: 10px;
-  color: var(--md-sys-color-on-surface);
-}
-.home-tile:hover { transform: translateY(-3px); box-shadow: var(--md-elevation-3); border-color: var(--md-sys-color-primary); }
-.home-tile .tile-icon { width: 48px; height: 48px; border-radius: var(--shape-md); display: flex; align-items: center; justify-content: center; background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
-.home-tile .tile-icon svg { width: 26px; height: 26px; }
-/* Título em destaque: branco (no escuro) e negrito. */
-.home-tile h3 { margin: 0; font-size: 15.5px; font-weight: 700; color: var(--md-sys-color-on-surface); }
-.home-tile p { margin: 0; font-size: 12.5px; color: var(--md-sys-color-on-surface-variant); }
-
-/* ------------------------------------------------------------------ */
 /* Dialog / Bottom Sheet                                              */
 /* ------------------------------------------------------------------ */
 .overlay {

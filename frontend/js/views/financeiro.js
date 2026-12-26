@@ -15,6 +15,7 @@
 import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
+import { filtroInventario } from "../filtro_inventario.js";
 import { el, icon, fmtMoney, skeleton, mostrarErro } from "../ui.js";
 import { menuDeAcoes } from "./ativos.js";
 import { LOCALE_NUMEROS, plural, t, tServidor } from "../idioma.js";
@@ -77,12 +78,13 @@ export async function renderFinanceiro(root) {
       el("div", {}, el("h1", { class: "page-title" }, t("Financeiro")), subtitulo),
       el("div", { class: "row wrap ativos-topo-acoes" },
         el("label", { class: "fin-periodo-caixa" }, el("span", { html: icon("calendario", 17) }), seletor), exportar)),
+    filtroInventario() || "",
     caixa);
 
   let plantas = [];
   try {
     [dados, plantas] = await Promise.all([
-      api.get("/financeiro/painel", { meses: periodo, dominio: state.dominio }),
+      api.get("/financeiro/painel", { meses: periodo, dominio: state.dominioConsulta }),
       api.get("/plantas/opcoes").catch(() => []),
     ]);
   } catch (e) {
@@ -92,7 +94,7 @@ export async function renderFinanceiro(root) {
   if (!caixa.isConnected) return;
   const planta = state.plantaAtiva == null ? t("todas as plantas")
     : (plantas.find(p => p.id === state.plantaAtiva)?.sigla || t("planta selecionada"));
-  const inventario = state.dominioNaFrase;
+  const inventario = state.escopoNaFrase;
   subtitulo.textContent = t("Valor do parque, custo mensal e garantias · {inventario} · {planta}", { inventario, planta });
 
   const abrir = chave => { aba = chave; renderFinanceiro(root); };
@@ -268,7 +270,7 @@ async function baixarContratos() {
 }
 
 async function telaTco(caixa) {
-  const r = await api.get("/financeiro/tco", { dominio: state.dominio, size: 200 });
+  const r = await api.get("/financeiro/tco", { dominio: state.dominioConsulta, size: 200 });
   const itens = r.items || [];
   caixa.innerHTML = "";
   if (!itens.length) {

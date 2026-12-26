@@ -6,6 +6,7 @@
 import { api } from "../api.js";
 import { ICONE_INVENTARIO, state } from "../state.js";
 import { ctx } from "../context.js";
+import { filtroInventario } from "../filtro_inventario.js";
 import { STATUS_LABEL, el, icon, toast, dialog, confirmSheet, skeleton, fmtMoney, fmtMoneyCurto, statusBadge, mostrarErro, emptyState } from "../ui.js";
 import { agendaVisivel, download, fmtNumero, irPara, janelaEnviar, menu, nomeDeArquivo } from "./relatorios_comum.js";
 import { nomeParaGravar, nomeVisivel, semCadastro, traduzirCatalogo, traduzirPronto } from "./relatorios_idioma.js";
@@ -249,9 +250,9 @@ function kpi(label, valor, icone) {
 /** KPIs do dashboard no topo dos relatórios. Sem dados, não mostra nada. */
 function linhaKpis(stats) {
   if (!stats) return null;
-  const isTI = state.dominio !== "impressora";
+  const isTI = state.dominioConsulta !== "impressora";
   const cards = [
-    kpi(t("Total de ativos"), stats.total ?? 0, ICONE_INVENTARIO[state.dominio]),
+    kpi(t("Total de ativos"), stats.total ?? 0, ICONE_INVENTARIO[state.dominioConsulta] || "ativos"),
     kpi(t("Alocados"), stats.alocados ?? 0, "user"),
     kpi(t("Em manutenção"), stats.por_status?.manutencao ?? 0, "manutencoes"),
     isTI
@@ -281,7 +282,7 @@ async function idPorNome(rota, nome) {
 
 /** Abre a lista de ativos correspondente ao item clicado no gráfico. */
 async function abrirDrill(campo, rotulo, nome) {
-  const query = { dominio: state.dominio, size: 200 };
+  const query = { dominio: state.dominioConsulta, size: 200 };
   let aproximado = false;
 
   if (campo === "status") {
@@ -325,7 +326,7 @@ async function abrirDrill(campo, rotulo, nome) {
       linha.addEventListener("click", () => {
         // Leva para Ativos já filtrado pelo item e com ele destacado, para a
         // pessoa não se perder na lista depois de clicar no gráfico.
-        location.hash = `#/ativos?busca=${encodeURIComponent(a.patrimonio)}&destaque=${a.id}`;
+        location.hash = `#/ativos?busca=${encodeURIComponent(a.patrimonio)}&destaque=${a.id}&inventario=${a.dominio}`;
       });
       lista.append(linha);
     });
@@ -361,10 +362,10 @@ async function renderGraficos(container) {
   let stats = null;
   try {
     g = await api.get("/relatorios/graficos", {
-      dominio: state.dominio, meses: 6, ...filtrosAtivos(),
+      dominio: escopo(), meses: 6, ...filtrosAtivos(),
     });
     // Indicadores do antigo Dashboard, agora no topo (best-effort).
-    stats = await api.get("/dashboard/stats", { dominio: state.dominio }).catch(() => null);
+    stats = await api.get("/dashboard/stats", { dominio: escopo() }).catch(() => null);
   } catch (e) {
     falhar(e.message);
     return;
@@ -373,7 +374,7 @@ async function renderGraficos(container) {
   // A montagem dos gráficos também pode falhar (dado inesperado). Sem este
   // try, o esqueleto de carregamento ficava na tela para sempre e sem aviso.
   try {
-    const isTI = state.dominio !== "impressora";
+    const isTI = state.dominioConsulta !== "impressora";
 
     // `texto` é a versão curta (cabe na barra); `completo` vai no tooltip.
     const valorCategoria = (g.valor_categoria || []).map((d) => ({
@@ -395,7 +396,9 @@ async function renderGraficos(container) {
       chartCard(t("Manutenções por situação"), t("Ordens abertas, em andamento e concluídas"), donut(doSistema(g.manutencoes_status), { campo: "manutencao" })),
     ];
 
-    if (state.dominio === "smartphone") {
+    if (!state.dominioConsulta) {
+      // Com todos juntos, os gráficos de um inventário só não se aplicam.
+    } else if (state.dominioConsulta === "smartphone") {
       cards.push(chartCard(t("Aparelhos por marca"), t("Quantos aparelhos de cada fabricante"), barsH((g.extra || {}).por_marca || [])));
     } else if (isTI) {
       cards.push(chartCard(t("Sistemas operacionais"), t("Distribuição dos computadores"), barsH((g.extra || {}).por_so || [], { campo: "so" })));
@@ -459,7 +462,7 @@ async function saveFilter() {
       { label: t("Salvar"), variant: "filled", onClick: async (close) => {
         if (!nome.value.trim()) { toast(t("Informe um nome")); return; }
         try {
-          await api.post("/relatorios/filtros", { nome: nome.value.trim(), tipo: "inventario", filtros: { dominio: state.dominio, status: status.value } });
+          await api.post("/relatorios/filtros", { nome: nome.value.trim(), tipo: "inventario", filtros: { dominio: escopo(), status: status.value } });
           close(); toast(t("Filtro salvo")); renderRelatorios(document.getElementById("view"));
         } catch (e) { mostrarErro(e); }
       } },
@@ -479,7 +482,7 @@ async function filtrosSection(root) {
           el("div", { class: "list-sub" }, JSON.stringify(f.filtros || {})),
         ),
         el("div", { class: "row" },
-          el("button", { class: "iconbtn", title: t("Aplicar"), onclick: () => { sessionStorage.setItem("filtro_status", f.filtros?.status || ""); ctx.navigate("ativos"); }, html: icon("check", 20) }),
+          el("button", { class: "iconbtn", title: t("Aplicar"), onclick: () => { sessionStorage.setItem("filtro_status", f.filtros?.status || ""); ctx.abrirNoInventario(state.podeInventario(f.filtros?.dominio) ? f.filtros.dominio : state.dominio, "ativos"); }, html: icon("check", 20) }),
           el("button", { class: "iconbtn", title: t("Excluir"), onclick: async () => {
             if (await confirmSheet(t("Excluir filtro"), t("Excluir {nome}?", { nome: f.nome }))) { await api.del(`/relatorios/filtros/${f.id}`); filtrosSection(root); }
           }, html: icon("trash", 20) }),
@@ -500,9 +503,9 @@ async function renderArquivos(root) {
   const movDe = el("input", { type: "date", class: "chip" });
   const movAte = el("input", { type: "date", class: "chip" });
   const cards = [
-    reportCard("inventário", t("Inventário"), t("Lista de ativos do inventário atual."), {
+    reportCard("inventário", t("Inventário"), t("Lista de equipamentos: {inventario}.", { inventario: state.escopoNaFrase }), {
       inputs: [invStatus],
-      buildUrl: (f) => `${base}/inventario?dominio=${state.dominio}&status=${invStatus.value}&formato=${f}`,
+      buildUrl: (f) => `${base}/inventario?dominio=${escopo()}&status=${invStatus.value}&formato=${f}`,
     }),
     reportCard("ativos_por_usuário", t("Ativos por usuário"), t("Ativos atribuídos a colaboradores."), { buildUrl: (f) => `${base}/ativos-por-usuario?formato=${f}` }),
     reportCard("movimentações", t("Movimentações"), t("Histórico por período."), {
@@ -522,7 +525,7 @@ async function renderArquivos(root) {
   ];
   if (state.acessaTodasPlantas && !state.plantaAtiva) {
     cards.push(reportCard("consumíveis_abaixo_do_mínimo", t("Consumíveis abaixo do mínimo"), t("Itens com saldo abaixo do estoque mínimo."), {
-      buildUrl: (f) => `${base}/consumiveis-minimo?dominio=${state.dominio}&formato=${f}`,
+      buildUrl: (f) => `${base}/consumiveis-minimo?dominio=${escopo()}&formato=${f}`,
     }));
   }
   root.replaceChildren(
@@ -557,8 +560,11 @@ function fmtValor(col, v) {
   return String(v);
 }
 
+/** O inventário dos relatórios: o marcado no filtro do topo ou todos. */
+const escopo = () => state.dominioConsulta || "todos";
+
 function queryDe(params) {
-  const q = { dominio: state.dominio };
+  const q = { dominio: escopo() };
   for (const [k, v] of Object.entries(params)) {
     if (Array.isArray(v) ? v.length : v) q[k] = Array.isArray(v) ? v.join(",") : v;
   }
@@ -600,8 +606,16 @@ export async function renderRelatorios(root) {
   renderInicio(root, cat, prontos);
 }
 
+// Relatórios que cobrem a empresa toda: o filtro de inventário não muda nada neles.
+const SEM_INVENTARIO = ["conferencias", "transferencias", "emprestimos", "consumo", "manutencoes", "paginas", "contratos"];
+
 async function renderPronto(root, cat, endereco, chave, salvo) {
-  if (atual.endereco !== endereco) atual = { endereco, chave, params: structuredClone(salvo?.params || {}), salvoId: salvo?.id || null };
+  if (atual.endereco !== endereco) {
+    const { dominio, ...params } = structuredClone(salvo?.params || {});
+    atual = { endereco, chave, params, salvoId: salvo?.id || null };
+    // O relatório salvo abre com o inventário que ele guardou.
+    if (salvo && !SEM_INVENTARIO.includes(chave)) state.filtroGeral = dominio === "todos" ? null : dominio || "ti";
+  }
   let dados = null;
   const palco = el("div", { class: "rl-palco" });
   const btnEnviar = el("button", { type: "button", class: "btn outline", html: icon("email", 18) + " " + t("Enviar por e-mail"), onclick: () => enviar() });
@@ -610,6 +624,7 @@ async function renderPronto(root, cat, endereco, chave, salvo) {
     el("div", { class: "ativos-topo row between wrap" },
       el("button", { type: "button", class: "btn text", html: icon("back", 18) + " " + t("Relatórios"), onclick: () => irPara() }),
       el("div", { class: "ativos-topo-acoes row wrap" }, btnEnviar, btnExportar)),
+    (!SEM_INVENTARIO.includes(chave) && filtroInventario(() => renderPronto(root, cat, endereco, chave, salvo))) || "",
     palco);
 
   const salvoAtual = () => cat.salvos.find((s) => s.id === atual.salvoId) || null;
@@ -619,7 +634,7 @@ async function renderPronto(root, cat, endereco, chave, salvo) {
     btnEnviar.style.display = btnExportar.style.display = especial ? "none" : "";
     if (atual.chave === "visao") {
       palco.replaceChildren(el("div", { class: "rl-cab" }, el("div", {}, el("h2", { class: "rl-titulo" }, ESPECIAIS.visao),
-        el("p", { class: "muted rl-meta" }, t("{dominioLabel} · indicadores e gráficos para leitura rápida", { dominioLabel: state.dominioLabel })))));
+        el("p", { class: "muted rl-meta" }, t("{dominioLabel} · indicadores e gráficos para leitura rápida", { dominioLabel: state.escopoLabel })))));
       const box = el("div", {});
       palco.append(box);
       renderGraficos(box).catch((e) => box.replaceChildren(el("p", { class: "text-error" }, e.message)));

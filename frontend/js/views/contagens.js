@@ -46,7 +46,7 @@ export async function renderContagens(root) {
     el("div", { class: "cf-cab" },
       el("div", {},
         el("h1", { class: "page-title" }, t("Contagens")),
-        el("p", { class: "page-sub" }, t("Inventário cíclico: conte sala por sala, aprove e corrija o cadastro"))),
+        el("p", { class: "page-sub" }, t("Conte sala por sala, aprove e corrija o cadastro · {inventario}", { inventario: state.dominioNaFrase }))),
       el("div", { class: "cf-acoes" },
         el("button", { type: "button", class: "btn outline", html: icon("calendario", 18) + " " + t("Agenda de contagens"),
           onclick: () => abrirAgenda(root) }),
@@ -61,7 +61,7 @@ async function carregar(root) {
   const corpo = root.querySelector(".cf-corpo");
   if (!corpo) return;
   try {
-    quadro = await api.get("/contagens/quadro", { aba });
+    quadro = await api.get("/contagens/quadro", { aba, dominio: state.dominio });
   } catch (e) {
     corpo.replaceChildren(el("div", { class: "card" }, emptyState("contagens", t("Não foi possível abrir as contagens"), e.message)));
     return;

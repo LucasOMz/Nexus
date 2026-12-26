@@ -373,6 +373,7 @@ def _item_painel(emp: Emprestimo, hoje: date) -> dict:
     return {
         "id": emp.id,
         "ativo_id": emp.ativo_id,
+        "dominio": a.dominio.value if a else None,
         "patrimonio": a.patrimonio if a else None,
         "modelo": " ".join(x for x in (a.marca, a.modelo) if x) if a else None,
         "categoria": a.categoria.nome if a and a.categoria else None,

@@ -138,7 +138,7 @@ export function seletorDeAtivo({ ativoFixo = null } = {}) {
     ultimaBusca = alvo;
     if (alvo.length < 2) { fecharResultados(); return; }
     try {
-      const dados = await api.get("/ativos", { dominio: state.dominio, search: alvo, size: 20 });
+      const dados = await api.get("/ativos", { dominio: state.dominioConsulta, search: alvo, size: 20 });
       // Se o texto mudou enquanto a resposta voltava, ignora o resultado antigo.
       if (ultimaBusca !== alvo) return;
       desenharResultados(dados.items || [], alvo);

@@ -111,7 +111,7 @@
 
 /* --- Barra lateral solta das bordas ----------------------------------- */
 :root[data-estilo="vidro"][data-theme][data-theme] .nexus-lateral { background: var(--v-barra); color: var(--v-lado-texto); --nexus-side-muted: var(--v-lado-fraco); }
-:root[data-estilo="vidro"][data-theme][data-theme] .nexus-drawer { color: var(--v-lado-texto); }
+:root[data-estilo="vidro"][data-theme][data-theme] .nexus-drawer { color: var(--v-lado-texto); --nexus-side-muted: var(--v-lado-fraco); }
 :root[data-estilo="vidro"][data-theme][data-theme] :is(.nexus-lateral .nav-item, .nexus-drawer .drawer-item) { border-radius: 14px; }
 :root[data-estilo="vidro"][data-theme][data-theme] :is(.nexus-lateral .nav-item, .nexus-drawer .drawer-item, .nexus-drawer .btn.outline, .barra-editar, .barra-fixar):hover { background: var(--v-lado-passar); }
 :root[data-estilo="vidro"][data-theme][data-theme] :is(.nexus-lateral .nav-item.active, .nexus-drawer .drawer-item.active) {
@@ -142,7 +142,7 @@
 :root[data-estilo="vidro"][data-theme][data-theme] .chat-ia-toggle { background: var(--v-flutua); color: var(--md-sys-color-primary); border: 0; -webkit-backdrop-filter: var(--v-desfoque); backdrop-filter: var(--v-desfoque); box-shadow: var(--v-brilho), 0 10px 26px -8px var(--v-sombra); }
 
 /* --- Superfícies do conteúdo ------------------------------------------- */
-:root[data-estilo="vidro"][data-theme][data-theme] :is(.card, .table-wrap, .kpi, .chart-card, .inv-card, .home-tile, .cartao-contagem, .cartao-contrato, .mon-cartao, .adm-tabela, .tr-coluna, .map-palco, .kb-cartao, .mapa-lateral, .mapa-palco) {
+:root[data-estilo="vidro"][data-theme][data-theme] :is(.card, .table-wrap, .kpi, .chart-card, .inv-card, .cartao-contagem, .cartao-contrato, .mon-cartao, .adm-tabela, .tr-coluna, .map-palco, .kb-cartao, .mapa-lateral, .mapa-palco) {
   box-shadow: var(--v-brilho), 0 10px 30px -18px var(--v-sombra); }
 :root[data-estilo="vidro"][data-theme][data-theme] .card .card, :root[data-estilo="vidro"][data-theme][data-theme] .card .table-wrap { box-shadow: none; }
 :root[data-estilo="vidro"][data-theme][data-theme] .card .table-wrap { background: none; }
@@ -254,3 +254,4 @@
   :root[data-estilo="vidro"][data-theme][data-theme], :root[data-estilo="vidro"][data-theme][data-theme] body { background: #fff; }
   :root[data-estilo="vidro"][data-theme][data-theme] body::before { display: none; }
 }
+:root[data-estilo="vidro"][data-theme][data-theme] .inv-filtro-item[aria-pressed="false"] { border-color: transparent; box-shadow: var(--v-brilho), 0 4px 14px -8px var(--v-sombra); }

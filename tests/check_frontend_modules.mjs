@@ -10,6 +10,7 @@
  *
  * Não faz parte da aplicação: é uma ferramenta de verificação.
  */
+globalThis.sessionStorage = { getItem: () => null, setItem() {}, removeItem() {} };
 globalThis.localStorage = {
   _d: {},
   getItem(k) { return this._d[k] ?? null; },

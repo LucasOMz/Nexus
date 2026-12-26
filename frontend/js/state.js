@@ -17,6 +17,8 @@ const LS = {
   estilo: "gp_estilo",
   opaco: "gp_vidro_opaco",
 };
+// Por aba do navegador: uma aba pode estar em Impressoras e outra na tela inicial.
+const CHAVE_GERAL = "nexus.nivel";
 
 function readJSON(key) {
   try { return JSON.parse(localStorage.getItem(key) || "null"); } catch { return null; }
@@ -43,6 +45,12 @@ const INVENTARIO_NA_FRASE = {
   impressora: t("inventário de impressoras"),
   smartphone: t("inventário de smartphones"),
 };
+/** Como cada inventário chama os seus itens, no menu, nos títulos e nos botões. */
+const ITENS = {
+  ti: { lista: t("Equipamentos"), novo: t("Novo equipamento"), icone: "ativos" },
+  impressora: { lista: t("Impressoras"), novo: t("Nova impressora"), icone: "print" },
+  smartphone: { lista: t("Aparelhos"), novo: t("Novo smartphone"), icone: "celular" },
+};
 
 export const state = {
   access: localStorage.getItem(LS.access),
@@ -50,6 +58,10 @@ export const state = {
   user: readJSON(LS.user),
   acaoRequerida: localStorage.getItem("nexus.primeiroAcesso"),
   dominio: localStorage.getItem(LS.dominio) || "ti",
+  /** Fora dos inventários (tela inicial, Relatórios, Financeiro…)? */
+  geral: sessionStorage.getItem(CHAVE_GERAL) !== "inventario",
+  /** O inventário marcado nos filtros das telas gerais; nulo mostra todos. */
+  filtroGeral: null,
   paleta: localStorage.getItem(LS.paleta) || "nexus",
   fundo: localStorage.getItem(LS.fundo) || "verde",
   estilo: localStorage.getItem(LS.estilo) || "padrao",
@@ -132,6 +144,17 @@ export const state = {
   marcarAtividade(momento) {
     if (this.sessaoId) localStorage.setItem(LS.atividade, JSON.stringify({ sid: this.sessaoId, momento }));
   },
+
+  definirNivel(geral) {
+    this.geral = geral;
+    sessionStorage.setItem(CHAVE_GERAL, geral ? "geral" : "inventario");
+    this.applyDominio();
+  },
+
+  /** O inventário a pedir ao servidor. Indefinido: todos os que a conta pode ver. */
+  get dominioConsulta() { return this.geral ? this.filtroGeral || undefined : this.dominio; },
+  itensDe(dominio) { return ITENS[dominio] || ITENS.ti; },
+  get itens() { return this.itensDe(this.dominio); },
 
   /** Define o inventário ativo (sem reload). */
   setDominio(d) {
@@ -225,7 +248,7 @@ export const state = {
   },
 
   applyDominio() {
-    document.documentElement.setAttribute("data-dominio", this.dominio);
+    document.documentElement.setAttribute("data-dominio", this.geral ? "ti" : this.dominio);
   },
 
   applyTheme() {
@@ -306,6 +329,9 @@ export const state = {
   get dominioLabel() { return ROTULO_INVENTARIO[this.dominio] || this.dominio; },
   /** Para o meio de uma frase: "64 equipamentos no inventário de computadores". */
   get dominioNaFrase() { return INVENTARIO_NA_FRASE[this.dominio] || this.dominioLabel; },
+  /** O mesmo, para as telas que também mostram todos os inventários juntos. */
+  get escopoNaFrase() { return this.dominioConsulta ? INVENTARIO_NA_FRASE[this.dominioConsulta] : t("todos os inventários"); },
+  get escopoLabel() { return this.dominioConsulta ? ROTULO_INVENTARIO[this.dominioConsulta] : t("Todos os inventários"); },
 
   /** Módulos que este usuário pode acessar. */
   modulosPermitidos() {
@@ -322,7 +348,7 @@ export const state = {
 
   podeModulo(modulo) {
     // As linhas de celular fazem parte dos aparelhos: quem abre um abre o outro.
-    if (modulo === "linhas") return this.dominio === "smartphone" && this.podeInventario("smartphone") && !this.soDadosBasicos && this.podeModulo("ativos");
+    if (modulo === "linhas") return this.podeInventario("smartphone") && !this.soDadosBasicos && this.podeModulo("ativos");
     // Os avisos são de cada pessoa: não dependem de permissão.
     return this.isAdmin || modulo === "avisos" || this.modulosPermitidos().includes(modulo);
   },

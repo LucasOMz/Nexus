@@ -38,7 +38,7 @@ function irPara(item, fechar) {
 
   // Transferência pendente: leva direto para a tela de decisão.
   if (item.transferencia_id) {
-    location.hash = "#/movimentacoes";
+    location.hash = "#/movimentacoes" + (item.dominio ? `?inventario=${item.dominio}` : "");
     return;
   }
 
@@ -53,7 +53,7 @@ function irPara(item, fechar) {
   // Só monta a busca quando há ativo e identificador de verdade.
   if (item.ativo_id) {
     const busca = item.patrimonio || item.numero_serie || "";
-    location.hash = `#/ativos?busca=${encodeURIComponent(busca)}&destaque=${item.ativo_id}`;
+    location.hash = `#/ativos?busca=${encodeURIComponent(busca)}&destaque=${item.ativo_id}&inventario=${item.dominio}`;
     return;
   }
 
