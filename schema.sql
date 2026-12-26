@@ -1405,4 +1405,9 @@ DROP INDEX IF EXISTS ix_ativos_ti_ocs_id;
 ALTER TABLE ativos_ti DROP COLUMN IF EXISTS ocs_id;
 ALTER TABLE ativos_ti DROP COLUMN IF EXISTS ocs_ultimo_contato;
 
+-- A conta do Nexus ligada à pessoa da lista de funcionários: os equipamentos
+-- continuam no nome dela quando o AD muda o nome, o login ou a planta.
+ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS funcionario_id INTEGER REFERENCES funcionarios(id);
+CREATE INDEX IF NOT EXISTS ix_usuarios_funcionario_id ON usuarios (funcionario_id);
+
 COMMIT;

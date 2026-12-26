@@ -214,6 +214,9 @@ class Usuario(BaseModel, Base):
     # `joao.silva` e o e-mail, `joao.silva@empresa.com`. A busca no login
     # procura nos dois campos.
     login_ad: Mapped[str | None] = mapped_column(String(120), index=True)
+    # A pessoa na lista de funcionários. É o que mantém os equipamentos no nome
+    # dela quando o AD muda o nome, o login ou a planta.
+    funcionario_id: Mapped[int | None] = mapped_column(ForeignKey("funcionarios.id"), index=True)
     # Módulos que o usuário marcou como favoritos na barra lateral (JSON).
     # Fica no banco, e não no navegador, para seguir a pessoa em qualquer
     # computador em que ela entrar.

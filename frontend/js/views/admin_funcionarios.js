@@ -7,13 +7,13 @@
  */
 import { api } from "../api.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, mostrarErro, fmtDate } from "../ui.js";
+import { botaoDoTermo, fimDoPeriodo, iniciais, seloDoTermo } from "../donos.js";
 import { LOCALE, plural, t, tServidor } from "../idioma.js";
 
 const ROTA = "#/admin?aba=funcionarios";
 const PAGINA = 50;
 
 const ic = (nome, tamanho = 18) => el("span", { class: "fn-ic", html: icon(nome, tamanho) });
-const iniciais = (nome) => nome.trim().split(/\s+/).slice(0, 2).map((p) => p[0]).join("").toUpperCase();
 const selo = (tipo, texto, dica) => el("span", { class: `ac-et ${tipo}`, title: dica || null }, texto);
 const semDominio = (dn) => dn.split(/,(?=\s*DC=)/i)[0];
 
@@ -142,11 +142,11 @@ function linhaPessoa(p) {
   const n = p.equipamentos.length;
   return el("tr", {},
     el("td", {}, el("div", { class: "pes" }, el("span", { class: "a" }, iniciais(p.nome)),
-      el("div", { class: "pt", title: p.email || null }, el("b", {}, p.nome),
+      el("div", { class: "pt", title: p.email || null }, el("button", { type: "button", class: "fn-nome", onclick: () => verPessoa(p) }, p.nome),
         el("span", {}, p.login, p.matricula ? " · " : null, p.matricula ? el("span", { class: "fn-junto" }, t("Matrícula {n}", { n: p.matricula })) : null)))),
     el("td", {}, p.departamento || "—"),
     el("td", {}, p.planta || "—"),
-    el("td", {}, n ? el("button", { type: "button", class: "fn-qtd", title: t("Ver equipamentos"), onclick: () => verEquipamentos(p) }, String(n)) : "0"),
+    el("td", {}, n ? el("button", { type: "button", class: "fn-qtd", title: t("Ver equipamentos"), onclick: () => verPessoa(p) }, String(n)) : "0"),
     el("td", {}, seloDaPessoa(p, n)));
 }
 
@@ -159,13 +159,29 @@ function seloDaPessoa(p, n) {
   return selo("fn-neutro", data ? t("Desligado em {data}", { data }) : t("Desligado"));
 }
 
-function verEquipamentos(p) {
-  const d = dialog({
-    title: p.nome,
-    body: el("div", {}, ...p.equipamentos.map((a) => el("a", { class: "list-row fn-equip", href: `#/ativos?id=${a.id}`, onclick: () => d.close() },
-      ic("ativos", 20), el("b", {}, a.patrimonio)))),
-    actions: [{ label: t("Fechar") }],
-  });
+async function verPessoa(p) {
+  const corpo = el("div", {}, el("p", { class: "muted", role: "status" }, t("Carregando…")));
+  const n = p.equipamentos.length;
+  const d = dialog({ title: p.nome, wide: true, actions: [{ label: t("Fechar") }], body: el("div", { class: "dn-ficha" },
+    el("p", { class: "muted" }, [p.login, p.matricula ? t("Matrícula {n}", { n: p.matricula }) : null, p.departamento, p.planta].filter(Boolean).join(" · "),
+      " ", seloDaPessoa(p, n)), corpo) });
+  let itens;
+  try { itens = await api.get(`/admin/funcionarios/${p.id}/equipamentos`); }
+  catch (e) { corpo.replaceChildren(el("p", { role: "alert" }, tServidor(e.message))); return; }
+  const quadro = (titulo, linhas, periodo) => [el("h3", {}, `${titulo} · ${linhas.length}`),
+    linhas.length ? el("div", { class: "table-wrap" }, el("table", { class: "data dn-tabela" },
+      el("thead", {}, el("tr", {}, ...[t("Equipamento"), ...periodo, t("Termo"), ""].map((r) => el("th", { scope: "col" }, r)))),
+      el("tbody", {}, ...linhas.map((a) => el("tr", {},
+        el("td", {}, a.excluido ? el("b", {}, a.patrimonio)
+          : el("a", { class: "fa-link", href: `#/ativos?id=${a.ativo_id}`, onclick: () => d.close() }, a.patrimonio),
+        el("small", {}, [a.modelo, a.atual && a.status === "manutencao" ? t("em manutenção") : null, a.excluido ? t("excluído do inventário") : null].filter(Boolean).join(" · "))),
+        el("td", {}, fmtDate(a.de)),
+        a.atual ? null : el("td", {}, ...fimDoPeriodo(a)),
+        el("td", {}, seloDoTermo(a)),
+        el("td", {}, a.excluido ? null : botaoDoTermo(a, a.ativo_id, `/admin/funcionarios/${p.id}/termos/${a.termo?.id}/pdf`, `termo-${a.patrimonio}.pdf`)))))))
+      : el("p", { class: "muted" }, t("Nenhum."))];
+  corpo.replaceChildren(...quadro(t("Equipamentos atuais"), itens.filter((a) => a.atual), [t("Desde")]),
+    ...quadro(t("Já devolveu"), itens.filter((a) => !a.atual), [t("De"), t("Até")]));
 }
 
 // ---------------------------------------------------------------------------

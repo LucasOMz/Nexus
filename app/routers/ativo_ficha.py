@@ -19,7 +19,7 @@ from app.core.uploads import MAX_ANEXO, ler_arquivo, validar_anexo
 from app.database import get_db
 from app.models.core import Anexo, Ativo, Usuario
 from app.models.kanban import Atividade, AtividadeResponsavel, Bucket
-from app.services import ficha_ativo
+from app.services import donos, ficha_ativo
 from app.services.audit_service import audit
 
 router = APIRouter(prefix="/ativos", tags=["ativos"], dependencies=[Depends(require_module("ativos"))])
@@ -47,6 +47,18 @@ def ficha(
 ) -> dict:
     ativo = _ativo(db, ativo_id, planta_id, user)
     return ficha_ativo.montar(db, ativo, user, restrito=so_dados_basicos(user))
+
+
+@router.get("/{ativo_id}/donos")
+def donos_do_ativo(
+    ativo_id: int, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user),
+    planta_id: int | None = Depends(planta_ativa_obrigatoria),
+) -> list[dict]:
+    """Quem já ficou com o equipamento, do mais novo para o mais antigo."""
+    ativo = _ativo(db, ativo_id, planta_id, user)
+    if so_dados_basicos(user):
+        return []
+    return [donos.saida(p) for p in reversed(donos.posses(db, [ativo.id])[ativo.id])]
 
 
 # ---------------------------------------------------------------------------

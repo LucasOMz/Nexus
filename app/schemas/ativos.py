@@ -219,13 +219,14 @@ class AtribuirRequest(SemVazios):
 
     usuario_id: int | None = None
     login_ad: LoginAD | None = None
+    funcionario_id: int | None = None
     localizacao_id: int | None = None
     observacoes: str | None = None
 
     @model_validator(mode="after")
     def validar_colaborador(self) -> AtribuirRequest:
-        if (self.usuario_id is None) == (self.login_ad is None):
-            raise ValueError("Escolha um colaborador cadastrado ou informe um login de rede.")
+        if [self.usuario_id, self.login_ad, self.funcionario_id].count(None) != 2:
+            raise ValueError("Escolha uma pessoa da lista ou informe um login de rede.")
         return self
 
 

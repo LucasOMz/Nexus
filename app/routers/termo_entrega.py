@@ -19,6 +19,7 @@ from app.core.rate_limit import SlidingWindowLimiter, redis_contadores
 from app.database import get_db
 from app.models.agente import TokenAgente
 from app.models.core import Ativo, ConfiguracaoSistema, Termo
+from app.models.funcionario import Funcionario
 from app.models.termo_entrega import EntregaTermo, ModeloTermoEntrega
 from app.schemas.termo_entrega import (
     AceiteEntrega, ConfigEntrega, ConfirmacaoAgenteEntrega, ConfirmarEnvioEntrega, IdentidadeEntrega,
@@ -116,14 +117,18 @@ def _ativo(db: Session, ativo_id: int, planta_id, user):
 def _envio(db: Session, ativo_id: int):
     termo = termos.ultimo_termo(db, ativo_id)
     modelo = termos.modelo_atual(db)
-    if not modelo or not termo or not termo.usuario or not termo.usuario.login_ad:
+    conta = termo.usuario if termo else None
+    # O login atual da pessoa: o da conta pode ter mudado no AD.
+    funcionario = db.get(Funcionario, conta.funcionario_id) if conta and conta.funcionario_id else None
+    login = funcionario.login if funcionario else conta.login_ad if conta else None
+    if not modelo or not login:
         raise HTTPException(409, "Configure o termo e atribua o ativo a um colaborador com login no AD.")
     pronto, motivo = email_service.pronto(db)
     if not pronto:
         raise HTTPException(409, motivo)
     # A busca usa a conta de serviço configurada. O operador confirma o
     # e-mail que veio do AD, sem digitar um destinatário diferente.
-    pessoa = atribuicao_ad.buscar_colaborador(db, termo.usuario.login_ad)
+    pessoa = atribuicao_ad.buscar_colaborador(db, login)
     return termo, modelo, pessoa
 
 

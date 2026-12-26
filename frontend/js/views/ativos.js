@@ -8,6 +8,7 @@ import { fotoProtegida } from "../fotos.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { abrirTermoEntrega } from "../termos_entrega_ativo.js";
+import { atribuir } from "../donos.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtMoney, fmtDate, statusBadge, mostrarErro, STATUS_LABEL } from "../ui.js";
 import { renderFichaAtivo } from "./ativo_ficha.js";
 import { abrirColetaAgenteLote } from "./coleta_agente_lote.js";
@@ -583,90 +584,6 @@ async function abrirEmprestimo(ativo) {
   });
 
   setTimeout(() => chamado.focus(), 50);
-}
-
-export function atribuir(ativo, lookups, fecharFicha) {
-  const base = `/ativos/${ativo.id}`;
-  const sel = el("select", { id: "atribuir-colaborador", html: optionsOf(lookups.usuarios, { label: "nome" }) });
-  const login = el("input", { id: "atribuir-login-ad", type: "text", required: true, maxlength: 120,
-    placeholder: t("Ex.: joao.silva"), autocomplete: "off", spellcheck: "false" });
-  const retorno = el("p", { class: "muted", role: "status" });
-  const buscar = el("button", { type: "submit", class: "btn tonal" }, t("Buscar no AD"));
-  const busca = el("form", { class: "field" },
-    el("label", { for: login.id }, t("Login de rede")), login,
-    el("div", { class: "row" }, buscar), retorno);
-  const ad = el("details", { hidden: true },
-    el("summary", {}, t("Usar um colaborador do AD")),
-    el("p", { class: "muted" }, t("Busque pelo login de rede. A atribuição não libera acesso ao Nexus.")),
-    busca);
-  const existente = el("div", { class: "field" }, el("label", { for: sel.id }, t("Colaborador cadastrado")), sel);
-  const cancelar = el("button", { type: "button", class: "btn text" }, t("Cancelar"));
-  const confirmar = el("button", { type: "button", class: "btn filled", disabled: true }, t("Atribuir e gerar Termo"));
-  const aviso = el("p", { class: "muted", role: "status" });
-  const modal = dialog({ title: t("Atribuir a colaborador"), body: el("div", {}, existente, ad, aviso),
-    actions: [{ elemento: cancelar }, { elemento: confirmar }] });
-  modal.dlg.setAttribute("role", "dialog");
-  modal.dlg.setAttribute("aria-modal", "true");
-  modal.dlg.setAttribute("aria-label", t("Atribuir a colaborador"));
-  let logonConfirmado = "";
-  let consultando = false;
-  let salvando = false;
-
-  function atualizar() {
-    existente.classList.toggle("oculto", ad.open);
-    confirmar.disabled = salvando || (ad.open ? !logonConfirmado : !sel.value);
-    buscar.disabled = login.disabled = salvando || consultando;
-    cancelar.disabled = sel.disabled = salvando;
-  }
-
-  cancelar.onclick = modal.close;
-  ad.addEventListener("toggle", () => { aviso.textContent = ""; atualizar(); });
-  sel.onchange = atualizar;
-  login.oninput = () => { logonConfirmado = ""; retorno.textContent = ""; atualizar(); };
-  busca.onsubmit = async (evento) => {
-    evento.preventDefault();
-    if (buscar.disabled || !login.value.trim()) return;
-    const termo = login.value.trim();
-    logonConfirmado = "";
-    consultando = true;
-    atualizar();
-    retorno.textContent = t("Buscando no Active Directory…");
-    try {
-      const pessoa = await api.request("POST", base + "/atribuicao-ad", { body: { login_ad: termo }, enfileirar: false });
-      logonConfirmado = termo;
-      retorno.replaceChildren(el("strong", {}, pessoa.nome), ` · ${pessoa.login} · ${pessoa.email}`);
-    } catch (erro) {
-      retorno.textContent = erro.message;
-    } finally {
-      consultando = false;
-      atualizar();
-    }
-  };
-
-  confirmar.onclick = async () => {
-    if (confirmar.disabled) return;
-    const body = ad.open ? { login_ad: logonConfirmado } : { usuario_id: Number(sel.value) };
-    salvando = true;
-    atualizar();
-    aviso.textContent = t("Registrando a atribuição e gerando o termo…");
-    try {
-      await api.request("POST", base + "/atribuir", { body, enfileirar: false });
-      modal.close();
-      fecharFicha();
-      toast(t("Ativo atribuído. Termo gerado."));
-      refreshView();
-      if (body.login_ad || lookups.usuarios.some(u => u.id === body.usuario_id && (u.login_ad || u.conta_ad))) abrirTermoEntrega(ativo.id, true);
-    } catch (erro) {
-      aviso.textContent = erro.message;
-    } finally {
-      salvando = false;
-      atualizar();
-    }
-  };
-  modal.overlay.addEventListener("click", (evento) => {
-    if (salvando && evento.target === modal.overlay) evento.stopImmediatePropagation();
-  }, { capture: true });
-  api.get(base + "/atribuicao-ad").then(dados => { ad.hidden = !dados.disponivel; }).catch(() => {});
 }
 
 /** Abre a página da ficha do ativo (`#/ativos?id=`). */
@@ -1292,7 +1209,7 @@ function montarPainel(painel, ativo, lookups, plantas, aoFechar) {
       : el("div", { class: "ativos-painel-foto vazia",
         html: icon(ativo.dominio === "impressora" ? "printerMonitor" : "ativos", 40) }),
     state.podeEditar("ativos") ? el("div", { class: "ativos-painel-acoes" },
-      acao(t("Atribuir"), "user", () => atribuir(ativo, lookups, () => {})),
+      acao(t("Atribuir"), "user", () => atribuir(ativo, refreshView)),
       podeManutencao ? acao(t("Manutenção"), "manutencoes", () => abrirManutencao(lookups, ativo)) : null,
       acao(t("QR Code"), "qr", () => acaoQR(ativo), "so-icone"),
     ) : null,
@@ -1457,7 +1374,7 @@ async function renderList(root, lookups, contexto) {
     const podeManutencao = podeEditar && state.podeModulo("manutencoes");
     menuDeAcoes(ancora, [
       [t("Abrir ficha completa"), "doc", () => openDetail(a)],
-      podeEditar && [t("Atribuir"), "user", () => atribuir(a, lookups, () => {})],
+      podeEditar && [t("Atribuir"), "user", () => atribuir(a, refreshView)],
       podeEditar && [t("Alterar status"), "alternar", () => alterarStatus(a)],
       podeEditar && [t("Transferir"), "transferir", () => abrirTransferencia([a], lookups, plantas, aoMudar)],
       podeManutencao && [t("Abrir manutenção"), "manutencoes", () => abrirManutencao(lookups, a)],

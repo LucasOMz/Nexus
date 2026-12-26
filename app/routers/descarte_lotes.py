@@ -22,7 +22,7 @@ from app.models.core import Ativo, ConfiguracaoSistema, Planta, Usuario
 from app.models.descarte import ItemDescarte, LoteDescarte
 from app.models.enums import StatusAtivo
 from app.services import descarte_lotes as svc
-from app.services import descarte_service
+from app.services import descarte_service, donos
 from app.services.audit_service import audit
 
 router = APIRouter(prefix="/descarte", tags=["descarte"])
@@ -248,6 +248,7 @@ def emitir(lote_id: int, request: Request, db: Session = Depends(get_db), user: 
     for item in svc.itens_vivos(lote):
         anterior = item.ativo.status.value
         item.ativo.status = StatusAtivo.DESCARTADO
+        donos.registrar_volta(db, item.ativo, user)
         audit(db, user, "status", "ativo", item.ativo_id, ip=_ip(request),
               diff={"status": {"de": anterior, "para": "descartado"}, "lote_descarte": lote.numero})
     audit(db, user, "emitir", "lote_descarte", lote.id, ip=_ip(request),

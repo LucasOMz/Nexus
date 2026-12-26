@@ -1974,8 +1974,36 @@ table.data.adm-usuarios { width: 100%; }
 .fn-rodape { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; min-height: 34px; margin-top: 12px; font-size: .88rem; color: var(--md-sys-color-on-surface-variant); }
 .fn-qtd { padding: 4px 10px; margin-left: -10px; border: 0; border-radius: 8px; background: none; color: var(--md-sys-color-primary); font: inherit; font-weight: 700; cursor: pointer; }
 .fn-qtd:hover { background: var(--md-sys-color-surface-container); }
-.list-row.fn-equip { display: flex; justify-content: flex-start; align-items: center; gap: 12px; color: inherit; text-decoration: none; }
 .ac-et.fn-neutro { background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface-variant); }
+/* Dono do equipamento: escolha da pessoa e histórico */
+.dn-lista { max-height: 292px; margin: -2px 0 12px; padding: 5px; overflow: auto; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 14px; }
+:is(.dn-lista, .dn-ad)[hidden] { display: none; }
+.dn-pessoa { display: flex; align-items: center; gap: 12px; width: 100%; padding: 9px 11px; border: 0; border-radius: 10px; background: none; color: inherit;
+  font: inherit; text-align: left; cursor: pointer; }
+.dn-pessoa:hover { background: var(--md-sys-color-surface-container); }
+.dn-pessoa.on { background: var(--md-sys-color-primary-container); color: var(--md-sys-color-on-primary-container); }
+.dn-a { display: grid; place-items: center; flex: 0 0 34px; height: 34px; border-radius: 50%; font-size: .76rem; font-weight: 650;
+  background: var(--md-sys-color-surface-container-high); color: var(--md-sys-color-on-surface-variant); }
+.dn-t { flex: 1; min-width: 0; }
+.dn-t b, .dn-t small { display: block; overflow-wrap: anywhere; }
+.dn-t small, .dn-lado { font-size: .85rem; color: var(--md-sys-color-on-surface-variant); }
+.dn-pessoa.on :is(small, .dn-lado) { color: inherit; }
+.dn-lado { flex: none; }
+.dn-nota { margin: 0; font-size: .88rem; }
+.dn-ad { margin-top: 12px; }
+.dn-ad summary { cursor: pointer; font-weight: 600; }
+.dn-ad form { margin-top: 10px; }
+table.data.dn-tabela { width: 100%; }
+.dn-tabela small { display: block; margin-top: 2px; font-size: .83rem; color: var(--md-sys-color-on-surface-variant); }
+table.data.dn-tabela td { vertical-align: middle; white-space: normal; }
+table.data.dn-tabela :is(td, th) { padding-inline: 10px; }
+.dn-tabela :is(.bd, .ac-et, .fa-link) { white-space: nowrap; }
+.dn-tabela td:last-child { text-align: right; }
+.dn-quem { display: flex; align-items: center; gap: 11px; min-width: 150px; }
+.dn-ficha > p { margin: 0; }
+.dn-ficha h3 { margin: 20px 0 8px; font-size: 1rem; }
+.fn-nome { display: block; padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 650; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.fn-nome:hover { color: var(--md-sys-color-primary); text-decoration: underline; }
 .fn-numeros { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
 .fn-numeros .card { margin: 0; padding: 14px 18px; }
 .fn-numeros b { display: block; margin: 2px 0; font-size: 1.35rem; letter-spacing: -.01em; }
@@ -2069,7 +2097,7 @@ table.data.adm-usuarios { width: 100%; }
   background: none; color: var(--md-sys-color-on-surface-variant); font: inherit; font-weight: 560; cursor: pointer; white-space: nowrap; }
 .fa-abas button.on { color: var(--md-sys-color-on-surface); border-color: var(--md-sys-color-primary); font-weight: 650; }
 .fa-abas em { font-style: normal; font-size: .76rem; padding: 1px 7px; border-radius: 9px; background: var(--md-sys-color-surface-container-high); }
-.fa-painel { display: grid; gap: 14px; min-width: 0; }
+.fa-painel { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; }
 /* Agente */
 .fa-online { font-size: .88rem; color: var(--md-sys-color-on-surface-variant); display: inline-flex; align-items: center; gap: 6px; }
 .fa-online::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--md-sys-color-outline); }
