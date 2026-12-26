@@ -11,7 +11,7 @@ import { cartaoInventario, haQuanto, numero, painelAtencao, painelAtividade, pai
 import { renderPainelGestor } from "./painel_gestor.js";
 import { abrirLeituraRapida } from "./leitura_rapida.js";
 import { montarTela, personalizar, emEdicao } from "./tela_personalizada.js";
-import { abasDasTelas, telaAtual, telasGuardadas } from "./telas.js";
+import { abasDasTelas, escolherTela, telaAtual, telasGuardadas } from "./telas.js";
 import { cartaoTourNovidades } from "./tour_novidades.js";
 import { t, tServidor } from "../idioma.js";
 
@@ -150,28 +150,36 @@ function renderGeral(root) {
   root.replaceChildren(
     el("div", { class: "ini-cabecalho" }, el("div", {}, el("h1", { class: "page-title" }, saudacao()), sub), acoes), faixa, corpo);
   const aoCarregar = (planta) => { sub.textContent = `${t("Visão geral da empresa")} · ${planta || t("todas as plantas")}`; };
-  const editar = () => {
+  const editar = (aba) => {
     if (!root.isConnected) return;
     acoes.hidden = true;
     faixa.replaceChildren();
-    personalizar(corpo, { aoCarregar, aoSair: () => { acoes.hidden = false; abrir(true); } });
+    personalizar(corpo, { aoCarregar, aba, aoSair: () => { acoes.hidden = false; abrir(true); } });
   };
   // Antes de editar, pega o que mudou em outro aparelho; sem rede, segue com o que tem.
-  const comecarEdicao = () => telasGuardadas(true).catch(() => {}).then(editar);
+  const comecarEdicao = (aba = "") => telasGuardadas(true).catch(() => {}).then(() => editar(aba));
   const abrir = (comTelas) => {
     if (!root.isConnected) return;
-    acoes.querySelector(".pz-abrir")?.remove();
+    acoes.querySelectorAll(".pz-abrir").forEach(n => n.remove());
     faixa.replaceChildren();
     if (comTelas && emEdicao()) { editar(); return; }
     // Sem a resposta do servidor não há o que personalizar: fica a tela padrão.
     if (!comTelas) { visaoPadrao(corpo, aoCarregar); return; }
-    acoes.prepend(el("button", { type: "button", class: "btn outline pz-abrir", onclick: comecarEdicao, html: icon("sliders", 18) + " " + t("Personalizar") }));
-    faixa.append(abasDasTelas({ aoTrocar: () => abrir(true), aoCriar: editar }) || "");
+    acoes.prepend(el("button", { type: "button", class: "btn outline pz-abrir", onclick: () => comecarEdicao(), html: icon("sliders", 18) + " " + t("Personalizar") }),
+      el("button", { type: "button", class: "btn outline pz-abrir pz-tv", onclick: () => { location.hash = "#/tv/montar"; }, html: icon("tela", 18) + " " + t("Modo TV") }));
+    faixa.append(abasDasTelas({ aoTrocar: () => abrir(true), aoCriar: () => editar() }) || "");
     const tela = telaAtual();
     if (tela.blocos) montarTela(corpo, tela, { aoCarregar, faixa });
     else visaoPadrao(corpo, aoCarregar);
   };
-  telasGuardadas().then(() => abrir(true), () => abrir(false));
+  // `#/home?tela=…` vem do sino; `editar` e `recebidos` abrem a personalização.
+  const pedido = new URLSearchParams(location.hash.split("?")[1]);
+  if (pedido.size) history.replaceState(null, "", "#/home");
+  telasGuardadas(pedido.has("recebidos")).then(() => {
+    if (pedido.has("tela")) escolherTela(pedido.get("tela"));
+    if (pedido.has("editar") || pedido.has("recebidos")) void comecarEdicao(pedido.has("recebidos") ? "recebidos" : "");
+    else abrir(true);
+  }, () => abrir(false));
 }
 
 /** Os inventários lado a lado, o que pede ação e os totais da empresa. */

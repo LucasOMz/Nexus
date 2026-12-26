@@ -6,7 +6,7 @@ import pytest
 
 from app.models.contagem import Contagem, ContagemItem
 from app.models.contrato import Contrato
-from app.models.core import Ativo, Departamento, Fornecedor, Manutencao, Movimentacao, Planta, Produto, Transferencia, Usuario
+from app.models.core import Ativo, Departamento, Fornecedor, LogAuditoria, Manutencao, Movimentacao, Planta, Produto, Transferencia, Usuario
 from app.models.emprestimo import Emprestimo
 from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora, LeituraContador
 from app.models.smartphone import LinhaMovel
@@ -308,3 +308,110 @@ def test_um_bloco_com_defeito_nao_apaga_os_outros(client, auth_headers, parque, 
     monkeypatch.setitem(blocos_inicio.TIPOS, "garantias", (lambda u: True, quebra))
     d = dados(client, auth_headers, bloco("garantias"), bloco("equipamentos"))
     assert d["garantias"] == {"erro": True} and d["equipamentos"]["total"] == 6
+
+
+# ---------------------------------------------------------------------------
+# Modo TV
+# ---------------------------------------------------------------------------
+def test_tv_guarda_a_configuracao_sem_mexer_nas_telas(client, auth_headers):
+    telas = [{"id": "a", "nome": "Central", "blocos": [bloco("atencao")]}, {"id": "b", "blocos": []}]
+    client.put(ROTA, json={"telas": telas}, headers=auth_headers)
+    tv = {"telas": [{"id": "b", "segundos": 20, "tema": "claro"}, {"id": "a", "modelo": "destaque"}], "letra": "grande", "parar": True}
+    d = client.put(f"{ROTA}/tv", json=tv, headers=auth_headers).json()
+    assert [(t["id"], t["segundos"], t["modelo"], t["tema"]) for t in d["tv"]["telas"]] == [("b", 20, "montada", "claro"), ("a", 30, "destaque", "aurora")]
+    # Nome de pessoa só na parede de quem pedir.
+    assert d["tv"]["pessoas"] is False and d["tv"]["letra"] == "grande"
+    assert [t["id"] for t in d["telas"]] == ["a", "b"]
+    # Mudar as telas, ou voltar ao padrão, não apaga a TV.
+    assert client.put(ROTA, json={"telas": telas[:1]}, headers=auth_headers).json()["tv"] == d["tv"]
+    assert client.delete(ROTA, headers=auth_headers).json()["tv"] == d["tv"]
+
+
+@pytest.mark.parametrize("errado", [{"telas": []}, {"telas": [{"id": "a", "segundos": 1}]}, {"telas": [{"id": "a", "tema": "x"}]}, {"telas": [{"id": "a"}], "letra": "x"}])
+def test_tv_recusa_o_que_nao_existe(client, auth_headers, errado):
+    assert client.put(f"{ROTA}/tv", json=errado, headers=auth_headers).status_code == 422
+
+
+def test_sem_nomes_de_pessoas_nada_sai_do_servidor(client, auth_headers, parque):
+    """Todos os blocos, em todos os desenhos: nenhum nome de gente quando a TV pede para esconder."""
+    with TestingSession.begin() as db:
+        ana = Usuario(nome="Ana Reservada", email="ana@empresa.com", senha_hash="x", papel="ti", planta_id=1)
+        db.add(ana)
+        db.flush()
+        n1 = db.query(Ativo).filter_by(patrimonio="N1").one()
+        n1.ultimo_usuario = "Ana Reservada"
+        n1.departamento_id = None
+        emprestado = Ativo(planta_id=1, dominio="ti", status="emprestado", patrimonio="E9", numero_serie="E9", modelo="X", emprestado_para_id=ana.id,
+                           devolucao_prevista=date.today() - timedelta(days=3))
+        db.add(emprestado)
+        db.flush()
+        db.add(Emprestimo(ativo_id=emprestado.id, planta_id=1, retirado_por_nome="Ana Reservada", situacao="retirado", retirado_em=datetime.now(timezone.utc), devolucao_prevista=emprestado.devolucao_prevista))
+        db.add(LogAuditoria(entidade="ativo", entidade_id=n1.id, acao="atribuir", usuario_id=ana.id, diff={"usuario_id": ana.id}))
+        n1_id = n1.id
+    montagens = [("equipamentos", {"colunas": ["patrimonio", "com_quem"]}, "lista"), ("equipamentos", {"separar": ["com_quem"]}, "barras"),
+                 ("equipamentos", {"separar": ["com_quem", "situacao"]}, "empilhado"), ("equipamentos", {"separar": ["situacao", "com_quem"]}, "mapa"),
+                 ("emprestimos", {"colunas": ["pessoa"]}, "tabela"), ("emprestimos", {"data": "devolucao_prevista"}, "calendario")]
+    blocos = [bloco("emprestimos", formato="lista"), bloco("atencao"), bloco("atividade"), bloco("equipamento", ids=[n1_id]), bloco("linhas", formato="lista"),
+              bloco("transferencias"), bloco("desligamentos", formato="lista")]
+    blocos += [{**bloco("montado", formato=f, montagem={"assunto": a, **m}), "id": f"m{i}"} for i, (a, m, f) in enumerate(montagens)]
+    com = client.post(f"{ROTA}/dados", json={"blocos": blocos}, headers=auth_headers)
+    sem = client.post(f"{ROTA}/dados", json={"blocos": blocos, "esconder_pessoas": True}, headers=auth_headers)
+    assert com.status_code == sem.status_code == 200, sem.text
+    assert not [k for k, v in sem.json()["blocos"].items() if v.get("erro")]
+    for chave, dado in com.json()["blocos"].items():
+        assert "Reservada" not in json.dumps(sem.json()["blocos"][chave], ensure_ascii=False), chave
+        # O teste só vale se o nome estava lá antes.
+        if chave not in ("linhas", "transferencias", "desligamentos"):
+            assert "Reservada" in json.dumps(dado, ensure_ascii=False), chave
+
+
+# ---------------------------------------------------------------------------
+# Guardar, enviar e avisar
+# ---------------------------------------------------------------------------
+def test_guardar_um_bloco_e_tirar(client, auth_headers):
+    d = client.post(f"{ROTA}/guardados", json={"nome": "Meu toner", "bloco": bloco("impressoras", formato="toner")}, headers=auth_headers).json()
+    [g] = d["guardados"]
+    assert (g["nome"], g["bloco"]["opcoes"]) == ("Meu toner", {"formato": "toner"})
+    assert d["telas"] == [{"id": "inicio", "blocos": None}] or d["telas"][0].get("blocos") is None
+    assert client.delete(f"{ROTA}/guardados/{g['id']}", headers=auth_headers).json()["guardados"] == []
+
+
+def test_enviar_para_um_colega(client, auth_headers):
+    with TestingSession.begin() as db:
+        colega, _ = token_usuario(db, 1, "colega", ["ativos", "avisos"])
+    envio = {"nome": "Parados", "bloco": bloco("equipamentos", formato="numero"), "para": " Colega@Teste.com "}
+    assert client.post(f"{ROTA}/enviar", json=envio, headers=auth_headers).status_code == 204
+    [r] = client.get(ROTA, headers=colega).json()["recebidos"]
+    assert r["nome"] == "Parados" and r["de"] and "de_id" not in r
+    assert client.get(ROTA, headers=auth_headers).json()["recebidos"] == []
+    # Chega no sino de quem recebeu e some quando a pessoa tira da lista.
+    avisos = client.get("/api/v1/avisos", headers=colega).json()["itens"]
+    assert [a["detalhe"] for a in avisos if a["titulo"].endswith("enviou um bloco para você")] == ["Parados"]
+    assert client.delete(f"{ROTA}/recebidos/{r['id']}", headers=colega).json()["recebidos"] == []
+
+    # Não diz quem existe além do resultado do próprio envio.
+    assert client.post(f"{ROTA}/enviar", json={**envio, "para": "ninguem@empresa.com"}, headers=auth_headers).status_code == 404
+    assert client.post(f"{ROTA}/enviar", json=envio, headers=colega).status_code == 400
+    # Ninguém enche a conta de outra pessoa.
+    for i in range(33):
+        client.post(f"{ROTA}/enviar", json={**envio, "nome": f"B{i}"}, headers=auth_headers)
+    recebidos = client.get(ROTA, headers=colega).json()["recebidos"]
+    assert len(recebidos) == 30 and recebidos[-1]["nome"] == "B32"
+
+
+def test_aviso_no_sino_quando_passa_do_limite(client, auth_headers, parque):
+    def tela(**m):
+        b = {**bloco("montado", formato="numero", avisar=True, montagem={"assunto": "equipamentos", **m}), "nome": "Total de equipamentos"}
+        client.put(ROTA, json={"telas": [{"id": "a", "blocos": [b]}]}, headers=auth_headers)
+        return [a for a in client.get("/api/v1/avisos", headers=auth_headers).json()["itens"] if a["titulo"] == "Total de equipamentos" and not a["resolvido"]]
+
+    [a] = tela(aviso=2)
+    assert a["nivel"] == "aviso" and a["rota"] == "#/home?tela=a" and a["detalhe"].endswith("O limite é 2.")
+    assert tela(aviso=2, perigo=3)[0]["nivel"] == "erro"
+    # Voltou ao normal: o aviso se resolve sozinho.
+    assert tela(aviso=500) == []
+    assert tela(aviso=500, sentido="abaixo")[0]["nivel"] == "aviso"
+    # Sem a opção ligada, nada é avisado.
+    b = bloco("montado", formato="numero", montagem={"assunto": "equipamentos", "aviso": 1})
+    client.put(ROTA, json={"telas": [{"id": "a", "blocos": [b]}]}, headers=auth_headers)
+    assert not [x for x in client.get("/api/v1/avisos", headers=auth_headers).json()["itens"] if x["tipo"] == "bloco" and not x["resolvido"]]

@@ -391,7 +391,7 @@ function paginas(d, o) {
   }
   if (!d.meses.some(m => m.paginas != null)) return recado(t("Ainda não há leituras do contador."));
   if (o.formato === "linha") return linha(d.meses.map(m => ({ rotulo: mesCurto(m.mes), valor: m.paginas, texto: m.paginas == null ? "—" : inteiro.format(m.paginas),
-    dica: m.paginas == null ? t("sem leitura") : plural(m.paginas, "{n} página", "{n} páginas") })), o.largura);
+    dica: m.paginas == null ? t("sem leitura") : plural(m.paginas, "{n} página", "{n} páginas") })), o.largura, null, o.altura);
   return barras(d.meses.map(m => ({ nome: mesCurto(m.mes), valor: m.paginas || 0, texto: m.paginas == null ? "—" : inteiro.format(m.paginas), classe: "pz-c-impressora" })));
 }
 

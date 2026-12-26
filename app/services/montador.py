@@ -652,6 +652,28 @@ def montar(db: Session, user: Usuario, planta_id: int | None, m: Montagem, forma
     return saida
 
 
+DINHEIRO = {"valor", "custo", "orcamento", "preco", "valor_em_estoque", "valor_mensal", "valor_total"}
+PORCENTO = {"percentual", "disco_uso", "bateria"}
+
+
+def limite_passado(m: Montagem, n: float | None) -> tuple[float | None, str]:
+    """O limite que o número passou e a gravidade. A mesma regra das cores do bloco."""
+    for limite, nivel in ((m.perigo, "erro"), (m.aviso, "aviso")):
+        if n is not None and limite is not None and (n <= limite if m.sentido == "abaixo" else n >= limite):
+            return limite, nivel
+    return None, ""
+
+
+def por_extenso(m: Montagem, n: float) -> str:
+    """O número como aparece no bloco: com R$ ou % quando for o caso."""
+    texto = f"{n:,.2f}".rstrip("0").rstrip(".") if n % 1 else f"{n:,.0f}"
+    texto = texto.replace(",", "_").replace(".", ",").replace("_", ".")
+    if m.calculo == "porcentagem" or (m.calculo != "contar" and m.medida in PORCENTO and not m.conta):
+        return f"{texto}%"
+    entre_valores = m.conta and m.conta.operador == "dividido" and m.conta.campo in DINHEIRO
+    return f"R$ {texto}" if m.calculo != "contar" and m.medida in DINHEIRO and not entre_valores else texto
+
+
 def detalhar(db: Session, user: Usuario, planta_id: int | None, m: Montagem, inventario: str | None, grupo: list[str | None],
              departamento: str | None = None, periodo: str | None = None) -> dict:
     """Os registros por trás de um número ou de uma fatia do gráfico."""

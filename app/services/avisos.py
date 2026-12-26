@@ -12,6 +12,7 @@ avisos como resolvidos.
 """
 from __future__ import annotations
 
+import logging
 from datetime import date, datetime, timedelta, timezone
 
 from sqlalchemy import func, select
@@ -35,12 +36,15 @@ from app.models.aviso import AvisoUsuario
 from app.models.core import Ativo, Usuario
 from app.models.enums import StatusAtivo
 
+log = logging.getLogger("app")
+
 DIAS_RETENCAO = 90
 DIAS_DEVOLUCAO = 3
 MINUTOS_SEM_RESPOSTA = 30
 DIAS_CONTAGEM_APROVADA = 7
 DIAS_LINHA_PARADA = 30
 DIAS_DESLIGAMENTO_CONCLUIDO = 7
+MAXIMO_DE_VIGIAS = 10
 ORDEM_NIVEL = {"info": 0, "aviso": 1, "urgente": 2, "erro": 3}
 
 # Rótulo do filtro "Tipo" e ícone de cada tipo de aviso.
@@ -55,6 +59,7 @@ TIPOS: dict[str, tuple[str, str]] = {
     "funcionario": ("Funcionários", "user"),
     "desligamento": ("Desligamentos", "porta"),
     "linha": ("Linhas", "chip"),
+    "bloco": ("Tela inicial", "home"),
 }
 
 
@@ -455,13 +460,46 @@ def _linhas(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
              "detalhe": " · ".join([*partes, numeros])[:200], "rota": "#/linhas?situacao=sem_uso", "acao": "Ver linhas", "pede_acao": True}]
 
 
+def _blocos(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
+    """O que vem da tela inicial da própria pessoa: números que passaram do limite e blocos que um colega enviou."""
+    if not user.tela_inicial:
+        return []
+    from app.routers.tela_inicial import Bloco, _ler
+    from app.services import montador
+
+    lido, saida = _ler(user.tela_inicial), []
+    vigiados = [(tela["id"], Bloco.model_validate(b)) for tela in lido["telas"] for b in tela["blocos"] or [] if b["opcoes"].get("avisar") and b["opcoes"].get("montagem") and b["opcoes"].get("formato") in ("numero", "medidor")]
+    for tela, b in vigiados[:MAXIMO_DE_VIGIAS]:
+        m, inventario = b.opcoes.montagem, b.opcoes.inventario
+        if inventario and not pode_inventario(user, inventario.value):
+            continue
+        try:
+            with db.begin_nested():
+                total = montador.montar(db, user, escopo, m, "numero", inventario.value if inventario else None).get("total")
+        except Exception:  # noqa: BLE001 — um bloco com defeito não derruba o sino
+            log.exception("O aviso de um bloco da tela inicial falhou")
+            continue
+        limite, nivel = montador.limite_passado(m, total)
+        if limite is None:
+            continue
+        saida.append({"chave": f"bloco:{b.id}", "tipo": "bloco", "nivel": nivel, "titulo": b.nome or montador.ASSUNTOS[m.assunto].rotulo,
+                      "detalhe": f"Está em {montador.por_extenso(m, total)}. O limite é {montador.por_extenso(m, limite)}.",
+                      "rota": f"#/home?tela={tela}", "acao": "Ver na tela inicial", "pede_acao": False})
+    if lido["recebidos"]:
+        nomes = dict(db.execute(select(Usuario.id, Usuario.nome).where(Usuario.id.in_({r["de_id"] for r in lido["recebidos"]}))).all())
+        saida += [{"chave": f"recebido:{r['id']}", "tipo": "bloco", "nivel": "info", "titulo": f"{nomes[r['de_id']]} enviou um bloco para você" if r["de_id"] in nomes else "Um colega enviou um bloco para você",
+                   "detalhe": r["nome"], "rota": "#/home?recebidos=1", "acao": "Ver o bloco", "pede_acao": False,
+                   "momento": datetime.fromisoformat(r["em"])} for r in lido["recebidos"]]
+    return saida
+
+
 def atuais(db: Session, user: Usuario) -> list[dict]:
     escopo = _escopo(user)
     if escopo is None and not acessa_todas_as_plantas(user):
         return []
     return [*_emprestimos(db, user, escopo), *_transferencias(db, user), *_contratos(db, user, escopo),
             *_impressoras(db, user, escopo), *_contagens(db, user, escopo), *_agente(db, user), *_backup(user),
-            *_funcionarios(db, user, escopo), *_desligamentos(db, user, escopo), *_linhas(db, user, escopo)]
+            *_funcionarios(db, user, escopo), *_desligamentos(db, user, escopo), *_linhas(db, user, escopo), *_blocos(db, user, escopo)]
 
 
 # ---------------------------------------------------------------------------

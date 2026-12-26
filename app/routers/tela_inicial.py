@@ -6,7 +6,8 @@ e vale em qualquer computador. Os números de todos os blocos vêm num pedido s�
 from __future__ import annotations
 
 import json
-from datetime import date
+import secrets
+from datetime import date, datetime, timezone
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -18,6 +19,7 @@ from pydantic import (
     ValidationError,
     field_validator,
 )
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user
@@ -31,6 +33,7 @@ router = APIRouter(prefix="/inicio/tela", tags=["inicio"])
 
 MAXIMO_DE_BLOCOS = 40
 MAXIMO_DE_TELAS = 8
+MAXIMO_GUARDADO = 30
 Chave = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,40}$")]
 
 
@@ -90,6 +93,8 @@ class Opcoes(BaseModel):
     montagem: montador.Montagem | None = None
     # Botão para resolver na própria lista (devolver, concluir, aprovar).
     agir: bool | None = None
+    # Aviso no sino quando o número passa do limite escolhido.
+    avisar: bool | None = None
     # Os blocos livres: o que a pessoa escreveu ou juntou.
     texto: _texto(2000) | None = None
     itens: Itens | None = None
@@ -147,6 +152,42 @@ class Telas(BaseModel):
         return telas
 
 
+class TelaDaTV(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: Chave
+    segundos: int = Field(default=30, ge=5, le=600)
+    # Como os blocos se arrumam na TV, sem mexer na tela de quem montou.
+    modelo: Literal["montada", "painel", "destaque", "quadros", "um"] = "montada"
+    tema: Literal["aurora", "claro", "noite", "brasa", "branco"] = "aurora"
+
+
+class TV(BaseModel):
+    """O modo TV: quais telas passam, em que ordem, e o jeito de mostrar."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    telas: list[TelaDaTV] = Field(min_length=1, max_length=MAXIMO_DE_TELAS)
+    dia_noite: bool = False
+    letra: Literal["normal", "grande", "enorme"] = "normal"
+    efeito: Literal["nenhum", "suave", "deslizar"] = "suave"
+    relogio: bool = True
+    rodape: bool = True
+    # É uma tela na parede: nome de pessoa só aparece se quem montou pedir.
+    pessoas: bool = False
+    valores: bool = True
+    parar: bool = False
+
+
+class Guardar(BaseModel):
+    nome: _texto(120, 1)
+    bloco: Bloco
+
+
+class Enviar(Guardar):
+    para: _texto(160, 1)
+
+
 class Filtro(BaseModel):
     """O filtro geral: vale para todos os blocos que têm a informação."""
 
@@ -159,6 +200,7 @@ class Filtro(BaseModel):
 class Pedido(BaseModel):
     blocos: Blocos
     filtro: Filtro = Filtro()
+    esconder_pessoas: bool = False
 
 
 class Detalhe(BaseModel):
@@ -184,56 +226,117 @@ def _validos(blocos: list) -> list[dict]:
     return saida
 
 
-def _ler(texto: str | None) -> list[dict]:
-    """As telas gravadas. Antes havia uma só, guardada como a lista dos blocos dela."""
-    if not texto:
-        return PADRAO
-    lido = json.loads(texto)
-    telas = [{"id": "inicio", "blocos": lido}] if isinstance(lido, list) else lido["telas"]
-    return [{**t, "blocos": None if t.get("blocos") is None else _validos(t["blocos"])} for t in telas]
+def _ler(texto: str | None) -> dict:
+    """O que está gravado na conta: `telas`, `tv`, `guardados` e `recebidos`.
+
+    No começo havia uma tela só, guardada como a lista dos blocos dela.
+    """
+    lido = json.loads(texto) if texto else {}
+    if isinstance(lido, list):
+        lido = {"telas": [{"id": "inicio", "blocos": lido}]}
+    telas = [{**t, "blocos": None if t.get("blocos") is None else _validos(t["blocos"])} for t in lido.get("telas") or PADRAO]
+    return {"telas": telas, "tv": lido.get("tv"),
+            **{lista: [{**g, "bloco": v[0]} for g in lido.get(lista, []) if (v := _validos([g["bloco"]]))] for lista in ("guardados", "recebidos")}}
 
 
-def _gravar(db: Session, user: Usuario, telas: list[dict]) -> None:
-    user.tela_inicial = json.dumps({"telas": telas}, ensure_ascii=False)
+def _gravar(db: Session, user: Usuario, **mudancas) -> None:
+    """Troca só o que mudou. Uma função recebe o que está gravado agora e devolve o novo.
+
+    A linha fica presa até gravar: um colega pode estar enviando um bloco neste momento.
+    """
+    db.refresh(user, attribute_names=["tela_inicial"], with_for_update=True)
+    atual = _ler(user.tela_inicial)
+    novo = {k: v for k, v in {**atual, **{k: v(atual[k]) if callable(v) else v for k, v in mudancas.items()}}.items() if v}
+    if novo.get("telas") == PADRAO:
+        del novo["telas"]
+    user.tela_inicial = json.dumps(novo, ensure_ascii=False) if novo else None
     db.commit()
+
+
+def _novo_id(letra: str) -> str:
+    return letra + secrets.token_hex(6)
 
 
 @router.get("")
 def ver(db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)) -> dict:
-    """As telas da conta (blocos `null` = a padrão) e os blocos que ela pode usar."""
-    return {"telas": _ler(user.tela_inicial), "disponiveis": blocos_inicio.disponiveis(user)}
+    """As telas da conta (blocos `null` = a padrão), a TV, os blocos guardados e o que ela pode usar."""
+    lido = _ler(user.tela_inicial)
+    nomes = dict(db.execute(select(Usuario.id, Usuario.nome).where(Usuario.id.in_({r["de_id"] for r in lido["recebidos"]}))).all()) if lido["recebidos"] else {}
+    return {**lido, "recebidos": [{"id": r["id"], "de": nomes.get(r["de_id"]), "em": r["em"], "nome": r["nome"], "bloco": r["bloco"]} for r in lido["recebidos"]],
+            "disponiveis": blocos_inicio.disponiveis(user)}
 
 
 @router.put("")
 def salvar(body: Telas, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)) -> dict:
     """Guarda as telas de quem está usando. Não existe como mudar as de outra pessoa."""
-    _gravar(db, user, body.model_dump(mode="json", exclude_none=True)["telas"])
+    _gravar(db, user, telas=body.model_dump(mode="json", exclude_none=True)["telas"])
     return ver(db, user)
 
 
 @router.put("/lista/{bloco_id}", status_code=204)
 def salvar_lista(bloco_id: Chave, body: Itens, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)) -> None:
     """Marcar um item de "Minha lista" grava só ela, sem mexer no resto da tela."""
-    telas = _ler(user.tela_inicial)
+    telas = _ler(user.tela_inicial)["telas"]
     alvo = next((b for t in telas for b in t["blocos"] or [] if b["id"] == bloco_id and b["tipo"] == "minha_lista"), None)
     if alvo is None:
         raise HTTPException(404, "Esta lista não está mais na sua tela.")
     alvo["opcoes"]["itens"] = [i.model_dump() for i in body]
-    _gravar(db, user, telas)
+    _gravar(db, user, telas=telas)
 
 
 @router.delete("")
 def voltar_ao_padrao(db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)) -> dict:
-    user.tela_inicial = None
-    db.commit()
+    """As telas voltam ao padrão. A TV e os blocos guardados continuam."""
+    _gravar(db, user, telas=PADRAO)
     return ver(db, user)
+
+
+@router.put("/tv")
+def salvar_tv(body: TV, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)) -> dict:
+    _gravar(db, user, tv=body.model_dump(mode="json"))
+    return ver(db, user)
+
+
+@router.post("/guardados")
+def guardar(body: Guardar, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)) -> dict:
+    """Guarda um bloco pronto, para usar de novo em qualquer tela."""
+    if len(_ler(user.tela_inicial)["guardados"]) >= MAXIMO_GUARDADO:
+        raise HTTPException(409, f"O limite é de {MAXIMO_GUARDADO} blocos guardados. Tire um para guardar outro.")
+    novo = {"id": _novo_id("g"), **body.model_dump(mode="json", exclude_none=True)}
+    _gravar(db, user, guardados=lambda atuais: [*atuais, novo])
+    return ver(db, user)
+
+
+@router.delete("/{lista}/{item_id}")
+def tirar_da_lista(lista: Literal["guardados", "recebidos"], item_id: Chave, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)) -> dict:
+    _gravar(db, user, **{lista: lambda atuais: [g for g in atuais if g["id"] != item_id]})
+    return ver(db, user)
+
+
+@router.post("/enviar", status_code=204)
+def enviar(body: Enviar, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)) -> None:
+    """Manda uma cópia do bloco para um colega. Vai só a montagem: os números são os que ele pode ver.
+
+    A pessoa é achada pelo e-mail ou login exatos; o sistema não lista quem tem conta.
+    """
+    quem = body.para.lower()
+    colega = db.scalar(select(Usuario).where(Usuario.ativo.is_(True), Usuario.deleted_at.is_(None),
+                                             or_(func.lower(Usuario.email) == quem, func.lower(Usuario.login_ad) == quem)).limit(1))
+    if colega is None:
+        raise HTTPException(404, "Não encontramos ninguém com este e-mail ou login.")
+    if colega.id == user.id:
+        raise HTTPException(400, "Este é o seu próprio e-mail. Para usar de novo, guarde o bloco.")
+    novo = {"id": _novo_id("r"), "de_id": user.id, "em": datetime.now(timezone.utc).isoformat(), "nome": body.nome,
+            "bloco": body.bloco.model_dump(mode="json", exclude_none=True)}
+    # Os mais antigos saem: ninguém consegue encher a conta de outra pessoa.
+    _gravar(db, colega, recebidos=lambda atuais: [*atuais, novo][-MAXIMO_GUARDADO:])
 
 
 @router.post("/dados")
 def dados(body: Pedido, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user),
           planta_id: int | None = Depends(planta_ativa_obrigatoria)) -> dict:
     """O conteúdo de cada bloco. É POST só porque a lista de blocos vai no corpo: não grava nada."""
-    return blocos_inicio.montar(db, user, planta_id, body.blocos, body.filtro.departamento, body.filtro.periodo)
+    return blocos_inicio.montar(db, user, planta_id, body.blocos, body.filtro.departamento, body.filtro.periodo, body.esconder_pessoas)
 
 
 @router.get("/montador")

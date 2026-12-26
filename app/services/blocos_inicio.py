@@ -33,6 +33,7 @@ from app.models.core import (
 from app.models.enums import Dominio, FormaAquisicao, StatusAtivo, StatusManut
 from app.models.smartphone import LinhaMovel
 from app.services import linhas, montador
+from app.services.blocos_reservados import sem_pessoas
 
 log = logging.getLogger("app")
 
@@ -488,7 +489,8 @@ def disponiveis(user: Usuario) -> list[str]:
     return [tipo for tipo, (pode, _) in TIPOS.items() if pode(user)]
 
 
-def montar(db: Session, user: Usuario, planta_id: int | None, blocos: list, departamento: str | None = None, periodo: str | None = None) -> dict:
+def montar(db: Session, user: Usuario, planta_id: int | None, blocos: list, departamento: str | None = None, periodo: str | None = None,
+           esconder_pessoas: bool = False) -> dict:
     c = Contexto(db, user, planta_id, departamento, periodo)
     saida: dict[str, dict] = {}
     for b in blocos:
@@ -498,6 +500,8 @@ def montar(db: Session, user: Usuario, planta_id: int | None, blocos: list, depa
             continue
         try:
             saida[b.id] = conteudo(c, b.opcoes)
+            if esconder_pessoas:
+                saida[b.id] = sem_pessoas(b, saida[b.id])
         except Exception:  # noqa: BLE001 — um bloco com defeito não apaga a tela inteira
             log.exception("Bloco %s da tela inicial falhou", b.tipo)
             db.rollback()
