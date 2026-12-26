@@ -32,13 +32,14 @@ class Opcoes(BaseModel):
 
     inventario: Dominio | None = None
     separar: Literal["inventario", "status", "departamento", "planta", "categoria"] | None = None
-    formato: Literal["numero", "barras", "rosca", "lista", "linha", "cartoes", "toner", "alertas"] | None = None
+    formato: Literal["numero", "barras", "rosca", "lista", "linha", "cartoes", "toner", "alertas", "tabela", "resumo", "semana"] | None = None
     dias: Literal[30, 60, 90] | None = None
     meses: Literal[6, 12] | None = None
-    # Impressoras: quais aparecem, o que mostrar de cada uma e quando destacar.
+    # Quais itens aparecem ("alerta": só os que pedem ação) e o que mostrar de cada um.
     quais: Literal["todas", "alerta", "escolhidas"] | None = None
     ids: list[Annotated[int, Field(ge=1)]] | None = Field(default=None, max_length=200)
     mostrar: list[Chave] | None = Field(default=None, max_length=12)
+    # Impressoras: abaixo de quantos por cento o toner é destacado.
     limite: int | None = Field(default=None, ge=1, le=100)
     atalhos: list[Chave] | None = Field(default=None, max_length=12)
     # Para onde o título leva. Vazio = não abre nada; ausente = o padrão do bloco.

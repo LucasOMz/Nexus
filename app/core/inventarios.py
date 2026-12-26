@@ -95,6 +95,20 @@ def limitar_inventarios(db: Session = Depends(get_db), user: Usuario = Depends(g
 
 
 @contextmanager
+def so_os_da_conta(db: Session, user: Usuario) -> Generator[None, None, None]:
+    """O mesmo limite de `limitar_inventarios`, só num trecho."""
+    antes = db.info.get(_CHAVE)
+    limitar_inventarios(db, user)
+    try:
+        yield
+    finally:
+        if antes is None:
+            db.info.pop(_CHAVE, None)
+        else:
+            db.info[_CHAVE] = antes
+
+
+@contextmanager
 def todos_os_inventarios(db: Session) -> Generator[None, None, None]:
     """Suspende o limite num trecho que precisa do total. Não devolva os registros lidos aqui."""
     antes = db.info.pop(_CHAVE, None)

@@ -8,7 +8,7 @@
  * @module views/tela_personalizada
  */
 import { api } from "../api.js";
-import { FORMATOS, GRUPOS, MOSTRAR, SEPARAR, TAMANHOS, TIPOS, abrirDestino, complementoDe, desenharConteudo, destinoDe, ehPequeno, formatoDe, nomeDe, tamanhoPara } from "../blocos_inicio.js";
+import { GRUPOS, SEPARAR, TAMANHOS, TIPOS, abrirDestino, camposDe, complementoDe, desenharConteudo, destinoDe, ehPequeno, formatoDe, nomeDe, nomeDoFormato, quaisDe, tamanhoPara } from "../blocos_inicio.js";
 import { ctx } from "../context.js";
 import { plural, t } from "../idioma.js";
 import { ROTULO_INVENTARIO, state } from "../state.js";
@@ -398,19 +398,21 @@ export function personalizar(root, { aoCarregar, aoSair }) {
     const { close } = janela(t("Configurar bloco"), corpo, "pz-lado", [
       { label: t("Tirar da tela"), variant: "text", onClick: (fechar) => { fechar(); tirar(b); } }, { label: t("Pronto"), variant: "filled" }]);
     noDe(b)?.classList.add("pz-escolhido");
-    let impressoras = null;
+    const pede = def.pede;
+    let opcoesDeItem = null;
 
     const mudar = (mudancas, buscarDeNovo = true) => {
       for (const [k, v] of Object.entries(mudancas)) if (v == null) delete b.opcoes[k]; else b.opcoes[k] = v;
       redesenhar(b);
       noDe(b)?.classList.add("pz-escolhido");
       montar();
-      if (buscarDeNovo) carregar([b]);
+      // Só o equipamento escolhido aparece na própria janela, e o nome dele vem com a resposta.
+      if (buscarDeNovo) carregar([b]).then(() => { if (b.tipo === "equipamento" && corpo.isConnected) montar(); });
     };
     const trocarFormato = (v) => {
       if (v === formatoDe(b)) return;
       mudarTamanho(b, ...tamanhoPara(b, v));
-      mudar({ formato: v }, false);
+      mudar({ formato: v });
     };
     const secao = (rotulo, ...conteudo) => el("fieldset", { class: "pz-secao" }, el("legend", {}, rotulo), ...conteudo);
     const escolhas = (rotulo, pares, atual, ao) => secao(rotulo, el("div", { class: "pz-opcoes" }, ...pares.map(([v, nome]) => opcao(nome, v === atual, () => ao(v)))));
@@ -420,16 +422,17 @@ export function personalizar(root, { aoCarregar, aoSair }) {
     function montar() {
       const foco = document.activeElement?.dataset?.chave;
       const rolagem = corpo.closest(".dialog")?.scrollTop;
-      const o = b.opcoes, formato = formatoDe(b), pede = def.pede;
+      const o = b.opcoes, formato = formatoDe(b);
       const invs = inventarios().map(d => [d, ROTULO_INVENTARIO[d]]);
       corpo.replaceChildren(...[
         el("p", { class: "pz-tipo" }, el("span", { html: icon(def.icone, 20) }), el("span", {}, el("b", {}, def.nome), el("small", {}, def.sobre))),
         pede.includes("inventario") && invs.length > 1 ? escolhas(t("De qual inventário"), def.obrigatorio ? invs : [[undefined, t("Todos")], ...invs], o.inventario, v => mudar({ inventario: v })) : null,
-        def.formatos ? escolhas(t("Como exibir"), def.formatos.map(f => [f, FORMATOS[f]]), formato, trocarFormato) : null,
+        def.formatos ? escolhas(t("Como exibir"), def.formatos.map(f => [f, nomeDoFormato(b.tipo, f)]), formato, trocarFormato) : null,
         pede.includes("separar") && formato !== "numero" ? escolhas(t("Separar por"), Object.entries(SEPARAR), o.separar || "inventario", v => mudar({ separar: v })) : null,
         pede.includes("dias") ? escolhas(t("Prazo"), [30, 60, 90].map(n => [n, t("{n} dias", { n })]), o.dias || def.dias, v => mudar({ dias: v })) : null,
         pede.includes("meses") && formato !== "numero" ? escolhas(t("Período"), [6, 12].map(n => [n, t("{n} meses", { n })]), o.meses || 6, v => mudar({ meses: v })) : null,
-        ...(pede.includes("quais") ? secoesDeImpressora(o, formato) : []),
+        pede.includes("um") ? escolherUm(o) : null,
+        ...secoesDeItens(o, formato),
         pede.includes("atalhos") ? chaves(t("Quais atalhos"), Object.entries(ctx.modulos).filter(([c]) => state.podeModulo(c)).map(([c, m]) => [c, m.rotulo]), o.atalhos || [],
           v => { if (v.length > 12) { toast(t("Escolha até 12 atalhos.")); montar(); } else mudar({ atalhos: v }, false); }) : null,
         tamanhos(),
@@ -455,30 +458,60 @@ export function personalizar(root, { aoCarregar, aoSair }) {
         el("option", { value: "", selected: !atual }, t("Nada")), ...lista.map(([c, m]) => el("option", { value: c, selected: c === atual }, m.rotulo)));
     }
 
-    function secoesDeImpressora(o, formato) {
-      const quais = o.quais || "todas", limite = o.limite || 25;
-      const partes = [escolhas(t("Quais impressoras"), [["todas", t("Todas")], ["alerta", t("Só com alerta")], ["escolhidas", t("Eu escolho")]], quais, v => mudar({ quais: v }))];
-      if (quais === "escolhidas") {
-        if (!impressoras) {
-          partes.push(el("p", { class: "muted" }, t("Carregando…")));
-          buscar([{ ...novo("impressoras"), id: "lista" }]).then(r => { impressoras = r.blocos.lista.itens || []; if (corpo.isConnected) montar(); }, () => { impressoras = []; });
-        } else if (!impressoras.length) partes.push(el("p", { class: "muted" }, t("Nenhuma impressora cadastrada.")));
-        else {
-          const marcadas = o.ids || [];
-          partes.push(el("div", { class: "pz-chaves pz-rola" }, ...impressoras.map(i => el("label", {},
-            el("input", { type: "checkbox", "data-chave": `i${i.ativo_id}`, checked: marcadas.includes(i.ativo_id), onchange: (e) => mudar({ ids: e.target.checked ? [...marcadas, i.ativo_id] : marcadas.filter(x => x !== i.ativo_id) }) }),
-            el("span", {}, i.nome, el("small", {}, [i.modelo, i.local].filter(Boolean).join(" · ")))))));
-        }
+    function secoesDeItens(o, formato) {
+      const partes = [];
+      const comLista = !["numero", "barras", "resumo", "semana"].includes(formato) || (b.tipo === "consumiveis" && formato === "barras");
+      if (pede.includes("quais") && (comLista || b.tipo === "impressoras")) {
+        const quais = quaisDe(b);
+        partes.push(escolhas(t("Quais aparecem"), [["todas", t("Todos")], ...Object.entries(def.quais)], quais, v => mudar({ quais: v })));
+        if (quais === "escolhidas") partes.push(escolher(o));
       }
-      if (["cartoes", "lista"].includes(formato)) partes.push(chaves(t("O que mostrar"), Object.entries(MOSTRAR), o.mostrar || ["toner", "situacao", "acaba", "local"], v => mudar({ mostrar: v }, false)));
-      if (formato !== "numero") {
-        const outro = !LIMITES.includes(limite);
-        const livre = el("input", { type: "number", min: 1, max: 100, value: limite, "data-chave": "limite", "aria-label": t("Destacar toner abaixo de (%)"),
-          onchange: (e) => mudar({ limite: Math.min(100, Math.max(1, Math.round(Number(e.target.value)) || 25)) }) });
-        partes.push(secao(t("Destacar toner abaixo de"), el("div", { class: "pz-opcoes" }, ...LIMITES.map(n => opcao(`${n}%`, n === limite, () => mudar({ limite: n }))),
-          opcao(t("Outro valor"), outro, () => mudar({ limite: outro ? limite : 20 })), outro ? livre : null)));
+      if (def.campos && (!def.formatos || formato === "tabela" || (b.tipo === "impressoras" && ["cartoes", "lista"].includes(formato)))) {
+        partes.push(chaves(t("O que mostrar"), Object.entries(def.campos), camposDe(b), v => mudar({ mostrar: v }, false)));
       }
+      if (pede.includes("limite") && formato !== "numero") partes.push(destaque(o.limite || 25));
       return partes;
+    }
+
+    /** A lista com caixinhas para marcar item por item. */
+    function escolher(o) {
+      if (!opcoesDeItem) {
+        buscar([{ ...novo(b.tipo), id: "lista" }]).then(r => { opcoesDeItem = r.blocos.lista.itens || []; }, () => { opcoesDeItem = []; }).then(() => { if (corpo.isConnected) montar(); });
+        return el("p", { class: "muted" }, t("Carregando…"));
+      }
+      if (!opcoesDeItem.length) return el("p", { class: "muted" }, t("Nada cadastrado ainda."));
+      const marcados = o.ids || [];
+      return el("div", { class: "pz-chaves pz-rola" }, ...opcoesDeItem.map(i => { const id = i.id || i.ativo_id; return el("label", {},
+        el("input", { type: "checkbox", "data-chave": `i${id}`, checked: marcados.includes(id), onchange: (e) => mudar({ ids: e.target.checked ? [...marcados, id] : marcados.filter(x => x !== id) }) }),
+        el("span", {}, i.nome, i.ativo_id ? el("small", {}, [i.modelo, i.local].filter(Boolean).join(" · ")) : null)); }));
+    }
+
+    /** Procura e escolhe um equipamento só. */
+    function escolherUm(o) {
+      const achados = el("div", { class: "pz-achados", "aria-live": "polite" });
+      let vez = 0, espera;
+      const procurar = async (texto) => {
+        const minha = ++vez;
+        if (texto.length < 2) { achados.replaceChildren(); return; }
+        try {
+          const r = await api.get("/ativos", { search: texto, size: 8 });
+          if (minha !== vez) return;
+          achados.replaceChildren(...(r.items.length ? r.items.map(a => el("button", { type: "button", "aria-pressed": String((o.ids || [])[0] === a.id), onclick: () => mudar({ ids: [a.id] }) },
+            el("b", {}, a.patrimonio || a.numero_serie), el("small", {}, [[a.marca, a.modelo].filter(Boolean).join(" "), a.ultimo_usuario].filter(Boolean).join(" · ")))) : [el("p", { class: "muted" }, t("Nenhum equipamento encontrado."))]));
+        } catch { if (minha === vez) achados.replaceChildren(el("p", { class: "muted" }, t("Não foi possível procurar agora."))); }
+      };
+      const atual = dados[b.id]?.codigo;
+      return secao(t("Qual equipamento"), atual ? el("p", { class: "pz-atual" }, el("b", {}, atual), dados[b.id].modelo ? ` · ${dados[b.id].modelo}` : "") : null,
+        el("input", { type: "text", "data-chave": "um", placeholder: t("Patrimônio, série, modelo ou pessoa"), "aria-label": t("Procurar equipamento"),
+          oninput: (e) => { clearTimeout(espera); const texto = e.target.value.trim(); espera = setTimeout(() => procurar(texto), 300); } }), achados);
+    }
+
+    function destaque(limite) {
+      const outro = !LIMITES.includes(limite);
+      const livre = el("input", { type: "number", min: 1, max: 100, value: limite, "data-chave": "limite", "aria-label": t("Destacar toner abaixo de (%)"),
+        onchange: (e) => mudar({ limite: Math.min(100, Math.max(1, Math.round(Number(e.target.value)) || 25)) }) });
+      return secao(t("Destacar toner abaixo de"), el("div", { class: "pz-opcoes" }, ...LIMITES.map(n => opcao(`${n}%`, n === limite, () => mudar({ limite: n }))),
+        opcao(t("Outro valor"), outro, () => mudar({ limite: outro ? limite : 20 })), outro ? livre : null));
     }
 
     montar();

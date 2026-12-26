@@ -3,11 +3,13 @@ from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
+from app.models.contagem import Contagem, ContagemItem
 from app.models.contrato import Contrato
-from app.models.core import Ativo, Departamento, Manutencao, Usuario
+from app.models.core import Ativo, Departamento, Fornecedor, Manutencao, Movimentacao, Planta, Produto, Transferencia, Usuario
 from app.models.emprestimo import Emprestimo
 from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora, LeituraContador
 from app.models.smartphone import LinhaMovel
+from app.models.software import Licenca, Software
 from app.services import blocos_inicio
 from tests.conftest import TestingSession
 from tests.test_painel_gestor import token_usuario
@@ -102,7 +104,8 @@ def test_todos_os_blocos_respondem(client, auth_headers, parque):
     assert (d["taxa_uso"]["uso"], d["taxa_uso"]["total"]) == (5, 6)
     assert d["garantias"]["total"] == 1 and d["garantias"]["itens"][0]["codigo"] == "N1"
     assert (d["manutencoes"]["total"], d["manutencoes"]["fora_prazo"]) == (1, 1)
-    assert d["emprestimos"]["itens"][0] | {"volta": None} == {"codigo": "N3", "pessoa": "Ana", "atraso": 3, "volta": None}
+    e = d["emprestimos"]["itens"][0]
+    assert (e["codigo"], e["dominio"], e["pessoa"], e["atraso"]) == ("N3", "ti", "Ana", 3)
     assert (d["contratos"]["vencendo"], d["contratos"]["custo"]) == (1, 300)
     assert (d["linhas"]["sem_uso"], d["linhas"]["custo"], d["linhas"]["itens"][0]["numero"]) == (1, 45, "(11) 90000-0001")
     assert len(d["paginas"]["meses"]) == 6 and sum(m["paginas"] or 0 for m in d["paginas"]["meses"]) == 500
@@ -128,6 +131,76 @@ def test_impressoras_escolhidas_ou_so_com_alerta(client, auth_headers, parque):
         return [i["nome"] for i in dados(client, auth_headers, bloco("impressoras", **op))["impressoras"]["itens"]]
     assert nomes(quais="alerta") == ["P1"] and nomes(quais="alerta", limite=10) == []
     assert nomes(quais="escolhidas", ids=[parque["p2"]]) == ["P2"] and nomes(quais="escolhidas") == []
+
+
+def test_blocos_detalhados(client, auth_headers, parque):
+    """Os mesmos números das telas de origem, e "alerta" só com o que pede ação."""
+    with TestingSession.begin() as db:
+        forn = Fornecedor(nome="Oficina")
+        destino = Planta(nome="Outra", sigla="OUT")
+        toner, cabo = (Produto(nome=n, sku=n, dominio="ti", estoque_minimo=2) for n in ("Toner", "Cabo"))
+        db.add_all([forn, destino, toner, cabo])
+        db.flush()
+        n1 = db.get(Ativo, parque["n1"])
+        db.add_all([
+            Manutencao(ativo_id=n1.id, descricao="Tela", fornecedor_id=forn.id, orcamento=250, orcamento_status="pendente", prazo_dias=30),
+            Movimentacao(produto_id=cabo.id, tipo="entrada", quantidade=9, usuario_id=1),
+            Transferencia(ativo_id=n1.id, planta_origem_id=1, planta_destino_id=destino.id, motivo="outro", solicitado_por_id=1, status="aguardando_admin"),
+            Transferencia(ativo_id=n1.id, planta_origem_id=1, planta_destino_id=destino.id, motivo="outro", solicitado_por_id=1, status="em_transito"),
+            Transferencia(ativo_id=n1.id, planta_origem_id=1, planta_destino_id=destino.id, motivo="outro", solicitado_por_id=1, status="recebida"),
+            Contagem(nome="Geral", planta_id=1, dominio="ti", status="em_contagem", itens=[ContagemItem(ativo_id=n1.id, codigo_lido="N1", resultado="conforme")]),
+        ])
+        ids = {"n1": n1.id, "cabo": cabo.id}
+
+    def um(tipo, **op):
+        return dados(client, auth_headers, bloco(tipo, **op))[tipo]
+    m = um("manutencoes", formato="barras")
+    assert m["total"] == 2 and {(g["nome"], g["valor"]) for g in m["grupos"]} == {("Oficina", 1), (None, 1)}
+    assert next(i for i in m["itens"] if i["codigo"] == "N1")["custo"] == 250
+    assert [i["codigo"] for i in um("manutencoes", quais="alerta")["itens"]] == ["N2"]
+    r = um("manutencoes", formato="resumo")["resumo"]
+    assert (r["abertas"], r["fora_prazo"], r["orcamentos_pendentes"]) == (2, 1, 1)
+    assert [i["nome"] for i in um("consumiveis")["itens"]] == ["Toner", "Cabo"]
+    assert [i["nome"] for i in um("consumiveis", formato="lista")["itens"]] == ["Toner"]
+    assert [i["saldo"] for i in um("consumiveis", quais="escolhidas", ids=[ids["cabo"]])["itens"]] == [9]
+    t = um("transferencias")
+    assert (t["total"], t["decidir"]) == (2, 1) and [e["chave"] for e in t["etapas"]] == ["aguardando_admin", "em_transito"]
+    assert [i["etapa"] for i in um("transferencias", quais="alerta")["itens"]] == ["aguardando_admin"]
+    c = um("contagens")
+    assert (c["itens"][0]["esperados"], c["itens"][0]["conferidos"]) == (4, 1)
+    assert um("contagens", inventario="smartphone")["itens"] == []
+    assert um("linhas", formato="barras")["grupos"] == [{"nome": "Operadora A", "valor": 45, "linhas": 1}]
+    assert um("software")["itens"] == []
+    e = um("equipamento", ids=[ids["n1"]])
+    assert (e["codigo"], e["modelo"], e["departamento"], e["garantia"]["dias"]) == ("N1", "HP 440", "Engenharia", 10)
+    assert um("equipamento") == {"escolher": True} and um("equipamento", ids=[99999]) == {"fora": True}
+
+
+def test_software_nunca_leva_a_chave_da_licenca(client, auth_headers):
+    with TestingSession.begin() as db:
+        s = Software(nome="Editor", fabricante="ACME", planta_id=1)
+        db.add(s)
+        db.flush()
+        db.add(Licenca(software_id=s.id, planta_id=1, tipo="assinatura", seats=5, valor_mensal=10, chave_cifrada=b"SEGREDO", chave_impressao="XFIM"))
+    r = client.post(f"{ROTA}/dados", json={"blocos": [bloco("software")]}, headers=auth_headers)
+    assert "SEGREDO" not in r.text and "XFIM" not in r.text and "chave" not in r.text
+    d = r.json()["blocos"]["software"]
+    assert (d["itens"][0]["nome"], d["itens"][0]["licencas"], d["itens"][0]["gasto"], d["gasto"]) == ("Editor", 5, 120, 120)
+
+
+def test_equipamento_de_outro_inventario_ou_planta_nao_aparece(client, parque):
+    with TestingSession.begin() as db:
+        outra = Planta(nome="Outra", sigla="OUT")
+        db.add(outra)
+        db.flush()
+        ti, _ = token_usuario(db, 1, "tecnico", ["ativos", "contagens", "movimentacoes"])
+        fora, _ = token_usuario(db, outra.id, "vizinho", ["ativos"])
+        db.add(Transferencia(ativo_id=parque["p1"], planta_origem_id=1, planta_destino_id=outra.id, motivo="outro", solicitado_por_id=1, status="aguardando_admin"))
+        db.add(Contagem(nome="Impressoras", planta_id=1, dominio="impressora", status="aberta"))
+    assert dados(client, ti, bloco("equipamento", ids=[parque["p1"]]))["equipamento"] == {"fora": True}
+    assert dados(client, fora, bloco("equipamento", ids=[parque["n1"]]))["equipamento"] == {"fora": True}
+    d = dados(client, ti, bloco("transferencias"), bloco("contagens"), bloco("software"))
+    assert d["transferencias"]["total"] == 0 and d["contagens"]["itens"] == [] and d["software"] == {"sem_acesso": True}
 
 
 def test_so_o_que_a_conta_pode_ver(client, parque):
