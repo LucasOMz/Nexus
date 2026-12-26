@@ -229,6 +229,9 @@ class Usuario(BaseModel, Base):
     # A ordem da lista INTEIRA da gaveta (JSON). É separada dos favoritos de
     # propósito: quem reordena mexe em todas as linhas, não só nas marcadas.
     barra_ordem: Mapped[str | None] = mapped_column(Text)
+    # Os blocos da tela inicial, na ordem e no tamanho escolhidos (JSON).
+    # NULL = a tela padrão do sistema.
+    tela_inicial: Mapped[str | None] = mapped_column(Text)
     # Permissões granulares por usuário (JSON). NULL = derivado do papel.
     # Estrutura: {"inventarios": [...], "modulos": [...], "pode_escrever": bool, "pode_excluir": bool}
     permissoes: Mapped[dict | None] = mapped_column(JSON, nullable=True)

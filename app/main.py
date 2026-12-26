@@ -94,6 +94,7 @@ from app.routers import (
     smartphones,
     software,
     software_instalado,
+    tela_inicial,
     termo_entrega,
     transferencias,
     zerados,
@@ -376,6 +377,7 @@ app.include_router(cadastros.router, prefix=API)
 app.include_router(cadastros_painel.router, prefix=API)
 app.include_router(dashboard.router, prefix=API)
 app.include_router(inicio.router, prefix=API)
+app.include_router(tela_inicial.router, prefix=API)
 app.include_router(painel_gestor.router, prefix=API)
 app.include_router(produtos.router, prefix=API, dependencies=[Depends(require_module("produtos"))])
 # Importação ANTES do router de ativos: `/ativos/importar/...` precisa

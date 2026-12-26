@@ -1,0 +1,320 @@
+"""O conteúdo dos blocos da tela inicial.
+
+Cada bloco reaproveita a conta da tela de origem, para o número daqui ser sempre
+o mesmo de lá. Quem não pode ver o módulo não recebe o bloco.
+"""
+from __future__ import annotations
+
+import logging
+from datetime import date, datetime, timedelta, timezone
+from functools import cached_property
+from typing import Any
+
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session
+
+from app.core.permissoes import pode_inventario, pode_modulo, so_dados_basicos
+from app.core.planta import aplicar_filtro
+from app.models.contrato import Contrato
+from app.models.core import Ativo, Categoria, Departamento, Manutencao, Planta, Usuario
+from app.models.enums import Dominio, FormaAquisicao, StatusAtivo, StatusManut
+from app.services import linhas
+
+log = logging.getLogger("app")
+
+LIMITE_DA_LISTA = 30
+_USO = (StatusAtivo.EM_USO, StatusAtivo.EMPRESTADO)
+
+
+class Contexto:
+    """O que os blocos de um mesmo pedido têm em comum, calculado uma vez só."""
+
+    def __init__(self, db: Session, user: Usuario, planta_id: int | None) -> None:
+        self.db, self.user, self.planta_id = db, user, planta_id
+        self.hoje = date.today()
+
+    def dominios(self, op: Any) -> list[Dominio]:
+        return [d for d in Dominio if pode_inventario(self.user, d.value) and op.inventario in (None, d)]
+
+    def ativos(self, op: Any):
+        return aplicar_filtro(self.db.query(Ativo).filter(
+            Ativo.deleted_at.is_(None), Ativo.status != StatusAtivo.DESCARTADO, Ativo.dominio.in_(self.dominios(op))),
+            Ativo, self.planta_id)
+
+    @cached_property
+    def geral(self) -> dict:
+        from app.routers.inicio import geral
+        return geral(self.db, self.user, self.planta_id)
+
+    @cached_property
+    def painel_impressoras(self) -> dict:
+        from app.routers.monitor_impressoras import painel
+        return painel(self.db, self.user, self.planta_id)
+
+    @cached_property
+    def leituras(self) -> dict:
+        from fastapi import Response
+
+        from app.routers.monitor_impressoras import leituras_monitor
+        return leituras_monitor(Response(), self.db, self.user, self.planta_id)
+
+
+# ---------------------------------------------------------------------------
+# O que já existe na tela inicial
+# ---------------------------------------------------------------------------
+def _inventario(c: Contexto, op: Any) -> dict:
+    alvo = op.inventario.value if op.inventario else None
+    achado = next((i for i in c.geral["inventarios"] if alvo in (None, i["dominio"])), None)
+    return achado or {"sem_acesso": True}
+
+
+def _atencao(c: Contexto, op: Any) -> dict:
+    alvo = op.inventario.value if op.inventario else None
+    return {"atencao": [i for i in c.geral["atencao"] if alvo is None or i["dominio"] in (None, alvo)]}
+
+
+def _gestao(c: Contexto, op: Any) -> dict:
+    return {"linhas": c.geral["gestao"]}
+
+
+def _atividade(c: Contexto, op: Any) -> dict:
+    from app.routers.inicio import _atividade as recentes
+    return {"itens": recentes(c.db, c.user, c.ativos(op), 12)}
+
+
+# ---------------------------------------------------------------------------
+# Quantidades e valores
+# ---------------------------------------------------------------------------
+def _separado(c: Contexto, op: Any, q, medida) -> list[dict]:
+    por = op.separar or "inventario"
+    if por in ("inventario", "status"):
+        coluna = Ativo.dominio if por == "inventario" else Ativo.status
+        linhas_ = [(v.value, None, n) for v, n in q.with_entities(coluna, medida).group_by(coluna)]
+        ordem = [x.value for x in (Dominio if por == "inventario" else StatusAtivo)]
+        linhas_.sort(key=lambda x: ordem.index(x[0]))
+    else:
+        tabela, chave = {"departamento": (Departamento, Ativo.departamento_id), "planta": (Planta, Ativo.planta_id),
+                         "categoria": (Categoria, Ativo.categoria_id)}[por]
+        # Agrupa pelo nome: o mesmo departamento pode existir em várias plantas.
+        q = q.outerjoin(tabela, tabela.id == chave).with_entities(tabela.nome, medida).group_by(tabela.nome)
+        linhas_ = sorted(((None, nome, n) for nome, n in q), key=lambda x: (x[1] is None, -x[2], x[1] or ""))
+    return [{"chave": chave, "nome": nome, "valor": float(n) if n % 1 else int(n)} for chave, nome, n in linhas_]
+
+
+def _equipamentos(c: Contexto, op: Any) -> dict:
+    grupos = _separado(c, op, c.ativos(op), func.count(Ativo.id))
+    return {"total": sum(g["valor"] for g in grupos), "grupos": grupos}
+
+
+def _valor(c: Contexto, op: Any) -> dict:
+    # Locado não é patrimônio da empresa: a mesma regra do cartão Gestão.
+    q = c.ativos(op).filter(or_(Ativo.forma_aquisicao.is_(None), Ativo.forma_aquisicao != FormaAquisicao.LOCADO))
+    grupos = _separado(c, op, q, func.coalesce(func.sum(Ativo.valor), 0))
+    return {"total": round(sum(g["valor"] for g in grupos), 2), "grupos": grupos, "quantidade": q.count()}
+
+
+def _taxa_uso(c: Contexto, op: Any) -> dict:
+    por: dict[str, list[int]] = {d.value: [0, 0] for d in c.dominios(op)}
+    for dominio, status, n in c.ativos(op).with_entities(Ativo.dominio, Ativo.status, func.count(Ativo.id)).group_by(Ativo.dominio, Ativo.status):
+        por[dominio.value][1] += n
+        por[dominio.value][0] += n if status in _USO else 0
+    grupos = [{"chave": d, "uso": uso, "total": total} for d, (uso, total) in por.items() if total]
+    return {"uso": sum(g["uso"] for g in grupos), "total": sum(g["total"] for g in grupos), "grupos": grupos}
+
+
+def _garantias(c: Contexto, op: Any) -> dict:
+    q = c.ativos(op).filter(Ativo.data_garantia.between(c.hoje, c.hoje + timedelta(days=op.dias or 30)))
+    qtd = func.count(Ativo.id)
+    maior = q.with_entities(Ativo.marca, Ativo.modelo, qtd).group_by(Ativo.marca, Ativo.modelo).order_by(qtd.desc(), Ativo.marca, Ativo.modelo).first()
+    return {
+        "total": q.count(),
+        "maior": {"nome": " ".join(filter(None, maior[:2])), "quantidade": maior[2]} if maior else None,
+        "itens": [{"ativo_id": i, "codigo": pat or serie, "nome": " ".join(filter(None, [marca, modelo])), "data": quando.isoformat()}
+                  for i, pat, serie, marca, modelo, quando in
+                  q.with_entities(Ativo.id, Ativo.patrimonio, Ativo.numero_serie, Ativo.marca, Ativo.modelo, Ativo.data_garantia)
+                  .order_by(Ativo.data_garantia, Ativo.id).limit(LIMITE_DA_LISTA)],
+    }
+
+
+# ---------------------------------------------------------------------------
+# Dia a dia
+# ---------------------------------------------------------------------------
+def _desligamentos(c: Contexto, op: Any) -> dict:
+    from app.routers.desligamentos import fila
+    f = fila("abertos", LIMITE_DA_LISTA, 0, c.db, c.user, c.planta_id)
+    itens = [{"nome": p["nome"], "faltam": len(p["faltam"]), "data": p["saida_em"] or p["desligado_em"]} for p in f["itens"]]
+    itens += [{"nome": p["nome"], "faltam": len(p["faltam"]), "data": p["desligado_em"]} for p in f["sem_pedido"]]
+    return {"total": f["abertos"], "itens": itens[:LIMITE_DA_LISTA]}
+
+
+def _manutencoes(c: Contexto, op: Any) -> dict:
+    from app.routers.manutencoes import SLA_DIAS_UTEIS, _data, _dias_uteis
+    q = (aplicar_filtro(c.db.query(Manutencao).join(Ativo, Ativo.id == Manutencao.ativo_id).filter(
+        Manutencao.deleted_at.is_(None), Ativo.deleted_at.is_(None), Ativo.dominio.in_(c.dominios(op)),
+        Manutencao.status.in_((StatusManut.ABERTA, StatusManut.EM_ANDAMENTO))), Ativo, c.planta_id)
+        .with_entities(Manutencao.id, Manutencao.descricao, Manutencao.data_abertura, Manutencao.prazo_dias, Ativo.patrimonio, Ativo.numero_serie)
+        .order_by(Manutencao.data_abertura, Manutencao.id))
+    itens = []
+    for i, descricao, aberta, prazo, patrimonio, serie in q:
+        dias = _dias_uteis(_data(aberta), c.hoje)
+        itens.append({"os": f"OS-{i:04d}", "codigo": patrimonio or serie, "nome": descricao, "dias": dias,
+                      "fora_prazo": dias > (prazo or SLA_DIAS_UTEIS)})
+    return {"total": len(itens), "fora_prazo": sum(i["fora_prazo"] for i in itens), "itens": itens[:LIMITE_DA_LISTA]}
+
+
+def _emprestimos(c: Contexto, op: Any) -> dict:
+    from app.models.emprestimo import Emprestimo, SituacaoEmprestimo
+    from app.routers.emprestimos import _item_painel
+    q = aplicar_filtro(c.db.query(Emprestimo).join(Ativo, Ativo.id == Emprestimo.ativo_id).filter(
+        Emprestimo.deleted_at.is_(None), Emprestimo.situacao == SituacaoEmprestimo.RETIRADO,
+        Ativo.deleted_at.is_(None), Ativo.dominio.in_(c.dominios(op))), Emprestimo, c.planta_id)
+    itens = [_item_painel(e, c.hoje) for e in q]
+    itens.sort(key=lambda i: (-i["dias_atraso"], i["fim"]))
+    return {"total": len(itens), "atrasados": sum(i["atrasado"] for i in itens), "itens": [
+        {"codigo": i["patrimonio"], "pessoa": i["pessoa"], "atraso": i["dias_atraso"],
+         "volta": i["devolucao_prevista"].date().isoformat() if i["devolucao_prevista"] else None} for i in itens[:LIMITE_DA_LISTA]]}
+
+
+def _consumiveis(c: Contexto, op: Any) -> dict:
+    from app.routers.produtos import painel_produtos
+    painel = painel_produtos(op.inventario, c.db, c.user)
+    ordem = {"zerado": 0, "abaixo": 1, "atencao": 2}
+    itens = sorted(painel["itens"], key=lambda i: (ordem.get(i["situacao"], 3), i["nome"]))
+    return {"abaixo": painel["resumo"]["abaixo_minimo"], "total": len(itens), "itens": [
+        {"nome": i["nome"], "saldo": i["saldo"], "minimo": i["estoque_minimo"], "baixo": i["situacao"] in ("zerado", "abaixo")}
+        for i in itens[:LIMITE_DA_LISTA]]}
+
+
+def _linhas(c: Contexto, op: Any) -> dict:
+    q = linhas.consulta(c.planta_id)
+    r = linhas.resumir(c.db, q)
+    # As paradas vêm primeiro na lista.
+    paradas = [i for i in linhas.listar(c.db, q, limite=LIMITE_DA_LISTA) if not i["em_uso"]]
+    return {"total": r.total, "sem_uso": r.sem_uso, "custo": r.custo, "custo_sem_uso": r.custo_sem_uso,
+            "itens": [{"numero": linhas.fmt_numero(i["numero"]), "operadora": i["operadora"], "valor": i["valor_mensal"]} for i in paradas]}
+
+
+def _contratos(c: Contexto, op: Any) -> dict:
+    limite = c.hoje + timedelta(days=op.dias or 60)
+    abertos = (aplicar_filtro(c.db.query(Contrato).filter(
+        Contrato.deleted_at.is_(None), or_(Contrato.fim.is_(None), Contrato.fim >= c.hoje)), Contrato, c.planta_id)
+        .order_by(Contrato.fim, Contrato.id).all())
+    vencendo = [k for k in abertos if k.fim and k.fim <= limite]
+    return {"total": len(abertos), "vencendo": len(vencendo),
+            "custo": float(sum(k.valor_mensal or 0 for k in abertos)) if pode_modulo(c.user, "financeiro") else None,
+            "itens": [{"numero": k.numero, "nome": k.fornecedor.nome if k.fornecedor else None, "data": k.fim.isoformat()}
+                      for k in vencendo[:LIMITE_DA_LISTA]]}
+
+
+# ---------------------------------------------------------------------------
+# Impressão
+# ---------------------------------------------------------------------------
+def _paginas(c: Contexto, op: Any) -> dict:
+    from app.routers.monitor_impressoras import _paginas as contar
+    from app.routers.monitor_impressoras import _series_de_contador
+    agora = datetime.now().astimezone()
+    inicio = agora.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    marcos = [inicio]
+    for _ in range((op.meses or 6) - 1):
+        # O dia 1 do mês anterior, no fuso daquele dia.
+        anterior = marcos[0].date() - timedelta(days=1)
+        marcos.insert(0, datetime(anterior.year, anterior.month, 1).astimezone())
+    series = _series_de_contador(c.db, [i["ativo_id"] for i in c.painel_impressoras["itens"]], marcos[0])
+    fins = [*marcos[1:], agora]
+    meses = []
+    for de, ate in zip(marcos, fins, strict=True):
+        lidas = [n for s in series.values() if (n := contar(s, de, ate)) is not None]
+        # Mês sem nenhuma leitura não é mês sem impressão.
+        meses.append({"mes": f"{de:%Y-%m}", "paginas": sum(lidas) if lidas else None})
+    return {"meses": meses, "mes": c.painel_impressoras["paginas_mes"], "variacao": c.painel_impressoras["variacao_mes"]}
+
+
+def _impressoras(c: Contexto, op: Any) -> dict:
+    limite = op.limite or 25
+    quais = op.quais or "todas"
+    escolhidas = set(op.ids or [])
+    itens, online, vigiadas = [], 0, 0
+    for p in c.painel_impressoras["itens"]:
+        if quais == "escolhidas" and p["ativo_id"] not in escolhidas:
+            continue
+        leitura = c.leituras.get(p["ativo_id"]) or {}
+        dias = {a["indice"]: a["estimativa"]["dias_restantes"] for a in leitura.get("alertas", [])
+                if (a.get("estimativa") or {}).get("aplicavel")}
+        toner = [{"nome": s.get("descricao"), "percentual": s.get("percentual"), "dias": dias.get(s.get("indice"))}
+                 for s in leitura.get("suprimentos", []) if s.get("categoria") not in ("peca", "residuos")]
+        comunicacao = leitura.get("comunicacao") or "aguardando"
+        vigiadas += bool(p["com_snmp"])
+        online += comunicacao == "online"
+        baixo = any(s["percentual"] is not None and s["percentual"] <= limite for s in toner)
+        if quais == "alerta" and not (baixo or comunicacao in ("sem_resposta", "falha_na_consulta")):
+            continue
+        itens.append({
+            "ativo_id": p["ativo_id"], "nome": p["patrimonio"], "modelo": " ".join(filter(None, [p["marca"], p["modelo"]])),
+            "local": p["local"] or p["departamento"], "planta": p["planta"], "endereco": p["endereco"],
+            "contador": p["ultima_leitura"] if p["ultima_leitura"] is not None else p["contador_cadastro"],
+            "paginas": p["paginas_30_dias"], "comunicacao": comunicacao if p["com_snmp"] else "sem_endereco",
+            "lido_em": leitura.get("ultimo_sucesso_em"), "toner": toner,
+        })
+    return {"itens": itens, "online": online, "vigiadas": vigiadas, "total": len(c.painel_impressoras["itens"])}
+
+
+# ---------------------------------------------------------------------------
+# Quem pode ver o quê
+# ---------------------------------------------------------------------------
+def _ve_equipamentos(u: Usuario) -> bool:
+    return pode_modulo(u, "ativos") or pode_modulo(u, "relatorios")
+
+
+def _ve_linhas(u: Usuario) -> bool:
+    return pode_modulo(u, "ativos") and pode_inventario(u, Dominio.SMARTPHONE.value) and not so_dados_basicos(u)
+
+
+def _ve_impressoras(u: Usuario) -> bool:
+    return pode_modulo(u, "monitor") and pode_inventario(u, Dominio.IMPRESSORA.value)
+
+
+def _modulo(*nomes: str):
+    return lambda u: any(pode_modulo(u, n) for n in nomes)
+
+
+TIPOS: dict[str, tuple] = {
+    "inventario": (_ve_equipamentos, _inventario),
+    "atencao": (lambda u: True, _atencao),
+    "gestao": (_modulo("financeiro", "contratos", "manutencoes"), _gestao),
+    "equipamentos": (_ve_equipamentos, _equipamentos),
+    "taxa_uso": (_ve_equipamentos, _taxa_uso),
+    "garantias": (_ve_equipamentos, _garantias),
+    "atividade": (_ve_equipamentos, _atividade),
+    "desligamentos": (_modulo("desligamentos"), _desligamentos),
+    "manutencoes": (_modulo("manutencoes"), _manutencoes),
+    "emprestimos": (_modulo("emprestimos"), _emprestimos),
+    "consumiveis": (_modulo("produtos"), _consumiveis),
+    "impressoras": (_ve_impressoras, _impressoras),
+    "paginas": (_ve_impressoras, _paginas),
+    "linhas": (_ve_linhas, _linhas),
+    "valor": (_modulo("financeiro"), _valor),
+    "contratos": (_modulo("contratos"), _contratos),
+    "atalhos": (lambda u: True, lambda c, op: {}),
+}
+
+
+def disponiveis(user: Usuario) -> list[str]:
+    return [tipo for tipo, (pode, _) in TIPOS.items() if pode(user)]
+
+
+def montar(db: Session, user: Usuario, planta_id: int | None, blocos: list) -> dict:
+    c = Contexto(db, user, planta_id)
+    saida: dict[str, dict] = {}
+    for b in blocos:
+        pode, conteudo = TIPOS[b.tipo]
+        if not pode(user) or (b.opcoes.inventario and not pode_inventario(user, b.opcoes.inventario.value)):
+            saida[b.id] = {"sem_acesso": True}
+            continue
+        try:
+            saida[b.id] = conteudo(c, b.opcoes)
+        except Exception:  # noqa: BLE001 — um bloco com defeito não apaga a tela inteira
+            log.exception("Bloco %s da tela inicial falhou", b.tipo)
+            db.rollback()
+            saida[b.id] = {"erro": True}
+    planta = db.get(Planta, planta_id) if planta_id else None
+    return {"planta": planta.nome if planta else None, "gerado_em": datetime.now(timezone.utc).isoformat(), "blocos": saida}

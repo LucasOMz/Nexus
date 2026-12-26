@@ -18,6 +18,8 @@ export const ctx = {
   abrirNoInventario: () => {},
   /** Abre um módulo; o que é de inventário pergunta em qual. */
   abrirModulo: () => {},
+  /** O nome e o ícone de cada módulo: `{chave: {rotulo, icone}}`. */
+  modulos: {},
   /** Volta à tela inicial. */
   goHome: () => {},
   /** Re-renderiza a rota atual. */

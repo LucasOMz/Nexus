@@ -566,6 +566,12 @@ const coresToner = {
   amarelo: "#b68100", black: "#34403b", preto: "#34403b",
 };
 
+/** A letra (C, M, Y, K) e a cor de um toner, pelo nome que a impressora informa. */
+export function corDoToner(nome) {
+  const cor = corDoSuprimento(normalizarBusca(nome || ""));
+  return { letra: LETRA_COR[cor] || null, cor: coresToner[cor] || null };
+}
+
 function corDoSuprimento(descricao) {
   return descricao.match(/\b(cyan|ciano|magenta|yellow|amarelo|black|preto)\b/)?.[0];
 }

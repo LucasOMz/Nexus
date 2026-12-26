@@ -498,6 +498,12 @@ verificar("todo modulo esta registrado em MODULOS", chavesModulos.length >= 26);
   verificar("quem tem um inventario so entra direto nele", niveis.telaDeEntrada() === "inventario");
   state.user = null;
 }
+{
+  const rapida = fs.readFileSync(new URL("../frontend/js/views/leitura_rapida.js", import.meta.url), "utf8");
+  const inicio = fs.readFileSync(new URL("../frontend/js/views/inventario.js", import.meta.url), "utf8");
+  verificar("ler QR code abre a janela, sem sair da tela", /onclick: abrirLeituraRapida, html: icon\("qr"/.test(inicio));
+  verificar("fechar a leitura rapida desliga a camera", /const fechar = \(\) => \{ stopScanner\(\);/.test(rapida) && !/[^r]\.close\(\)/.test(rapida));
+}
 verificar("nenhum modulo e excluido de favoritar",
   !/FORA_DA_BARRA|naoFavoritavel|semFavorito/.test(fonteApp));
 verificar("a gaveta itera MODULOS (aba nova entra sozinha)",
@@ -789,6 +795,24 @@ verificar("a navegacao auxiliar some na impressao",
   const unicos = [...new Set(faltandoCss)];
   verificar("nenhum elemento fica sem estilo por classe inexistente", unicos.length === 0);
   if (unicos.length) console.log("       " + unicos.join(" | "));
+}
+
+// Tela inicial personalizada: catálogo e tamanhos.
+{
+  const { TIPOS, FORMATOS, TAMANHOS, GRUPOS, ehPequeno, nomeDe, tamanhoPara } = await import("../frontend/js/blocos_inicio.js");
+  const servidor = fs.readFileSync("app/services/blocos_inicio.py", "utf8");
+  const aceitos = fs.readFileSync("app/routers/tela_inicial.py", "utf8");
+  verificar("todo tipo de bloco existe no servidor", Object.keys(TIPOS).every((t) => servidor.includes(`"${t}"`)));
+  verificar("todo formato de bloco tem nome e é aceito pelo servidor",
+    Object.values(TIPOS).every((d) => (d.formatos || []).every((f) => FORMATOS[f] && aceitos.includes(`"${f}"`))));
+  verificar("todo tipo está em um grupo e tem desenho", Object.values(TIPOS).every((d) => GRUPOS[d.grupo] && typeof d.desenhar === "function"));
+  verificar("tamanhos cabem na grade", [...Object.values(TAMANHOS).map((x) => x.slice(1)), ...Object.values(TIPOS).map((d) => d.tamanho)]
+    .every(([l, a]) => l >= 2 && l <= 12 && a >= 2 && a <= 12));
+  const b = { tipo: "valor", largura: 3, altura: 2, opcoes: { formato: "numero" } };
+  verificar("bloco de número é pequeno", ehPequeno(b));
+  verificar("gráfico ganha espaço ao sair do número", tamanhoPara(b, "rosca").join() === "4,3");
+  verificar("bloco grande não encolhe ao trocar de gráfico", tamanhoPara({ ...b, largura: 8, altura: 6 }, "lista").join() === "8,6");
+  verificar("o nome escolhido vale mais que o automático", nomeDe({ ...b, nome: "Meu bloco" }) === "Meu bloco");
 }
 if (falhas) {
   console.log(`${falhas} DE ${casos} CASOS FALHARAM`);

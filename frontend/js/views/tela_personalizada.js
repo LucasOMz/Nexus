@@ -1,0 +1,509 @@
+/**
+ * A tela inicial montada por cada pessoa: a grade de blocos e o modo
+ * "Personalizar" (arrastar, mudar o tamanho, configurar, adicionar e tirar).
+ *
+ * No computador a grade tem 12 colunas e os blocos ficam na ordem escolhida,
+ * ocupando os espaços livres. No celular a ordem é a mesma, em uma ou duas colunas.
+ *
+ * @module views/tela_personalizada
+ */
+import { api } from "../api.js";
+import { FORMATOS, GRUPOS, MOSTRAR, SEPARAR, TAMANHOS, TIPOS, abrirDestino, complementoDe, desenharConteudo, destinoDe, ehPequeno, formatoDe, nomeDe, tamanhoPara } from "../blocos_inicio.js";
+import { ctx } from "../context.js";
+import { plural, t } from "../idioma.js";
+import { ROTULO_INVENTARIO, state } from "../state.js";
+import { confirmSheet, dialog, el, icon, mostrarErro, toast } from "../ui.js";
+
+const ROTA = "/inicio/tela";
+const ATUALIZAR_MS = 60000;
+const MAXIMO = 40;
+const ATALHOS_PADRAO = ["scanner", "manutencoes", "emprestimos", "relatorios"];
+const LIMITES = [10, 15, 25];
+
+let guardada = null; // { usuario, blocos, disponiveis }
+let rascunho = null; // { usuario, blocos }: sair da tela no meio não perde a arrumação
+
+const usuario = () => state.user?.id;
+const copiar = (blocos) => JSON.parse(JSON.stringify(blocos));
+
+/** A tela desta conta. Vem do servidor uma vez por sessão. */
+export async function telaGuardada() {
+  if (guardada?.usuario !== usuario()) guardada = { usuario: usuario(), ...await api.get(ROTA) };
+  return guardada;
+}
+
+export const emEdicao = () => rascunho?.usuario === usuario();
+
+// ---------------------------------------------------------------------------
+// Modelos
+// ---------------------------------------------------------------------------
+let sequencia = 0;
+function novo(tipo, largura, altura, opcoes = {}) {
+  return { id: `b${Date.now().toString(36)}${(sequencia++).toString(36)}`, tipo, largura: largura || TIPOS[tipo].tamanho[0], altura: altura || TIPOS[tipo].tamanho[1], opcoes };
+}
+
+const inventarios = () => state.inventariosPermitidos();
+const podeUsar = (b) => guardada.disponiveis.includes(b.tipo);
+
+const MODELOS = {
+  padrao: [t("Padrão"), t("Inventários, pendências e gestão"), () => [
+    ...inventarios().map(inventario => novo("inventario", Math.floor(12 / inventarios().length), 3, { inventario })), novo("atencao", 7, 7), novo("gestao", 5, 5)]],
+  dia: [t("Dia a dia"), t("Pendências, empréstimos e manutenções"), () => [
+    novo("atencao", 8, 5), novo("desligamentos", 4, 2), novo("manutencoes", 4, 3, { formato: "lista" }), novo("emprestimos", 6, 4), novo("consumiveis", 6, 4)]],
+  gestao: [t("Gestão"), t("Valores, custos e gráficos"), () => [
+    novo("valor", 3, 2), novo("linhas", 3, 2), novo("garantias", 3, 2), novo("taxa_uso", 3, 2), novo("equipamentos", 4, 3), novo("paginas", 8, 3),
+    novo("equipamentos", 6, 4, { separar: "departamento", formato: "barras" }), novo("emprestimos", 6, 4)]],
+  impressao: [t("Impressoras"), t("Toner, situação e páginas"), () => [
+    novo("impressoras", 3, 3, { formato: "numero" }), novo("paginas", 3, 3, { formato: "numero" }), novo("impressoras", 6, 3, { formato: "alertas" }),
+    novo("impressoras", 12, 6), novo("paginas", 12, 3)]],
+};
+
+const doModelo = (chave) => MODELOS[chave][2]().filter(podeUsar);
+
+// ---------------------------------------------------------------------------
+// A tela pronta
+// ---------------------------------------------------------------------------
+const buscar = (blocos) => api.request("POST", `${ROTA}/dados`, { body: { blocos }, enfileirar: false });
+
+export function montarTela(root, blocos, aoCarregar) {
+  const visiveis = blocos.filter(podeUsar);
+  if (!visiveis.length) {
+    root.replaceChildren(el("div", { class: "card pz-vazia" }, el("b", {}, t("Sua tela está vazia")), el("p", {}, t("Toque em Personalizar para escolher o que ver aqui."))));
+    return;
+  }
+  let dados = {};
+  const grade = el("div", { class: "pz-grade" });
+  const desenhar = () => grade.replaceChildren(...visiveis.map(b => moldura(b, dados[b.id])));
+  root.replaceChildren(el("div", { class: "pz-tela" }, grade));
+  desenhar();
+
+  const carregar = async () => {
+    try {
+      const r = await buscar(visiveis);
+      if (!grade.isConnected) return;
+      const rolagem = visiveis.map((b, i) => grade.children[i].querySelector(".pz-corpo").scrollTop);
+      dados = r.blocos;
+      const foco = grade.contains(document.activeElement);
+      // Quem está com o teclado dentro de um bloco não perde o lugar por causa da atualização.
+      if (!foco || !grade.dataset.pronta) desenhar();
+      grade.dataset.pronta = "1";
+      visiveis.forEach((b, i) => { grade.children[i].querySelector(".pz-corpo").scrollTop = rolagem[i]; });
+      aoCarregar(r.planta);
+    } catch {
+      if (!grade.isConnected || grade.dataset.pronta) return;
+      dados = Object.fromEntries(visiveis.map(b => [b.id, { erro: true }]));
+      desenhar();
+    }
+  };
+  carregar();
+  const relogio = setInterval(() => {
+    if (!grade.isConnected) clearInterval(relogio);
+    else if (!document.hidden) carregar();
+  }, ATUALIZAR_MS);
+}
+
+/** `edicao`: `{ mover, tamanho, configurar, tirar }` põe os controles no lugar do link. */
+function moldura(b, dados, edicao = null) {
+  const cartao = b.tipo === "inventario" && dados && !dados.sem_acesso && !dados.erro;
+  const nome = nomeDe(b);
+  const complemento = complementoDe(b);
+  const titulo = [el("h2", {}, nome), complemento ? el("small", {}, complemento) : null];
+  const destino = destinoDe(b);
+  const controle = (icone, rotulo, acao, classe = "") => el("button", { type: "button", class: `pz-controle ${classe}`, title: rotulo, "aria-label": `${rotulo}: ${nome}`, onclick: acao, html: icon(icone, 17) });
+  const cabeca = edicao
+    ? el("header", { class: "pz-cabeca" },
+      el("button", { type: "button", class: "pz-controle pz-alca", title: t("Arrastar"), "aria-label": t("Mover {nome}. Use as setas do teclado.", { nome }), onkeydown: (e) => edicao.mover(e), html: icon("grip", 18) }),
+      ...titulo, controle("settings", t("Configurar"), edicao.configurar, "pz-engrenagem"), controle("close", t("Tirar da tela"), edicao.tirar))
+    : cartao ? null
+      : el("header", { class: "pz-cabeca" }, ...titulo,
+        destino ? el("button", { type: "button", class: "pz-controle pz-link", title: t("Abrir {tela}", { tela: ctx.modulos[destino]?.rotulo || nome }), "aria-label": t("Abrir {tela}", { tela: ctx.modulos[destino]?.rotulo || nome }),
+          onclick: () => abrirDestino(b), html: icon("abrir", 16) }) : null);
+  const corpo = el("div", { class: "pz-corpo", inert: edicao ? true : null }, desenharConteudo(b, dados));
+  const no = el("section", { class: `card pz-b pz-t-${b.tipo}` + (cartao && !edicao ? " pz-cartao" : "") + (ehPequeno(b) ? " pz-pequeno" : "") + (edicao ? " pz-editavel" : ""), "data-bloco": b.id, "aria-label": nome }, cabeca, corpo,
+    edicao ? el("button", { type: "button", class: "pz-canto", title: t("Mudar o tamanho"), "aria-label": t("Mudar o tamanho de {nome}. Use as setas do teclado.", { nome }), onkeydown: (e) => edicao.tamanho(e) }) : null);
+  dimensionar(no, b);
+  return no;
+}
+
+function dimensionar(no, b) {
+  no.style.setProperty("--l", b.largura);
+  no.style.setProperty("--a", b.altura);
+  // Em telas médias a grade tem 6 colunas: um terço vira metade; o resto, a linha toda.
+  no.style.setProperty("--m", b.largura <= 4 ? 3 : 6);
+}
+
+// ---------------------------------------------------------------------------
+// Personalizar
+// ---------------------------------------------------------------------------
+export function personalizar(root, { aoCarregar, aoSair }) {
+  if (!emEdicao()) rascunho = { usuario: usuario(), blocos: copiar(guardada.blocos || doModelo("padrao")) };
+  const blocos = rascunho.blocos;
+  let dados = {};
+  const grade = el("div", { class: "pz-grade pz-edita" });
+  const botao = (icone, rotulo, acao, classe = "outline") => el("button", { type: "button", class: `btn ${classe}`, onclick: acao, html: icon(icone, 17) + " " + rotulo });
+  const concluir = botao("check", t("Concluir"), salvar, "filled");
+  root.replaceChildren(el("div", { class: "pz-tela" },
+    el("div", { class: "card pz-barra" },
+      el("div", {}, el("b", {}, t("Personalizando a sua tela")), el("p", {}, t("Arraste para mudar de lugar. Puxe o canto para mudar o tamanho.")),
+        el("p", { class: "pz-toque" }, t("Arraste pelos pontinhos para mudar de lugar. O tamanho fica na engrenagem."))),
+      botao("add", t("Adicionar bloco"), adicionar), botao("grade", t("Modelos"), modelos), botao("refresh", t("Voltar ao padrão"), padrao),
+      el("button", { type: "button", class: "btn text", onclick: cancelar }, t("Cancelar")), concluir),
+    grade));
+  desenhar();
+  carregar(blocos);
+  ligarArrastar();
+
+  function desenhar() {
+    grade.replaceChildren(...blocos.map(b => moldura(b, dados[b.id], {
+      mover: (e) => teclaMover(e, b), tamanho: (e) => teclaTamanho(e, b), configurar: () => configurar(b), tirar: () => tirar(b) })));
+    if (!blocos.length) grade.append(el("button", { type: "button", class: "pz-vaga", onclick: adicionar }, t("Adicionar bloco")));
+  }
+
+  const noDe = (b) => grade.querySelector(`[data-bloco="${b.id}"]`);
+  function redesenhar(b) {
+    noDe(b)?.replaceWith(moldura(b, dados[b.id], { mover: (e) => teclaMover(e, b), tamanho: (e) => teclaTamanho(e, b), configurar: () => configurar(b), tirar: () => tirar(b) }));
+  }
+
+  async function carregar(quais) {
+    if (!quais.length) return;
+    const pedido = copiar(quais);
+    try {
+      const r = await buscar(pedido);
+      // A opção pode ter mudado de novo enquanto a resposta vinha.
+      for (const p of pedido) {
+        const atual = blocos.find(b => b.id === p.id);
+        if (atual && JSON.stringify(atual.opcoes) === JSON.stringify(p.opcoes)) dados[p.id] = r.blocos[p.id];
+      }
+      if (!grade.isConnected) return;
+      aoCarregar(r.planta);
+    } catch {
+      for (const p of pedido) dados[p.id] ||= { erro: true };
+    }
+    if (grade.isConnected && !grade.querySelector(".pz-arrastando")) for (const p of pedido) { const b = blocos.find(x => x.id === p.id); if (b) redesenhar(b); }
+  }
+
+  function sair() {
+    rascunho = null;
+    document.removeEventListener("keydown", teclaSair);
+    aoSair(guardada);
+  }
+  function teclaSair(e) {
+    if (!grade.isConnected) document.removeEventListener("keydown", teclaSair);
+    else if (e.key === "Escape" && !document.querySelector(".overlay, dialog[open]")) cancelar();
+  }
+  document.addEventListener("keydown", teclaSair);
+
+  async function salvar() {
+    concluir.disabled = true;
+    try {
+      guardada = { usuario: usuario(), ...await api.request("PUT", ROTA, { body: { blocos }, enfileirar: false }) };
+      toast(t("Sua tela foi salva"));
+      sair();
+    } catch (e) { mostrarErro(e, t("salvar a sua tela")); }
+    finally { concluir.disabled = false; }
+  }
+
+  async function cancelar() {
+    const mudou = JSON.stringify(semId(blocos)) !== JSON.stringify(semId(guardada.blocos || doModelo("padrao")));
+    if (mudou && !await confirmSheet(t("Sair sem salvar?"), t("As mudanças que você fez nesta tela serão descartadas."), { confirmLabel: t("Descartar"), cancelLabel: t("Continuar editando") })) return;
+    sair();
+  }
+
+  async function padrao() {
+    if (!await confirmSheet(t("Voltar ao padrão?"), t("A sua tela volta a ser a original do sistema. A arrumação atual será apagada."), { confirmLabel: t("Voltar ao padrão") })) return;
+    try {
+      guardada = { usuario: usuario(), ...await api.request("DELETE", ROTA, { enfileirar: false }) };
+      sair();
+    } catch (e) { mostrarErro(e, t("voltar ao padrão")); }
+  }
+
+  function tirar(b) {
+    const onde = blocos.indexOf(b);
+    blocos.splice(onde, 1);
+    desenhar();
+    toast(t("“{nome}” saiu da tela", { nome: nomeDe(b) }), t("Desfazer"), () => { if (!grade.isConnected) return; blocos.splice(Math.min(onde, blocos.length), 0, b); desenhar(); });
+  }
+
+  // --- mover e mudar o tamanho ----------------------------------------------
+  function teclaMover(e, b) {
+    const passo = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+    if (!passo) return;
+    e.preventDefault();
+    const de = blocos.indexOf(b), para = de + passo;
+    if (para < 0 || para >= blocos.length) return;
+    blocos.splice(para, 0, ...blocos.splice(de, 1));
+    desenhar();
+    noDe(b).querySelector(".pz-alca").focus();
+    noDe(b).scrollIntoView({ block: "nearest" });
+  }
+
+  function mudarTamanho(b, largura, altura) {
+    b.largura = Math.min(12, Math.max(2, largura));
+    b.altura = Math.min(12, Math.max(2, altura));
+    const no = noDe(b);
+    dimensionar(no, b);
+    no.classList.toggle("pz-pequeno", ehPequeno(b));
+  }
+
+  function teclaTamanho(e, b) {
+    const [l, a] = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[e.key] || [];
+    if (l === undefined) return;
+    e.preventDefault();
+    mudarTamanho(b, b.largura + l, b.altura + a);
+  }
+
+  function ligarArrastar() {
+    grade.addEventListener("pointerdown", (e) => {
+      const no = e.target.closest(".pz-b");
+      if (!no || e.button) return;
+      const b = blocos.find(x => x.id === no.dataset.bloco);
+      if (e.target.closest(".pz-canto")) puxar(e, no, b);
+      // No toque, só a alça arrasta: o resto do bloco continua rolando a página.
+      else if (e.target.closest(".pz-alca") || (e.pointerType === "mouse" && !e.target.closest("button"))) arrastar(e, no, b);
+    });
+  }
+
+  /** Acompanha o ponteiro até soltar. As duas ações usam o mesmo ciclo. */
+  function acompanhar(e, mover, soltar) {
+    const id = e.pointerId;
+    const aoMover = (ev) => { if (ev.pointerId === id) { ev.preventDefault(); mover(ev); } };
+    const aoSoltar = (ev) => {
+      if (ev.pointerId !== id) return;
+      for (const [tipo, f] of escutas) window.removeEventListener(tipo, f);
+      soltar();
+    };
+    const escutas = [["pointermove", aoMover], ["pointerup", aoSoltar], ["pointercancel", aoSoltar]];
+    for (const [tipo, f] of escutas) window.addEventListener(tipo, f, { passive: false });
+  }
+
+  function puxar(e, no, b) {
+    e.preventDefault();
+    const estilo = getComputedStyle(grade);
+    const vao = parseFloat(estilo.columnGap), linha = parseFloat(estilo.gridAutoRows) + parseFloat(estilo.rowGap);
+    const coluna = (grade.clientWidth + vao) / 12;
+    const { x, y } = { x: e.clientX, y: e.clientY + window.scrollY };
+    const [largura, altura] = [b.largura, b.altura];
+    no.classList.add("pz-puxando");
+    acompanhar(e, (ev) => mudarTamanho(b, largura + Math.round((ev.clientX - x) / coluna), altura + Math.round((ev.clientY + window.scrollY - y) / linha)),
+      () => { no.classList.remove("pz-puxando"); redesenhar(b); });
+  }
+
+  function arrastar(e, no, b) {
+    e.preventDefault();
+    const inicio = { x: e.clientX, y: e.clientY };
+    const caixa = no.getBoundingClientRect();
+    let copia = null, ultimo = null, espera = 0, quadro = 0, ponto = inicio;
+    const ordem = [...blocos];
+
+    const posicionar = () => { copia.style.transform = `translate(${ponto.x - inicio.x}px, ${ponto.y - inicio.y}px)`; };
+    const aplicarOrdem = () => ordem.forEach((x, i) => { noDe(x).style.order = i; });
+    const rolar = () => {
+      const margem = 70;
+      const passo = ponto.y < margem ? -12 : ponto.y > window.innerHeight - margem ? 12 : 0;
+      if (passo) { window.scrollBy(0, passo); trocar(); }
+      quadro = requestAnimationFrame(rolar);
+    };
+    const comecar = () => {
+      copia = no.cloneNode(true);
+      copia.className += " pz-voando";
+      Object.assign(copia.style, { left: `${caixa.left}px`, top: `${caixa.top}px`, width: `${caixa.width}px`, height: `${caixa.height}px` });
+      document.body.append(copia);
+      no.classList.add("pz-arrastando");
+      no.dataset.solte = t("Solte aqui");
+      aplicarOrdem();
+      quadro = requestAnimationFrame(rolar);
+    };
+    /** Troca de lugar com o bloco sob o ponteiro, uma vez por entrada nele. */
+    const trocar = () => {
+      const alvo = document.elementsFromPoint(ponto.x, ponto.y).map(n => n.closest?.(".pz-b:not(.pz-voando)")).find(Boolean);
+      if (!alvo || alvo === no) { ultimo = null; return; }
+      if (alvo === ultimo || performance.now() < espera) return;
+      ultimo = alvo;
+      espera = performance.now() + 180;
+      const de = ordem.indexOf(b), para = ordem.findIndex(x => x.id === alvo.dataset.bloco);
+      if (para < 0) return;
+      const antes = new Map([...grade.children].map(n => [n, n.getBoundingClientRect()]));
+      ordem.splice(para, 0, ...ordem.splice(de, 1));
+      aplicarOrdem();
+      if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+      for (const [n, r] of antes) {
+        const agora = n.getBoundingClientRect();
+        if (n !== no && (agora.left !== r.left || agora.top !== r.top)) n.animate([{ transform: `translate(${r.left - agora.left}px, ${r.top - agora.top}px)` }, { transform: "none" }], { duration: 170, easing: "ease-out" });
+      }
+    };
+    acompanhar(e, (ev) => {
+      ponto = { x: ev.clientX, y: ev.clientY };
+      if (!copia && Math.hypot(ponto.x - inicio.x, ponto.y - inicio.y) < 5) return;
+      if (!copia) comecar();
+      posicionar();
+      trocar();
+    }, () => {
+      cancelAnimationFrame(quadro);
+      if (!copia) return;
+      copia.remove();
+      blocos.splice(0, blocos.length, ...ordem);
+      if (grade.isConnected) desenhar();
+    });
+  }
+
+  // --- adicionar, modelos e configurar --------------------------------------
+  function adicionar() {
+    if (blocos.length >= MAXIMO) { toast(t("O limite é de {n} blocos por tela.", { n: MAXIMO })); return; }
+    const chaves = Object.keys(TIPOS).filter(c => guardada.disponiveis.includes(c));
+    let grupo = "";
+    const lista = el("div", { class: "pz-catalogo" });
+    const filtros = el("div", { class: "pz-opcoes" });
+    const j = janela(t("Adicionar bloco"), el("div", {}, filtros, lista), "pz-larga");
+    const mostrar = () => {
+      const grupos = Object.entries(GRUPOS).filter(([g]) => chaves.some(c => TIPOS[c].grupo === g));
+      filtros.replaceChildren(...[["", t("Todos")], ...grupos].map(([g, nome]) => opcao(nome, g === grupo, () => { grupo = g; mostrar(); })));
+      lista.replaceChildren(...chaves.filter(c => !grupo || TIPOS[c].grupo === grupo).map(c => {
+        const ja = blocos.filter(b => b.tipo === c).length;
+        return el("button", { type: "button", class: "pz-item", onclick: () => incluir(c) },
+          el("span", { class: "pz-item-ic", html: icon(TIPOS[c].icone, 24) }), el("b", {}, TIPOS[c].nome), el("small", {}, TIPOS[c].sobre),
+          ja ? el("em", {}, plural(ja, "{n} na tela", "{n} na tela")) : null);
+      }));
+    };
+    const incluir = (tipo) => {
+      const opcoes = {};
+      if (tipo === "inventario") opcoes.inventario = inventarios().find(d => !blocos.some(b => b.tipo === tipo && b.opcoes.inventario === d)) || inventarios()[0];
+      if (tipo === "atalhos") opcoes.atalhos = ATALHOS_PADRAO.filter(c => state.podeModulo(c));
+      const b = novo(tipo, 0, 0, opcoes);
+      blocos.push(b);
+      j.close();
+      desenhar();
+      carregar([b]);
+      noDe(b).scrollIntoView({ block: "center", behavior: "smooth" });
+      configurar(b);
+    };
+    mostrar();
+  }
+
+  function modelos() {
+    const chaves = Object.keys(MODELOS).filter(c => c !== "impressao" || guardada.disponiveis.includes("impressoras"));
+    const j = janela(t("Começar por um modelo"), el("div", {}, el("p", { class: "muted" }, t("Escolha um e depois mude o que quiser. Ele entra no lugar dos blocos atuais.")),
+      el("div", { class: "pz-modelos" }, ...chaves.map(c => el("button", { type: "button", class: "pz-modelo", onclick: () => {
+        blocos.splice(0, blocos.length, ...doModelo(c));
+        dados = {};
+        j.close();
+        desenhar();
+        carregar(blocos);
+      } }, el("span", { class: "pz-esquema", "aria-hidden": "true" }, ...doModelo(c).map(b => el("i", { style: `grid-column:span ${b.largura};grid-row:span ${b.altura}` }))),
+      el("b", {}, MODELOS[c][0]), el("small", {}, MODELOS[c][1]))))), "pz-larga");
+  }
+
+  function configurar(b) {
+    const def = TIPOS[b.tipo];
+    const corpo = el("div", { class: "pz-config" });
+    const { close } = janela(t("Configurar bloco"), corpo, "pz-lado", [
+      { label: t("Tirar da tela"), variant: "text", onClick: (fechar) => { fechar(); tirar(b); } }, { label: t("Pronto"), variant: "filled" }]);
+    noDe(b)?.classList.add("pz-escolhido");
+    let impressoras = null;
+
+    const mudar = (mudancas, buscarDeNovo = true) => {
+      for (const [k, v] of Object.entries(mudancas)) if (v == null) delete b.opcoes[k]; else b.opcoes[k] = v;
+      redesenhar(b);
+      noDe(b)?.classList.add("pz-escolhido");
+      montar();
+      if (buscarDeNovo) carregar([b]);
+    };
+    const trocarFormato = (v) => {
+      if (v === formatoDe(b)) return;
+      mudarTamanho(b, ...tamanhoPara(b, v));
+      mudar({ formato: v }, false);
+    };
+    const secao = (rotulo, ...conteudo) => el("fieldset", { class: "pz-secao" }, el("legend", {}, rotulo), ...conteudo);
+    const escolhas = (rotulo, pares, atual, ao) => secao(rotulo, el("div", { class: "pz-opcoes" }, ...pares.map(([v, nome]) => opcao(nome, v === atual, () => ao(v)))));
+    const chaves = (rotulo, pares, marcados, ao) => secao(rotulo, el("div", { class: "pz-chaves" }, ...pares.map(([v, nome]) =>
+      el("label", {}, el("input", { type: "checkbox", "data-chave": v, checked: marcados.includes(v), onchange: (e) => ao(e.target.checked ? [...marcados, v] : marcados.filter(x => x !== v)) }), nome))));
+
+    function montar() {
+      const foco = document.activeElement?.dataset?.chave;
+      const rolagem = corpo.closest(".dialog")?.scrollTop;
+      const o = b.opcoes, formato = formatoDe(b), pede = def.pede;
+      const invs = inventarios().map(d => [d, ROTULO_INVENTARIO[d]]);
+      corpo.replaceChildren(...[
+        el("p", { class: "pz-tipo" }, el("span", { html: icon(def.icone, 20) }), el("span", {}, el("b", {}, def.nome), el("small", {}, def.sobre))),
+        pede.includes("inventario") && invs.length > 1 ? escolhas(t("De qual inventário"), def.obrigatorio ? invs : [[undefined, t("Todos")], ...invs], o.inventario, v => mudar({ inventario: v })) : null,
+        def.formatos ? escolhas(t("Como exibir"), def.formatos.map(f => [f, FORMATOS[f]]), formato, trocarFormato) : null,
+        pede.includes("separar") && formato !== "numero" ? escolhas(t("Separar por"), Object.entries(SEPARAR), o.separar || "inventario", v => mudar({ separar: v })) : null,
+        pede.includes("dias") ? escolhas(t("Prazo"), [30, 60, 90].map(n => [n, t("{n} dias", { n })]), o.dias || def.dias, v => mudar({ dias: v })) : null,
+        pede.includes("meses") && formato !== "numero" ? escolhas(t("Período"), [6, 12].map(n => [n, t("{n} meses", { n })]), o.meses || 6, v => mudar({ meses: v })) : null,
+        ...(pede.includes("quais") ? secoesDeImpressora(o, formato) : []),
+        pede.includes("atalhos") ? chaves(t("Quais atalhos"), Object.entries(ctx.modulos).filter(([c]) => state.podeModulo(c)).map(([c, m]) => [c, m.rotulo]), o.atalhos || [],
+          v => { if (v.length > 12) { toast(t("Escolha até 12 atalhos.")); montar(); } else mudar({ atalhos: v }, false); }) : null,
+        tamanhos(),
+        b.tipo === "inventario" ? null : secao(t("Nome do bloco"), el("input", { type: "text", maxlength: 60, "data-chave": "nome", value: b.nome || "", placeholder: nomeDe({ ...b, nome: "" }), "aria-label": t("Nome do bloco"),
+          oninput: (e) => { const nome = e.target.value.trim(); if (nome) b.nome = nome; else delete b.nome; redesenhar(b); noDe(b)?.classList.add("pz-escolhido"); } })),
+        ["inventario", "atalhos"].includes(b.tipo) ? null : secao(t("A seta do bloco abre"), destinos(o)),
+      ].filter(Boolean));
+      if (foco) corpo.querySelector(`[data-chave="${foco}"]`)?.focus();
+      const dlg = corpo.closest(".dialog");
+      if (dlg && rolagem) dlg.scrollTop = rolagem;
+    }
+
+    function tamanhos() {
+      return secao(t("Tamanho"), el("div", { class: "pz-tamanhos" }, ...Object.values(TAMANHOS).map(([nome, largura, altura]) =>
+        el("button", { type: "button", "aria-pressed": String(b.largura === largura && b.altura === altura), onclick: () => { mudarTamanho(b, largura, altura); redesenhar(b); noDe(b)?.classList.add("pz-escolhido"); montar(); } },
+          el("span", { class: "pz-mini", "aria-hidden": "true" }, el("i", { style: `width:${100 * largura / 12}%;height:${25 * altura}%` })), nome))));
+    }
+
+    function destinos(o) {
+      const atual = o.abrir ?? def.destino;
+      const lista = Object.entries(ctx.modulos).filter(([c]) => state.podeModulo(c));
+      return el("select", { "data-chave": "abrir", "aria-label": t("A seta do bloco abre"), onchange: (e) => mudar({ abrir: e.target.value === def.destino ? null : e.target.value }, false) },
+        el("option", { value: "", selected: !atual }, t("Nada")), ...lista.map(([c, m]) => el("option", { value: c, selected: c === atual }, m.rotulo)));
+    }
+
+    function secoesDeImpressora(o, formato) {
+      const quais = o.quais || "todas", limite = o.limite || 25;
+      const partes = [escolhas(t("Quais impressoras"), [["todas", t("Todas")], ["alerta", t("Só com alerta")], ["escolhidas", t("Eu escolho")]], quais, v => mudar({ quais: v }))];
+      if (quais === "escolhidas") {
+        if (!impressoras) {
+          partes.push(el("p", { class: "muted" }, t("Carregando…")));
+          buscar([{ ...novo("impressoras"), id: "lista" }]).then(r => { impressoras = r.blocos.lista.itens || []; if (corpo.isConnected) montar(); }, () => { impressoras = []; });
+        } else if (!impressoras.length) partes.push(el("p", { class: "muted" }, t("Nenhuma impressora cadastrada.")));
+        else {
+          const marcadas = o.ids || [];
+          partes.push(el("div", { class: "pz-chaves pz-rola" }, ...impressoras.map(i => el("label", {},
+            el("input", { type: "checkbox", "data-chave": `i${i.ativo_id}`, checked: marcadas.includes(i.ativo_id), onchange: (e) => mudar({ ids: e.target.checked ? [...marcadas, i.ativo_id] : marcadas.filter(x => x !== i.ativo_id) }) }),
+            el("span", {}, i.nome, el("small", {}, [i.modelo, i.local].filter(Boolean).join(" · ")))))));
+        }
+      }
+      if (["cartoes", "lista"].includes(formato)) partes.push(chaves(t("O que mostrar"), Object.entries(MOSTRAR), o.mostrar || ["toner", "situacao", "acaba", "local"], v => mudar({ mostrar: v }, false)));
+      if (formato !== "numero") {
+        const outro = !LIMITES.includes(limite);
+        const livre = el("input", { type: "number", min: 1, max: 100, value: limite, "data-chave": "limite", "aria-label": t("Destacar toner abaixo de (%)"),
+          onchange: (e) => mudar({ limite: Math.min(100, Math.max(1, Math.round(Number(e.target.value)) || 25)) }) });
+        partes.push(secao(t("Destacar toner abaixo de"), el("div", { class: "pz-opcoes" }, ...LIMITES.map(n => opcao(`${n}%`, n === limite, () => mudar({ limite: n }))),
+          opcao(t("Outro valor"), outro, () => mudar({ limite: outro ? limite : 20 })), outro ? livre : null)));
+      }
+      return partes;
+    }
+
+    montar();
+    const vigia = new MutationObserver(() => { if (!corpo.isConnected) { vigia.disconnect(); noDe(b)?.classList.remove("pz-escolhido"); } });
+    vigia.observe(document.body, { childList: true });
+    return close;
+  }
+}
+
+const semId = (blocos) => blocos.map(({ id, ...resto }) => resto);
+
+const opcao = (nome, marcada, ao) => el("button", { type: "button", class: "pz-opcao", "data-chave": `op-${nome}`, "aria-pressed": String(marcada), onclick: ao }, nome);
+
+/** Uma janela do sistema com X e Esc. */
+function janela(titulo, corpo, classe, actions = []) {
+  const j = dialog({ title: titulo, body: corpo, actions });
+  const tecla = (e) => { if (e.key === "Escape" && j.overlay.isConnected) { e.stopImmediatePropagation(); fechar(); } else if (!j.overlay.isConnected) document.removeEventListener("keydown", tecla, true); };
+  const fechar = () => { document.removeEventListener("keydown", tecla, true); j.close(); };
+  document.addEventListener("keydown", tecla, true);
+  j.overlay.classList.add("pz-veu", `${classe}-veu`);
+  j.dlg.classList.add("pz-janela", classe);
+  j.dlg.setAttribute("role", "dialog");
+  j.dlg.setAttribute("aria-label", titulo);
+  j.dlg.append(el("button", { type: "button", class: "iconbtn lr-fechar", "aria-label": t("Fechar"), html: icon("close", 20), onclick: fechar }));
+  j.dlg.tabIndex = -1;
+  j.dlg.focus();
+  return { ...j, close: fechar };
+}
