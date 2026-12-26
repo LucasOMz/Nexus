@@ -32,7 +32,7 @@ from app.models.core import (
 )
 from app.models.enums import Dominio, FormaAquisicao, StatusAtivo, StatusManut
 from app.models.smartphone import LinhaMovel
-from app.services import linhas
+from app.services import linhas, montador
 
 log = logging.getLogger("app")
 
@@ -379,6 +379,15 @@ def _impressoras(c: Contexto, op: Any) -> dict:
 
 
 # ---------------------------------------------------------------------------
+# Montado pela pessoa
+# ---------------------------------------------------------------------------
+def _montado(c: Contexto, op: Any) -> dict:
+    if op.montagem is None:
+        return {"montar": True}
+    return montador.montar(c.db, c.user, c.planta_id, op.montagem, op.formato, op.inventario.value if op.inventario else None)
+
+
+# ---------------------------------------------------------------------------
 # Quem pode ver o quê
 # ---------------------------------------------------------------------------
 def _ve_equipamentos(u: Usuario) -> bool:
@@ -419,6 +428,7 @@ TIPOS: dict[str, tuple] = {
     "contagens": (_modulo("contagens"), _contagens),
     "transferencias": (_modulo("movimentacoes"), _transferencias),
     "atalhos": (lambda u: True, lambda c, op: {}),
+    "montado": (montador.pode_montar, _montado),
 }
 
 

@@ -5,19 +5,21 @@
  * @module blocos_inicio
  */
 import { ctx } from "./context.js";
-import { LOCALE, LOCALE_NUMEROS, plural, t, tServidor } from "./idioma.js";
+import { LOCALE, plural, t, tServidor } from "./idioma.js";
+import { desenharMontado, nomeMontado, telaDoAssunto } from "./bloco_montado.js";
 import { ehDeInventario } from "./niveis.js";
+import { barras, dia, esperando, ficha, inteiro, linha, lista, mesCurto, nomeQueAbre, numero, quadro, recado, rosca } from "./pecas_bloco.js";
 import { cartaoInventario, painelAtencao, painelAtividade, painelGestao, resolver } from "./pecas_inicio.js";
 import { ROTULO_INVENTARIO, state } from "./state.js";
 import { STATUS_LABEL, el, fmtDate, fmtMoney, fmtMoneyCurto, icon } from "./ui.js";
 import { abrirMonitoramentoImpressora, corDoToner } from "./views/monitor_impressoras.js";
 
-const inteiro = new Intl.NumberFormat(LOCALE_NUMEROS);
 const FATIAS = 6;
 
 export const FORMATOS = {
   numero: t("Número"), barras: t("Barras"), rosca: t("Rosca"), lista: t("Lista"), linha: t("Linha"),
   tabela: t("Tabela"), resumo: t("Resumo"), semana: t("Próximos 7 dias"), cartoes: t("Cartões"), toner: t("Só o toner"), alertas: t("Toner acabando"),
+  medidor: t("Medidor"), colunas: t("Colunas"), empilhado: t("Empilhado"), mapa: t("Mapa de calor"), calendario: t("Calendário"),
 };
 export const SEPARAR = {
   inventario: t("Inventário"), status: t("Situação"), departamento: t("Departamento"), planta: t("Planta"), categoria: t("Categoria"),
@@ -27,7 +29,7 @@ const MOSTRAR = {
   paginas: t("Páginas em 30 dias"), contador: t("Contador"), modelo: t("Modelo"), endereco: t("Endereço IP"),
 };
 export const TAMANHOS = { pequeno: [t("Pequeno"), 3, 2], medio: [t("Médio"), 4, 3], grande: [t("Grande"), 6, 4], toda: [t("Largura toda"), 12, 4] };
-export const GRUPOS = { inventarios: t("Inventários"), dia: t("Dia a dia"), impressao: t("Impressão"), custos: t("Custos") };
+export const GRUPOS = { inventarios: t("Inventários"), dia: t("Dia a dia"), impressao: t("Impressão"), custos: t("Custos"), seus: t("Montados por você") };
 
 /**
  * `pede`: as opções que o bloco oferece. `campos` e `padrao`: o que dá para
@@ -93,6 +95,9 @@ export const TIPOS = {
     padrao: ["em_uso", "licencas", "validade", "gasto"], pede: ["mostrar"], destino: "software", desenhar: software },
   contratos: { nome: t("Contratos"), sobre: t("Custo e vencimentos"), grupo: "custos", icone: "contract", tamanho: [3, 2],
     formatos: ["numero", "lista"], pede: ["dias"], dias: 60, destino: "contratos", desenhar: contratos },
+  montado: { nome: t("Monte o seu bloco"), sobre: t("Escolha o assunto, a conta e o desenho"), grupo: "seus", icone: "sliders", tamanho: [4, 3],
+    formatos: ["numero", "medidor", "barras", "colunas", "empilhado", "rosca", "linha", "mapa", "calendario", "lista", "tabela", "cartoes"],
+    pede: [], destino: "", desenhar: desenharMontado },
 };
 
 export const formatoDe = (b) => b.opcoes.formato || TIPOS[b.tipo].formatos?.[0] || null;
@@ -100,15 +105,16 @@ export const nomeDoFormato = (tipo, formato) => TIPOS[tipo].nomes?.[formato] || 
 export const camposDe = (b) => b.opcoes.mostrar || TIPOS[b.tipo].padrao || [];
 export const quaisDe = (b) => b.opcoes.quais || (TIPOS[b.tipo].soAlerta?.includes(formatoDe(b)) ? "alerta" : "todas");
 /** Cabe em meia tela no celular. */
-export const ehPequeno = (b) => b.largura <= 4 && formatoDe(b) === "numero";
+export const ehPequeno = (b) => b.largura <= 4 && ["numero", "medidor"].includes(formatoDe(b));
 
 /** Número cabe em bloco pequeno; gráfico e lista precisam de espaço para serem lidos. */
-export const tamanhoPara = (b, formato) => formato === "numero" ? [3, 2]
-  : [Math.max({ semana: 8, tabela: 6, resumo: 6 }[formato] || 4, b.largura), Math.max(3, b.altura)];
+export const tamanhoPara = (b, formato) => formato === "numero" ? [3, 2] : formato === "calendario" ? [Math.max(5, b.largura), 6]
+  : [Math.max({ semana: 8, tabela: 6, resumo: 6, calendario: 5, mapa: 6, empilhado: 6 }[formato] || 4, b.largura), Math.max(3, b.altura)];
 
 /** O nome escolhido ou, sem ele, um que diga o que o bloco está mostrando. */
 export function nomeDe(b) {
   if (b.nome) return b.nome;
+  if (b.tipo === "montado") return nomeMontado(b.opcoes.montagem, formatoDe(b));
   const { inventario, separar, dias } = b.opcoes;
   const oQue = inventario ? ROTULO_INVENTARIO[inventario] : TIPOS[b.tipo].nome;
   if (b.tipo === "inventario") return ROTULO_INVENTARIO[inventario] || oQue;
@@ -139,7 +145,7 @@ export function complementoDe(b) {
 
 /** A tela que o título abre, ou `null`. */
 export function destinoDe(b) {
-  const chave = b.opcoes.abrir ?? TIPOS[b.tipo].destino;
+  const chave = b.opcoes.abrir ?? (b.tipo === "montado" ? telaDoAssunto(b.opcoes.montagem) : TIPOS[b.tipo].destino);
   return chave && state.podeModulo(chave) ? chave : null;
 }
 
@@ -162,24 +168,8 @@ export function desenharConteudo(b, dados) {
   if (!dados) return esperando();
   if (dados.sem_acesso) return recado(t("Sua conta não tem acesso a esta informação."));
   if (dados.erro) return recado(t("Não foi possível carregar este bloco agora."));
-  return TIPOS[b.tipo].desenhar(dados, { ...b.opcoes, formato: formatoDe(b), mostrar: camposDe(b), quais: quaisDe(b), largura: b.largura });
+  return TIPOS[b.tipo].desenhar(dados, { ...b.opcoes, formato: formatoDe(b), mostrar: camposDe(b), quais: quaisDe(b), largura: b.largura, altura: b.altura, id: b.id, nome: nomeDe(b) });
 }
-
-// ---------------------------------------------------------------------------
-// Peças
-// ---------------------------------------------------------------------------
-const recado = (texto) => el("p", { class: "pz-recado" }, texto);
-
-function numero(valor, sub, tom = "") {
-  return el("div", { class: "pz-num" }, el("strong", { class: valor.length > 8 ? "longo" : "" }, valor), sub ? el("span", { class: tom }, sub) : null);
-}
-
-/** Abre a ficha do equipamento; `null` quando a conta não chega nela. */
-const ficha = (i) => (i.ativo_id && state.podeModulo("ativos")
-  ? () => { location.hash = `#/ativos?busca=${encodeURIComponent(i.codigo || "")}&destaque=${i.ativo_id}&inventario=${i.dominio}`; } : null);
-const nomeQueAbre = (texto, abrir, detalhe) => (abrir
-  ? el("button", { type: "button", class: "pz-imp-nome", onclick: abrir }, el("b", {}, texto), detalhe ? el("small", {}, detalhe) : null)
-  : el("span", {}, el("b", {}, texto), detalhe ? el("small", {}, detalhe) : null));
 
 /** `colunas`: `{ chave: item => texto | [texto, tom] }`, na ordem de `campos`. */
 function tabela(tipo, itens, o, primeira, nome, colunas, vazio) {
@@ -189,89 +179,6 @@ function tabela(tipo, itens, o, primeira, nome, colunas, vazio) {
     el("thead", {}, el("tr", {}, el("th", {}, primeira), ...chaves.map(c => el("th", {}, TIPOS[tipo].campos[c])))),
     el("tbody", {}, ...itens.map(i => el("tr", {}, el("td", {}, nomeQueAbre(nome(i), ficha(i))),
       ...chaves.map(c => { const [texto, tom] = [colunas[c](i)].flat(); return el("td", {}, tom ? el("span", { class: `pz-baixo ${tom}` }, texto) : texto || "—"); })))));
-}
-
-/** Números com nome embaixo: `[rótulo, valor, tom]`. */
-const quadro = (itens) => el("div", { class: "pz-resumo" }, ...itens.map(([rotulo, valor, tom]) => el("div", {}, el("strong", { class: tom || "" }, valor), el("span", {}, rotulo))));
-const esperando = () => el("div", { class: "pz-espera", "aria-busy": "true" }, el("span", { class: "skeleton" }), el("span", { class: "skeleton" }));
-const dia = (iso) => (iso ? fmtDate(`${iso.slice(0, 10)}T12:00`) : null);
-
-/** Linhas de texto: `[texto, valor, tom, detalhe, abrir]`. */
-function lista(linhas, vazio) {
-  if (!linhas.length) return recado(vazio);
-  return el("ul", { class: "pz-lista" }, ...linhas.map(([texto, valor, tom, detalhe, abrir]) =>
-    el("li", {}, abrir ? nomeQueAbre(texto, abrir, detalhe) : el("span", {}, texto, detalhe ? el("small", {}, detalhe) : null), el("b", { class: tom || "" }, valor))));
-}
-
-function barras(itens, vazio) {
-  if (!itens.length) return recado(vazio);
-  const maximo = Math.max(1, ...itens.map(i => i.maximo ?? i.valor));
-  return el("ul", { class: "pz-barras" }, ...itens.map(i => el("li", { title: `${i.nome}: ${i.texto}` },
-    el("span", {}, i.nome),
-    el("span", { class: "pz-trilho" + (i.maximo ? " cheio" : ""), "aria-hidden": "true" },
-      i.valor ? el("i", { class: i.classe || "", style: `width:${Math.min(100, 100 * i.valor / (i.maximo || maximo))}%` }) : null),
-    el("b", { class: i.tom || "" }, i.texto))));
-}
-
-const SVG = "http://www.w3.org/2000/svg";
-function svg(tag, atributos, ...filhos) {
-  const no = document.createElementNS(SVG, tag);
-  for (const [k, v] of Object.entries(atributos)) no.setAttribute(k, v);
-  no.append(...filhos.filter(Boolean));
-  return no;
-}
-const dica = (texto) => svg("title", {}, texto);
-
-function rosca(itens, centro, legendaCentro) {
-  const total = itens.reduce((s, i) => s + i.valor, 0);
-  if (!total) return recado(t("Nada para mostrar ainda."));
-  const R = 44;
-  const volta = 2 * Math.PI * R;
-  // O vão entre as fatias só existe quando há mais de uma.
-  const vao = itens.filter(i => i.valor).length > 1 ? 2.5 : 0;
-  let inicio = 0;
-  const arcos = itens.filter(i => i.valor).map(i => {
-    const tamanho = i.valor / total * volta;
-    const arco = svg("circle", { r: R, cx: 60, cy: 60, class: i.classe, "stroke-dasharray": `${Math.max(tamanho - vao, 1)} ${volta}`,
-      "stroke-dashoffset": -inicio, transform: "rotate(-90 60 60)" }, dica(`${i.nome}: ${i.texto} (${Math.round(100 * i.valor / total)}%)`));
-    inicio += tamanho;
-    return arco;
-  });
-  return el("div", { class: "pz-rosca" },
-    svg("svg", { viewBox: "0 0 120 120", role: "img", "aria-label": itens.map(i => `${i.nome}: ${i.texto}`).join(", ") }, ...arcos,
-      svg("text", { x: 60, y: 63, class: "pz-rosca-n" + (centro.length > 5 ? " longo" : "") }, centro), svg("text", { x: 60, y: 77, class: "pz-rosca-s" }, legendaCentro)),
-    el("ul", {}, ...itens.map(i => el("li", {}, el("i", { class: i.classe }), el("span", {}, i.nome), el("b", {}, i.texto)))));
-}
-
-const mesCurto = (mes) => new Date(`${mes}-15T12:00`).toLocaleDateString(LOCALE, { month: "short" }).replace(".", "");
-
-/** `largura`: colunas do bloco. O desenho acompanha, para a letra não crescer junto. */
-function linha(meses, largura) {
-  const L = matchMedia("(max-width: 768px)").matches ? 420 : Math.max(420, largura * 95), A = 150, topo = 24, base = A - 24;
-  const maximo = Math.max(1, ...meses.map(m => m.paginas || 0));
-  const x = (i) => 26 + i * (L - 52) / Math.max(1, meses.length - 1);
-  const y = (n) => base - n / maximo * (base - topo);
-  // Mês sem leitura interrompe a linha: não é mês com zero página.
-  const trechos = [];
-  let atual = null;
-  meses.forEach((m, i) => {
-    if (m.paginas == null) { atual = null; return; }
-    if (!atual) trechos.push(atual = []);
-    atual.push(`${x(i)},${y(m.paginas)}`);
-  });
-  const maior = meses.findIndex(m => m.paginas === maximo);
-  const ultimo = meses.findLastIndex(m => m.paginas != null);
-  return el("div", { class: "pz-linha" }, svg("svg", { viewBox: `0 0 ${L} ${A}`, role: "img",
-    "aria-label": meses.map(m => `${mesCurto(m.mes)}: ${m.paginas == null ? "—" : inteiro.format(m.paginas)}`).join(", ") },
-  svg("line", { x1: 14, x2: L - 14, y1: base, y2: base, class: "pz-eixo" }),
-  ...trechos.map(p => svg("polyline", { points: p.join(" ") })),
-  ...meses.flatMap((m, i) => [
-    m.paginas == null ? null : svg("circle", { cx: x(i), cy: y(m.paginas), r: 4 }),
-    m.paginas != null && (i === ultimo || i === maior) ? svg("text", { x: x(i), y: y(m.paginas) - 10, class: "forte" }, inteiro.format(m.paginas)) : null,
-    svg("text", { x: x(i), y: A - 6 }, mesCurto(m.mes)),
-    svg("rect", { x: x(i) - 20, y: 0, width: 40, height: A, class: "pz-alvo" },
-      dica(`${mesCurto(m.mes)}: ${m.paginas == null ? t("sem leitura") : plural(m.paginas, "{n} página", "{n} páginas")}`)),
-  ])));
 }
 
 // ---------------------------------------------------------------------------
@@ -460,7 +367,8 @@ function paginas(d, o) {
       : v > 0 ? t("{n}% a mais que no mês passado", { n: inteiro.format(v) }) : t("{n}% a menos que no mês passado", { n: inteiro.format(-v) }));
   }
   if (!d.meses.some(m => m.paginas != null)) return recado(t("Ainda não há leituras do contador."));
-  if (o.formato === "linha") return linha(d.meses, o.largura);
+  if (o.formato === "linha") return linha(d.meses.map(m => ({ rotulo: mesCurto(m.mes), valor: m.paginas, texto: m.paginas == null ? "—" : inteiro.format(m.paginas),
+    dica: m.paginas == null ? t("sem leitura") : plural(m.paginas, "{n} página", "{n} páginas") })), o.largura);
   return barras(d.meses.map(m => ({ nome: mesCurto(m.mes), valor: m.paginas || 0, texto: m.paginas == null ? "—" : inteiro.format(m.paginas), classe: "pz-c-impressora" })));
 }
 

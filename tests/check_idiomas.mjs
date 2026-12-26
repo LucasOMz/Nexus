@@ -40,7 +40,7 @@ const PRONTAS = ["frontend/app.js", "frontend/js/ui.js", "frontend/js/state.js",
     "views/admin", "views/admin_agente", "views/admin_auditoria", "views/admin_auth", "views/admin_backups", "views/admin_banco", "views/admin_checklist",
     "views/admin_etiquetas", "views/admin_funcionarios", "views/admin_usuarios", "views/admin_integracao", "views/admin_lgpd", "views/admin_manutencao", "views/admin_notificacoes",
     "views/admin_ollama", "views/admin_plantas", "views/admin_sessao", "views/admin_termo_entrega", "views/cadastros", "views/dashboard", "views/seguranca",
-    "views/tour_novidades", "api", "erros", "chat_ia", "aviso_manutencao", "router"].map((tela) => `frontend/js/${tela}.js`)];
+    "views/tour_novidades", "blocos_inicio", "bloco_montado", "montador_nomes", "pecas_bloco", "pecas_janela", "views/montador", "views/tela_personalizada", "api", "erros", "chat_ia", "aviso_manutencao", "router"].map((tela) => `frontend/js/${tela}.js`)];
 
 /** O que fica em português de propósito: arquivo exportado, palavras da busca e nomes que o servidor usa. */
 const EM_PORTUGUES = {
@@ -98,6 +98,8 @@ const EM_PORTUGUES = {
   "frontend/js/views/admin_termo_entrega.js": ["Aceite de leitura", "Texto livre", "Matrícula", "Nome do colaborador", "Patrimônio do equipamento", "Acessórios entregues",
     "Data", "Assinatura", "Termo de entrega"],
   "frontend/js/views/seguranca.js": ["recado erro oculto"],
+  "frontend/js/montador_nomes.js": ["Raspberry"],
+  "frontend/js/views/montador.js": ["÷"],
   // Pedaços da descrição que o servidor manda em português.
   "frontend/js/chat_ia.js": ["começa com ", "até ", "no mínimo ", "no máximo ", "com nível lido", "Sem", "Por ", "Início"],
 };
