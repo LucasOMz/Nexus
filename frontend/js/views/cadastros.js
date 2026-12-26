@@ -341,7 +341,7 @@ async function excluir(rota, nome, singular) {
 
 function abrirAtivos(filtro) {
   for (const [k, v] of Object.entries(filtro)) sessionStorage.setItem(k, v);
-  ctx.navigate("ativos");
+  ctx.abrirModulo("ativos");
 }
 
 const SECOES = {

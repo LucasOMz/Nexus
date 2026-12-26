@@ -1,6 +1,6 @@
 /**
  * Bootstrap da aplicação:
- *  - Login → Seleção de inventário → Menu inicial → módulos.
+ *  - Login → tela inicial (todos os inventários) → um inventário → módulos.
  *  - Shell M3 (topbar + Navigation Rail/Bottom Nav + FAB) com botão
  *    permanente de "voltar ao menu inicial" e botão de 3 barras (drawer).
  * @module app
@@ -15,7 +15,7 @@ import { el, icon, toast, mostrarErro, dialog, alinharAoBotao } from "./js/ui.js
 import { abrirBusca, ligarAtalhoDeBusca } from "./js/views/busca.js";
 import { APP_VERSION } from "./js/version.js";
 import { renderLogin } from "./js/views/login.js";
-import { renderSelecao, renderHome } from "./js/views/inventario.js";
+import { renderHome, renderInventario } from "./js/views/inventario.js";
 import { mostrarConviteDoTour } from "./js/views/tour_novidades.js";
 import { renderAtivos } from "./js/views/ativos.js";
 import { renderLinhas } from "./js/views/linhas.js";
@@ -47,17 +47,18 @@ import { botaoEasterEgg } from "./js/easteregg.js";
 import * as barraLateral from "./js/barra_lateral.js";
 import { abrirPainelModulos } from "./js/painel_modulos.js";
 import * as ordenar from "./js/ordenar.js";
+import { ehDeInventario, ficaNosDois, GRUPOS_GERAIS, inventariosDoModulo, modulosDeInventario, modulosDoInventario, telaDeEntrada } from "./js/niveis.js";
 import { conferirVersaoDoServidor } from "./js/versao_servidor.js";
 import { sinoNotificacoes } from "./js/notificacoes.js";
 import { IDIOMA, IDIOMAS, t, guardarIdioma, escolhaNaEntrada } from "./js/idioma.js";
 
 const MODULOS = {
-  ativos: { rotulo: t("Ativos"), icone: "ativos" },
+  ativos: { rotulo: t("Equipamentos"), icone: "ativos" },
   linhas: { rotulo: t("Linhas"), icone: "chip" },
   produtos: { rotulo: t("Consumíveis"), icone: "produtos" },
   movimentacoes: { rotulo: t("Transferências"), icone: "movimentacoes" },
   manutencoes: { rotulo: t("Manutenções"), icone: "manutencoes" },
-  scanner: { rotulo: t("Leitura"), icone: "scanner" },
+  scanner: { rotulo: t("Leitura"), completo: t("Leitura de QR code"), icone: "scanner" },
   contagens: { rotulo: t("Contagens"), icone: "contagens" },
   financeiro: { rotulo: t("Financeiro"), icone: "wallet" },
   contratos: { rotulo: t("Contratos"), icone: "contract" },
@@ -82,6 +83,7 @@ const MODULOS = {
 
 const VIEWS = {
   home: renderHome,
+  inventario: renderInventario,
   ativos: renderAtivos,
   linhas: renderLinhas,
   auditoria: renderHistorico,
@@ -110,9 +112,11 @@ const VIEWS = {
   admin: renderAdmin,
 };
 
-// O RH aparece para quem é do RH; o administrador tem tudo e o encontra em "Todos os módulos".
-const NAVEGACAO_PRINCIPAL = ["rh", "ativos", "linhas", "desligamentos", "produtos", "manutencoes", "emprestimos", "monitor", "mapa", "relatorios", "admin"];
-const BOTTOM_NAV = ["relatorios", "ativos", "scanner"];
+// O que já vem no menu da tela inicial. O RH aparece para quem é do RH; o
+// administrador tem tudo e o encontra em "Todos os módulos".
+const ATALHOS_GERAIS = ["rh", "desligamentos", "manutencoes", "emprestimos", "relatorios", "financeiro", "contratos"];
+const BOTTOM_GERAL = ["relatorios", "manutencoes", "scanner"];
+const BOTTOM_INVENTARIO = ["ativos", "scanner"];
 
 const router = new Router();
 let shellBuilt = false;
@@ -133,9 +137,9 @@ function buildShell() {
   root.innerHTML = "";
 
   const menuMobile = el("button", { class: "iconbtn nexus-menu-mobile", type: "button",
-    title: t("Todos os módulos"), "aria-label": t("Todos os módulos"), "aria-haspopup": "dialog",
+    title: t("Menu"), "aria-label": t("Menu"), "aria-haspopup": "dialog",
     onclick: () => openDrawer(), html: icon("menu") });
-  const homeBtn = el("button", { class: "iconbtn nexus-home-mobile", title: t("Menu inicial do inventário"), onclick: () => router.go("home"), html: icon("home") });
+  const homeBtn = el("button", { class: "iconbtn nexus-home-mobile", title: t("Início"), "aria-label": t("Início"), onclick: () => router.go("home"), html: icon("home") });
 
 /**
  * Seletor da planta que a tela está mostrando.
@@ -178,7 +182,7 @@ function seletorDePlanta() {
   return caixa;
 }
 
-  const badge = state.soRh ? null : seletorInventario();
+  const badge = el("div", { class: "inv-lugar", id: "inv-lugar" });
   const nome = state.user?.nome?.trim() || "Nexus";
   const iniciais = nome.split(/\s+/).slice(0, 2).map(parte => parte[0]).join("").toUpperCase();
   const conta = el("details", { class: "nexus-conta" },
@@ -239,6 +243,7 @@ function seletorDePlanta() {
     if (document.hidden) return;
     atualizarChat();
     contarDesligamentos();
+    contarInventarios();
   }, 30000);
   window.addEventListener("focus", atualizarChat);
   updateBadge();
@@ -282,14 +287,13 @@ function destroyShell() {
   shellBuilt = false;
 }
 
+/** Na tela inicial e nas telas gerais não há um inventário aberto: a troca some. */
 function updateBadge() {
-  const b = document.getElementById("inv-badge");
-  if (!b) return;
-  b.querySelector("svg").outerHTML = icon(ICONE_INVENTARIO[state.dominio], 18);
-  b.querySelector(".inv-rotulo-longo").textContent = state.dominioLabel;
-  b.querySelector(".inv-rotulo-curto").textContent = state.dominioLabel;
-  b.setAttribute("aria-label", state.inventariosPermitidos().length > 1
-    ? t("Trocar de inventário. Atual: {atual}", { atual: state.dominioLabel }) : state.dominioLabel);
+  const lugar = document.getElementById("inv-lugar");
+  const mostrado = state.soRh || state.geral ? "" : state.dominio;
+  if (!lugar || lugar.dataset.dominio === mostrado) return;
+  lugar.dataset.dominio = mostrado;
+  lugar.replaceChildren(...(mostrado ? [seletorInventario()] : []));
 }
 
 /**
@@ -487,10 +491,11 @@ function seletorInventario() {
     type: "button",
     class: "inv-badge",
     id: "inv-badge",
+    "aria-label": permitidos.length > 1 ? t("Trocar de inventário. Atual: {atual}", { atual: state.dominioLabel }) : state.dominioLabel,
     html: iconeDe(atual),
   }, el("span", { class: "inv-rotulo" },
     el("span", { class: "inv-rotulo-longo" }, state.dominioLabel),
-    el("span", { class: "inv-rotulo-curto" })));
+    el("span", { class: "inv-rotulo-curto" }, state.dominioLabel)));
 
   // Com um inventário só não há escolha a oferecer.
   if (permitidos.length < 2) {
@@ -555,36 +560,64 @@ function seletorInventario() {
 /**
  * Troca o inventário ativo **mantendo a tela atual**.
  *
- * Quem está vendo t("Ativos") no TI quer ver t("Ativos") nas impressoras — não voltar
- * ao menu inicial a cada troca. A rota atual é preservada, e a página recarrega
- * porque tudo no sistema é filtrado por inventário (listas, contadores,
- * relatórios, leituras): recarregar garante que nenhuma tela continue com dado
- * do inventário anterior.
- *
- * A estrutura já está pronta para o seletor ganhar outros recursos no futuro:
- * basta que a troca preserve a rota, como faz agora.
+ * Quem está nos consumíveis de Computadores quer ver os de Impressoras, não
+ * voltar ao começo a cada troca. A página recarrega porque tudo dentro do
+ * inventário é filtrado por ele: recarregar garante que nenhuma tela continue
+ * com dado do anterior.
  */
 function trocarInventario(chave) {
   state.setDominio(chave);
-
-  // Um módulo que só existe no outro inventário (ou uma tela removida) não
-  // deve levar a um lugar vazio: nesse caso, cai no menu inicial.
-  const rota = (location.hash.replace(/^#\/?/, "").split(/[?/]/)[0] || "home");
-  if (rota !== "home" && !MODULOS[rota]) {
-    location.hash = "#/";
-  }
-  // Linhas só existe em Smartphones.
-  if (rota === "linhas" && chave !== "smartphone") location.replace("#/");
+  // Tela que o outro inventário não tem (Linhas, Monitor…): abre o resumo dele.
+  const rota = currentRoute();
+  if (!["inventario", "scanner", ...modulosDoInventario(chave)].includes(rota)) location.replace("#/inventario");
   location.reload();
+}
+
+/** Entra num inventário, já na tela pedida. */
+function abrirNoInventario(dominio, rota = "inventario") {
+  const destino = "#/" + rota;
+  state.definirNivel(false);
+  if (dominio !== state.dominio) {
+    state.setDominio(dominio);
+    location.hash = destino;
+    location.reload();
+  } else if (location.hash === destino) renderRoute(currentRoute());
+  else location.hash = destino;
+}
+
+/**
+ * Abre um módulo a partir da parte geral. O que é de inventário precisa saber
+ * de qual: com um só possível, vai direto; com mais de um, pergunta.
+ */
+function abrirModulo(chave) {
+  if (!ehDeInventario(chave)) { router.go(chave); return; }
+  const opcoes = inventariosDoModulo(chave);
+  if (opcoes.length === 1) { abrirNoInventario(opcoes[0], chave); return; }
+  const janela = dialog({
+    title: t("{modulo}: de qual inventário?", { modulo: MODULOS[chave].rotulo }),
+    body: el("div", { class: "inv-escolha" }, ...opcoes.map(dominio => el("button", { type: "button", class: "btn outline",
+      html: icon(ICONE_INVENTARIO[dominio], 20) + `<span>${ROTULO_INVENTARIO[dominio]}</span>`,
+      onclick: () => { janela.close(); abrirNoInventario(dominio, chave); } }))),
+    actions: [{ label: t("Cancelar"), variant: "text" }],
+  });
+}
+
+/** Os módulos da parte geral que a conta pode abrir. */
+function modulosGerais() {
+  const permitidos = modulosPermitidos();
+  return permitidos.filter(chave => !ehDeInventario(chave));
 }
 
 function modulosPermitidos() {
   return Object.keys(MODULOS).filter(chave => state.podeModulo(chave));
 }
 
-/** Em Smartphones, o menu diz "Smartphones" no lugar de "Ativos". */
-const nomearModulos = () => Object.assign(MODULOS.ativos, state.dominio === "smartphone"
-  ? { rotulo: t("Smartphones"), icone: "celular" } : { rotulo: t("Ativos"), icone: "ativos" });
+/** Dentro do inventário, a lista tem o nome do que ele guarda. */
+function nomearModulos() {
+  const { lista, icone } = state.geral ? state.itensDe("ti") : state.itens;
+  Object.assign(MODULOS.ativos, { rotulo: lista, icone });
+  MODULOS.monitor.rotulo = state.geral ? t("Monitor de impressoras") : t("Monitor");
+}
 
 // ---------------------------------------------------------------------------
 // O número de desligamentos abertos, ao lado do nome no menu
@@ -603,6 +636,57 @@ async function contarDesligamentos(agora = false) {
   if (shellBuilt && antes !== aRecolher) updateNav(currentPath);
 }
 
+// Quantos equipamentos há em cada inventário, ao lado do nome no menu.
+let quantidades = {};
+let quantidadesConsultadasEm = 0;
+let quantidadesPlanta;
+
+async function contarInventarios() {
+  if (!shellBuilt || !state.geral || state.soRh) return;
+  if (quantidadesPlanta === state.plantaAtiva && Date.now() - quantidadesConsultadasEm < 60000) return;
+  quantidadesPlanta = state.plantaAtiva;
+  quantidadesConsultadasEm = Date.now();
+  const antes = JSON.stringify(quantidades);
+  try { quantidades = await api.get("/inicio/quantidades"); } catch { return; }
+  if (shellBuilt && antes !== JSON.stringify(quantidades)) updateNav(currentPath);
+}
+
+const itemDoMenu = ({ rotulo, icone, classe = "", ativo = false, acao, numero = null }) => el("button", {
+  class: `nav-item ${classe}${ativo ? " active" : ""}`, type: "button", title: rotulo, "aria-current": ativo ? "page" : null, onclick: acao,
+}, el("span", { class: "nexus-nav-icone", html: icon(icone, 21) }),
+numero == null ? null : el("span", { class: "nav-total" }, numero > 9999 ? "9999+" : String(numero)),
+el("span", {}, rotulo));
+
+const tituloDoMenu = (texto, editar) => el("div", { class: "barra-titulo" }, el("span", {}, texto),
+  editar ? el("button", { class: "barra-editar", type: "button", title: t("Personalizar barra lateral"),
+    "aria-label": t("Personalizar barra lateral"), onclick: () => openDrawer(true), html: icon("edit", 15) }) : null);
+
+/** O menu de dentro de um inventário: só o que é dele. */
+function menuDoInventario(active) {
+  const modulos = modulosDoInventario();
+  return [
+    itemDoMenu({ rotulo: t("Visão geral"), icone: "back", classe: "nav-voltar", acao: () => router.go("home") }),
+    el("div", { class: "nav-inventario" },
+      el("span", { class: `inv-icone ${state.dominio}`, html: icon(ICONE_INVENTARIO[state.dominio], 20) }), el("span", {}, state.dominioLabel)),
+    itemDoMenu({ rotulo: t("Resumo"), icone: "graficos", ativo: active === "inventario", acao: () => router.go("inventario") }),
+    ...modulos.map(chave => navButton(chave, active)),
+    ...(MODULOS[active] && !modulos.includes(active) ? [tituloDoMenu(t("Aberto agora")), navButton(active, active)] : []),
+  ];
+}
+
+/** O menu da parte geral. `chaves`: os módulos a mostrar, já em ordem. */
+function menuGeral(active, chaves, { editar = false } = {}) {
+  const grupos = GRUPOS_GERAIS.map(([nome, itens]) => [nome, chaves.filter(chave => itens.includes(chave))]).filter(([, itens]) => itens.length);
+  if (editar && !grupos.length) grupos.push([t("Seus atalhos"), []]);
+  return [
+    navButton("home", active),
+    ...(modulosDeInventario().length ? [tituloDoMenu(t("Inventários")),
+      ...state.inventariosPermitidos().map(dominio => itemDoMenu({ rotulo: ROTULO_INVENTARIO[dominio], icone: ICONE_INVENTARIO[dominio],
+        numero: quantidades[dominio], acao: () => abrirNoInventario(dominio) }))] : []),
+    ...grupos.flatMap(([nome, itens], i) => [tituloDoMenu(nome, editar && i === 0), ...itens.map(chave => navButton(chave, active))]),
+  ];
+}
+
 function navButton(key, active) {
   const meta = key === "home" ? { rotulo: t("Início"), icone: "home" } : MODULOS[key];
   const qtd = key === "desligamentos" ? aRecolher : 0;
@@ -619,7 +703,7 @@ function navButton(key, active) {
 }
 
 const CHAVE_RECOLHIDA = "nexus.barra.recolhida";
-const atalhosPadrao = () => NAVEGACAO_PRINCIPAL.filter(chave => chave !== "rh" || !state.isAdmin);
+const atalhosPadrao = () => ATALHOS_GERAIS.filter(chave => chave !== "rh" || !state.isAdmin);
 const barraRecolhida = () => localStorage.getItem(CHAVE_RECOLHIDA) === "1";
 
 function alternarBarra() {
@@ -630,7 +714,7 @@ function alternarBarra() {
 
 async function fixarModulo(chave) {
   try {
-    await barraLateral.alternar(chave, barraLateral.atalhos(modulosPermitidos(), atalhosPadrao()));
+    await barraLateral.alternar(chave, barraLateral.atalhos(modulosGerais(), atalhosPadrao()));
   } catch (e) {
     mostrarErro(e, "salvar a barra lateral");
   }
@@ -641,8 +725,8 @@ function abrirTodosOsModulos() {
   const permitidos = modulosPermitidos();
   abrirPainelModulos({
     modulos: MODULOS, permitidos, atual: currentPath,
-    atalhos: () => barraLateral.atalhos(permitidos, atalhosPadrao()),
-    aoAbrir: chave => router.go(chave), aoFixar: fixarModulo,
+    atalhos: () => barraLateral.atalhos(modulosGerais(), atalhosPadrao()),
+    aoAbrir: abrirModulo, aoFixar: fixarModulo,
   });
 }
 
@@ -659,38 +743,41 @@ function abertoAgora(chave) {
 
 function updateNav(active) {
   nomearModulos();
-  const permitidos = modulosPermitidos();
-  // A Administração tem lugar fixo no rodapé, fora da lista de atalhos.
-  const atalhos = barraLateral.atalhos(permitidos, atalhosPadrao()).filter(chave => chave !== "admin");
   const recolhida = barraRecolhida();
   document.body.classList.toggle("barra-recolhida", recolhida);
-  const foraDosAtalhos = active !== "admin" && permitidos.includes(active) && !atalhos.includes(active);
-  const acaoDaBarra = (classe, icone, texto, acao) => el("button", { class: "nav-item " + classe, type: "button", title: texto, onclick: acao },
-    el("span", { class: "nexus-nav-icone", html: icon(icone, 21) }), el("span", {}, texto));
   const rail = document.getElementById("rail");
+  const rodape = document.getElementById("nexus-nav-admin");
+  const bottomnav = document.getElementById("bottomnav");
+  const recolher = itemDoMenu({ rotulo: recolhida ? t("Expandir barra") : t("Recolher barra"), icone: "recolher",
+    classe: "barra-recolher", acao: alternarBarra });
   if (state.soRh) {
     rail?.replaceChildren(navButton("rh", active));
-    document.getElementById("nexus-nav-admin")?.replaceChildren(
-      acaoDaBarra("barra-recolher", "recolher", recolhida ? t("Expandir barra") : t("Recolher barra"), alternarBarra));
-    document.getElementById("bottomnav")?.replaceChildren(...permitidos.map(chave => navButton(chave, active)));
+    rodape?.replaceChildren(recolher);
+    bottomnav?.replaceChildren(...modulosPermitidos().map(chave => navButton(chave, active)));
     return;
   }
+  const inferior = state.geral ? BOTTOM_GERAL : BOTTOM_INVENTARIO;
+  bottomnav?.replaceChildren(
+    ...(state.geral ? [] : [itemDoMenu({ rotulo: t("Resumo"), icone: "graficos", ativo: active === "inventario", acao: () => router.go("inventario") })]),
+    ...inferior.filter(chave => state.podeModulo(chave)).map(chave => navButton(chave, active)));
+  if (!state.geral) {
+    rail?.replaceChildren(...menuDoInventario(active), botaoEasterEgg());
+    rodape?.replaceChildren(recolher);
+    return;
+  }
+  const permitidos = modulosGerais();
+  // A Administração tem lugar fixo no rodapé, fora da lista de atalhos.
+  const atalhos = barraLateral.atalhos(permitidos, atalhosPadrao()).filter(chave => chave !== "admin");
+  const foraDosAtalhos = active !== "admin" && permitidos.includes(active) && !atalhos.includes(active);
   rail?.replaceChildren(
-    navButton("home", active),
-    el("div", { class: "barra-titulo" }, el("span", {}, t("Seus atalhos")),
-      el("button", { class: "barra-editar", type: "button", title: t("Personalizar barra lateral"),
-        "aria-label": t("Personalizar barra lateral"), onclick: () => openDrawer(true), html: icon("edit", 15) })),
-    ...atalhos.map(chave => navButton(chave, active)),
+    ...menuGeral(active, atalhos, { editar: true }),
     ...(foraDosAtalhos ? abertoAgora(active) : []),
     botaoEasterEgg(),
   );
-  document.getElementById("nexus-nav-admin")?.replaceChildren(
-    acaoDaBarra("barra-todos", "modulos", t("Todos os módulos"), abrirTodosOsModulos),
+  rodape?.replaceChildren(
+    itemDoMenu({ rotulo: t("Todos os módulos"), icone: "modulos", classe: "barra-todos", acao: abrirTodosOsModulos }),
     ...(permitidos.includes("admin") ? [navButton("admin", active)] : []),
-    acaoDaBarra("barra-recolher", "recolher", recolhida ? t("Expandir barra") : t("Recolher barra"), alternarBarra),
-  );
-  document.getElementById("bottomnav")?.replaceChildren(
-    ...BOTTOM_NAV.filter(chave => state.podeModulo(chave)).map(chave => navButton(chave, active)),
+    recolher,
   );
 }
 
@@ -707,7 +794,7 @@ function openDrawer(personalizar = false) {
   });
   const lista = el("div", { class: "nexus-drawer-lista" });
   const retorno = el("p", { class: "nexus-drawer-retorno", role: "alert", hidden: true });
-  const permitidos = modulosPermitidos();
+  const permitidos = modulosGerais();
   const telaAmpla = personalizar ? null : matchMedia("(min-width: 769px)");
   let salvando = false;
 
@@ -760,12 +847,12 @@ function openDrawer(personalizar = false) {
       .filter(chave => permitidos.includes(chave) && !(personalizar && chave === "admin"));
     const ordem = barraLateral.ordenarModulos(padrao);
     if (!personalizar) {
-      lista.replaceChildren(...(state.soRh ? ordem : ["home", ...ordem]).map(chave => {
-        const item = navButton(chave, currentPath);
+      lista.replaceChildren(...(state.soRh ? ordem.map(chave => navButton(chave, currentPath))
+        : state.geral ? menuGeral(currentPath, ordem) : menuDoInventario(currentPath)));
+      for (const item of lista.querySelectorAll(".nav-item")) {
         item.classList.add("drawer-item");
         item.addEventListener("click", fechar, { capture: true });
-        return item;
-      }));
+      }
       return;
     }
     lista.replaceChildren(...ordem.map((key, indice) => {
@@ -803,7 +890,7 @@ function openDrawer(personalizar = false) {
     ordenar.permitirReordenar(lista, ".drawer-linha", ordem => salvar(() => barraLateral.definirOrdem(ordem)), linha => linha.dataset.chave);
   }
 
-  const titulo = personalizar ? t("Personalizar barra lateral") : t("Todos os módulos");
+  const titulo = personalizar ? t("Personalizar barra lateral") : t("Menu");
   const cabecalho = el("header", { class: "nexus-drawer-topo" },
     el("h2", { id: "nexus-drawer-titulo" }, titulo),
     el("button", { class: "iconbtn", type: "button", title: t("Fechar"), "aria-label": t("Fechar"), onclick: fechar, html: icon("close") }),
@@ -815,14 +902,13 @@ function openDrawer(personalizar = false) {
   painel.append(el("div", { class: "nexus-drawer-conteudo" },
     cabecalho,
     personalizar ? el("p", { class: "nexus-drawer-dica" }, t("Marque os atalhos que deseja ver. Arraste os módulos ou use as setas para mudar a ordem.")) : null,
-    !personalizar && !state.soRh ? acaoRodape("sliders", t("Personalizar barra lateral"), () => { fechar(); openDrawer(true); }) : null,
+    !personalizar && !state.soRh && state.geral ? acaoRodape("sliders", t("Personalizar barra lateral"), () => { fechar(); openDrawer(true); }) : null,
     retorno,
     lista,
     el("footer", { class: "nexus-drawer-rodape" },
       ...(personalizar
         ? [acaoRodape("refresh", t("Restaurar padrão"), () => salvar(barraLateral.restaurarPadrao))]
         : [
-          ...(state.soRh ? [] : [acaoRodape("swap", t("Trocar inventário"), () => { fechar(); router.go("selecao"); })]),
           acaoRodape("download", t("Atualizar aplicativo"), atualizar),
           acaoRodape("logout", t("Sair"), () => { fechar(); logout(); }),
           el("small", {}, t("Versão {versao}", { versao: APP_VERSION })),
@@ -836,42 +922,59 @@ function openDrawer(personalizar = false) {
 
 let verificarSessao = () => state.isAuthed;
 
+/**
+ * Põe o sistema no nível que a tela pede (geral ou dentro de um inventário) e
+ * no inventário certo. Devolve `false` quando a página vai recarregar.
+ */
+function acertarNivel(path) {
+  if (state.soRh) return true;
+  const permitidos = state.inventariosPermitidos();
+  if (ficaNosDois(path)) {
+    if (!state.geral && !permitidos.includes(state.dominio)) state.definirNivel(true);
+    return true;
+  }
+  if (!ehDeInventario(path)) {
+    // Saindo de um inventário, as telas gerais já abrem filtradas por ele.
+    if (path === "home") state.filtroGeral = null;
+    else if (!state.geral && permitidos.length > 1) state.filtroGeral = state.dominio;
+    if (!state.geral) state.definirNivel(true);
+    return true;
+  }
+  const [rota, consulta = ""] = location.hash.split("?");
+  const params = new URLSearchParams(consulta);
+  const pedido = params.get("inventario");
+  const possiveis = inventariosDoModulo(path);
+  const dominio = [pedido, state.dominio].find(d => possiveis.includes(d)) || possiveis[0];
+  if (pedido) {
+    params.delete("inventario");
+    history.replaceState(null, "", rota + (params.size ? `?${params}` : ""));
+  }
+  if (!dominio) { router.go("home"); return false; }
+  if (state.geral) state.definirNivel(false);
+  if (dominio === state.dominio) return true;
+  state.setDominio(dominio);
+  location.reload();
+  return false;
+}
+
 function renderRoute(path) {
   if (!verificarSessao()) return;
-  if (state.soRh && ["home", "selecao"].includes(path)) {
+  if (state.soRh && !MODULOS[path]) {
     location.replace("#/rh");
     return;
   }
+  // Endereço da antiga tela de escolha do inventário.
+  if (path === "selecao") {
+    location.replace("#/home");
+    return;
+  }
+  if (!acertarNivel(path)) return;
   const revisao = ++revisaoTela;
   ctx.limpar();
   ctx.limpar = () => {};
   currentPath = path;
 
-  if (path === "selecao") {
-    stopScanner();
-    ctx.setFab(null);
-    // Tela cheia: só os cartões dos inventários, sem menu nem barra do topo.
-    const vinhaDoSistema = shellBuilt;
-    destroyShell();
-    ctx.setChrome(false);
-    renderSelecao(document.getElementById("app"), { recarregar: vinhaDoSistema });
-    return;
-  }
-
-  // Sem inventário permitido → volta para a seleção.
-  if (!state.podeInventario(state.dominio)) {
-    router.go("selecao");
-    return;
-  }
-
-  // Link de uma linha (busca, assistente) aberto em outro inventário.
-  if (path === "linhas" && state.dominio !== "smartphone" && state.podeInventario("smartphone") && state.podeModulo("ativos")) {
-    state.setDominio("smartphone");
-    location.reload();
-    return;
-  }
-
-  const modulo = path === "home" ? null : path;
+  const modulo = ["home", "inventario"].includes(path) ? null : path;
   if (modulo && !state.podeModulo(modulo)) {
     toast(t("Seu usuário não tem acesso a este módulo"));
     router.go("home");
@@ -884,6 +987,7 @@ function renderRoute(path) {
   ctx.setChrome(true);
   updateNav(path);
   contarDesligamentos();
+  contarInventarios();
   updateBadge();
 
   const view = VIEWS[path] || renderHome;
@@ -996,6 +1100,8 @@ async function boot() {
   // Injeta as funções de UI no contexto global das views.
   ctx.navigate = (p) => router.go(p);
   ctx.goHome = () => router.go("home");
+  ctx.abrirNoInventario = abrirNoInventario;
+  ctx.abrirModulo = abrirModulo;
   ctx.rerender = () => renderRoute(currentRoute());
   ctx.atualizarChat = atualizarChat;
   ctx.setChrome = () => {};
@@ -1011,13 +1117,13 @@ async function boot() {
   // entre abas do navegador.
   ctx.setTitle = (titulo) => {
     if (state.soRh) { document.title = titulo ? `${t(titulo)} — Nexus` : "Nexus"; return; }
-    document.title = titulo
-      ? `${t(titulo)} — ${state.dominioLabel}`
-      : `${state.dominioLabel} — Nexus`;
+    const onde = state.geral ? "Nexus" : state.dominioLabel;
+    const nome = titulo ? t(titulo) : onde;
+    document.title = `${nome} — ${nome === onde ? "Nexus" : onde}`;
   };
 
   router.add("selecao", renderRoute);
-  for (const rota of ["home", ...Object.keys(MODULOS)]) router.add(rota, renderRoute);
+  for (const rota of ["home", "inventario", ...Object.keys(MODULOS)]) router.add(rota, renderRoute);
   router.onChange = () => {};
 
   if (navigator.onLine) replayOfflineQueue();
@@ -1036,12 +1142,8 @@ async function boot() {
     // A API sinaliza a expiração. Falhas temporárias não apagam a sessão local.
   }).finally(() => {
     if (!verificarSessao()) return;
-    // Se o domínio salvo não for permitido, começa pela seleção.
-    if (!state.podeInventario(state.dominio)) {
-      router.go("selecao");
-    } else if (!location.hash || location.hash === "#/" || location.hash === "#" || location.hash === "#/login") {
-      router.go("selecao");
-    }
+    if (!state.podeInventario(state.dominio)) state.setDominio(state.inventariosPermitidos()[0] || "ti");
+    if (["", "#", "#/", "#/login"].includes(location.hash)) history.replaceState(null, "", "#/" + telaDeEntrada());
     router.start();
     if (!state.soRh) mostrarConviteDoTour(); // o tour mostra telas que o RH não tem
   });

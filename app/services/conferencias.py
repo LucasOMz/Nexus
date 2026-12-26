@@ -288,13 +288,15 @@ def _acuracidade(db: Session, base, planta_id: int | None, agora: datetime) -> d
             "conferencias": n}
 
 
-def quadro(db: Session, planta_id: int | None, aba: str, eh_admin: bool) -> dict:
+def quadro(db: Session, planta_id: int | None, aba: str, eh_admin: bool, dominio: str | None = None) -> dict:
     from app.core.planta import aplicar_filtro
 
     agora = datetime.now(timezone.utc)
 
     def base():
         q = db.query(Contagem).filter(Contagem.deleted_at.is_(None))
+        if dominio:  # sem inventário definido, a contagem vale para todos
+            q = q.filter(or_(Contagem.dominio.is_(None), Contagem.dominio == dominio))
         return aplicar_filtro(q, Contagem, planta_id)
 
     carregar = (selectinload(Contagem.itens).selectinload(ContagemItem.ativo).selectinload(Ativo.localizacao),

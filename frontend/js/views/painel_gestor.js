@@ -4,6 +4,7 @@ import { ROTULO_INVENTARIO, state } from "../state.js";
 import { confirmSheet, dialog, el, fmtDate, fmtMoney, icon, mostrarErro, skeleton, toast } from "../ui.js";
 import { abrirDetalhes } from "./ativo_detalhes.js";
 import { precisaListaDelegada } from "./ativos_delegados.js";
+import { ehDeInventario } from "../niveis.js";
 import { LOCALE_NUMEROS, plural, t, tServidor } from "../idioma.js";
 
 const ROTA = "/painel-gestor";
@@ -99,11 +100,12 @@ export async function renderPainelGestor(root) {
   const bloco = el("div");
   const feedback = el("p", { class: "muted gestor-status", role: "status" });
   const titulo = el("h1", { class: "page-title", tabindex: "-1" }, t("Painel do gestor"));
-  const inventario = filtros.dominio || state.dominio;
+  const inventario = filtros.dominio;
   const subtitulo = el("p", { class: "page-sub" }, inventario === "impressora"
     ? t("Saúde do inventário de impressoras · o que precisa da sua decisão esta semana")
     : inventario === "smartphone" ? t("Saúde do inventário de smartphones · o que precisa da sua decisão esta semana")
-    : t("Saúde do inventário de computadores · o que precisa da sua decisão esta semana"));
+    : inventario === "ti" ? t("Saúde do inventário de computadores · o que precisa da sua decisão esta semana")
+    : t("Saúde dos inventários · o que precisa da sua decisão esta semana"));
   let periodo = periodoSalvo();
   const seletorPeriodo = el("label", { class: "btn outline gw-periodo" }, el("span", { html: icon("calendario", 18) }),
     el("select", { "aria-label": t("Período"), onchange: (e) => {
@@ -280,7 +282,9 @@ export async function renderPainelGestor(root) {
   function irPara(item) {
     if (item.secao) return listar(item.secao);
     if (item.filtro?.garantia) sessionStorage.setItem("filtro_garantia", item.filtro.garantia);
-    if (item.destino) ctx.navigate(item.destino);
+    if (!item.destino) return;
+    if (ehDeInventario(item.destino.split("?")[0])) ctx.abrirNoInventario(filtros.dominio || state.dominio, item.destino);
+    else ctx.navigate(item.destino);
   }
 
   function kpi({ rotulo, valor, detalhe, tom = "", onclick }) {

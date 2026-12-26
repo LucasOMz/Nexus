@@ -14,7 +14,11 @@ export const ctx = {
   setChrome: () => {},
   /** Abre o sistema depois do login, sem recarregar a página. */
   entrar: async () => {},
-  /** Volta ao menu inicial do inventário atual. */
+  /** Entra num inventário, já na tela pedida: `(dominio, rota)`. */
+  abrirNoInventario: () => {},
+  /** Abre um módulo; o que é de inventário pergunta em qual. */
+  abrirModulo: () => {},
+  /** Volta à tela inicial. */
   goHome: () => {},
   /** Re-renderiza a rota atual. */
   rerender: () => {},

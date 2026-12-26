@@ -120,6 +120,7 @@ def _fora_do_lugar(db: Session, contagem: Contagem, planta_id: int) -> list[Ativ
 @router.get("/{planta_id}/salas")
 def salas(
     planta_id: int,
+    dominio: Dominio | None = None,
     db: Session = Depends(get_db),
     user: Usuario = Depends(_usuario_mapa),
     planta: int | None = Depends(planta_ativa_obrigatoria),
@@ -137,6 +138,8 @@ def salas(
         .options(selectinload(Ativo.categoria), selectinload(Ativo.emprestado_para), selectinload(Ativo.ti),
                  selectinload(Ativo.departamento))
     )
+    if dominio is not None and visiveis is None:
+        consulta = consulta.filter(Ativo.dominio == dominio)
     if visiveis is not None:
         consulta = consulta.filter(Ativo.departamento_id.in_([d.id for d in visiveis]),
                                    Ativo.dominio == Dominio.TI, Ativo.tipo_item == TipoItem.ATIVO)

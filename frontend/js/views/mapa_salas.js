@@ -161,7 +161,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
   async function carregar() {
     try {
       const [resposta, mod] = await Promise.all([
-        api.get(`/mapas/${planta}/salas`),
+        api.get(`/mapas/${planta}/salas`, consultaDoMapa()),
         modulo3d ? modulo3d : import("../../lib/mapa3d/departamentos3d.js").catch(() => null),
       ]);
       dados = resposta;
@@ -182,6 +182,12 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
       pedidoAtivo = null;
       history.replaceState(null, "", "#/mapa");
       if (localizar(id)) return;
+      // O equipamento pedido é de outro inventário: mostra todos para achá-lo.
+      if (!todosNoMapa && state.inventariosPermitidos().length > 1) {
+        todosNoMapa = true;
+        pedidoAtivo = id;
+        return carregar();
+      }
     }
     desenhar();
   }
@@ -396,6 +402,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
         nomeAndar(a), el("span", { class: "map-andar-qtd" }, String(dados.salas.filter((s) => (s.andar || SEM_ANDAR) === a).length)))))
       : null;
     const acoes = el("div", { class: "map-topo-acoes" }, editando ? null : caixaBusca(), seletorPlanta, segmentos,
+      editando ? null : seletorDeInventario(() => carregar()),
       editando ? null : seletorVisao("departamentos", abrirDetalhada),
       dados.editar && !editando ? el("button", { type: "button", class: "btn outline", html: icon("edit", 17) + " " + t("Editar planta"),
         onclick: iniciarEdicao }) : null,
@@ -706,7 +713,7 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
           if (!texto) { nome.focus(); return; }
           try {
             const dep = await api.post("/departamentos", { nome: texto, sigla: sigla.value.trim() || null });
-            const atual = await api.get(`/mapas/${planta}/salas`);
+            const atual = await api.get(`/mapas/${planta}/salas`, consultaDoMapa());
             const sala = atual.salas.find((s) => s.departamento_id === dep.id);
             const andarEscolhido = andarSala.value.trim();
             if (sala && andarEscolhido) {
@@ -1050,6 +1057,19 @@ export async function renderMapaSalas(root, planta, { plantas, abrirDetalhada })
 
   root.replaceChildren(el("div", { class: "card" }, el("p", { class: "muted", style: "margin:0" }, t("Carregando o mapa…"))));
   await carregar();
+}
+
+// O mapa abre com o inventário aberto; quem quer ver a sala inteira marca "Tudo".
+let todosNoMapa = false;
+export const inventarioDoMapa = () => (todosNoMapa ? null : state.dominio);
+const consultaDoMapa = () => ({ dominio: inventarioDoMapa() });
+
+export function seletorDeInventario(aoMudar) {
+  if (state.inventariosPermitidos().length < 2 || state.soDadosBasicos) return null;
+  return el("div", { class: "lt-modos map-inventario", role: "group", "aria-label": t("Equipamentos no mapa") }, ...[
+    [false, state.itens.lista], [true, t("Todos os equipamentos")],
+  ].map(([todos, rotulo]) => el("button", { type: "button", class: todos === todosNoMapa ? "ativo" : "", "aria-pressed": String(todos === todosNoMapa),
+    onclick: () => { if (todos !== todosNoMapa) { todosNoMapa = todos; aoMudar(); } } }, rotulo)));
 }
 
 /** Alterna entre a visão geral (planta baixa) e a visão por departamento. */

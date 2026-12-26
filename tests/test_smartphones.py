@@ -100,7 +100,7 @@ def test_toda_tela_aceita_o_inventario(client, auth_headers):
         r = client.get(rota, params={"dominio": "smartphone"}, headers=auth_headers)
         assert r.status_code == 200 or "dominio" not in r.text, (rota, r.status_code, r.text[:200])
         assert r.status_code < 500, rota
-    cartao = next(i for i in client.get(f"{API}/inicio/inventarios", headers=auth_headers).json()["inventarios"]
+    cartao = next(i for i in client.get(f"{API}/inicio/geral", headers=auth_headers).json()["inventarios"]
                   if i["dominio"] == "smartphone")
     assert cartao["numeros"][0] == {"valor": 1, "rotulo": "aparelhos"}
 

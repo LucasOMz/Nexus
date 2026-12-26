@@ -46,7 +46,7 @@ const PRONTAS = ["frontend/app.js", "frontend/js/ui.js", "frontend/js/state.js",
 const EM_PORTUGUES = {
   "frontend/js/views/scanner.js": ["Encontrado", "De outro local", "Fora do inventário", "Situação", "Patrimônio", "Nº de série / código lido", "Modelo",
     "Com quem", "Cadastrado em", "Lido em", "Faltando"],
-  "frontend/js/views/busca.js": ["Ativos", "cadastrar criar equipamento incluir", "chamado conserto reparo defeito os", "scanner leitura camera conferir",
+  "frontend/js/views/busca.js": ["Ativos", "cadastrar criar ativo equipamento incluir", "chamado conserto reparo defeito os", "scanner leitura camera conferir",
     "grafico situacao estoque uso dashboard", "enviar mover planta filial", "notificacoes alertas sino"],
   "frontend/js/views/inventario.js": ["Sem departamento"],
   // O acessório é guardado em português, como as etapas do checklist; a tela traduz os comuns.

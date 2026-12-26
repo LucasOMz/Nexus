@@ -73,8 +73,9 @@ def test_cadastro_custo_e_situacao(client, h):
     client.patch(f"{API}/ativos/{aparelho}/status", headers=h, json={"status": "estoque"})
     tela = _tela(client, h)
     assert tela["resumo"]["sem_uso"] == 2 and tela["resumo"]["custo_sem_uso"] == 75.5
-    cartao = next(i for i in client.get(f"{API}/inicio/inventarios", headers=h).json()["inventarios"] if i["dominio"] == "smartphone")
-    assert [n["valor"] for n in cartao["numeros"]] == [1, 2, 2]
+    cartao = next(i for i in client.get(f"{API}/inicio/geral", headers=h).json()["inventarios"] if i["dominio"] == "smartphone")
+    assert [n["valor"] for n in cartao["numeros"]] == [1, 2]
+    assert cartao["alerta"] == {"titulo": "Linhas sem ninguém usando", "quantidade": 2, "tom": "aviso"}
 
 
 def test_trocar_linha_guarda_a_anterior_e_entra_no_historico(client, h):

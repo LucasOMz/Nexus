@@ -24,7 +24,8 @@
  * @module views/busca
  */
 import { api } from "../api.js";
-import { state } from "../state.js";
+import { ehDeInventario, inventariosDoModulo, modulosDoInventario } from "../niveis.js";
+import { ICONE_INVENTARIO, ROTULO_INVENTARIO, state } from "../state.js";
 import { el, icon } from "../ui.js";
 import { plural, t, tServidor } from "../idioma.js";
 
@@ -43,8 +44,8 @@ let TELAS = {};
  * `palavras` ajudam a achar ("chamado" acha "Abrir manutenção").
  */
 const ACOES = [
-  { id: "novo-ativo", get titulo() { return state.dominio === "smartphone" ? t("Novo smartphone") : t("Novo ativo"); }, icone: "add", rota: "#/ativos?novo=1",
-    palavras: "cadastrar criar equipamento incluir", pode: () => state.podeEditar("ativos") },
+  ...Object.keys(ROTULO_INVENTARIO).map((d) => ({ id: `novo-${d}`, titulo: state.itensDe(d).novo, icone: "add", rota: `#/ativos?novo=1&inventario=${d}`,
+    palavras: "cadastrar criar ativo equipamento incluir", pode: () => state.podeEditar("ativos") && state.podeInventario(d) && (state.geral || state.dominio === d) })),
   { id: "manutencao", titulo: t("Abrir manutenção"), icone: "manutencoes", rota: "#/manutencoes?novo=1",
     palavras: "chamado conserto reparo defeito os", pode: () => state.podeEditar("manutencoes") },
   { id: "ler", titulo: t("Ler etiqueta (QR)"), icone: "qr", rota: "#/scanner",
@@ -83,14 +84,30 @@ function casa(texto, termo) {
   return normalizar(termo).split(/\s+/).filter(Boolean).every((p) => alvo.includes(p));
 }
 
+/** Onde o módulo abre. O que é de inventário aparece uma vez para cada um. */
+function enderecos(id, meta) {
+  if (!ehDeInventario(id)) return [{ titulo: meta.rotulo, rota: `#/${id}`, icone: meta.icone || "home" }];
+  const possiveis = inventariosDoModulo(id);
+  const lista = !state.geral && modulosDoInventario().includes(id) ? [state.dominio] : possiveis;
+  return lista.map((d) => ({ titulo: id === "ativos" ? state.itensDe(d).lista : meta.rotulo, rota: `#/${id}?inventario=${d}`,
+    icone: id === "ativos" ? ICONE_INVENTARIO[d] : meta.icone, lado: ROTULO_INVENTARIO[d] }));
+}
+
 function telasQueCasam(termo) {
   const alvo = normalizar(termo);
   const saida = [];
   for (const [id, meta] of Object.entries(TELAS)) {
     if (!meta?.rotulo || !podeVer(() => state.podeModulo(id))) continue;
-    if (!alvo || casa(`${meta.rotulo} ${id}`, alvo)) {
-      saida.push({ titulo: meta.rotulo, rota: `#/${id}`, icone: meta.icone || "home",
-        comeca: normalizar(meta.rotulo).startsWith(alvo) });
+    for (const tela of enderecos(id, meta)) {
+      // Sem nada digitado, na parte geral, os módulos dos inventários não entram: seriam muitas linhas repetidas.
+      if (!alvo && state.geral && ehDeInventario(id)) continue;
+      if (!alvo || casa(`${tela.titulo} ${meta.completo || ""} ${tela.lado || ""} ${id}`, alvo)) saida.push({ ...tela, comeca: normalizar(tela.titulo).startsWith(alvo) });
+    }
+  }
+  if (state.podeModulo("ativos") || state.podeModulo("produtos")) {
+    for (const d of state.inventariosPermitidos()) {
+      if (!alvo || casa(ROTULO_INVENTARIO[d], alvo)) saida.push({ titulo: ROTULO_INVENTARIO[d], rota: `#/inventario?inventario=${d}`,
+        icone: ICONE_INVENTARIO[d], lado: t("Inventário"), comeca: normalizar(ROTULO_INVENTARIO[d]).startsWith(alvo) });
     }
   }
   saida.sort((a, b) => (b.comeca - a.comeca) || a.titulo.localeCompare(b.titulo, "pt-BR"));
@@ -167,17 +184,19 @@ export function abrirBusca() {
       const ativos = (dados?.grupos || []).find((g) => g.nome === "Ativos");
       const extras = [];
       if (ativos?.total) {
-        extras.push({ titulo: t("Ver todos os \"{termo}\" em Ativos", { termo: resumo(termo) }), icone: "filter",
-          rota: `#/ativos?busca=${encodeURIComponent(termo)}`,
-          lado: plural(ativos.total, "{n} resultado", "{n} resultados") });
+        const por = dados.por_inventario || { [state.dominio]: ativos.total };
+        for (const [d, n] of Object.entries(por)) {
+          extras.push({ titulo: t("Ver todos os \"{termo}\" em {inventario}", { termo: resumo(termo), inventario: ROTULO_INVENTARIO[d] }), icone: "filter",
+            rota: `#/ativos?busca=${encodeURIComponent(termo)}&inventario=${d}`, lado: plural(n, "{n} resultado", "{n} resultados") });
+        }
         const primeiro = ativos.itens[0];
         const id = /[?&]id=(\d+)/.exec(primeiro?.rota || "")?.[1];
-        if (id && podeVer(ACOES[1].pode)) {
+        if (id && podeVer(ACOES.find((a) => a.id === "manutencao").pode)) {
           extras.push({ titulo: t("Abrir manutenção para {titulo}", { titulo: primeiro.titulo.split(" · ")[0] }), icone: "manutencoes",
             rota: `#/manutencoes?novo=1&ativo=${id}` });
         }
       }
-      const acoes = acoesQueCasam(termo).filter((a) => !(extras.length > 1 && a.id === "manutencao"));
+      const acoes = acoesQueCasam(termo).filter((a) => !(extras.some((x) => x.icone === "manutencoes") && a.id === "manutencao"));
       const telasEAcoes = [...extras, ...telas, ...acoes];
 
       const telaPrimeiro = telas[0]?.comeca;

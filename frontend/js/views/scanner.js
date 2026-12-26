@@ -16,7 +16,7 @@
  * @module views/scanner
  */
 import { api } from "../api.js";
-import { state } from "../state.js";
+import { ROTULO_INVENTARIO, state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, statusBadge, fmtDate, mostrarErro } from "../ui.js";
 import { openForm as openFormManutencao } from "./manutencoes.js";
@@ -234,6 +234,10 @@ async function atualizarResumoEtiquetas() {
 /** Card "Etiquetas em branco": quantidade + geração. */
 function secaoEtiquetasBrancas() {
   const qtd = el("input", { type: "number", min: "1", max: "1000", value: "10", style: "width:110px" });
+  const permitidos = state.inventariosPermitidos();
+  // Fora de um inventário, a etiqueta precisa dizer de qual ela será.
+  const inventario = state.geral && permitidos.length > 1
+    ? el("select", { "aria-label": t("Inventário") }, ...permitidos.map((d) => el("option", { value: d }, ROTULO_INVENTARIO[d]))) : null;
   const gerar = el("button", { class: "btn filled small", html: icon("add", 18) + " " + t("Gerar etiquetas em branco") });
   const resumo = el("div", { style: "margin-top:16px" });
   resumoEtiquetasEl = resumo;
@@ -243,7 +247,7 @@ function secaoEtiquetasBrancas() {
     if (quantidade < 1) { toast(t("Informe a quantidade de etiquetas")); return; }
     gerar.disabled = true;
     try {
-      const r = await api.post("/zerados", { quantidade, dominio: state.dominio });
+      const r = await api.post("/zerados", { quantidade, dominio: inventario?.value || state.dominio });
       toast(plural(r.quantidade, "{n} etiqueta em branco gerada — lote {lote}", "{n} etiquetas em branco geradas — lote {lote}", { lote: r.lote }));
       await atualizarResumoEtiquetas();
       imprimirLote(r.lote, r.quantidade);
@@ -260,6 +264,7 @@ function secaoEtiquetasBrancas() {
       t("Gere QR Codes sem dono, imprima e cole nos equipamentos. Ao ler um deles em Consultar, o cadastro abre já vinculado à etiqueta — basta preencher os dados.")),
     el("div", { class: "row", style: "gap:12px;align-items:flex-end;flex-wrap:wrap" },
       el("div", { class: "field", style: "margin:0" }, el("label", {}, t("Quantidade")), qtd),
+      inventario ? el("div", { class: "field", style: "margin:0" }, el("label", {}, t("Inventário")), inventario) : null,
       gerar,
     ),
     resumo,
@@ -371,7 +376,7 @@ function abrirCadastroDeEtiqueta(zerado) {
     toast(t("Ativo {patrimonio} cadastrado com a etiqueta {codigo}", { patrimonio: ativo.patrimonio, codigo: zerado.codigo }));
     atualizarResumoEtiquetas();
     processar(ativo.numero_serie);
-  });
+  }, zerado.dominio);
 }
 
 // ===========================================================================
@@ -392,7 +397,7 @@ async function transferir(ativo) {
 }
 
 function abrirFicha(ativo) {
-  location.hash = `#/ativos?busca=${encodeURIComponent(ativo.patrimonio || ativo.numero_serie)}&destaque=${ativo.id}`;
+  location.hash = `#/ativos?busca=${encodeURIComponent(ativo.patrimonio || ativo.numero_serie)}&destaque=${ativo.id}&inventario=${ativo.dominio}`;
 }
 
 // ===========================================================================
@@ -440,7 +445,7 @@ async function escolherSala() {
           let c = emAndamento.get(salaId);
           if (!c) {
             const nome = `${salas.find((s) => s.id === salaId)?.nome || t("Sala")} · ${new Date().toLocaleDateString("pt-BR")}`;
-            c = await api.post("/contagens", { nome, localizacao_id: salaId, dominio: state.dominio });
+            c = await api.post("/contagens", { nome, localizacao_id: salaId, dominio: state.geral ? null : state.dominio });
           }
           localStorage.setItem(chaveConferencia(), String(c.id));
           await carregarConferencia();

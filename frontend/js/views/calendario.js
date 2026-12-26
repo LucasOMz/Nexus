@@ -12,6 +12,7 @@
 import { api } from "../api.js";
 import { ctx } from "../context.js";
 import { state } from "../state.js";
+import { filtroInventario } from "../filtro_inventario.js";
 import { el, icon, dialog, skeleton, mostrarErro } from "../ui.js";
 import { acoesDeEmprestimo } from "./emprestimos.js";
 import { LOCALE, plural, t, tServidor } from "../idioma.js";
@@ -259,6 +260,7 @@ export async function renderCalendario(root) {
           onclick: () => trocarModo(modo === "lista" ? "mes" : "lista"), html: icon(modo === "lista" ? "calendario" : "doc", 18) + (modo === "lista" ? " " + t("Calendário") : " " + t("Lista")) }),
         podeAgir() ? el("button", { type: "button", class: "btn filled", onclick: () => acoes().novo(),
           html: icon("add", 18) + " " + t("Novo empréstimo") }) : null)),
+    filtroInventario() || "",
     corpo,
   );
 
@@ -268,7 +270,7 @@ export async function renderCalendario(root) {
   let dados;
   try {
     const [agenda, contratos] = await Promise.all([
-      api.get("/calendario/agenda", { inicio: iso(ini), fim: iso(fim), dominio: state.dominio }),
+      api.get("/calendario/agenda", { inicio: iso(ini), fim: iso(fim), dominio: state.dominioConsulta }),
       // Contrato é acessório: se a rota falhar, a agenda continua útil.
       state.podeModulo("contratos") ? api.get("/calendario/contratos", { inicio: iso(ini), fim: iso(fim) }).catch(() => []) : [],
     ]);

@@ -5,7 +5,7 @@ import { criarPlantaConsulta } from "../mapa_planta.js";
 import { ICONE_INVENTARIO, ROTULO_INVENTARIO, state } from "../state.js";
 import { dialog, el, icon, mostrarErro, skeleton, STATUS_LABEL as statusAtivo, toast } from "../ui.js";
 import { abrirDetalhes } from "./ativo_detalhes.js";
-import { renderMapaSalas, seletorVisao } from "./mapa_salas.js";
+import { inventarioDoMapa, renderMapaSalas, seletorVisao } from "./mapa_salas.js";
 import { abrirMonitoramentoImpressora, barraSuprimento, comunicacaoImpressora, consultarSituacaoImpressora } from "./monitor_impressoras.js";
 import { LOCALE_NUMEROS, plural, t } from "../idioma.js";
 
@@ -249,6 +249,7 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
 
   const busca = el("input", { type: "search", placeholder: t("Buscar patrimônio, nome ou modelo"), "aria-label": t("Buscar equipamentos") });
   const dominios = filtro(t("Tipo de ativo"), [["", t("Todos os tipos")], ...Object.entries(ROTULO_INVENTARIO)], refiltrar);
+  if (!departamento) dominios.value = inventarioDoMapa() || "";
   const setores = Array.from(new Set(store.project.equipment.map(eq => eq.sector).filter(Boolean))).sort((a, b) => a.localeCompare(b, "pt-BR"));
   const setoresFiltro = filtro(t("Departamento"), [["", t("Todos os setores")], ...setores.map(s => [s, s])], refiltrar);
   const situacoes = filtro(t("Situação do ativo"), [["", t("Todos os status")], ...Object.entries(statusAtivo)], refiltrar);

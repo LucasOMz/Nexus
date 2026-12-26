@@ -144,12 +144,13 @@ def listar(
 @router.get("/quadro", response_model=dict)
 def quadro(
     aba: str = Query(default="abertas", pattern="^(abertas|aprovadas|canceladas)$"),
+    dominio: str | None = Query(default=None, pattern="^(ti|impressora|smartphone)$"),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa),
 ) -> dict:
     """A tela de Contagens: indicadores, a lista da aba, divergências e salas atrasadas."""
-    return conferencias.quadro(db, planta_id, aba, eh_admin(user))
+    return conferencias.quadro(db, planta_id, aba, eh_admin(user), dominio)
 
 
 @router.post("", response_model=ContagemOut, status_code=201)

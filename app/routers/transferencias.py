@@ -187,6 +187,7 @@ def pendentes_para_mim(
 @router.get("")
 def listar(
     status: str | None = Query(default=None),
+    dominio: str | None = Query(default=None, pattern="^(ti|impressora|smartphone)$"),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa),
@@ -226,6 +227,8 @@ def listar(
 
     if status:
         consulta = consulta.filter(Transferencia.status == status)
+    if dominio:
+        consulta = consulta.filter(Transferencia.ativo.has(Ativo.dominio == dominio))
 
     itens = consulta.order_by(Transferencia.id.desc()).all()
     return {

@@ -11,6 +11,7 @@ import { criarPartes } from "../em_partes.js";
 import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
+import { filtroInventario } from "../filtro_inventario.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtDate, fmtMoney, mostrarErro } from "../ui.js";
 import { loadLookups, optionsOf } from "../lookups.js";
 import { seletorDeAtivo } from "../seletor_ativo.js";
@@ -303,15 +304,16 @@ export async function renderManutencoes(root) {
   root.append(
     el("div", { class: "ativos-topo row between wrap" },
       el("div", {}, el("h1", { class: "page-title" }, t("Manutenções")),
-        el("p", { class: "page-sub" }, t("Ordens de serviço, garantia e custo de reparo · {dominioNaFrase}", { dominioNaFrase: state.dominioNaFrase }))),
+        el("p", { class: "page-sub" }, t("Ordens de serviço, garantia e custo de reparo · {dominioNaFrase}", { dominioNaFrase: state.escopoNaFrase }))),
       el("div", { class: "row wrap ativos-topo-acoes" }, exportar,
         state.podeEditar("manutencoes") ? el("button", { class: "btn filled", type: "button", onclick: () => lookups && openForm(lookups),
           html: icon("add", 18) + " " + t("Abrir chamado") }) : null)),
+    filtroInventario() || "",
     corpo,
   );
 
   try {
-    [dados, lookups] = await Promise.all([api.get("/manutencoes/painel", { dominio: state.dominio }), loadLookups()]);
+    [dados, lookups] = await Promise.all([api.get("/manutencoes/painel", { dominio: state.dominioConsulta }), loadLookups()]);
   } catch (e) {
     corpo.replaceChildren(el("p", { class: "text-error" }, e.message));
     return;

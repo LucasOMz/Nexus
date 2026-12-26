@@ -21,6 +21,7 @@
  */
 import { api } from "./api.js";
 import { state } from "./state.js";
+import { ehDeInventario } from "./niveis.js";
 
 /** Módulos favoritos do usuário logado. */
 export function favoritos() {
@@ -61,6 +62,9 @@ export function favoritosOrdenados(disponiveis) {
 export function atalhos(disponiveis, padrao) {
   if (state.user?.barra_personalizada || favoritos().length) {
     const base = [...new Set([...padrao.filter(chave => disponiveis.includes(chave)), ...disponiveis])];
+    // Lista de quando a barra misturava os módulos dos inventários: eles agora
+    // têm menu próprio, e a parte geral completa com o padrão o que faltava.
+    if (favoritos().some(ehDeInventario)) return ordenarModulos(base).filter(c => ehFavorito(c) || padrao.includes(c));
     return favoritosOrdenados(base);
   }
   return ordenarModulos(padrao.filter(chave => disponiveis.includes(chave)));

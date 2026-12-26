@@ -3,12 +3,12 @@ from __future__ import annotations
 
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.deps import get_current_user, require_module
-from app.core.permissoes import pode_inventario
+from app.core.inventarios import InventarioOuTodos, inventarios_pedidos
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import Ativo, Usuario
@@ -21,16 +21,13 @@ router = APIRouter(prefix="/dashboard", tags=["dashboard"], dependencies=[Depend
 
 @router.get("/stats")
 def dashboard_stats(
-    dominio: Dominio = Query(default=Dominio.TI),
+    dominio: InventarioOuTodos = Query(default="ti"),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
 ) -> dict:
     """KPIs distintos por inventário."""
-    if not pode_inventario(user, dominio.value):
-        raise HTTPException(403, "Sem acesso a este inventário")
-
-    base = db.query(Ativo).filter(Ativo.deleted_at.is_(None), Ativo.dominio == dominio)
+    base = db.query(Ativo).filter(Ativo.deleted_at.is_(None), Ativo.dominio.in_(inventarios_pedidos(user, dominio)))
     base = aplicar_filtro(base, Ativo, planta_id)
     total = base.count()
     por_status = {s.value: base.filter(Ativo.status == s).count() for s in StatusAtivo}
@@ -82,7 +79,7 @@ def dashboard_stats(
         extra["custo_pagina"] = round((valor_total or 0) / contador_total, 4) if contador_total else 0.0
 
     return {
-        "dominio": dominio.value,
+        "dominio": dominio,
         "total": total,
         "alocados": alocados,
         "por_status": por_status,

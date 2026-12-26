@@ -88,7 +88,7 @@ export async function renderMovimentacoes(root) {
   root.append(
     el("div", { class: "ativos-topo row between wrap" },
       el("div", {}, el("h1", { class: "page-title" }, t("Transferências entre plantas")),
-        el("p", { class: "page-sub" }, t("Envio, trânsito e recebimento de equipamentos · com conferência por QR"))),
+        el("p", { class: "page-sub" }, t("Envio, trânsito e recebimento com conferência por QR · {inventario}", { inventario: state.dominioNaFrase }))),
       el("div", { class: "row wrap ativos-topo-acoes" }, exportar,
         state.podeEditar("movimentacoes") ? el("button", { class: "btn filled", type: "button", onclick: () => novaTransferencia(itens, recarregar),
           html: icon("add", 18) + " " + t("Nova transferência") }) : null)),
@@ -97,7 +97,7 @@ export async function renderMovimentacoes(root) {
 
   let plantas = [];
   try {
-    const [dados, opcoes] = await Promise.all([api.get("/transferencias"), api.get("/plantas/opcoes").catch(() => [])]);
+    const [dados, opcoes] = await Promise.all([api.get("/transferencias", { dominio: state.dominio }), api.get("/plantas/opcoes").catch(() => [])]);
     itens = dados.itens || [];
     plantas = opcoes || [];
   } catch (e) {
@@ -553,7 +553,7 @@ async function novaTransferencia(itens, recarregar) {
     espera = setTimeout(async () => {
       const termo = busca.value.trim();
       if (termo.length < 2) { resultados.replaceChildren(); return; }
-      const dados = await api.get("/ativos", { page: 1, size: 8, search: termo }).catch(() => ({ items: [] }));
+      const dados = await api.get("/ativos", { page: 1, size: 8, search: termo, dominio: state.dominio }).catch(() => ({ items: [] }));
       resultados.replaceChildren(...dados.items.map(a => {
         const ocupado = ocupados.has(a.id);
         return el("button", { type: "button", class: "tr-resultado", disabled: ocupado || escolhidos.has(a.id),

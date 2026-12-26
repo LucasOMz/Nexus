@@ -103,7 +103,10 @@ def _periodo(params: dict, padrao_dias: int = 90) -> tuple[datetime, datetime]:
             datetime.combine(fim + timedelta(days=1), time.min, tzinfo=timezone.utc))
 
 
-def _dominio(user: Usuario, params: dict) -> Dominio:
+def _dominio(user: Usuario, params: dict) -> Dominio | None:
+    """O inventário pedido; ``None`` são todos os que a conta pode ver."""
+    if params.get("dominio") == "todos":
+        return None
     try:
         dominio = Dominio(params.get("dominio") or "ti")
     except ValueError:
@@ -177,7 +180,9 @@ def _base(titulo: str, total: int, unidade: str, fonte: str, **resto) -> dict:
             "composicao": None, "ranking": None, "destaques": [], **resto}
 
 
-def _fonte_inventario(dominio: Dominio) -> str:
+def _fonte_inventario(dominio: Dominio | None) -> str:
+    if dominio is None:
+        return "todos os inventários"
     return {"ti": "inventário de computadores", "impressora": "inventário de impressoras",
             "smartphone": "inventário de smartphones"}.get(dominio.value, f"inventário {dominio.value}")
 

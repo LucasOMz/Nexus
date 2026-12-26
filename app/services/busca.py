@@ -54,6 +54,8 @@ class Resultado:
     grupos: dict[str, list[Achado]] = field(default_factory=dict)
     # Quantos existem de fato em cada grupo (a lista mostra só os primeiros).
     totais: dict[str, int] = field(default_factory=dict)
+    # Quantos ativos em cada inventário, para "ver todos" abrir a lista certa.
+    por_inventario: dict[str, int] = field(default_factory=dict)
 
     @property
     def total(self) -> int:
@@ -62,6 +64,7 @@ class Resultado:
     def para_dict(self) -> dict[str, Any]:
         return {
             "termo": self.termo,
+            "por_inventario": self.por_inventario,
             "total": self.total,
             "grupos": [
                 {
@@ -242,13 +245,14 @@ def buscar(
         casa.append(Ativo.id.in_(select(AtivoSmartphone.ativo_id).where(
             or_(AtivoSmartphone.imei1.contains(numero), AtivoSmartphone.imei2.contains(numero)))))
     q = q.filter(or_(*casa))
-    total_ativos = q.with_entities(func.count(func.distinct(Ativo.id))).scalar() or 0
+    por_inventario = {d.value: n for d, n in q.with_entities(Ativo.dominio, func.count(func.distinct(Ativo.id))).group_by(Ativo.dominio)}
     # Patrimônio idêntico ao digitado vem primeiro: quem digita "PAT-1047"
     # quer aquele, não o PAT-10470.
     exato = func.lower(func.coalesce(Ativo.patrimonio, "")) == limpo.lower()
     ativos = q.order_by(exato.desc(), Ativo.patrimonio).limit(POR_GRUPO).all()
     transito = _em_transito(db, [a.id for a in ativos])
-    r.totais["Ativos"] = total_ativos
+    r.totais["Ativos"] = sum(por_inventario.values())
+    r.por_inventario = por_inventario
     r.grupos["Ativos"] = [
         Achado(
             grupo="Ativos",
@@ -289,7 +293,7 @@ def buscar(
             grupo="Produtos",
             titulo=p.nome,
             detalhe=f"SKU {p.sku}" if p.sku else "",
-            rota=f"#/produtos?busca={quote(p.nome or '')}",
+            rota=f"#/produtos?busca={quote(p.nome or '')}&inventario={p.dominio.value}",
             icone="produtos",
         )
         for p in produtos

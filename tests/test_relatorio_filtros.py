@@ -197,7 +197,7 @@ class TestGuardaNaFonte:
         `[*cond]` justamente para explicar por que ele não pode acontecer.
         """
         fonte = FONTE.read_text(encoding="utf-8")
-        assert "cond = [Ativo.dominio == dominio, Ativo.deleted_at.is_(None)]" in fonte
+        assert "cond = [Ativo.dominio.in_(dominios), Ativo.deleted_at.is_(None)]" in fonte
         assert "cond = [*cond]" not in fonte
         assert "cond = [ Ativo" not in fonte
 

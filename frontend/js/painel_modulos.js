@@ -8,20 +8,23 @@
  */
 import { el, icon } from "./ui.js";
 import { t } from "./idioma.js";
-
-const GRUPOS = [
-  [t("Inventário"), ["ativos", "linhas", "produtos", "movimentacoes", "contagens", "scanner", "mapa"]],
-  [t("Dia a dia"), ["manutencoes", "emprestimos", "desligamentos", "rh", "monitor", "impressao", "calendario", "kanban"]],
-  [t("Gestão"), ["relatorios", "financeiro", "contratos", "software", "descarte"]],
-  [t("Sistema"), ["cadastros", "auditoria", "avisos", "seguranca", "reporte", "admin"]],
-];
+import { ehDeInventario, GRUPOS_GERAIS, inventariosDoModulo } from "./niveis.js";
+import { ROTULO_INVENTARIO } from "./state.js";
 
 /** Separa os módulos por assunto. Um módulo novo, sem grupo, cai em t("Outros"). */
 export function agrupar(permitidos) {
-  const agrupados = new Set(GRUPOS.flatMap(([, chaves]) => chaves));
-  return [...GRUPOS, [t("Outros"), permitidos.filter(chave => !agrupados.has(chave))]]
+  const grupos = [[t("Inventários"), permitidos.filter(ehDeInventario)], ...GRUPOS_GERAIS];
+  const agrupados = new Set(grupos.flatMap(([, chaves]) => chaves));
+  return [...grupos, [t("Outros"), permitidos.filter(chave => !agrupados.has(chave))]]
     .map(([nome, chaves]) => [nome, chaves.filter(chave => permitidos.includes(chave))])
     .filter(([, chaves]) => chaves.length);
+}
+
+/** Em quais inventários o módulo existe. */
+function onde(chave) {
+  if (!ehDeInventario(chave)) return null;
+  const lista = inventariosDoModulo(chave);
+  return lista.length === 1 ? t("só {inventario}", { inventario: ROTULO_INVENTARIO[lista[0]] }) : t("em todos os inventários");
 }
 
 /**
@@ -40,14 +43,16 @@ export function abrirPainelModulos({ modulos, permitidos, atual, atalhos, aoAbri
   const fechar = () => painel.close();
 
   function linha(chave, fixados) {
-    const { rotulo, icone } = modulos[chave];
+    const { rotulo, completo = rotulo, icone } = modulos[chave];
+    const lugar = onde(chave);
     const fixado = fixados.includes(chave);
     return el("div", { class: "barra-modulo" + (chave === atual ? " atual" : "") },
       el("button", { type: "button", class: "barra-modulo-abrir", "aria-current": chave === atual ? "page" : null,
         onclick: () => { fechar(); aoAbrir(chave); } },
-      el("span", { html: icon(icone, 20) }), el("span", {}, rotulo)),
-      // A Administração tem lugar fixo no rodapé da barra.
-      chave === "admin" ? null : el("button", { type: "button", class: "barra-estrela" + (fixado ? " marcado" : ""),
+      el("span", { html: icon(icone, 20) }), el("span", {}, completo, lugar ? el("small", {}, lugar) : null)),
+      // A Administração tem lugar fixo no rodapé da barra; os módulos dos
+      // inventários ficam no menu de cada um.
+      chave === "admin" || lugar ? null : el("button", { type: "button", class: "barra-estrela" + (fixado ? " marcado" : ""),
         "data-fixar": chave, "aria-pressed": String(fixado), "aria-label": t("Fixar {modulo} na barra lateral", { modulo: rotulo }),
         title: fixado ? t("Remover da barra lateral") : t("Fixar na barra lateral"), html: icon("star", 17),
         onclick: () => fixar(chave) }));
@@ -78,7 +83,7 @@ export function abrirPainelModulos({ modulos, permitidos, atual, atalhos, aoAbri
   painel.append(
     el("header", { class: "barra-painel-topo" },
       el("div", {}, el("h2", { id: "barra-painel-titulo" }, t("Todos os módulos")),
-        el("p", {}, t("Clique para abrir. Use a estrela para fixar na barra."))),
+        el("p", {}, t("{n} módulos. Clique para abrir ou use a estrela para fixar na barra.", { n: permitidos.length }))),
       el("button", { class: "iconbtn", type: "button", title: t("Fechar"), "aria-label": t("Fechar"), onclick: fechar, html: icon("close") })),
     grupos);
   pintar();

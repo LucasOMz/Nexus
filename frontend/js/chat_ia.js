@@ -1,5 +1,7 @@
 import { api } from "./api.js";
 import { baixarCsv } from "./chat_ia_csv.js";
+import { ctx } from "./context.js";
+import { ehDeInventario } from "./niveis.js";
 import { state } from "./state.js";
 import { el, icon } from "./ui.js";
 import { IDIOMA, LOCALE, LOCALE_NUMEROS, numeroDoServidor, t, tServidor } from "./idioma.js";
@@ -191,8 +193,12 @@ export function criarChatIa() {
         if (link.dominio && !state.podeInventario(link.dominio)) continue;
         bloco.append(el("a", { class: "chat-ia-ver", href: link.rota, onclick: ev => {
           if (ev.ctrlKey || ev.metaKey || ev.shiftKey || ev.altKey) return;
-          if (link.dominio) state.dominio = link.dominio;
           mostrar(false);
+          if (!link.dominio) return;
+          ev.preventDefault();
+          if (ehDeInventario(rota[1])) { ctx.abrirNoInventario(link.dominio, link.rota.slice(2)); return; }
+          if (state.geral) state.filtroGeral = link.dominio;
+          location.hash = link.rota;
         } }, tServidor(link.rotulo)));
       }
       return bloco.childNodes.length ? bloco : null;

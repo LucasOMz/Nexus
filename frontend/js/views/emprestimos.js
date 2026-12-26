@@ -14,6 +14,7 @@
 import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
+import { filtroInventario } from "../filtro_inventario.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtDate, mostrarErro } from "../ui.js";
 import { menuDeAcoes } from "./ativos.js";
 import { blocoAvisos, carregarAvisos, editarAvisos } from "./avisos_email.js";
@@ -89,18 +90,19 @@ export async function renderEmprestimos(root) {
   root.replaceChildren(
     el("div", { class: "ativos-topo row between wrap" },
       el("div", {}, el("h1", { class: "page-title" }, t("Empréstimos")),
-        el("p", { class: "page-sub" }, t("Equipamentos de reserva · retirada, devolução e vistoria"))),
+        el("p", { class: "page-sub" }, t("Equipamentos de reserva · {inventario}", { inventario: state.escopoNaFrase }))),
       el("div", { class: "row wrap ativos-topo-acoes" },
         el("button", { class: "btn outline", type: "button", onclick: verChecklist, html: icon("contagens", 18) + " " + t("Checklist") }),
         state.podeEditar("emprestimos") ? el("button", { class: "btn filled", type: "button", onclick: () => abrirReserva(),
           html: icon("add", 18) + " " + t("Novo empréstimo") }) : null)),
+    filtroInventario() || "",
     corpo,
   );
 
   let dados, checklist;
   try {
     [dados, checklist] = await Promise.all([
-      api.get("/emprestimos/painel", { dominio: state.dominio, ...(semanaAtual ? { inicio: semanaAtual } : {}) }),
+      api.get("/emprestimos/painel", { dominio: state.dominioConsulta, ...(semanaAtual ? { inicio: semanaAtual } : {}) }),
       carregarChecklist("devolucao").catch(() => []),
     ]);
   } catch (e) {
@@ -500,15 +502,15 @@ async function receber(i) {
   vistoriar({ ...i, tem_avaria: r.tem_avaria, situacao: "devolvido" });
 }
 
-async function carregarChecklist(momento) {
-  const r = await api.get("/emprestimos/checklist/modelo", state.dominio ? { dominio: state.dominio } : {});
+async function carregarChecklist(momento, dominio = state.dominioConsulta) {
+  const r = await api.get("/emprestimos/checklist/modelo", { dominio });
   return (r || []).filter((i) => (momento === "entrega" ? i.na_entrega : i.na_devolucao));
 }
 
 /** Conferência da retirada ou da devolução. Resolve com o empréstimo atualizado, ou null. */
 async function conferir(i, momento) {
   let itens;
-  try { itens = await carregarChecklist(momento); } catch (e) { mostrarErro(e); return null; }
+  try { itens = await carregarChecklist(momento, i.dominio || undefined); } catch (e) { mostrarErro(e); return null; }
   if (!itens.length) {
     mostrarErro(new Error(t("Nenhum item de checklist cadastrado. Cadastre em Administração antes de conferir.")));
     return null;
@@ -667,7 +669,7 @@ async function abrirReserva(preset = {}) {
     timer = setTimeout(async () => {
       const meu = ++seq;
       try {
-        const r = await api.get("/ativos", { search: termo, size: 12, dominio: state.dominio });
+        const r = await api.get("/ativos", { search: termo, size: 12, dominio: state.dominioConsulta });
         if (meu !== seq) return;
         resultados.innerHTML = "";
         resultados.classList.add("aberto");
