@@ -7,6 +7,7 @@
  * @module notificacoes
  */
 import { api } from "./api.js";
+import { state } from "./state.js";
 import { el, icon, alinharAoBotao } from "./ui.js";
 import { t, tServidor } from "./idioma.js";
 
@@ -112,10 +113,10 @@ function abrirPainel(dados, fechar) {
       type: "button", class: "btn text small",
       onclick: () => { fechar(); location.hash = "#/avisos"; },
     }, t("Ver todas")),
-    el("button", {
+    state.podeModulo("calendario") ? el("button", {
       type: "button", class: "btn text small",
       onclick: () => { fechar(); location.hash = "#/calendario"; },
-    }, t("Abrir calendário")),
+    }, t("Abrir calendário")) : null,
   ));
 
   return painel;

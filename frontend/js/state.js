@@ -314,7 +314,13 @@ export const state = {
   },
 
   podeModulo(modulo) {
-    return this.isAdmin || this.modulosPermitidos().includes(modulo);
+    // Os avisos são de cada pessoa: não dependem de permissão.
+    return this.isAdmin || modulo === "avisos" || this.modulosPermitidos().includes(modulo);
+  },
+
+  /** Conta só do RH: abre direto na tela dela, sem inventário, busca nem atalhos. */
+  get soRh() {
+    return !this.isAdmin && this.nivel("rh") > 0 && this.modulosPermitidos().every((m) => ["rh", "seguranca", "reporte"].includes(m));
   },
 
   podeInventario(dominio) {

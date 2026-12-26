@@ -45,6 +45,7 @@ from app.models.core import (
     Usuario,
 )
 from app.models.descarte import ItemDescarte, LoteDescarte
+from app.models.desligamento import Desligamento, DesligamentoItem
 from app.models.emprestimo import (
     ChecklistItem,
     Emprestimo,
@@ -140,6 +141,8 @@ __all__ = [
     "Dominio",
     "FiltroSalvo",
     "Fornecedor",
+    "Desligamento",
+    "DesligamentoItem",
     "Funcionario",
     "OuFuncionarios",
     "SincronizacaoFuncionarios",

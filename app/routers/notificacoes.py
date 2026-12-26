@@ -16,7 +16,14 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user
 from app.core.inventarios import TODOS
-from app.core.permissoes import EDITAR, acessa_todas_as_plantas, eh_admin, planta_em_uso, pode_nivel
+from app.core.permissoes import (
+    EDITAR,
+    acessa_todas_as_plantas,
+    eh_admin,
+    planta_em_uso,
+    pode_modulo,
+    pode_nivel,
+)
 from app.core.planta import aplicar_filtro, planta_ativa
 from app.database import get_db
 from app.models.core import Ativo, Usuario
@@ -64,7 +71,9 @@ def listar(
     consulta = aplicar_filtro(consulta, Ativo, planta_id)
 
     itens: list[dict] = []
-    for a in consulta.order_by(Ativo.devolucao_prevista).all():
+    # Quem não tem estas telas (o RH, por exemplo) não fica sabendo dos empréstimos pelo sino.
+    ve_emprestimos = any(pode_modulo(user, m) for m in ("emprestimos", "ativos", "calendario"))
+    for a in consulta.order_by(Ativo.devolucao_prevista).all() if ve_emprestimos else []:
         dias = (a.devolucao_prevista - hoje).days
         chamado = a.numero_chamado or "sem chamado"
         onde = f" · {a.planta_sigla}" if a.planta_sigla else ""
@@ -113,7 +122,8 @@ def listar(
     # No FIM da lista, e não no topo: os avisos do topo são de empréstimo
     # atrasado, que se resolve hoje. Contrato vencendo é negociação, e cabe
     # melhor depois.
-    itens.extend(_contratos_vencendo(db, user))
+    if pode_modulo(user, "contratos"):
+        itens.extend(_contratos_vencendo(db, user))
 
     # O sino mostra quantos avisos ainda não foram lidos — a mesma conta da
     # aba "Não lidos" da tela de avisos.

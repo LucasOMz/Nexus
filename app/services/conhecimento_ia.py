@@ -3,12 +3,11 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-
 TelaNexus = Literal[
     "ativos", "produtos", "movimentacoes", "manutencoes", "scanner", "contagens",
     "financeiro", "contratos", "descarte", "software", "emprestimos", "monitor",
     "seguranca", "relatorios", "calendario", "kanban", "mapa", "impressao",
-    "cadastros", "reporte", "avisos", "admin", "admin_usuarios", "admin_funcionarios", "admin_plantas",
+    "cadastros", "reporte", "avisos", "admin", "admin_usuarios", "admin_funcionarios", "admin_plantas", "rh", "desligamentos",
     "admin_ollama", "admin_agente", "admin_backups", "admin_auditoria",
 ]
 
@@ -31,6 +30,8 @@ TELAS = {
     "descarte": ("Descarte de equipamentos", "Cadastre e acompanhe o descarte de equipamentos e emita o certificado."),
     "software": ("Software e licenças", "Consulte os programas coletados no inventário, licenças, atribuições e conformidade."),
     "emprestimos": ("Empréstimos", "Reserve equipamentos, faça a entrega com checklist ou termo e registre a devolução."),
+    "rh": ("Recursos Humanos", "Procure a pessoa que vai sair, veja o que está no nome dela, informe a data e solicite a devolução. A TI confere e o comprovante aparece na própria solicitação."),
+    "desligamentos": ("Desligamentos", "Veja quem está saindo e o que recolher. Em Conferir, marque o que voltou, o que veio com dano e o que faltou; o equipamento só sai do nome da pessoa depois disso."),
     "monitor": ("Monitor de impressoras", "Selecione a planta e abra a impressora para consultar o contador e os suprimentos. A comunicação e os níveis dependem do SNMP."),
     "seguranca": ("Segurança da conta", "Gerencie a sua verificação em duas etapas e os códigos de recuperação."),
     "relatorios": ("Relatórios", "Abra os indicadores e escolha os filtros. Use os relatórios de parque para conferir os equipamentos e exportar dados."),

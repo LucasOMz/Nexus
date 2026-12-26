@@ -108,6 +108,7 @@ function resumo(termo) {
 }
 
 export function abrirBusca() {
+  if (state.soRh) return; // esta conta não tem o que buscar fora da própria tela
   if (aberto) { aberto.campo.focus(); return; }
 
   const campo = el("input", {

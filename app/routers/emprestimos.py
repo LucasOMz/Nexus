@@ -31,10 +31,13 @@ from app.models.emprestimo import (
 from app.models.enums import StatusAtivo
 from app.models.notificacao import EmailEnviado
 from app.schemas.common import Page
-from app.services import avisos_email, email_service
+from app.services import avisos_email, email_service, emprestimo_volta
 from app.services import emprestimo_service as svc
 from app.services.audit_service import audit
 from app.services.avisos_email import AvisosEmprestimo
+from app.services.emprestimo_volta import ABERTAS
+from app.services.emprestimo_volta import abertos_do_ativo as _abertos_do_ativo
+from app.services.emprestimo_volta import dia as _dia
 from app.services.notificacoes_email import emails_do_emprestimo
 
 router = APIRouter(prefix="/emprestimos", tags=["emprestimos"])
@@ -158,25 +161,7 @@ def _bloqueio_por_atraso(db: Session, usuario_id: int | None) -> tuple[Emprestim
     return None
 
 
-ABERTAS = (SituacaoEmprestimo.RESERVADO, SituacaoEmprestimo.RETIRADO)
 ENCERRADAS = (SituacaoEmprestimo.VISTORIADO, SituacaoEmprestimo.CANCELADO)
-
-
-def _dia(valor) -> date | None:
-    if valor is None:
-        return None
-    return valor.date() if isinstance(valor, datetime) else valor
-
-
-def _abertos_do_ativo(db: Session, ativo_id: int, exceto: int | None = None) -> list[Emprestimo]:
-    q = db.query(Emprestimo).filter(
-        Emprestimo.ativo_id == ativo_id,
-        Emprestimo.deleted_at.is_(None),
-        Emprestimo.situacao.in_(ABERTAS),
-    )
-    if exceto is not None:
-        q = q.filter(Emprestimo.id != exceto)
-    return q.order_by(Emprestimo.id).all()
 
 
 def _periodo(emp: Emprestimo, hoje: date | None = None) -> tuple[date, date]:
@@ -772,17 +757,7 @@ def devolver(
 
     ativo = db.get(Ativo, emp.ativo_id)
     if ativo is not None:
-        ativo.emprestado_em = None
-        ativo.emprestado_para_id = None
-        ativo.devolucao_prevista = None
-        ativo.status = StatusAtivo.MANUTENCAO if laudo["abrir_manutencao"] else StatusAtivo.ESTOQUE
-        # Já tem a próxima reserva marcada: o equipamento volta separado para ela.
-        proxima = _abertos_do_ativo(db, ativo.id, exceto=emp.id)
-        if proxima and ativo.status == StatusAtivo.ESTOQUE:
-            ativo.status = StatusAtivo.RESERVADO
-            ativo.emprestado_em = _dia(proxima[0].retirada_prevista) or date.today()
-            ativo.emprestado_para_id = proxima[0].usuario_id
-            ativo.devolucao_prevista = _dia(proxima[0].devolucao_prevista)
+        emprestimo_volta.liberar_ativo(db, ativo, emp.id, com_dano=laudo["abrir_manutencao"])
 
     audit(db, user, "devolver", "emprestimo", emp.id,
           ip=request.client.host if request.client else None,
