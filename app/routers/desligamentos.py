@@ -61,6 +61,8 @@ class ItemConferido(_Corpo):
     observacao: Texto = ""
     acessorios: list[Acessorio] = Field(default_factory=list, max_length=40)
     lido: bool = False
+    # Só no celular: o que já foi feito nele.
+    aparelho: dict[Literal["conta", "apagado", "chip"], bool] = Field(default_factory=dict)
 
 
 class ConferenciaIn(_Corpo):
@@ -98,6 +100,8 @@ def _linha(p: Desligamento) -> dict:
         "itens": sum(i.situacao != "fora" for i in p.itens),
         "recebidos": sum(i.situacao in servico.RECEBIDO for i in p.itens),
         "faltam": [{"nome": i.nome, "tipo": i.tipo, "patrimonio": i.patrimonio} for i in servico.a_recolher(p)],
+        "incompletos": [{"codigo": i.patrimonio or i.nome, "falta": servico.verificacoes(i)}
+                        for i in p.itens if servico.falta_no_aparelho(i)],
     }
 
 
@@ -292,8 +296,16 @@ def _checklist(db: Session, p: Desligamento) -> dict[int, list[str]]:
     modelo = list(db.scalars(select(ChecklistItem).where(
         ChecklistItem.deleted_at.is_(None), ChecklistItem.ativo.is_(True), ChecklistItem.na_devolucao.is_(True))
         .order_by(ChecklistItem.ordem, ChecklistItem.id)))
-    return {i.id: [c.rotulo for c in modelo if c.categoria_id in (None, i.ativo.categoria_id)
-                   and c.dominio in (None, i.ativo.dominio.value)] for i in p.itens if i.ativo is not None}
+    saida = {}
+    for i in p.itens:
+        if i.ativo is None:
+            continue
+        rotulos = [c.rotulo for c in modelo if c.categoria_id in (None, i.ativo.categoria_id)
+                   and c.dominio in (None, i.ativo.dominio.value)]
+        # No celular entra também o que foi entregue junto com ele.
+        rotulos += (i.ativo.smartphone.acessorios or []) if i.ativo.smartphone else []
+        saida[i.id] = list({r.casefold(): r for r in reversed(rotulos)}.values())[::-1]
+    return saida
 
 
 @ti.get("")
@@ -339,7 +351,8 @@ def _para_conferir(db: Session, user: Usuario, pedido_id: int, planta_id: int | 
     conferir = _checklist(db, p) if p.status == "aberto" else {}
     saida = _detalhe(p)
     for linha, i in zip(saida["lista"], p.itens, strict=True):
-        linha.update(conferir=conferir.get(i.id, []), liberado=servico.pode_conferir(user, i),
+        linha.update(conferir=conferir.get(i.id, []), aparelho=servico.verificacoes(i),
+                     imei=i.ativo.smartphone.imei1 if i.ativo is not None and i.ativo.smartphone else None, liberado=servico.pode_conferir(user, i),
                      no_conserto=i.ativo is not None and i.ativo.status.value == "manutencao")
     return saida
 

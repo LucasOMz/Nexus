@@ -5264,6 +5264,20 @@ export default {
   "Operadora e plano": "Operadora y plan",
   "Linha (opcional)": "Línea (opcional)",
   "colocar a linha": "colocar la línea",
+  "Conta Google ou iCloud removida": "Cuenta de Google o iCloud eliminada",
+  "Sem isso, o aparelho fica travado para a próxima pessoa.": "Sin esto, el equipo queda bloqueado para la próxima persona.",
+  "remover a conta Google ou iCloud": "eliminar la cuenta de Google o iCloud",
+  "Aparelho apagado": "Equipo borrado",
+  "Voltou para a configuração de fábrica.": "Volvió a la configuración de fábrica.",
+  "apagar o aparelho": "borrar el equipo",
+  "Chip {numero} devolvido": "Chip {numero} devuelto",
+  "A linha fica guardada, pronta para outra pessoa.": "La línea queda guardada, lista para otra persona.",
+  "chip {numero}": "chip {numero}",
+  "Falta no {item}: {falta}.": "Falta en {item}: {falta}.",
+  "Falta: {itens}": "Falta: {itens}",
+  "O pedido continua aberto até completar ou até a TI encerrar com justificativa.": "La solicitud sigue abierta hasta completar o hasta que TI la cierre con justificación.",
+  "O que conferir no aparelho": "Qué verificar en el equipo",
+  "Acessórios entregues": "Accesorios entregados",
 };
 
 /** Frases que o servidor manda prontas. `{_nome}` também é traduzido; os outros valores ficam como vieram. */

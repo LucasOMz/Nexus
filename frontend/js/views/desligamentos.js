@@ -9,8 +9,9 @@ import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, emptyState, fmtDate, mostrarErro } from "../ui.js";
-import { RECEBIDO, abas, avisarMudanca, botaoComprovante, carregando, dataHora, detalhe, diasAte, endereco, hora, iconeDoItem, itensDoPedido, naoAbriu,
-  nomesDosItens, opcoes, pessoa, seloDoItem, seloDoPedido, tabela, topo, trilha } from "../devolucao.js";
+import { RECEBIDO, abas, avisarMudanca, botaoComprovante, carregando, dataHora, detalhe, diasAte, endereco, faltaNoAparelho, hora, iconeDoItem, itensDoPedido, naoAbriu,
+  nomesDosItens, opcoes, pessoa, seloDoItem, seloDoPedido, tabela, textoDaVerificacao, topo, trilha } from "../devolucao.js";
+import { fmtImei } from "./smartphones.js";
 import { desenharCamera, ligarCamera, stopScanner } from "./scanner.js";
 import { plural, t, tServidor } from "../idioma.js";
 
@@ -73,13 +74,13 @@ const abrir = (p, texto, classe) => el("a", { class: `btn ${classe}`, href: `${R
 
 function linhaAberta(p) {
   return [quem(p), quandoSai(p),
-    [nomesDosItens(p.faltam), p.recebidos ? el("small", {}, plural(p.itens, "{r} de {n} já devolvido", "{r} de {n} já devolvidos", { r: p.recebidos })) : ""],
+    [p.faltam.length || !p.incompletos.length ? nomesDosItens(p.faltam) : "", ...p.incompletos.map((x) => el(p.faltam.length ? "small" : "div", {}, faltaNoAparelho(x.codigo, x.falta))), p.recebidos ? el("small", {}, plural(p.itens, "{r} de {n} já devolvido", "{r} de {n} já devolvidos", { r: p.recebidos })) : ""],
     [seloDoPedido(p), p.pedido_do_rh ? "" : el("small", {}, t("RH não pediu"))],
     abrir(p, pode() ? t("Conferir") : t("Ver"), p.situacao === "atrasado" ? "filled" : "outline")];
 }
 
 function linhaConcluida(p) {
-  const faltou = p.faltam.length;
+  const faltou = p.faltam.length || p.incompletos.length;
   return [quem(p), quandoSai(p), plural(p.itens, "{r} de {n} devolvido", "{r} de {n} devolvidos", { r: p.recebidos }),
     [seloDoPedido(p), faltou ? el("small", {}, t("com pendência")) : ""], abrir(p, t("Ver"), "text")];
 }
@@ -111,7 +112,7 @@ async function mostrarPedido(root, id) {
   try { p = await api.get(`/desligamentos/${id}`); } catch (e) { if (root.isConnected) naoAbriu(root, ROTA, TITULO, e); return; }
   if (!root.isConnected) return;
   const numero = t("Solicitação nº {n}", { n: id });
-  let respostas = new Map();
+  let respostas = new Map(), incompletos = new Map();
   desenhar();
 
   function desenhar() {
@@ -125,12 +126,15 @@ async function mostrarPedido(root, id) {
 
   function desenharConferencia() {
     const itens = itensDoPedido(p), abertos = itens.filter((i) => !RECEBIDO.includes(i.situacao));
+    // O celular que já voltou, mas ainda não ficou pronto para outra pessoa.
+    incompletos = new Map(itens.filter((i) => i.liberado && RECEBIDO.includes(i.situacao) && i.aparelho.some((v) => !v.ok))
+      .map((i) => [i.id, i.aparelho.map((v) => ({ ...v, feito: v.ok }))]));
     const conferiveis = abertos.filter((i) => i.liberado);
     respostas = new Map(conferiveis.map((i) => [i.id, { situacao: i.situacao === "faltando" ? "faltando" : null, observacao: i.observacao || "",
-      acessorios: new Map(i.conferir.map((rotulo) => [rotulo, true])), lido: null }]));
+      acessorios: new Map(i.conferir.map((rotulo) => [rotulo, true])), aparelho: i.aparelho.map((v) => ({ ...v })), lido: null }]));
     const cartoes = new Map(itens.map((i) => [i.id, cartao(i)]));
 
-    const contagem = el("tbody", {}), falta = el("p", { class: "muted dv-nota" });
+    const contagem = el("tbody", {}), falta = el("p", { class: "muted dv-nota" }), noAparelho = el("div", {});
     const salvar = el("button", { type: "button", class: "btn filled dv-largo", onclick: () => gravar(salvar) });
     const encerrar = el("button", { type: "button", class: "btn text dv-largo", onclick: () => pedirJustificativa() }, t("Encerrar com pendência"));
     const situacaoAgora = (i) => respostas.get(i.id)?.situacao || i.situacao;
@@ -140,12 +144,15 @@ async function mostrarPedido(root, id) {
       const linhas = [...ESCOLHAS.map(([valor, nome]) => [nome, conta(valor)]), [t("A conferir"), conta("pendente")]];
       contagem.replaceChildren(...linhas.map(([nome, n]) => el("tr", {}, el("td", {}, nome), el("td", {}, el("b", {}, String(n))))));
       const faltam = itens.filter((i) => !RECEBIDO.includes(situacaoAgora(i)));
-      falta.textContent = !faltam.length ? t("Ao salvar, o pedido se conclui e o comprovante fica pronto.")
+      const semTerminar = itens.map((i) => [i, incompletos.get(i.id) || (RECEBIDO.includes(respostas.get(i.id)?.situacao) ? respostas.get(i.id).aparelho : [])])
+        .filter(([, lista]) => lista.some((v) => !v.ok));
+      noAparelho.replaceChildren(...semTerminar.map(([i, lista]) => el("p", { class: "dv-nota dv-falta" }, faltaNoAparelho(i.patrimonio || i.nome, lista))));
+      falta.textContent = !faltam.length && semTerminar.length ? t("O pedido continua aberto até completar ou até a TI encerrar com justificativa.") : !faltam.length ? t("Ao salvar, o pedido se conclui e o comprovante fica pronto.")
         : plural(faltam.length, "Falta: {itens}. O pedido continua aberto até chegar ou até a TI encerrar com justificativa.",
           "Faltam: {itens}. O pedido continua aberto até chegarem ou até a TI encerrar com justificativa.", { itens: faltam.map((i) => i.patrimonio || i.nome).join(", ") });
-      salvar.textContent = abertos.length ? t("Salvar conferência") : t("Concluir solicitação");
-      salvar.disabled = abertos.length > 0 && !mudancas().length;
-      encerrar.hidden = !faltam.length;
+      salvar.textContent = abertos.length || incompletos.size ? t("Salvar conferência") : t("Concluir solicitação");
+      salvar.disabled = (abertos.length > 0 || incompletos.size > 0) && !mudancas().length;
+      encerrar.hidden = !faltam.length && !semTerminar.length;
     }
 
     function cartao(i) {
@@ -153,7 +160,7 @@ async function mostrarPedido(root, id) {
       const etiqueta = el("small", {}), pe = el("div", {});
       const mostrarEtiqueta = () => {
         const lido = r?.lido || i.lido_em;
-        etiqueta.textContent = [daRh ? t("Informado pelo RH") : i.tipo, lido ? t("etiqueta lida às {hora}", { hora: hora(lido) }) : null].filter(Boolean).join(" · ");
+        etiqueta.textContent = [daRh ? t("Informado pelo RH") : i.tipo, i.imei ? `IMEI ${fmtImei(i.imei)}` : null, lido ? t("etiqueta lida às {hora}", { hora: hora(lido) }) : null].filter(Boolean).join(" · ");
       };
       mostrarEtiqueta();
       const no = el("article", { class: "dv-item" }, el("div", { class: "dv-cab" },
@@ -162,6 +169,7 @@ async function mostrarPedido(root, id) {
         pe.append(el("p", { class: "muted dv-nota" }, RECEBIDO.includes(i.situacao)
           ? [t("Conferido por {nome} em {quando}", { nome: i.conferido_por || "—", quando: dataHora(i.conferido_em) }), i.observacao].filter(Boolean).join(" · ")
           : t("É de outro inventário. Quem tem acesso a ele faz esta conferência.")));
+        if (incompletos.has(i.id)) pe.append(listaDoAparelho(incompletos.get(i.id)));
         return { no };
       }
       const dano = el("input", { type: "text", maxlength: 500, value: r.observacao, autocomplete: "off", placeholder: t("Ex.: risco na tela"),
@@ -177,11 +185,13 @@ async function mostrarPedido(root, id) {
         pintar();
         return b;
       }));
+      const doAparelho = r.aparelho.length ? listaDoAparelho(r.aparelho) : null;
       const destino = el("p", { class: "muted dv-nota" });
       const destinoAgora = () => { destino.textContent = r.situacao ? `→ ${paraOndeVai(i, r, daRh)}` : t("Marque como o item chegou."); };
       const mostrar = () => {
         dano.hidden = r.situacao !== "dano";
         checklist.hidden = !RECEBIDO.includes(r.situacao) || !i.conferir.length;
+        if (doAparelho) doAparelho.hidden = !RECEBIDO.includes(r.situacao);
         destinoAgora();
       };
       let escolha;
@@ -195,13 +205,22 @@ async function mostrarPedido(root, id) {
         escolha = nova;
       };
       pintarEscolha();
-      pe.append(escolha, dano, checklist, destino);
+      pe.append(...[escolha, dano, doAparelho, checklist, destino].filter(Boolean));
       mostrar();
       return { no, lido() {
         r.lido = new Date().toISOString();
         if (r.situacao !== "dano") r.situacao = "devolvido";
         pintarEscolha(); mostrar(); mostrarEtiqueta(); atualizar();
       } };
+    }
+
+    /** Conta removida, aparelho apagado e chip. O que já foi gravado não volta atrás. */
+    function listaDoAparelho(lista) {
+      return el("div", { class: "dv-aparelho", role: "group", "aria-label": t("O que conferir no aparelho") }, ...lista.map((v) => {
+        const [titulo, porque] = textoDaVerificacao(v);
+        return el("label", {}, el("input", { type: "checkbox", checked: v.ok || null, disabled: v.feito || null, onchange: (e) => { v.ok = e.target.checked; atualizar(); } }),
+          el("span", {}, el("b", {}, titulo), el("small", {}, porque)));
+      }));
     }
 
     function pedirJustificativa() {
@@ -234,23 +253,27 @@ async function mostrarPedido(root, id) {
           el("div", { class: "dv-cab" }, pessoa(p, true), el("span", { class: "dv-saida" }, t("Data da saída") + ": ", el("b", {}, dataHora(p.saida_em)), " ", seloDoPedido(p))),
           p.recado ? el("div", { class: "fn-faixa" }, el("span", { class: "fn-ic", html: icon("info", 18) }), el("span", {}, el("b", {}, t("Recado do RH:")), " ", p.recado)) : null,
           ...(itens.length ? [...cartoes.values()].map((c) => c.no) : [el("p", { class: "muted" }, t("Nenhum equipamento no nome desta pessoa."))])),
-        el("section", { class: "card dv-cartao" }, el("h2", {}, t("Resumo")), el("table", { class: "dv-resumo" }, contagem), falta, salvar, encerrar)));
+        el("section", { class: "card dv-cartao" }, el("h2", {}, t("Resumo")), el("table", { class: "dv-resumo" }, contagem), noAparelho, falta, salvar, encerrar)));
   }
 
   /** Só o que mudou desde a última conferência. */
   function mudancas() {
-    return p.lista.filter((i) => {
+    const marcadas = (lista) => Object.fromEntries(lista.map((v) => [v.chave, v.ok]));
+    const completados = p.lista.filter((i) => incompletos.get(i.id)?.some((v) => v.ok && !v.feito))
+      .map((i) => ({ id: i.id, situacao: i.situacao, aparelho: marcadas(incompletos.get(i.id)) }));
+    return [...completados, ...p.lista.filter((i) => {
       const r = respostas.get(i.id);
       return r?.situacao && (r.situacao !== i.situacao || r.lido);
     }).map((i) => {
       const r = respostas.get(i.id);
       return { id: i.id, situacao: r.situacao, observacao: r.situacao === "dano" ? r.observacao.trim() : "", lido: Boolean(r.lido),
+        aparelho: RECEBIDO.includes(r.situacao) ? marcadas(r.aparelho) : {},
         acessorios: RECEBIDO.includes(r.situacao) ? [...r.acessorios].map(([rotulo, ok]) => ({ rotulo, ok })) : [] };
-    });
+    })];
   }
 
   async function gravar(botao) {
-    const itens = mudancas(), semDano = itens.find((i) => i.situacao === "dano" && !i.observacao);
+    const itens = mudancas(), semDano = itens.find((i) => i.situacao === "dano" && !i.observacao && !incompletos.has(i.id));
     if (semDano) { toast(t("Escreva qual é o dano de {item}.", { item: nomeDoItem(p.lista.find((i) => i.id === semDano.id)) })); return false; }
     if (botao) botao.disabled = true;
     try {

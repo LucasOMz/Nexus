@@ -15,6 +15,7 @@ from app.models.termo_entrega import EntregaTermo, ModeloTermoEntrega
 from app.schemas.termo_entrega import AceiteEntrega
 from app.services import pdf_termo_entrega
 from app.services.audit_service import audit
+from app.services.linhas import fmt_numero
 
 
 def agora():
@@ -97,6 +98,15 @@ def exigir_sessao(entrega: EntregaTermo, sessao: str) -> None:
         raise HTTPException(401, "Confirme sua identidade novamente pelo AD.")
 
 
+def entregue_junto(ativo: Ativo) -> dict[str, str]:
+    """Do celular: os acessórios e a linha que vão com ele."""
+    ficha = ativo.smartphone
+    if ficha is None:
+        return {}
+    dados = {"acessorios": ", ".join(ficha.acessorios or []), "linha": fmt_numero(ficha.linha.numero) if ficha.linha else ""}
+    return {k: v for k, v in dados.items() if v}
+
+
 def conferir_respostas(entrega: EntregaTermo, aceite: AceiteEntrega, ativo: Ativo):
     campos = {}
     imagem = pdf_termo_entrega.normalizar_png(aceite.assinatura_png)
@@ -107,6 +117,8 @@ def conferir_respostas(entrega: EntregaTermo, aceite: AceiteEntrega, ativo: Ativ
             valor = entrega.colaborador
         elif tipo == "patrimonio":
             valor = ativo.patrimonio or ativo.numero_serie
+        elif tipo == "acessorios":
+            valor = entregue_junto(ativo).get("acessorios") or "—"
         elif tipo == "leitura":
             valor = valor is True
         elif isinstance(valor, str):
@@ -142,7 +154,7 @@ def concluir(db: Session, entrega: EntregaTermo, ativo: Ativo, ip: str | None, p
     aceite = {
         "termo_id": entrega.termo_id, "entrega_id": entrega.id, "versao_modelo": entrega.modelo_id,
         "identidade": entrega.login_ad, "destinatario": entrega.destinatario, "colaborador": entrega.colaborador,
-        "equipamento": ativo.patrimonio or ativo.numero_serie, "ativo_id": ativo.id,
+        "equipamento": ativo.patrimonio or ativo.numero_serie, "ativo_id": ativo.id, **entregue_junto(ativo),
         "aceite_em": utc(entrega.aceite_em).isoformat(timespec="seconds"), "respostas": entrega.respostas,
         "pdf_original": hashlib.sha256(entrega.modelo.pdf).hexdigest(),
         "imagem_assinatura": hashlib.sha256(entrega.imagem_assinatura).hexdigest() if entrega.imagem_assinatura else None,
@@ -150,7 +162,7 @@ def concluir(db: Session, entrega: EntregaTermo, ativo: Ativo, ip: str | None, p
     comprovante = {
         "termo_id": entrega.termo_id, "entrega_id": entrega.id, "versao_modelo": entrega.modelo_id,
         "colaborador": entrega.colaborador, "login_ad": entrega.login_ad, "destinatario": entrega.destinatario,
-        "equipamento": aceite["equipamento"], "aceite_em": aceite["aceite_em"],
+        "equipamento": aceite["equipamento"], **entregue_junto(ativo), "aceite_em": aceite["aceite_em"],
         "hash_aceite": hashlib.sha256(_json(aceite)).hexdigest(), "agente": prova,
         "confirmacao_agente": (f'{prova["usuario_windows"]} · {prova["hora"]}' if prova else
                                "Sem confirmação pelo agente. Aceite validado pelo AD."),

@@ -9,7 +9,7 @@ class CampoEntrega(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True, allow_inf_nan=False)
     id: str = Field(pattern=r"^[a-zA-Z0-9_-]{1,50}$")
     rotulo: str = Field(min_length=1, max_length=85)
-    tipo: Literal["leitura", "texto", "matricula", "nome", "patrimonio", "data", "assinatura"]
+    tipo: Literal["leitura", "texto", "matricula", "nome", "patrimonio", "acessorios", "data", "assinatura"]
     pagina: int = Field(ge=1, le=12)
     x: float = Field(ge=0, le=99)
     y: float = Field(ge=0, le=99)

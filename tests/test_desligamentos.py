@@ -483,3 +483,78 @@ def test_planta_com_pedido_nao_e_excluida(cena):
     with TestingSession.begin() as db:
         db.query(Ativo).update({"planta_id": 2})
     assert cena.client.delete(f"{API}/admin/plantas/1", headers=cena.h).status_code == 409
+
+
+# ---------------------------------------------------------------------------
+# Celular: conta, aparelho apagado e chip
+# ---------------------------------------------------------------------------
+@pytest.fixture
+def celular(cena):
+    """Bruno também tem um celular com linha, carregador e capa."""
+    r = cena.client.post(f"{API}/ativos", headers=cena.h, json={
+        "dominio": "smartphone", "numero_serie": "S-CEL", "patrimonio": "SM-1", "marca": "Samsung", "modelo": "Galaxy A55",
+        "smartphone": {"imei1": "350000000000006", "acessorios": ["Carregador", "Capa"]}})
+    assert r.status_code == 201, r.text
+    cena.sm = r.json()["id"]
+    linha = cena.client.post(f"{API}/linhas", headers=cena.h, json={"numero": "11900000012", "operadora": "Operadora A"})
+    assert linha.status_code == 201, linha.text
+    cena.linha = linha.json()["id"]
+    assert cena.client.put(f"{API}/linhas/aparelho/{cena.sm}", headers=cena.h, json={"linha_id": cena.linha}).status_code == 204
+    atribuir(cena, cena.sm, "bruno")
+    cena.pedido = pedir(cena)
+    conferir(cena, cena.pedido, NB_1="devolvido", MN_1="devolvido")
+    return cena
+
+
+def do_celular(p):
+    return next(i for i in ver(p, p.pedido["id"])["lista"] if i["patrimonio"] == "SM-1")
+
+
+def marcar(p, situacao="devolvido", observacao="", acessorios=(), **aparelho):
+    r = p.client.post(f"{TI}/{p.pedido['id']}/conferir", headers=p.ti, json={"itens": [
+        {"id": do_celular(p)["id"], "situacao": situacao, "observacao": observacao, "acessorios": list(acessorios), "aparelho": aparelho}]})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def aparelho_da_linha(p):
+    return next(x for x in p.client.get(f"{API}/linhas", headers=p.h).json()["items"] if x["id"] == p.linha)["aparelho"]
+
+
+def test_celular_completo_conclui_e_guarda_a_linha(celular):
+    item = do_celular(celular)
+    assert [v["chave"] for v in item["aparelho"]] == ["conta", "apagado", "chip"] and item["conferir"] == ["Carregador", "Capa"]
+    assert item["imei"] == "350000000000006" and item["tipo"] == "Smartphone"
+    r = marcar(celular, conta=True, apagado=True, chip=True, acessorios=[{"rotulo": "Capa", "ok": False}])
+    assert r["situacao"] == "concluido" and aparelho_da_linha(celular) is None
+    assert ativo(celular.sm).status.value == "estoque"
+
+
+def test_celular_incompleto_mantem_aberto_ate_completar(celular):
+    r = marcar(celular, conta=True)
+    assert r["situacao"] == "conferencia" and aparelho_da_linha(celular)["codigo"] == "SM-1"
+    assert ativo(celular.sm).status.value == "estoque", "o aparelho já voltou"
+    fila = celular.client.get(TI, headers=celular.ti).json()["itens"][0]
+    assert not fila["faltam"] and [v["chave"] for v in fila["incompletos"][0]["falta"] if not v["ok"]] == ["apagado", "chip"]
+    # O que já foi marcado não se desfaz.
+    r = marcar(celular, conta=False, chip=True)
+    assert [v["ok"] for v in do_celular(celular)["aparelho"]] == [True, False, True] and r["situacao"] == "conferencia"
+    assert aparelho_da_linha(celular) is None
+    assert marcar(celular, apagado=True)["situacao"] == "concluido"
+
+
+def test_celular_com_dano_encerra_com_justificativa(celular):
+    marcar(celular, "dano", "não liga", chip=True)
+    assert aparelho_da_linha(celular) is None and ativo(celular.sm).status.value == "manutencao"
+    r = celular.client.post(f"{TI}/{celular.pedido['id']}/encerrar", headers=celular.ti, json={"justificativa": "Não liga, sem como apagar"})
+    assert r.json()["situacao"] == "concluido"
+    pdf = celular.client.get(f"{TI}/{celular.pedido['id']}/comprovante", headers=celular.ti).content
+    texto = " ".join(" ".join(p.get_textpage().get_text_range() for p in pdfium.PdfDocument(pdf)).split())
+    assert "apagar o aparelho" in texto and "Não liga, sem como apagar" in texto and "chip (11)" not in texto
+
+
+def test_celular_ja_entregue_a_outra_pessoa_nao_perde_a_linha(celular):
+    marcar(celular, conta=True, apagado=True)
+    atribuir(celular, celular.sm, "julia")
+    assert marcar(celular, chip=True)["situacao"] == "concluido"
+    assert aparelho_da_linha(celular)["codigo"] == "SM-1"

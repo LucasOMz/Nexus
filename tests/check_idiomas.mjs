@@ -95,7 +95,7 @@ const EM_PORTUGUES = {
   "frontend/js/views/admin_integracao.js": ["Notebook sem rede", "Aberto", "card row between"],
   "frontend/js/views/admin_ollama.js": ["Ollama", "OpenAI"],
   // O termo é um documento da empresa: os rótulos impressos ficam em português.
-  "frontend/js/views/admin_termo_entrega.js": ["Aceite de leitura", "Texto livre", "Matrícula", "Nome do colaborador", "Patrimônio do equipamento",
+  "frontend/js/views/admin_termo_entrega.js": ["Aceite de leitura", "Texto livre", "Matrícula", "Nome do colaborador", "Patrimônio do equipamento", "Acessórios entregues",
     "Data", "Assinatura", "Termo de entrega"],
   "frontend/js/views/seguranca.js": ["recado erro oculto"],
   // Pedaços da descrição que o servidor manda em português.
