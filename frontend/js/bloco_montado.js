@@ -303,7 +303,7 @@ export function desenharMontado(d, o) {
   const itens = d.grupos.map((g, i) => { const nome = nomear(m, campo, g.chave), tom = tomDe(m, g.valor);
     return { nome, valor: g.valor, texto: formatar(g.valor), dica: g.antes == null ? "" : `${formatar(g.valor)} (${t("antes: {n}", { n: formatar(g.antes) })})`, tom: tom === "ok" ? "" : tom,
       classe: classeDoGrupo(campo, g.chave, i), abrir: g.valor ? aoClicar(o, [g.chave], nome) : null }; });
-  if (f === "linha") return linha(itens.map(i => ({ rotulo: i.nome.replace(/ \d\d$/, ""), valor: i.valor, texto: i.texto, dica: i.dica, abrir: i.abrir })), o.largura, m.meta);
+  if (f === "linha") return linha(itens.map(i => ({ rotulo: i.nome.replace(/ \d\d$/, ""), valor: i.valor, texto: i.texto, dica: i.dica, abrir: i.abrir })), o.largura, m.meta, o.altura);
   // Em barras a cor é uma só, a não ser a dos inventários e a dos limites.
   const corDaBarra = (i) => (i.tom ? `pz-${i.tom}` : campo === "inventario" ? i.classe : "");
   if (f === "colunas") return colunas(m, itens.map(i => ({ ...i, classe: corDaBarra(i) })));

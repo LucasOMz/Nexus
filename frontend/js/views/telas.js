@@ -7,7 +7,7 @@
  */
 import { api } from "../api.js";
 import { TIPOS } from "../blocos_inicio.js";
-import { t } from "../idioma.js";
+import { t, tServidor } from "../idioma.js";
 import { escolhas, janela, secao } from "../pecas_janela.js";
 import { state } from "../state.js";
 import { confirmSheet, el, icon, mostrarErro, toast } from "../ui.js";
@@ -44,6 +44,44 @@ export function gravarBlocos(id, blocos) {
   return gravarTelas(outras.some(x => x.id === id) ? outras.map(x => (x.id === id ? { ...x, blocos } : x)) : [...outras, { id, blocos }]);
 }
 
+export const gravarTV = async (tv) => doServidor(await api.request("PUT", `${ROTA}/tv`, { body: tv, enfileirar: false }));
+
+// ---------------------------------------------------------------------------
+// Blocos guardados e enviados
+// ---------------------------------------------------------------------------
+export const blocosDaLista = (lista) => guardada[lista] || [];
+export const tirarDaLista = async (lista, id) => doServidor(await api.request("DELETE", `${ROTA}/${lista}/${id}`, { enfileirar: false }));
+export const copiaDoBloco = (b) => copiaDe([b])[0];
+
+/** "Guardar" e "Enviar para um colega", no fim das janelas do bloco. `pegar`: o bloco como está agora. */
+export function usarDeNovo(pegar, nomear) {
+  const guardar = async () => {
+    const b = pegar();
+    try { doServidor(await api.request("POST", `${ROTA}/guardados`, { body: { nome: nomear(b), bloco: b }, enfileirar: false })); toast(t("Guardado. Está em Adicionar bloco, na aba Guardados.")); }
+    catch (e) { mostrarErro(e, t("guardar o bloco")); }
+  };
+  return secao(t("Usar de novo"), el("div", { class: "pz-opcoes" },
+    el("button", { type: "button", class: "btn text", onclick: guardar, html: icon("star", 17) + " " + t("Guardar este bloco") }),
+    el("button", { type: "button", class: "btn text", onclick: () => enviarBloco(pegar(), nomear), html: icon("enviar", 17) + " " + t("Enviar para um colega") })));
+}
+
+function enviarBloco(b, nomear) {
+  const para = el("input", { type: "text", maxlength: 160, autocomplete: "off", placeholder: t("E-mail ou login"), "aria-label": t("E-mail ou login do colega") });
+  const retorno = el("p", { class: "lr-retorno", role: "alert" });
+  const enviar = async () => {
+    if (!para.value.trim()) { para.focus(); return; }
+    try { await api.request("POST", `${ROTA}/enviar`, { body: { para: para.value.trim(), nome: nomear(b), bloco: b }, enfileirar: false }); }
+    catch (e) { retorno.textContent = tServidor(e.message); retorno.classList.add("erro"); para.focus(); return; }
+    j.close();
+    toast(t("Bloco enviado. A pessoa recebe um aviso no sino."));
+  };
+  const j = janela(t("Enviar “{nome}”", { nome: nomear(b) }), el("div", { class: "pz-config" }, secao(t("Para quem"), para, retorno),
+    el("p", { class: "muted" }, t("Vai uma cópia do bloco. Os números que aparecem são os que a outra pessoa pode ver."))), "pz-media", [
+    { label: t("Cancelar"), variant: "text" }, { label: t("Enviar"), variant: "filled", onClick: enviar }]);
+  para.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); void enviar(); } });
+  para.focus();
+}
+
 // ---------------------------------------------------------------------------
 // Modelos
 // ---------------------------------------------------------------------------
@@ -67,6 +105,10 @@ export const MODELOS = {
   impressao: [t("Impressoras"), t("Toner, situação e páginas"), () => [
     novo("impressoras", 3, 3, { formato: "numero" }), novo("paginas", 3, 3, { formato: "numero" }), novo("impressoras", 6, 3, { formato: "alertas" }),
     novo("impressoras", 12, 6), novo("paginas", 12, 3)]],
+  central: [t("Central da TI"), t("Boa para deixar em uma TV"), () => [
+    novo("equipamentos", 4, 4), novo("manutencoes", 4, 4, { formato: "resumo" }), novo("atencao", 4, 4), novo("impressoras", 7, 4, { formato: "toner" }), novo("emprestimos", 5, 4, { formato: "lista" })]],
+  custos: [t("Custos"), t("Quanto vale e quanto se gasta"), () => [
+    novo("valor", 4, 2), novo("contratos", 4, 2), novo("linhas", 4, 2), novo("valor", 6, 4, { separar: "departamento", formato: "barras" }), novo("linhas", 6, 4, { formato: "barras" }), novo("software", 12, 2, { formato: "resumo" })]],
 };
 export const modelosDaConta = () => Object.keys(MODELOS).filter(c => c !== "impressao" || disponivel("impressoras"));
 export const doModelo = (chave) => MODELOS[chave][2]().filter(podeUsar);

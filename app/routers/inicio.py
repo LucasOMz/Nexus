@@ -172,7 +172,8 @@ def _atencao(db: Session, user: Usuario, base, dominio: Dominio, planta_id: int 
             itens.append({"tipo": "devolucao", "titulo": "Devolução atrasada" if atrasados == 1 else "Devoluções atrasadas",
                           "detalhe": " · ".join(filter(None, [f"{nome} {a.patrimonio or ''}".strip(), onde,
                                                               f"{dias} dia{'s' if dias != 1 else ''} de atraso"])),
-                          "quantidade": atrasados, "acao": "Cobrar", "destino": "emprestimos", "tom": "erro"})
+                          "quantidade": atrasados, "acao": "Cobrar", "destino": "emprestimos", "tom": "erro",
+                          "pessoa": None if a.departamento else a.emprestado_para_nome})
         else:
             em_ordem.append("nenhuma devolução atrasada")
 

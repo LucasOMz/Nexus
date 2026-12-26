@@ -11,12 +11,12 @@ import { api } from "../api.js";
 import { abrirMontador, catalogo, daReceita, receitasDisponiveis, secoesDeAparencia } from "./montador.js";
 import { GRUPOS, SEPARAR, TAMANHOS, TIPOS, abrirDestino, camposDe, complementoDe, desenharConteudo, destinoDe, ehPequeno, formatoDe, nomeDe, nomeDoFormato, podeAgir, quaisDe, tamanhoPara } from "../blocos_inicio.js";
 import { secoesLivres } from "./config_livres.js";
-import { MODELOS, ROTA, disponivel, doModelo, escolherTela, estaTela, gravarBlocos, inventarios, modelosDaConta, novo, podeUsar, telaAtual, usuario } from "./telas.js";
+import { MODELOS, ROTA, blocosDaLista, copiaDoBloco, disponivel, doModelo, escolherTela, estaTela, gravarBlocos, inventarios, modelosDaConta, novo, podeUsar, telaAtual, tirarDaLista, usarDeNovo, usuario } from "./telas.js";
 import { ctx } from "../context.js";
 import { plural, t } from "../idioma.js";
 import { chaves, escolhas, janela, opcao, secao } from "../pecas_janela.js";
 import { ROTULO_INVENTARIO, state } from "../state.js";
-import { confirmSheet, el, icon, mostrarErro, toast } from "../ui.js";
+import { confirmSheet, el, fmtDate, icon, mostrarErro, toast } from "../ui.js";
 
 const ATUALIZAR_MS = 60000;
 const MAXIMO = 40;
@@ -117,7 +117,7 @@ function ignoraFiltro(b, dados, tela) {
 }
 
 /** `edicao`: `{ mover, tamanho, configurar, tirar }` põe os controles no lugar do link. `tela`: o filtro e como atualizar. */
-function moldura(b, dados, edicao = null, tela = undefined) {
+export function moldura(b, dados, edicao = null, tela = undefined) {
   const cartao = b.tipo === "inventario" && dados && !dados.sem_acesso && !dados.erro;
   const nome = nomeDe(b);
   const complemento = complementoDe(b);
@@ -154,7 +154,7 @@ function dimensionar(no, b) {
 // ---------------------------------------------------------------------------
 // Personalizar
 // ---------------------------------------------------------------------------
-export function personalizar(root, { aoCarregar, aoSair }) {
+export function personalizar(root, { aoCarregar, aoSair, aba = "" }) {
   if (!emEdicao()) rascunho = { usuario: usuario(), tela: telaAtual().id, blocos: copiar(telaAtual().blocos || doModelo("padrao")) };
   const blocos = rascunho.blocos;
   let dados = {};
@@ -165,17 +165,18 @@ export function personalizar(root, { aoCarregar, aoSair }) {
     el("div", { class: "card pz-barra" },
       el("div", {}, el("b", {}, t("Personalizando a sua tela")), el("p", {}, t("Arraste para mudar de lugar. Puxe o canto para mudar o tamanho.")),
         el("p", { class: "pz-toque" }, t("Arraste pelos pontinhos para mudar de lugar. O tamanho fica na engrenagem."))),
-      botao("add", t("Adicionar bloco"), adicionar), botao("grade", t("Modelos"), modelos), botao("tela", t("Esta tela"), () => estaTela(rascunho.tela, { aoSair: sair })),
+      botao("add", t("Adicionar bloco"), () => adicionar()), botao("grade", t("Modelos"), modelos), botao("tela", t("Esta tela"), () => estaTela(rascunho.tela, { aoSair: sair })),
       el("button", { type: "button", class: "btn text", onclick: cancelar }, t("Cancelar")), concluir),
     grade));
   desenhar();
   carregar(blocos);
   ligarArrastar();
+  if (aba) adicionar(aba);
 
   function desenhar() {
     grade.replaceChildren(...blocos.map(b => moldura(b, dados[b.id], {
       mover: (e) => teclaMover(e, b), tamanho: (e) => teclaTamanho(e, b), configurar: () => configurar(b), tirar: () => tirar(b) })));
-    if (!blocos.length) grade.append(el("button", { type: "button", class: "pz-vaga", onclick: adicionar }, t("Adicionar bloco")));
+    if (!blocos.length) grade.append(el("button", { type: "button", class: "pz-vaga", onclick: () => adicionar() }, t("Adicionar bloco")));
   }
 
   const noDe = (b) => grade.querySelector(`[data-bloco="${b.id}"]`);
@@ -358,10 +359,10 @@ export function personalizar(root, { aoCarregar, aoSair }) {
   }
 
   // --- adicionar, modelos e configurar --------------------------------------
-  function adicionar() {
+  function adicionar(inicio = "") {
     if (blocos.length >= MAXIMO) { toast(t("O limite é de {n} blocos por tela.", { n: MAXIMO })); return; }
     const tipos = Object.keys(TIPOS).filter(c => c !== "montado" && disponivel(c));
-    let grupo = "", receitas = [], aba = "prontos";
+    let grupo = "", receitas = [], aba = blocosDaLista(inicio).length ? inicio : "prontos";
     const lista = el("div", { class: "pz-catalogo" });
     const filtros = el("div", { class: "pz-opcoes" });
     const abas = el("div", { class: "pz-opcoes pz-abas" });
@@ -370,7 +371,14 @@ export function personalizar(root, { aoCarregar, aoSair }) {
     const j = janela(t("Adicionar bloco"), el("div", {}, montar, abas, filtros, lista), "pz-larga");
     if (montar) catalogo().then(c => { receitas = receitasDisponiveis(c); if (j.overlay.isConnected) mostrar(); }, () => {});
     const mostrar = () => {
-      abas.replaceChildren(...(receitas.length ? [["prontos", t("Prontos")], ["receitas", t("Receitas")]].map(([c, nome]) => opcao(nome, c === aba, () => { aba = c; mostrar(); })) : []));
+      const partes = [["prontos", t("Prontos")], receitas.length ? ["receitas", t("Receitas")] : null, ...[["guardados", t("Guardados")], ["recebidos", t("Enviados para mim")]].filter(([c]) => blocosDaLista(c).length)].filter(Boolean);
+      if (!partes.some(([c]) => c === aba) && aba !== "receitas") aba = "prontos";
+      abas.replaceChildren(...(partes.length > 1 ? partes.map(([c, nome]) => opcao(nome, c === aba, () => { aba = c; mostrar(); })) : []));
+      if (aba === "guardados" || aba === "recebidos") {
+        filtros.replaceChildren();
+        lista.replaceChildren(...blocosDaLista(aba).map(doGuardado));
+        return;
+      }
       if (aba === "receitas") {
         filtros.replaceChildren(el("p", { class: "muted" }, t("Blocos já montados para começar. Depois de colocar, mude o que quiser na engrenagem.")));
         lista.replaceChildren(...receitas.map(r => el("button", { type: "button", class: "pz-item", "data-cor": r.cor, onclick: () => { j.close(); colocar(comId(daReceita(r))); } },
@@ -385,6 +393,15 @@ export function personalizar(root, { aoCarregar, aoSair }) {
           el("span", { class: "pz-item-ic", html: icon(TIPOS[c].icone, 24) }), el("b", {}, TIPOS[c].nome), el("small", {}, TIPOS[c].sobre),
           ja ? el("em", {}, plural(ja, "{n} na tela", "{n} na tela")) : null);
       }));
+    };
+    const doGuardado = (g) => {
+      const def = TIPOS[g.bloco.tipo], pode = podeUsar(g.bloco);
+      const tirar = async () => { try { await tirarDaLista(aba, g.id); if (j.overlay.isConnected) mostrar(); } catch (e) { mostrarErro(e, t("tirar o bloco")); } };
+      return el("div", { class: "pz-guardado" },
+        el("button", { type: "button", class: "pz-item", "data-cor": g.bloco.aparencia?.cor, disabled: !pode, onclick: () => { j.close(); colocar(copiaDoBloco(g.bloco)); } },
+          el("span", { class: "pz-item-ic", html: icon(g.bloco.aparencia?.icone || def.icone, 24) }), el("b", {}, g.nome),
+          el("small", {}, !pode ? t("Sua conta não tem acesso a esta informação.") : aba === "recebidos" ? t("De {nome} em {data}", { nome: g.de || "—", data: fmtDate(g.em) }) : def.nome)),
+        el("button", { type: "button", class: "pz-controle", title: t("Tirar da lista"), "aria-label": `${t("Tirar da lista")}: ${g.nome}`, onclick: tirar, html: icon("trash", 16) }));
     };
     const incluir = (tipo) => {
       const opcoes = {};
@@ -496,6 +513,7 @@ export function personalizar(root, { aoCarregar, aoSair }) {
         b.tipo === "inventario" ? null : secao(b.tipo === "titulo" ? t("Título") : t("Nome do bloco"), el("input", { type: "text", maxlength: 60, "data-chave": "nome", value: b.nome || "", placeholder: nomeDe({ ...b, nome: "" }), "aria-label": t("Nome do bloco"),
           oninput: (e) => { const nome = e.target.value.trim(); if (nome) b.nome = nome; else delete b.nome; redesenhar(b); noDe(b)?.classList.add("pz-escolhido"); } })),
         ["inventario", "atalhos"].includes(b.tipo) || def.grupo === "livres" ? null : secao(t("A seta do bloco abre"), destinos(o)),
+        usarDeNovo(() => b, nomeDe),
       ].filter(Boolean));
       if (foco) corpo.querySelector(`[data-chave="${foco}"]`)?.focus();
       const dlg = corpo.closest(".dialog");

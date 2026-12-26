@@ -7,7 +7,9 @@
  */
 import { state, ICONE_INVENTARIO, ROTULO_INVENTARIO } from "./js/state.js";
 import { api, encerrarSessao, replayOfflineQueue } from "./js/api.js";
-import { monitorarSessao } from "./js/sessao.js";
+import { entrarNaTV, lembrarDaTV, monitorarSessao, rotaDepoisDoLogin } from "./js/sessao.js";
+import { abrirTV } from "./js/views/tv.js";
+import { renderMontarTV } from "./js/views/tv_montar.js";
 import { criarChatIa } from "./js/chat_ia.js";
 import { Router } from "./js/router.js";
 import { ctx } from "./js/context.js";
@@ -83,6 +85,7 @@ const MODULOS = {
 
 const VIEWS = {
   home: renderHome,
+  tv: renderMontarTV,
   inventario: renderInventario,
   ativos: renderAtivos,
   linhas: renderLinhas,
@@ -973,8 +976,14 @@ function renderRoute(path) {
   ctx.limpar();
   ctx.limpar = () => {};
   currentPath = path;
+  // A TV cobre tudo e não precisa dos menus. Montá-la é uma tela comum, em `#/tv/montar`.
+  if (path === "tv" && location.hash === "#/tv") {
+    entrarNaTV();
+    ctx.limpar = abrirTV();
+    return;
+  }
 
-  const modulo = ["home", "inventario"].includes(path) ? null : path;
+  const modulo = ["home", "inventario", "tv"].includes(path) ? null : path;
   if (modulo && !state.podeModulo(modulo)) {
     toast(t("Seu usuário não tem acesso a este módulo"));
     router.go("home");
@@ -985,7 +994,7 @@ function renderRoute(path) {
   chatIa?.atualizarEscopo();
   atualizarChat({ seVencido: true });
   ctx.setChrome(true);
-  updateNav(path);
+  updateNav(path === "tv" ? "home" : path);
   contarDesligamentos();
   contarInventarios();
   updateBadge();
@@ -1039,6 +1048,7 @@ let atalhoDeBuscaLigado = false;
  * A tela de login fica visível até a próxima estar pronta.
  */
 ctx.entrar = async (rota) => {
+  rota ||= rotaDepoisDoLogin();
   history.replaceState(null, "", "#/" + rota);
   if (await seguirIdiomaDaConta(state.user)) {
     location.reload();
@@ -1076,6 +1086,7 @@ async function boot() {
   }
 
   if (!state.isAuthed) {
+    lembrarDaTV();
     history.replaceState(null, "", "#/login");
     const root = document.getElementById("app");
     root.innerHTML = "";
@@ -1088,6 +1099,7 @@ async function boot() {
 
   window.addEventListener("nexus:sessao-expirada", () => {
     sessionStorage.setItem("nexus.sessaoExpirada", "1");
+    lembrarDaTV();
     history.replaceState(null, "", "#/login");
     document.getElementById("app").replaceChildren();
     document.querySelectorAll("dialog[open], .overlay").forEach((item) => item.remove());
@@ -1124,7 +1136,7 @@ async function boot() {
   };
 
   router.add("selecao", renderRoute);
-  for (const rota of ["home", "inventario", ...Object.keys(MODULOS)]) router.add(rota, renderRoute);
+  for (const rota of ["home", "inventario", "tv", ...Object.keys(MODULOS)]) router.add(rota, renderRoute);
   router.onChange = () => {};
 
   if (navigator.onLine) replayOfflineQueue();

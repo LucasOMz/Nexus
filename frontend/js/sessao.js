@@ -4,6 +4,24 @@ import { state } from "./state.js";
 const INTERVALO_ENVIO_MS = 15 * 1000;
 const CHAVE_POLITICA = "nexus.inatividadeMinutos";
 
+const CHAVE_TV = "nexus.tv";
+const PULSO_TV_MS = 30000;
+
+/**
+ * No modo TV ninguém toca no computador, e a sessão continua. Só nesta aba e só
+ * nesse endereço: ao sair dele, o tempo sem uso volta a valer.
+ */
+const naTV = () => location.hash === "#/tv" && sessionStorage.getItem(CHAVE_TV) === "aberta";
+export const entrarNaTV = () => { sessionStorage.setItem(CHAVE_TV, "aberta"); window.dispatchEvent(new Event("nexus:politica-sessao")); };
+export const sairDaTV = () => sessionStorage.removeItem(CHAVE_TV);
+/** Quem abriu o endereço da TV sem ter entrado vai para ela depois do login. */
+export const lembrarDaTV = () => { if (location.hash === "#/tv") sessionStorage.setItem(CHAVE_TV, "depois"); };
+export function rotaDepoisDoLogin() {
+  const tv = sessionStorage.getItem(CHAVE_TV) === "depois";
+  sairDaTV();
+  return tv ? "tv" : "";
+}
+
 export function atualizarPrazoSessao(minutos) {
   if (!Number.isInteger(minutos) || minutos < 1 || minutos > 1440) return;
   localStorage.setItem(CHAVE_POLITICA, String(minutos));
@@ -18,15 +36,20 @@ export function monitorarSessao() {
   let ultimaInteracao = 0;
   const eventos = new AbortController();
 
+  function tempoRestante() {
+    const minutos = Number(localStorage.getItem(CHAVE_POLITICA)) || 10;
+    return (state.ultimaAtividade || inicio) + minutos * 60000 - Date.now();
+  }
+
   function verificar() {
     clearTimeout(prazo);
     if (!state.isAuthed) return false;
-    const minutos = Number(localStorage.getItem(CHAVE_POLITICA)) || 10;
-    const restante = (state.ultimaAtividade || inicio) + minutos * 60000 - Date.now();
-    if (!state.sessaoCompartilhada || restante <= 0) {
+    const restante = tempoRestante();
+    if (!state.sessaoCompartilhada || (restante <= 0 && !naTV())) {
       expirarSessao();
       return false;
     }
+    if (naTV()) { prazo = setTimeout(verificar, PULSO_TV_MS); return true; }
     prazo = setTimeout(verificar, restante);
     return true;
   }
@@ -44,8 +67,15 @@ export function monitorarSessao() {
     }).catch(() => {});
   }
 
+  // Avisa o servidor de que a TV continua ligada.
+  const pulso = setInterval(() => {
+    if (state.isAuthed && naTV()) api.request("POST", "/auth/atividade", { query: { atraso_ms: 0 }, enfileirar: false, prazoMs: 10000 }).catch(() => {});
+  }, PULSO_TV_MS);
+
   function interagir(evento) {
     if (!evento.isTrusted || document.hidden) return;
+    // A TV parada há muito tempo não vira porta de entrada: quem mexe nela pausa e troca de tela, mas ao sair precisa entrar.
+    if (naTV() && tempoRestante() <= 0) return;
     const agora = Date.now();
     if (agora - ultimaInteracao < 250 || !verificar()) return;
     ultimaInteracao = agora;
@@ -86,6 +116,7 @@ export function monitorarSessao() {
     clearTimeout(prazo);
     clearTimeout(envio);
     clearInterval(consulta);
+    clearInterval(pulso);
     eventos.abort();
   }, { once: true });
 

@@ -84,6 +84,8 @@ const ICONS = {
   setaDir: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   bandeira: '<path d="M4 21V4h13l-2 4 2 4H4"/>',
   paleta: '<circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="9.5" r="1"/><circle cx="15.5" cy="9.5" r="1"/><circle cx="9" cy="15" r="1"/>',
+  play: '<path d="M7 4.5v15l12-7.5z"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
   chevL: '<path d="M15 18l-6-6 6-6"/>',
   chevR: '<path d="M9 18l6-6-6-6"/>',
   back: '<line x1="19" y1="12" x2="5" y2="12"/><path d="M12 19l-7-7 7-7"/>',
@@ -292,10 +294,20 @@ export function fmtDate(iso, withTime = false) {
   return d.toLocaleDateString(LOCALE, withTime ? { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" } : { day: "2-digit", month: "2-digit", year: "numeric" });
 }
 
+let valoresOcultos = false;
+/** Desenha com os valores em dinheiro trocados por "R$ •••" (o modo TV fica à vista de todos). */
+export function desenharSemValores(ocultar, desenhar) {
+  valoresOcultos = ocultar;
+  try { return desenhar(); } finally { valoresOcultos = false; }
+}
+/** O mesmo para um texto que já vem pronto do servidor. */
+export const textoSemValores = (texto) => (valoresOcultos ? texto.replace(/R\$\s?[\d.,]+/g, "R$ •••") : texto);
+
 /** Formata valor monetário. */
-export function fmtMoney(v) {
+export function fmtMoney(v, casas = 2) {
   if (v === null || v === undefined || v === "") return "—";
-  return Number(v).toLocaleString(LOCALE_NUMEROS, { style: "currency", currency: "BRL" });
+  if (valoresOcultos) return "R$ •••";
+  return Number(v).toLocaleString(LOCALE_NUMEROS, { style: "currency", currency: "BRL", minimumFractionDigits: casas, maximumFractionDigits: casas });
 }
 
 /**
@@ -307,6 +319,7 @@ export function fmtMoney(v) {
  */
 export function fmtMoneyCurto(v) {
   if (v === null || v === undefined || v === "") return "—";
+  if (valoresOcultos) return "R$ •••";
   const n = Number(v) || 0;
   const abs = Math.abs(n);
   const casas = (x) => x.toLocaleString(LOCALE_NUMEROS, { maximumFractionDigits: 1 });

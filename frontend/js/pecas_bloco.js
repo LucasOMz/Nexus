@@ -80,9 +80,10 @@ export const mesCurto = (mes) => new Date(`${mes}-15T12:00`).toLocaleDateString(
 /**
  * `pontos`: `{ rotulo, valor, texto, abrir }`. `largura`: colunas do bloco; o
  * desenho acompanha, para a letra não crescer junto. `meta`: linha tracejada.
+ * `altura`: linhas do bloco, para o desenho ocupar o bloco alto.
  */
-export function linha(pontos, largura, meta = null) {
-  const L = matchMedia("(max-width: 768px)").matches ? 420 : Math.max(420, largura * 95), A = 150, topo = 24, base = A - 24;
+export function linha(pontos, largura, meta = null, altura = 3) {
+  const L = matchMedia("(max-width: 768px)").matches ? 420 : Math.max(420, largura * 95), A = Math.max(150, altura * 70 - 70), topo = 24, base = A - 24;
   const valores = pontos.map(p => p.valor || 0);
   const maximo = Math.max(...valores, meta || 0, 0) || 1;
   const x = (i) => 26 + i * (L - 52) / Math.max(1, pontos.length - 1);

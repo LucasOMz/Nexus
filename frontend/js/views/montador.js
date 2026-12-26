@@ -13,6 +13,7 @@ import { ASSUNTOS, COM_NUMERO, DINHEIRO, OPERADORES, PORCENTO, nomeDoCampo, nome
 import { chaves, escolhas, janela, opcao, secao } from "../pecas_janela.js";
 import { ROTULO_INVENTARIO, state } from "../state.js";
 import { confirmSheet, el, icon } from "../ui.js";
+import { usarDeNovo } from "./telas.js";
 
 const ROTA = "/inicio/tela/montador";
 const ESPERA_MS = 300;
@@ -152,9 +153,11 @@ export async function abrirMontador({ bloco, ehNovo, moldura, buscar, aoSalvar, 
     const limpo = { ...m, condicoes: condicoes.filter(c => pronta(a.campos.get(c.campo), c)).map((c, i) => ({ ...c, ou: i > 0 && c.ou })) };
     if (limpo.conta && limpo.conta.campo == null && limpo.conta.numero == null) limpo.conta = null;
     if (!limpo.periodo) limpo.comparar = null;
+    const { avisar, ...opcoes } = b.opcoes;
+    const vigia = avisar && ["numero", "medidor"].includes(f) && (limpo.aviso != null || limpo.perigo != null);
     if (!limpo.periodo && f !== "calendario") limpo.data = null;
     if (f === "tabela" && !limpo.separar.length) limpo.calculo = "contar";
-    return JSON.parse(JSON.stringify({ ...b, opcoes: { ...b.opcoes, montagem: limpo } }));
+    return JSON.parse(JSON.stringify({ ...b, opcoes: { ...opcoes, ...(vigia ? { avisar } : {}), montagem: limpo } }));
   }
 
   // --- a prévia -------------------------------------------------------------
@@ -239,10 +242,12 @@ export async function abrirMontador({ bloco, ehNovo, moldura, buscar, aoSalvar, 
       soNumero || (itens && f !== "tabela") ? null : passo(t("Separar por"), ...separar(a, f)),
       f === "calendario" ? null : passo(t("Período"), ...periodo(a, itens)),
       itens && !m.medida ? null : passo(t("Avisar com cor"), ...limites(itens)),
+      soNumero || !["numero", "medidor"].includes(f) ? null : passo(t("Avisar no sino"), ...noSino()),
       itens ? null : passo(t("Ao clicar"), el("div", { class: "pz-opcoes" }, ...[["ver", t("Ver a lista aqui mesmo")], ["abrir", t("Abrir a tela do assunto")], ["nada", t("Nada")]].map(([v, nome]) => opcao(nome, m.clicar === v, () => mudar({ clicar: v }, false))))),
       passo(soNumero ? t("Nome do número") : t("Nome do bloco"), el("input", { type: "text", maxlength: 60, "data-chave": "nome", value: b.nome || "", placeholder: nomeDe({ ...b, nome: "" }), "aria-label": t("Nome do bloco"),
         oninput: (e) => { const nome = e.target.value.trim(); if (nome) b.nome = nome; else delete b.nome; mostrarPrevia(); } })),
       soNumero ? null : tamanho(),
+      soNumero ? null : usarDeNovo(montado, nomeDe),
     ];
   }
   const passo = (titulo, ...conteudo) => { const s = secao(titulo, ...conteudo); s.classList.add("pz-passo"); return s; };
@@ -348,6 +353,13 @@ export async function abrirMontador({ bloco, ehNovo, moldura, buscar, aoSalvar, 
       el("div", { class: "pz-condicao" }, campoNumero("aviso", t("Amarelo"), m.aviso, n => mudar({ aviso: n == null ? null : Math.max(0, n) }, false)), campoNumero("perigo", t("Vermelho"), m.perigo, n => mudar({ perigo: n == null ? null : Math.max(0, n) }, false)),
         itens ? null : campoNumero("meta", t("Meta"), m.meta, n => mudar({ meta: n > 0 ? n : null }, false))),
     ];
+  }
+
+  /** O aviso vale para a cor: sem um limite preenchido, não há o que avisar. */
+  function noSino() {
+    const limite = m.aviso != null || m.perigo != null;
+    return [limite ? chaves("", [["avisar", t("Quando passar do limite, avisar no sino")]], b.opcoes.avisar ? ["avisar"] : [], v => { if (v.length) b.opcoes.avisar = true; else delete b.opcoes.avisar; atualizar(false); }).querySelector(".pz-chaves")
+      : el("p", { class: "muted" }, t("Preencha o amarelo ou o vermelho acima para poder receber o aviso."))];
   }
 
   atualizar();

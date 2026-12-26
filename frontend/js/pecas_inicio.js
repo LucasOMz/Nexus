@@ -9,10 +9,9 @@ import { etiquetaInventario } from "./filtro_inventario.js";
 import { LOCALE, LOCALE_NUMEROS, t, tServidor } from "./idioma.js";
 import { ehDeInventario } from "./niveis.js";
 import { ICONE_INVENTARIO, ROTULO_INVENTARIO, state } from "./state.js";
-import { el, icon } from "./ui.js";
+import { el, fmtMoney, icon, textoSemValores } from "./ui.js";
 
 export const numero = new Intl.NumberFormat(LOCALE_NUMEROS);
-const moeda = new Intl.NumberFormat(LOCALE_NUMEROS, { style: "currency", currency: "BRL", maximumFractionDigits: 0 });
 const ICONE_ATENCAO = { devolucao: "historico", transferencia: "transferir", garantia: "shield", manutencao: "manutencoes",
   consumivel: "produtos", conferencia: "contagens", linha: "chip", impressora: "print", desligamento: "porta" };
 const ICONE_ATIVIDADE = { create: "add", status: "refresh", atribuir: "user", emprestimo: "loan", devolucao: "loan",
@@ -46,7 +45,7 @@ export function painelAtencao(dados, solto = false) {
   const itens = dados.atencao || [];
   const linhas = itens.map(i => el("div", { class: `ini-atencao-linha ${i.tom}` },
     el("span", { class: "ini-atencao-ic", html: icon(ICONE_ATENCAO[i.tipo] || "alerta", 19) }),
-    el("div", { class: "ini-atencao-txt" }, el("b", {}, tServidor(i.titulo), state.geral ? etiquetaInventario(i.dominio) : null), i.detalhe ? el("span", {}, tServidor(i.detalhe)) : null),
+    el("div", { class: "ini-atencao-txt" }, el("b", {}, tServidor(i.titulo), state.geral ? etiquetaInventario(i.dominio) : null), i.detalhe ? el("span", {}, textoSemValores(tServidor(i.detalhe))) : null),
     el("strong", { class: "ini-atencao-qtd" }, numero.format(i.quantidade)),
     el("button", { type: "button", class: "btn outline ini-atencao-btn",
       onclick: () => resolver(i) }, tServidor(i.acao))));
@@ -72,7 +71,7 @@ export function painelAtividade(dados, solto = false) {
     lista.length ? el("ul", {}, ...lista.map(a => el("li", {},
       el("button", { type: "button", class: "ini-atividade-item", onclick: () => { location.hash = `#/ativos?id=${a.ativo_id}`; } },
         el("span", { class: "ini-atividade-ic", html: icon(ICONE_ATIVIDADE[a.acao] || "edit", 17) }),
-        el("span", { class: "ini-atividade-txt" }, el("span", {}, el("b", {}, tServidor(a.quem)), ` ${tServidor(a.frase)}`),
+        el("span", { class: "ini-atividade-txt" }, el("span", {}, a.quem ? el("b", {}, tServidor(a.quem)) : null, a.quem ? ` ${tServidor(a.frase)}` : tServidor(a.frase)),
           a.detalhe ? el("small", {}, a.detalhe) : null),
         el("time", { datetime: a.quando, title: a.quando ? new Date(a.quando).toLocaleString(LOCALE) : "" }, haQuanto(a.quando))))))
       : el("p", { class: "muted" }, t("Nenhuma alteração recente.")));
@@ -99,5 +98,5 @@ export function painelGestao(linhas, solto = false) {
     solto ? null : el("div", { class: "ini-titulo" }, el("h2", { class: "section-title" }, t("Gestão")),
       state.podeModulo("relatorios") ? el("button", { type: "button", class: "btn text", onclick: () => ctx.navigate("relatorios") }, t("Relatórios")) : null),
     ...linhas.map(l => el("button", { type: "button", class: "ini-gestao-linha", onclick: () => abrir(l.destino) },
-      el("span", {}, tServidor(l.rotulo)), el("strong", {}, (l.tipo === "moeda" ? moeda : numero).format(l.valor)))));
+      el("span", {}, tServidor(l.rotulo)), el("strong", {}, l.tipo === "moeda" ? fmtMoney(l.valor, 0) : numero.format(l.valor)))));
 }
