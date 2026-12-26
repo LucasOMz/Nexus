@@ -58,6 +58,7 @@ from app.routers import (
     dashboard,
     descarte,
     descarte_lotes,
+    desligamentos,
     dispositivos_agente,
     emprestimos,
     etiquetas,
@@ -400,6 +401,10 @@ app.include_router(graficos.router, prefix=API)
 app.include_router(admin.router, prefix=API)
 app.include_router(admin_painel.router, prefix=API)
 app.include_router(funcionarios.router, prefix=API)
+# Pessoas saindo da empresa. Sem o limite de inventário: a solicitação mostra tudo
+# o que está com a pessoa, e a conferência barra o que a conta não alcança.
+app.include_router(desligamentos.rh, prefix=API)
+app.include_router(desligamentos.ti, prefix=API)
 app.include_router(emprestimos.router, prefix=API, dependencies=[Depends(require_module("emprestimos")), INVENTARIOS_DA_CONTA])
 app.include_router(etiquetas.router, prefix=API)
 app.include_router(mfa.router, prefix=API)

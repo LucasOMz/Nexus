@@ -36,6 +36,7 @@ DIAS_RETENCAO = 90
 DIAS_DEVOLUCAO = 3
 MINUTOS_SEM_RESPOSTA = 30
 DIAS_CONTAGEM_APROVADA = 7
+DIAS_DESLIGAMENTO_CONCLUIDO = 7
 ORDEM_NIVEL = {"info": 0, "aviso": 1, "urgente": 2, "erro": 3}
 
 # Rótulo do filtro "Tipo" e ícone de cada tipo de aviso.
@@ -48,6 +49,7 @@ TIPOS: dict[str, tuple[str, str]] = {
     "contagem": ("Contagens", "contagens"),
     "agente": ("Agente", "ativos"),
     "funcionario": ("Funcionários", "user"),
+    "desligamento": ("Desligamentos", "porta"),
 }
 
 
@@ -330,25 +332,25 @@ def _backup(user: Usuario) -> list[dict]:
 def _funcionarios(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
     """Quem saiu e ainda tem equipamento no nome; e a leitura do AD que não deu certo."""
     from app.models.funcionario import Funcionario, OuFuncionarios, SincronizacaoFuncionarios
-    from app.services import funcionarios_ad
+    from app.services import desligamentos, funcionarios_ad
 
     if db.scalar(select(Funcionario.id).limit(1)) is None and not eh_admin(user):
         return []
     admin, saida = eh_admin(user), []
     if admin or pode_nivel(user, "ativos", EDITAR):
-        dominios = None if admin else [d for d in ("ti", "impressora") if pode_inventario(user, d)]
-        pendentes = funcionarios_ad.saiu_com_equipamento(db, escopo, dominios)
+        pendentes = desligamentos.sem_pedido(db, escopo, desligamentos.dominios_da_conta(user))
         if pendentes:
             # Um aviso só; quem sair depois muda a chave e volta como não lido.
             ultima = max(funcionarios_ad.utc(f.situacao_em) for f, _ in pendentes)
             n, (pessoa, itens) = len(pendentes), pendentes[0]
             nomes = ", ".join(f.nome for f, _ in pendentes[:3]) + (f" e mais {n - 3}" if n > 3 else "")
-            rota = "#/admin?aba=funcionarios&situacao=pendente" if admin else f"#/ativos?id={itens[0][0]}"
+            confere = pode_nivel(user, "desligamentos", EDITAR)
+            rota = "#/desligamentos" if confere else f"#/ativos?id={itens[0][0]}"
             saida.append({
                 "chave": f"funcionario:pendente:{int(ultima.timestamp())}", "tipo": "funcionario", "nivel": "urgente",
                 "titulo": f"Falta recolher o equipamento de {pessoa.nome if n == 1 else f'{n} pessoas'}",
                 "detalhe": (", ".join(p for _, p in itens[:4]) if n == 1 else nomes)[:200],
-                "rota": rota, "acao": "Ver funcionários" if admin else "Ver equipamento", "pede_acao": True})
+                "rota": rota, "acao": "Ver desligamentos" if confere else "Ver equipamento", "pede_acao": True})
     if not admin:
         return saida
     ous = list(db.scalars(select(OuFuncionarios).order_by(OuFuncionarios.id)))
@@ -368,13 +370,58 @@ def _funcionarios(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
     return saida
 
 
+def _desligamentos(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
+    """Para a TI, o que recolher; para quem pediu, o que faltou e o que terminou."""
+    from app.models.desligamento import Desligamento
+    from app.services import comprovante_devolucao, desligamentos
+
+    saida = []
+    base = (select(Desligamento).options(selectinload(Desligamento.itens), selectinload(Desligamento.aberto_por))
+            .order_by(Desligamento.id).execution_options(**TODOS))
+    if pode_nivel(user, "desligamentos", EDITAR):
+        q = base.where(Desligamento.status == "aberto", Desligamento.pedido_do_rh.is_(True))
+        for p in db.scalars(q if escopo is None else q.where(Desligamento.planta_id == escopo)):
+            falta = _utc(p.saida_em) - agora()
+            n = len(desligamentos.a_recolher(p))
+            coisas = f"{n} equipamento{'s' if n != 1 else ''}"
+            if not n:
+                titulo, nivel = "Desligamento sem nada a recolher: falta concluir", "aviso"
+            elif falta < timedelta(0):
+                titulo, nivel = f"Devolução atrasada: falta recolher {coisas}", "erro"
+            else:
+                titulo, nivel = f"Desligamento: recolher {coisas}", "urgente" if falta <= timedelta(days=1) else "aviso"
+            # A data faz parte da chave: remarcou, o aviso volta como não lido.
+            saida.append({"chave": f"desligamento:{p.id}:{int(_utc(p.saida_em).timestamp())}", "tipo": "desligamento",
+                          "nivel": nivel, "titulo": titulo,
+                          "detalhe": f"{p.nome} · saída {comprovante_devolucao.quando(p.saida_em)}"[:200],
+                          "rota": f"#/desligamentos/{p.id}", "acao": "Conferir", "pede_acao": True})
+    if not pode_modulo(user, "rh"):
+        return saida
+    desde = agora() - timedelta(days=DIAS_DESLIGAMENTO_CONCLUIDO)
+    q = base.where(Desligamento.aberto_por_id == user.id, Desligamento.pedido_do_rh.is_(True), (
+        (Desligamento.status == "aberto") | ((Desligamento.status == "concluido") & (Desligamento.encerrado_em >= desde))))
+    for p in db.scalars(q if escopo is None else q.where(Desligamento.planta_id == escopo)):
+        faltando = [i.patrimonio or i.nome for i in p.itens if i.situacao == "faltando"]
+        if p.status == "aberto" and not faltando:
+            continue
+        fim = p.status == "concluido"
+        saida.append({
+            "chave": f"desligamento:rh:{p.id}:{'fim' if fim else 'falta'}", "tipo": "desligamento",
+            "nivel": "aviso" if faltando else "info",
+            "titulo": "Devolução encerrada com pendência" if fim and faltando else "Devolução concluída" if fim
+                      else "Ainda falta devolver equipamento",
+            "detalhe": " · ".join([p.nome, *faltando[:4]])[:200], "rota": f"#/rh/{p.id}", "acao": "Ver solicitação",
+            "pede_acao": not fim, "momento": _utc(p.encerrado_em) if fim else None})
+    return saida
+
+
 def atuais(db: Session, user: Usuario) -> list[dict]:
     escopo = _escopo(user)
     if escopo is None and not acessa_todas_as_plantas(user):
         return []
     return [*_emprestimos(db, user, escopo), *_transferencias(db, user), *_contratos(db, user, escopo),
             *_impressoras(db, user, escopo), *_contagens(db, user, escopo), *_agente(db, user), *_backup(user),
-            *_funcionarios(db, user, escopo)]
+            *_funcionarios(db, user, escopo), *_desligamentos(db, user, escopo)]
 
 
 # ---------------------------------------------------------------------------

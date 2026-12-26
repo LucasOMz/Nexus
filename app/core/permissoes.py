@@ -49,6 +49,9 @@ MODULOS: dict[str, str] = {
     # telas — quem não tem o módulo não vê o ícone nem acessa a rota.
     "kanban": "Atividades da equipe",
     "auditoria": "Histórico de alterações",
+    # O RH pede a devolução; a TI confere. Só estes dois veem quem está saindo.
+    "rh": "Recursos Humanos",
+    "desligamentos": "Desligamentos",
 }
 
 INVENTARIOS: dict[str, str] = {"ti": "Inventário de TI", "impressora": "Inventário de Impressoras"}
@@ -63,17 +66,17 @@ VER, EDITAR, EXCLUIR = 1, 2, 3
 NIVEL_MAXIMO: dict[str, int] = {
     **dict.fromkeys(MODULOS, VER),
     **dict.fromkeys(("mapa", "movimentacoes", "scanner", "contagens", "emprestimos", "monitor", "impressao",
-                     "contratos", "descarte", "kanban"), EDITAR),
+                     "contratos", "descarte", "kanban", "rh", "desligamentos"), EDITAR),
     **dict.fromkeys(("ativos", "produtos", "manutencoes", "software", "cadastros"), EXCLUIR),
 }
 
 # A ordem em que a tela de permissões mostra os módulos.
 AREAS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Inventário", ("ativos", "produtos", "movimentacoes", "contagens", "scanner", "mapa")),
-    ("Operação", ("manutencoes", "emprestimos", "calendario", "descarte", "kanban")),
+    ("Operação", ("manutencoes", "emprestimos", "desligamentos", "calendario", "descarte", "kanban")),
     ("Gestão", ("relatorios", "financeiro", "painel_gestor", "contratos", "software", "cadastros", "auditoria")),
     ("Impressoras", ("monitor", "impressao")),
-    ("Geral", ("seguranca", "reporte")),
+    ("Geral", ("rh", "seguranca", "reporte")),
 )
 
 VER_CHAVE = "licencas.ver_chave"
@@ -93,7 +96,7 @@ def _padrao(niveis: dict[str, int], **especiais: bool) -> dict[str, Any]:
 
 
 _GERAL = {"seguranca": VER, "reporte": VER, "calendario": VER}
-_TI = {**dict.fromkeys(MODULOS, EDITAR), "painel_gestor": 0, "cadastros": 0, "kanban": 0, "auditoria": 0}
+_TI = {**dict.fromkeys(MODULOS, EDITAR), "painel_gestor": 0, "cadastros": 0, "kanban": 0, "auditoria": 0, "rh": 0}
 _OLHAR = ("ativos", "produtos", "movimentacoes", "contagens", "scanner", "mapa", "manutencoes", "emprestimos", "monitor")
 
 # chave -> (nome, para que serve, papel equivalente, permissões)
@@ -104,9 +107,12 @@ PERFIS_PADRAO: dict[str, tuple[str, str, str, dict[str, Any]]] = {
     "consulta": ("Consulta", "Só precisa olhar.", "leitor",
                  _padrao({**_GERAL, **dict.fromkeys(_OLHAR, VER)}, so_departamento=True)),
     "auditor": ("Auditor", "Confere se está tudo certo.", "auditor",
-                _padrao({**dict.fromkeys(MODULOS, VER), "painel_gestor": 0, "cadastros": 0, "kanban": 0, "impressao": 0})),
+                _padrao({**dict.fromkeys(MODULOS, VER), "painel_gestor": 0, "cadastros": 0, "kanban": 0, "impressao": 0,
+                          "rh": 0, "desligamentos": 0})),
     "gestor": ("Gestor de área", "Responsável por um departamento.", "leitor",
                _padrao({"seguranca": VER, "reporte": VER, "painel_gestor": VER}, so_departamento=True)),
+    "rh": ("Recursos Humanos", "Cuida de quem está saindo da empresa.", "leitor",
+           _padrao({"rh": EDITAR, "seguranca": VER}, assistente=False)),
 }
 PERFIL_DO_PAPEL = {"ti": "ti", "leitor": "consulta", "auditor": "auditor"}
 
@@ -177,7 +183,7 @@ def permissoes_padrao(papel: str) -> dict[str, Any]:
     if papel == "ti":
         return {
             "inventarios": todos_inv,
-            "modulos": ["ativos", "mapa", "produtos", "movimentacoes", "manutencoes", "scanner", "contagens", "contratos", "descarte", "software", "financeiro", "emprestimos", "monitor", "seguranca", "relatorios", "impressao", "calendario", "reporte"],
+            "modulos": ["ativos", "mapa", "produtos", "movimentacoes", "manutencoes", "scanner", "contagens", "contratos", "descarte", "software", "financeiro", "emprestimos", "monitor", "seguranca", "relatorios", "impressao", "calendario", "reporte", "desligamentos"],
             "pode_escrever": True,
             "pode_excluir": False,
         }

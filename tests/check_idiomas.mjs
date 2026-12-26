@@ -29,7 +29,7 @@ const IDIOMAS = ["en", "es"];
 /** Telas inteiras já traduzidas. Cada parte da tradução acrescenta as suas. */
 const PRONTAS = ["frontend/app.js", "frontend/js/ui.js", "frontend/js/state.js", "frontend/js/em_partes.js", "frontend/js/painel_modulos.js",
   "frontend/js/notificacoes.js", "frontend/js/versao_servidor.js", "frontend/js/barra_lateral.js", "frontend/js/views/login.js",
-  ...["seletor_ativo", "lookups", "label", "termos_entrega_ativo", "donos", "charts", "views/inventario", "views/busca", "views/ativos", "views/ativo_ficha",
+  ...["seletor_ativo", "lookups", "label", "termos_entrega_ativo", "donos", "devolucao", "views/rh", "views/desligamentos", "charts", "views/inventario", "views/busca", "views/ativos", "views/ativo_ficha",
     "views/ativo_detalhes", "views/ativo_acoes_agente", "views/ativos_delegados", "views/coleta_agente_lote", "views/importar_ativos",
     "views/impressao", "views/scanner", "views/monitor_impressoras", "views/avisos_email",
     "mapa_planta", "views/emprestimos", "views/movimentacoes", "views/manutencoes", "views/produtos", "views/contagens", "views/contagem_leitura",
@@ -131,7 +131,7 @@ for (const arquivo of arquivos("frontend", ".js")) {
       || (temPlural && pai.callee.name === "plural" && pai.arguments.slice(1, 3).includes(no)))) { diretos.add(texto); usados.set(texto, `${arquivo}:${no.loc.start.line}`); return; }
     // Botões de diálogo e mensagens passam pelo `t()` dentro do próprio componente.
     const traduzSozinho = (pai?.type === "Property" && pai.key.name === "label" && nome !== "optionsOf")
-      || (pai?.type === "AssignmentPattern" && pai.left.name === "confirmLabel")
+      || (pai?.type === "AssignmentPattern" && ["confirmLabel", "cancelLabel"].includes(pai.left.name))
       || (["toast", "mostrarErro"].includes(nome) && chamada.arguments.includes(no));
     if (traduzSozinho && texto) { usados.set(texto, `${arquivo}:${no.loc.start.line}`); return; }
     if (EM_PORTUGUES[arquivo]?.includes(texto)) return;

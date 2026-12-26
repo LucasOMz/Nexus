@@ -38,7 +38,7 @@ _MODULOS_DA_ROTA: tuple[tuple[re.Pattern[str], tuple[str, ...]], ...] = tuple(
         (r"/monitor(/|$)", ("monitor",)),
         *((rf"/{m}(/|$)", (m,)) for m in (
             "produtos", "contagens", "manutencoes", "emprestimos", "kanban", "contratos", "descarte",
-            "relatorios", "financeiro", "calendario")),
+            "relatorios", "financeiro", "calendario", "rh", "desligamentos")),
     )
 )
 _AVISOS_EMAIL = {"emprestimo": "emprestimos", "transferencia": "movimentacoes", "contrato": "contratos",
@@ -124,10 +124,19 @@ def aplicar_requisicao(db: Session, user: Usuario, request: Request) -> None:
 # Perfis
 # ---------------------------------------------------------------------------
 def garantir_perfis(db: Session) -> dict[str, PerfilAcesso]:
-    """Cria os perfis que nascem com o sistema. Os que existem não são tocados."""
+    """Cria os perfis que nascem com o sistema. Os que existem não são tocados.
+
+    A exceção é o módulo que ainda não existia quando o perfil foi gravado:
+    ele entra com o nível de fábrica.
+    """
     atuais = {p.chave: p for p in db.scalars(select(PerfilAcesso).where(PerfilAcesso.chave.is_not(None)))}
     for chave, (nome, descricao, _, permissoes) in PERFIS_PADRAO.items():
         if chave in atuais:
+            guardadas = atuais[chave].permissoes or {}
+            niveis = guardadas.get("niveis") or {}
+            novos = {m: n for m, n in permissoes["niveis"].items() if m not in niveis}
+            if novos:
+                atuais[chave].permissoes = {**guardadas, "niveis": {**niveis, **novos}}
             continue
         perfil = PerfilAcesso(chave=chave, nome=nome, descricao=descricao, permissoes=permissoes)
         try:
@@ -201,8 +210,11 @@ def validar(db: Session, acessos: list[Any], user: Usuario | None = None) -> lis
                                                                      PerfilAcesso.deleted_at.is_(None)))}
     if ids - perfis.keys():
         raise HTTPException(422, "Escolha um perfil de acesso ativo.")
-    return [{"planta_id": a.planta_id, "perfil": perfis[a.perfil_id],
-             "mudancas": a.mudancas.model_dump(exclude_none=True)} for a in acessos]
+    itens = [{"planta_id": a.planta_id, "perfil": perfis[a.perfil_id],
+              "mudancas": a.mudancas.model_dump(exclude_none=True)} for a in acessos]
+    if any(i["planta_id"] is None and aplicar_mudancas(i["perfil"].permissoes, i["mudancas"])["niveis"]["rh"] for i in itens):
+        raise HTTPException(422, "Recursos Humanos precisa de uma planta: a pessoa só vê quem é da planta dela.")
+    return itens
 
 
 def resumo(user: Usuario) -> list[dict[str, Any]]:

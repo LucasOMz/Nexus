@@ -33,6 +33,8 @@ import { renderSoftware } from "./js/views/software.js";
 import { renderEmprestimos } from "./js/views/emprestimos.js";
 import { renderMonitor } from "./js/views/monitor_impressoras.js";
 import { renderSeguranca } from "./js/views/seguranca.js";
+import { renderRh } from "./js/views/rh.js";
+import { renderDesligamentos } from "./js/views/desligamentos.js";
 import { renderManutencoes } from "./js/views/manutencoes.js";
 import { renderScanner, stopScanner } from "./js/views/scanner.js";
 import { renderRelatorios } from "./js/views/relatorios.js";
@@ -60,6 +62,8 @@ const MODULOS = {
   descarte: { rotulo: t("Descarte de equipamentos"), icone: "certificado" },
   software: { rotulo: t("Software e licenças"), icone: "software" },
   emprestimos: { rotulo: t("Empréstimos"), icone: "loan" },
+  desligamentos: { rotulo: t("Desligamentos"), icone: "porta" },
+  rh: { rotulo: t("Recursos Humanos"), icone: "cadastros" },
   monitor: { rotulo: t("Monitor de impressoras"), icone: "printerMonitor" },
   seguranca: { rotulo: t("Segurança da conta"), icone: "shield" },
   relatorios: { rotulo: t("Relatórios"), icone: "relatorios" },
@@ -88,6 +92,8 @@ const VIEWS = {
   descarte: renderDescarte,
   software: renderSoftware,
   emprestimos: renderEmprestimos,
+  desligamentos: renderDesligamentos,
+  rh: renderRh,
   monitor: renderMonitor,
   avisos: renderAvisos,
   seguranca: renderSeguranca,
@@ -101,7 +107,8 @@ const VIEWS = {
   admin: renderAdmin,
 };
 
-const NAVEGACAO_PRINCIPAL = ["ativos", "produtos", "manutencoes", "emprestimos", "monitor", "mapa", "relatorios", "admin"];
+// O RH aparece para quem é do RH; o administrador tem tudo e o encontra em "Todos os módulos".
+const NAVEGACAO_PRINCIPAL = ["rh", "ativos", "desligamentos", "produtos", "manutencoes", "emprestimos", "monitor", "mapa", "relatorios", "admin"];
 const BOTTOM_NAV = ["relatorios", "ativos", "scanner"];
 
 const router = new Router();
@@ -113,7 +120,7 @@ let timerChat;
 let currentPath = "home";
 let revisaoTela = 0;
 
-const currentRoute = () => (location.hash || "#/home").replace(/^#\/?/, "").split("?")[0] || "home";
+const currentRoute = () => (location.hash || "#/home").replace(/^#\/?/, "").split(/[?/]/)[0] || "home";
 
 // ---------------------------------------------------------------------------
 // Shell
@@ -168,7 +175,7 @@ function seletorDePlanta() {
   return caixa;
 }
 
-  const badge = seletorInventario();
+  const badge = state.soRh ? null : seletorInventario();
   const nome = state.user?.nome?.trim() || "Nexus";
   const iniciais = nome.split(/\s+/).slice(0, 2).map(parte => parte[0]).join("").toUpperCase();
   const conta = el("details", { class: "nexus-conta" },
@@ -177,6 +184,8 @@ function seletorDePlanta() {
       el("strong", {}, nome),
       el("button", { class: "btn outline", title: TITULO_TEMA, onclick: () => { conta.open = false; abrirSeletorDeTema(); } },
         el("span", { class: "nexus-conta-tema", html: iconeDoModo() }), t("Aparência")),
+      state.soRh && state.podeModulo("seguranca") ? el("button", { class: "btn outline", onclick: () => { conta.open = false; router.go("seguranca"); } },
+        el("span", { html: icon("shield", 18) }), t("Segurança da conta")) : null,
       el("button", { class: "btn outline", onclick: atualizarAplicativo },
         el("span", { html: icon("download", 18) }), t("Atualizar aplicativo")),
       el("button", { class: "btn outline", onclick: () => { conta.open = false; abrirSeletorDeIdioma(); } },
@@ -197,7 +206,7 @@ function seletorDePlanta() {
     menuMobile,
     homeBtn,
     el("div", { class: "brand", html: '<span class="long">Nexus</span>' }),
-    el("button", { class: "nexus-busca", type: "button", onclick: abrirBusca,
+    state.soRh ? null : el("button", { class: "nexus-busca", type: "button", onclick: abrirBusca,
       "aria-label": t("Buscar ativo, patrimônio ou ir para um módulo"), "aria-keyshortcuts": "Control+K Meta+K" },
       el("span", { html: icon("search", 20) }),
       el("span", { class: "nexus-busca-texto" }, t("Buscar ativo, patrimônio ou ir para um módulo")),
@@ -224,7 +233,9 @@ function seletorDePlanta() {
 
   shellBuilt = true;
   timerChat = setInterval(() => {
-    if (!document.hidden) atualizarChat();
+    if (document.hidden) return;
+    atualizarChat();
+    contarDesligamentos();
   }, 30000);
   window.addEventListener("focus", atualizarChat);
   updateBadge();
@@ -555,7 +566,7 @@ function trocarInventario(chave) {
 
   // Um módulo que só existe no outro inventário (ou uma tela removida) não
   // deve levar a um lugar vazio: nesse caso, cai no menu inicial.
-  const rota = (location.hash.replace(/^#\/?/, "").split("?")[0] || "home");
+  const rota = (location.hash.replace(/^#\/?/, "").split(/[?/]/)[0] || "home");
   if (rota !== "home" && !MODULOS[rota]) {
     location.hash = "#/";
   }
@@ -566,18 +577,40 @@ function modulosPermitidos() {
   return Object.keys(MODULOS).filter(chave => state.podeModulo(chave));
 }
 
+// ---------------------------------------------------------------------------
+// O número de desligamentos abertos, ao lado do nome no menu
+// ---------------------------------------------------------------------------
+let aRecolher = 0;
+let recolherConsultadoEm = 0;
+let recolherPlanta;
+
+async function contarDesligamentos(agora = false) {
+  if (!shellBuilt || !state.podeModulo("desligamentos")) return;
+  if (!agora && recolherPlanta === state.plantaAtiva && Date.now() - recolherConsultadoEm < 60000) return;
+  recolherPlanta = state.plantaAtiva;
+  recolherConsultadoEm = Date.now();
+  const antes = aRecolher;
+  try { aRecolher = (await api.get("/desligamentos/quantos")).abertos; } catch { return; } // sem resposta: fica o número anterior
+  if (shellBuilt && antes !== aRecolher) updateNav(currentPath);
+}
+
 function navButton(key, active) {
   const meta = key === "home" ? { rotulo: t("Início"), icone: "home" } : MODULOS[key];
+  const qtd = key === "desligamentos" ? aRecolher : 0;
   return el("button", {
     class: "nav-item" + (key === active ? " active" : ""),
     type: "button",
     title: meta.rotulo,
     "aria-current": key === active ? "page" : null,
+    "aria-label": qtd ? t("{modulo}, {n} para recolher", { modulo: meta.rotulo, n: qtd }) : null,
     onclick: () => router.go(key),
-  }, el("span", { class: "nexus-nav-icone", html: icon(meta.icone, 21) }), el("span", {}, meta.rotulo));
+  }, el("span", { class: "nexus-nav-icone", html: icon(meta.icone, 21) }),
+  qtd ? el("b", { class: "nav-qtd" }, qtd > 99 ? "99+" : String(qtd)) : null,
+  el("span", {}, meta.rotulo));
 }
 
 const CHAVE_RECOLHIDA = "nexus.barra.recolhida";
+const atalhosPadrao = () => NAVEGACAO_PRINCIPAL.filter(chave => chave !== "rh" || !state.isAdmin);
 const barraRecolhida = () => localStorage.getItem(CHAVE_RECOLHIDA) === "1";
 
 function alternarBarra() {
@@ -588,7 +621,7 @@ function alternarBarra() {
 
 async function fixarModulo(chave) {
   try {
-    await barraLateral.alternar(chave, barraLateral.atalhos(modulosPermitidos(), NAVEGACAO_PRINCIPAL));
+    await barraLateral.alternar(chave, barraLateral.atalhos(modulosPermitidos(), atalhosPadrao()));
   } catch (e) {
     mostrarErro(e, "salvar a barra lateral");
   }
@@ -599,7 +632,7 @@ function abrirTodosOsModulos() {
   const permitidos = modulosPermitidos();
   abrirPainelModulos({
     modulos: MODULOS, permitidos, atual: currentPath,
-    atalhos: () => barraLateral.atalhos(permitidos, NAVEGACAO_PRINCIPAL),
+    atalhos: () => barraLateral.atalhos(permitidos, atalhosPadrao()),
     aoAbrir: chave => router.go(chave), aoFixar: fixarModulo,
   });
 }
@@ -618,13 +651,20 @@ function abertoAgora(chave) {
 function updateNav(active) {
   const permitidos = modulosPermitidos();
   // A Administração tem lugar fixo no rodapé, fora da lista de atalhos.
-  const atalhos = barraLateral.atalhos(permitidos, NAVEGACAO_PRINCIPAL).filter(chave => chave !== "admin");
+  const atalhos = barraLateral.atalhos(permitidos, atalhosPadrao()).filter(chave => chave !== "admin");
   const recolhida = barraRecolhida();
   document.body.classList.toggle("barra-recolhida", recolhida);
   const foraDosAtalhos = active !== "admin" && permitidos.includes(active) && !atalhos.includes(active);
   const acaoDaBarra = (classe, icone, texto, acao) => el("button", { class: "nav-item " + classe, type: "button", title: texto, onclick: acao },
     el("span", { class: "nexus-nav-icone", html: icon(icone, 21) }), el("span", {}, texto));
   const rail = document.getElementById("rail");
+  if (state.soRh) {
+    rail?.replaceChildren(navButton("rh", active));
+    document.getElementById("nexus-nav-admin")?.replaceChildren(
+      acaoDaBarra("barra-recolher", "recolher", recolhida ? t("Expandir barra") : t("Recolher barra"), alternarBarra));
+    document.getElementById("bottomnav")?.replaceChildren(...permitidos.map(chave => navButton(chave, active)));
+    return;
+  }
   rail?.replaceChildren(
     navButton("home", active),
     el("div", { class: "barra-titulo" }, el("span", {}, t("Seus atalhos")),
@@ -704,13 +744,13 @@ function openDrawer(personalizar = false) {
   }
 
   function pintarLista() {
-    const ativos = barraLateral.atalhos(permitidos, NAVEGACAO_PRINCIPAL);
-    const padrao = [...new Set([...NAVEGACAO_PRINCIPAL, ...permitidos])]
+    const ativos = barraLateral.atalhos(permitidos, atalhosPadrao());
+    const padrao = [...new Set([...atalhosPadrao(), ...permitidos])]
       // Ao personalizar, a Administração fica fora: ela não sai do rodapé da barra.
       .filter(chave => permitidos.includes(chave) && !(personalizar && chave === "admin"));
     const ordem = barraLateral.ordenarModulos(padrao);
     if (!personalizar) {
-      lista.replaceChildren(...["home", ...ordem].map(chave => {
+      lista.replaceChildren(...(state.soRh ? ordem : ["home", ...ordem]).map(chave => {
         const item = navButton(chave, currentPath);
         item.classList.add("drawer-item");
         item.addEventListener("click", fechar, { capture: true });
@@ -765,14 +805,14 @@ function openDrawer(personalizar = false) {
   painel.append(el("div", { class: "nexus-drawer-conteudo" },
     cabecalho,
     personalizar ? el("p", { class: "nexus-drawer-dica" }, t("Marque os atalhos que deseja ver. Arraste os módulos ou use as setas para mudar a ordem.")) : null,
-    !personalizar ? acaoRodape("sliders", t("Personalizar barra lateral"), () => { fechar(); openDrawer(true); }) : null,
+    !personalizar && !state.soRh ? acaoRodape("sliders", t("Personalizar barra lateral"), () => { fechar(); openDrawer(true); }) : null,
     retorno,
     lista,
     el("footer", { class: "nexus-drawer-rodape" },
       ...(personalizar
         ? [acaoRodape("refresh", t("Restaurar padrão"), () => salvar(barraLateral.restaurarPadrao))]
         : [
-          acaoRodape("swap", t("Trocar inventário"), () => { fechar(); router.go("selecao"); }),
+          ...(state.soRh ? [] : [acaoRodape("swap", t("Trocar inventário"), () => { fechar(); router.go("selecao"); })]),
           acaoRodape("download", t("Atualizar aplicativo"), atualizar),
           acaoRodape("logout", t("Sair"), () => { fechar(); logout(); }),
           el("small", {}, t("Versão {versao}", { versao: APP_VERSION })),
@@ -788,6 +828,10 @@ let verificarSessao = () => state.isAuthed;
 
 function renderRoute(path) {
   if (!verificarSessao()) return;
+  if (state.soRh && ["home", "selecao"].includes(path)) {
+    location.replace("#/rh");
+    return;
+  }
   const revisao = ++revisaoTela;
   ctx.limpar();
   ctx.limpar = () => {};
@@ -822,6 +866,7 @@ function renderRoute(path) {
   atualizarChat({ seVencido: true });
   ctx.setChrome(true);
   updateNav(path);
+  contarDesligamentos();
   updateBadge();
 
   const view = VIEWS[path] || renderHome;
@@ -927,6 +972,7 @@ async function boot() {
     document.querySelectorAll("dialog[open], .overlay").forEach((item) => item.remove());
     location.reload();
   }, { once: true });
+  window.addEventListener("nexus:desligamentos", () => contarDesligamentos(true));
   verificarSessao = monitorarSessao();
   if (!verificarSessao()) return;
 
@@ -947,6 +993,7 @@ async function boot() {
   // visível mesmo com a janela atrás de outra, e o que aparece ao alternar
   // entre abas do navegador.
   ctx.setTitle = (titulo) => {
+    if (state.soRh) { document.title = titulo ? `${t(titulo)} — Nexus` : "Nexus"; return; }
     document.title = titulo
       ? `${t(titulo)} — ${state.dominioLabel}`
       : `${state.dominioLabel} — Nexus`;
@@ -979,7 +1026,7 @@ async function boot() {
       router.go("selecao");
     }
     router.start();
-    mostrarConviteDoTour();
+    if (!state.soRh) mostrarConviteDoTour(); // o tour mostra telas que o RH não tem
   });
 }
 

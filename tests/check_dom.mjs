@@ -287,7 +287,7 @@ verificar("nao existe lista de modulos excluidos da barra",
 verificar("a gaveta lista TODOS os modulos permitidos",
   /function modulosPermitidos\(\) \{\s*return Object\.keys\(MODULOS\)\.filter\(chave => state\.podeModulo\(chave\)\)/.test(fonteApp));
 verificar("a barra usa a MESMA fonte da gaveta",
-  /barraLateral\.atalhos\(permitidos, NAVEGACAO_PRINCIPAL\)/.test(fonteApp)
+  /barraLateral\.atalhos\(permitidos, atalhosPadrao\(\)\)/.test(fonteApp)
   && (fonteApp.match(/const permitidos = modulosPermitidos\(\);/g) || []).length === 3);
 verificar("o desktop mostra os atalhos com o acesso a personalizacao",
   /navButton\("home", active\),[\s\S]{0,600}\.\.\.atalhos\.map\(/.test(fonteApp)
@@ -560,7 +560,7 @@ verificar("os ouvintes sao removidos ao terminar",
 // 33) Atalho de troca de inventário na barra superior.
 //     Só aparece para quem tem acesso aos dois — e o indicador nunca some.
 verificar("o indicador de inventario virou botao",
-  /const badge = seletorInventario\(\);/.test(fonteApp));
+  /const badge = state\.soRh \? null : seletorInventario\(\);/.test(fonteApp));
 verificar("respeita o acesso do usuario",
   /const permitidos = state\.inventariosPermitidos\(\)/.test(fonteApp)
   && /if \(permitidos\.length < 2\) \{/.test(fonteApp));

@@ -52,7 +52,7 @@ export function stopScanner() {
   camera.lanterna = false;
 }
 
-async function ligarCamera(caixa, aoLer) {
+export async function ligarCamera(caixa, aoLer) {
   if (!navigator.mediaDevices?.getUserMedia) {
     toast(t("Este navegador não dá acesso à câmera. Use o leitor USB ou digite o código."));
     return;
@@ -69,7 +69,7 @@ async function ligarCamera(caixa, aoLer) {
   desenharCamera(caixa, aoLer);
 }
 
-function desenharCamera(caixa, aoLer) {
+export function desenharCamera(caixa, aoLer) {
   const ligada = !!camera.stream;
   const video = el("video", { class: "lt-video", autoplay: true, muted: true, playsinline: true });
   const decodifica = "BarcodeDetector" in window;

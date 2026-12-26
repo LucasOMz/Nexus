@@ -1410,4 +1410,54 @@ ALTER TABLE ativos_ti DROP COLUMN IF EXISTS ocs_ultimo_contato;
 ALTER TABLE usuarios ADD COLUMN IF NOT EXISTS funcionario_id INTEGER REFERENCES funcionarios(id);
 CREATE INDEX IF NOT EXISTS ix_usuarios_funcionario_id ON usuarios (funcionario_id);
 
+-- Devolução de quem está saindo: o RH pede e a TI confere. O motivo da saída não é guardado.
+CREATE TABLE IF NOT EXISTS desligamentos (
+    id SERIAL PRIMARY KEY,
+    funcionario_id INTEGER NOT NULL REFERENCES funcionarios(id),
+    planta_id INTEGER NOT NULL REFERENCES plantas(id),
+    nome VARCHAR(200) NOT NULL,
+    login VARCHAR(120),
+    matricula VARCHAR(60),
+    departamento VARCHAR(200),
+    status VARCHAR(12) NOT NULL DEFAULT 'aberto',
+    saida_em TIMESTAMPTZ,
+    quem_entrega VARCHAR(10) NOT NULL DEFAULT 'pessoa',
+    recado TEXT,
+    pedido_do_rh BOOLEAN NOT NULL DEFAULT TRUE,
+    aberto_por_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    remarcado_em TIMESTAMPTZ,
+    encerrado_em TIMESTAMPTZ,
+    encerrado_por_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    justificativa TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_desligamentos_funcionario_id ON desligamentos (funcionario_id);
+CREATE INDEX IF NOT EXISTS ix_desligamentos_planta_id ON desligamentos (planta_id);
+CREATE INDEX IF NOT EXISTS ix_desligamentos_status ON desligamentos (status);
+CREATE UNIQUE INDEX IF NOT EXISTS uq_desligamento_aberto ON desligamentos (funcionario_id) WHERE status = 'aberto';
+
+CREATE TABLE IF NOT EXISTS desligamento_itens (
+    id SERIAL PRIMARY KEY,
+    desligamento_id INTEGER NOT NULL REFERENCES desligamentos(id) ON DELETE CASCADE,
+    ativo_id INTEGER REFERENCES ativos(id),
+    nome VARCHAR(200) NOT NULL,
+    tipo VARCHAR(160),
+    patrimonio VARCHAR(120),
+    numero_serie VARCHAR(160),
+    origem VARCHAR(16) NOT NULL,
+    desde TIMESTAMPTZ,
+    situacao VARCHAR(12) NOT NULL DEFAULT 'pendente',
+    observacao TEXT,
+    acessorios JSONB NOT NULL DEFAULT '[]'::jsonb,
+    lido_em TIMESTAMPTZ,
+    conferido_em TIMESTAMPTZ,
+    conferido_por_id INTEGER REFERENCES usuarios(id) ON DELETE SET NULL,
+    manutencao_id INTEGER REFERENCES manutencoes(id),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS ix_desligamento_itens_desligamento_id ON desligamento_itens (desligamento_id);
+CREATE INDEX IF NOT EXISTS ix_desligamento_itens_ativo_id ON desligamento_itens (ativo_id);
+
 COMMIT;

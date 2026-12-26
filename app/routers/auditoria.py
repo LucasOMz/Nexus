@@ -147,6 +147,12 @@ ROTULO_ACAO = {
     "upload": "Enviou arquivo",
     "vincular": "Vinculou",
     "vistoriar": "Vistoriou",
+    "solicitar_devolucao": "Pediu a devolução",
+    "remarcar_devolucao": "Mudou a data da devolução",
+    "cancelar_devolucao": "Cancelou a devolução",
+    "conferir_devolucao": "Conferiu a devolução",
+    "concluir_devolucao": "Concluiu a devolução",
+    "baixar_comprovante": "Baixou o comprovante",
 }
 
 ROTULO_ENTIDADE = {
@@ -191,6 +197,7 @@ ROTULO_ENTIDADE = {
     "reporte": "Erro reportado",
     "token_agente": "Acesso do agente",
     "transferencia": "Transferência",
+    "desligamento": "Desligamento",
 }
 
 

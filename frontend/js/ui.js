@@ -253,7 +253,7 @@ export function dialog({ title, body, actions = [], wide = false, fixa = false }
 }
 
 /** Confirmação destrutiva via Bottom Sheet / Dialog. Retorna Promise<boolean>. */
-export function confirmSheet(title, message, { confirmLabel = "Confirmar", danger = true } = {}) {
+export function confirmSheet(title, message, { confirmLabel = "Confirmar", cancelLabel = "Cancelar", danger = true } = {}) {
   return new Promise((resolve) => {
     let settled = false;
     const done = (v) => { if (!settled) { settled = true; resolve(v); } };
@@ -261,7 +261,7 @@ export function confirmSheet(title, message, { confirmLabel = "Confirmar", dange
       title,
       body: el("p", { class: "muted" }, message),
       actions: [
-        { label: "Cancelar", variant: "text", onClick: (c) => { c(); done(false); } },
+        { label: cancelLabel, variant: "text", onClick: (c) => { c(); done(false); } },
         { label: confirmLabel, variant: danger ? "danger" : "filled", onClick: (c) => { c(); done(true); } },
       ],
     });

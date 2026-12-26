@@ -21,7 +21,8 @@ export class Router {
   _resolve() {
     // O Dashboard foi incorporado a Relatórios: é a tela padrão do inventário.
     const raw = (location.hash || "#/relatorios").replace(/^#\/?/, "");
-    const path = raw.split("?")[0] || "relatorios";
+    // `#/desligamentos/48`: a tela é a primeira parte; o resto é com ela.
+    const path = raw.split(/[?/]/)[0] || "relatorios";
     const handler = this.routes.get(path) || this.routes.get("relatorios");
     handler?.(path);
     this.onChange?.(path);

@@ -771,11 +771,13 @@ def gerar(
     grafico: dict | None = None,
     sem_tabela: bool = False,
     cortado: bool = False,
+    notas: Sequence[tuple[str, str]] = (),
 ) -> bytes:
     """Monta o PDF. ``resumo`` é o dicionário do catálogo (total, composição, ranking, destaques).
 
     ``deitada`` vazia escolhe a folha pela quantidade de colunas. ``cortado`` avisa que faltam
-    linhas (prévia): o rodapé não diz um total de páginas que não é o do arquivo.
+    linhas (prévia): o rodapé não diz um total de páginas que não é o do arquivo. ``notas`` são
+    linhas "rótulo: texto" depois da tabela.
     """
     pagina = landscape(A4) if (len(colunas) > 7 if deitada is None else deitada) else A4
     largura, altura = pagina
@@ -841,6 +843,10 @@ def gerar(
     elif not sem_tabela:
         historia.append(Paragraph("Nenhum registro encontrado com esses filtros.", estilo(10, FRACA)))
 
+    if notas:
+        historia.append(Spacer(1, 6 * mm))
+        for rotulo, valor in notas:
+            historia += [Paragraph(f'<font name="{NEGRITO}">{escape(rotulo)}:</font> {escape(valor)}', estilo(10, TINTA)), Spacer(1, 1.5 * mm)]
     if assinatura:
         historia.append(Assinatura(util))
 

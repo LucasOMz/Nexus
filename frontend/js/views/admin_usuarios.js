@@ -13,7 +13,7 @@ import { loadLookups } from "../lookups.js";
 import { plural, t, tServidor } from "../idioma.js";
 
 const NIVEIS = [t("Não"), t("Ver"), t("Editar"), t("Excluir")];
-const ICONE_PERFIL = { ti: "manutencoes", ti_remoto: "ativos", consulta: "search", auditor: "doc", gestor: "user" };
+const ICONE_PERFIL = { ti: "manutencoes", ti_remoto: "ativos", consulta: "search", auditor: "doc", gestor: "user", rh: "cadastros" };
 // O que cada opção especial faz, quando o nome não basta.
 const AJUDA_ESPECIAL = {
   so_departamento: t("Vale para o Mapa 3D e o Painel do gestor."),
@@ -173,6 +173,7 @@ export async function renderEditorUsuario(root, id) {
   let escolhida = 0;
   const ehAdmin = () => linhas[0].perfil_id === "admin";
   const perfilDe = (l) => perfis.find((p) => p.id === l.perfil_id);
+  const ehRh = (l) => l.perfil_id !== "admin" && comMudancas(perfilDe(l).permissoes, l.mudancas).niveis.rh > 0;
   const nomePlanta = (l) => l.planta_id === null ? t("todas as plantas") : lookups.plantas.find((p) => p.id === l.planta_id)?.nome;
 
   const quem = secaoQuemE(u, lookups);
@@ -196,12 +197,14 @@ export async function renderEditorUsuario(root, id) {
       l.planta_id === undefined ? el("option", { value: "", selected: true, disabled: true }, t("Escolha a planta")) : null,
       ...lookups.plantas.filter((p) => (p.ativa || p.id === l.planta_id) && !usadas.has(p.id))
         .map((p) => el("option", { value: p.id, selected: p.id === l.planta_id }, p.nome)),
-      linhas.length === 1 ? el("option", { value: "todas", selected: l.planta_id === null }, t("Todas as plantas")) : null);
+      // O RH só vê gente da planta dele: aqui a planta é obrigatória.
+      linhas.length === 1 && (!ehRh(l) || l.planta_id === null) ? el("option", { value: "todas", selected: l.planta_id === null, disabled: ehRh(l) }, t("Todas as plantas")) : null);
       const selPerfil = el("select", { "aria-label": t("Perfil de acesso"), onchange: () => {
         l.perfil_id = selPerfil.value === "admin" ? "admin" : Number(selPerfil.value);
         // Trocar o perfil troca a lista inteira: as mudanças eram sobre o anterior.
         l.mudancas = {};
         if (ehAdmin()) l.planta_id = null;
+        else if (ehRh(l) && l.planta_id === null) l.planta_id = undefined;
         escolhida = i;
         desenhar();
       } },

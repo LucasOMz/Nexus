@@ -11,7 +11,7 @@ import { t } from "./idioma.js";
 
 const GRUPOS = [
   [t("Inventário"), ["ativos", "produtos", "movimentacoes", "contagens", "scanner", "mapa"]],
-  [t("Dia a dia"), ["manutencoes", "emprestimos", "monitor", "impressao", "calendario", "kanban"]],
+  [t("Dia a dia"), ["manutencoes", "emprestimos", "desligamentos", "rh", "monitor", "impressao", "calendario", "kanban"]],
   [t("Gestão"), ["relatorios", "financeiro", "contratos", "software", "descarte"]],
   [t("Sistema"), ["cadastros", "auditoria", "avisos", "seguranca", "reporte", "admin"]],
 ];

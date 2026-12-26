@@ -9,6 +9,7 @@ O sino é outra coisa: mostra tudo a quem tem acesso, com ou sem e-mail.
 from __future__ import annotations
 
 import logging
+import zlib
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
@@ -18,10 +19,17 @@ from sqlalchemy.orm import Session, selectinload
 
 from app.models.contrato import Contrato
 from app.models.core import Ativo, Transferencia
+from app.models.desligamento import Desligamento
 from app.models.emprestimo import Emprestimo, SituacaoEmprestimo
 from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora
 from app.models.notificacao import AvisoEmail, ConfiguracaoSMTP, EmailEnviado
-from app.services import email_mensagem, email_service, snmp_service
+from app.services import (
+    comprovante_devolucao,
+    desligamentos,
+    email_mensagem,
+    email_service,
+    snmp_service,
+)
 from app.services import monitor_impressoras as monitor
 from app.services.audit_service import audit
 
@@ -50,6 +58,12 @@ NOMES = {
     "transferencia_recebida": "Transferência recebida",
     "contrato_vencendo": "Contrato perto do fim",
     "impressora_suprimento": "Suprimento de impressora acabando",
+    "devolucao_pedida": "Equipamentos para recolher",
+    "devolucao_lembrete": "Recolher equipamentos amanhã",
+    "devolucao_atrasada": "Devolução de desligamento atrasada",
+    "devolucao_cancelada": "Devolução cancelada pelo RH",
+    "devolucao_faltando": "Ainda falta devolver equipamento",
+    "devolucao_concluida": "Devolução de desligamento concluída",
 }
 
 
@@ -112,6 +126,7 @@ def coletar(db: Session, hoje: date | None = None) -> list[Evento]:
         *_transferencias(db, por_tipo["transferencia"]),
         *_contratos(db, por_tipo["contrato"], hoje),
         *_impressoras(db, por_tipo["impressora"]),
+        *_desligamentos(db),
     ]
 
 
@@ -316,6 +331,62 @@ def _impressoras(db: Session, avisos: dict[int, AvisoEmail]) -> list[Evento]:
     return eventos
 
 
+def _desligamentos(db: Session) -> list[Evento]:
+    """Para a TI da planta: pedido, véspera, atraso e cancelamento. Para quem pediu: o resultado."""
+    agora = datetime.now(timezone.utc)
+    # O dia da empresa: à noite, o servidor em UTC já está no dia seguinte.
+    corte, hoje = agora - VALIDADE_DO_FATO, agora.astimezone(desligamentos.FUSO).date()
+    consulta = select(Desligamento).options(
+        selectinload(Desligamento.itens), selectinload(Desligamento.planta), selectinload(Desligamento.aberto_por),
+    ).where(Desligamento.pedido_do_rh.is_(True),
+            (Desligamento.status == "aberto") | (Desligamento.encerrado_em >= corte)).order_by(Desligamento.id)
+    eventos: list[Evento] = []
+    equipes: dict[int, list[str]] = {}
+    pedidos = list(db.scalars(consulta))
+    desligamentos.acompanhar(db, pedidos)
+    for p in pedidos:
+        if p.planta_id not in equipes:
+            equipes[p.planta_id] = desligamentos.equipe(db, p.planta_id)
+        ti = equipes[p.planta_id]
+        saida = _utc(p.saida_em)
+        marca = f"{p.id}:{saida.isoformat()}"
+        nomes = ", ".join(i.patrimonio or i.nome for i in desligamentos.a_recolher(p)) or "Nenhum"
+        faltando = ", ".join(i.patrimonio or i.nome for i in p.itens if i.situacao == "faltando")
+
+        def avisar(chave: str, frase: str, emails: list[str], ref: str, recolher: str | None = None,
+                   repetir: int | None = None, *, p: Desligamento = p) -> None:
+            dados = [("Saída", comprovante_devolucao.quando(p.saida_em)), ("Planta", p.planta.nome)]
+            if recolher:
+                dados.append(("Equipamentos", recolher))
+            if p.recado and chave == "devolucao_pedida":
+                dados.append(("Recado do RH", p.recado))
+            eventos.append(Evento(chave, frase, emails, [Item(ref, "Pessoa", p.nome)],
+                                  # O assunto vai para a Auditoria: o nome fica só no corpo da mensagem.
+                                  nome=f"solicitação nº {p.id}", dados=dados,
+                                  repetir_dias=repetir, objeto=("desligamento", p.id)))
+
+        conta = p.aberto_por
+        rh = [conta.email] if conta is not None and conta.ativo and conta.deleted_at is None and conta.email else []
+        if p.status == "cancelado":
+            avisar("devolucao_cancelada", "O RH cancelou esta solicitação. Não é preciso recolher nada.", ti, str(p.id))
+        elif p.status == "concluido":
+            avisar("devolucao_concluida", "A TI encerrou a solicitação, mas nem tudo voltou." if faltando
+                   else "A TI conferiu tudo. O comprovante está no Nexus.", rh, str(p.id), faltando)
+        else:
+            dias = (saida.astimezone(desligamentos.FUSO).date() - hoje).days
+            if saida < agora:
+                avisar("devolucao_atrasada", "O horário da saída já passou e ainda há o que recolher.", ti, marca, nomes, 1)
+            else:
+                avisar("devolucao_pedida", "O RH mudou a data ou o horário da saída." if p.remarcado_em
+                       else "O RH pediu para recolher os equipamentos de uma pessoa que vai sair.", ti, marca, nomes)
+                if dias == 1 and _utc(p.remarcado_em or p.created_at).astimezone(desligamentos.FUSO).date() < hoje:
+                    avisar("devolucao_lembrete", "A saída é amanhã.", ti, marca, nomes)
+            if faltando:
+                avisar("devolucao_faltando", "A TI conferiu, mas falta devolver equipamento.", rh,
+                       f"{p.id}:{zlib.crc32(faltando.encode())}", faltando)
+    return eventos
+
+
 # ---------------------------------------------------------------------------
 # Mensagem
 # ---------------------------------------------------------------------------
@@ -340,6 +411,9 @@ EXEMPLOS = {
     "impressora_suprimento": Evento("impressora_suprimento", "A impressora precisa de atenção.", [],
                                     [Item("", "Toner preto", "12%")], nome="IMP-0001",
                                     dados=[("Impressora", "IMP-0001 · Impressora de exemplo"), ("Planta", "MTZ")]),
+    "devolucao_pedida": Evento("devolucao_pedida", "O RH pediu para recolher os equipamentos de uma pessoa que vai sair.", [],
+                               [Item("", "Pessoa", "Maria Silva")], nome="solicitação nº 1",
+                               dados=[("Saída", "10/03/2026 às 17:00"), ("Planta", "Matriz"), ("Equipamentos", "NB-0001, CL-0001")]),
 }
 
 

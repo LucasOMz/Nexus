@@ -19,6 +19,8 @@ const TILES = [
   { path: "seguranca", modulo: "seguranca", rotulo: t("Segurança da conta"), icone: "shield", desc: t("Verificação em duas etapas e códigos de recuperação") },
   { path: "monitor", modulo: "monitor", rotulo: t("Monitor de impressoras"), icone: "printerMonitor", desc: t("Contadores e níveis dos suprimentos") },
   { path: "emprestimos", modulo: "emprestimos", rotulo: t("Empréstimos"), icone: "loan", desc: t("Reserva, retirada com termo, devolução e vistoria") },
+  { path: "desligamentos", modulo: "desligamentos", rotulo: t("Desligamentos"), icone: "porta", desc: t("O que recolher de quem está saindo") },
+  { path: "rh", modulo: "rh", rotulo: t("Recursos Humanos"), icone: "cadastros", desc: t("Pedir a devolução de quem está saindo") },
   { path: "software", modulo: "software", rotulo: t("Software e licenças"), icone: "software", desc: t("Licenças, conformidade e o que está instalado") },
   { path: "descarte", modulo: "descarte", rotulo: t("Descarte de equipamentos"), icone: "certificado", desc: t("Baixa de ativo com destino, fundamento e selo de conferência") },
   { path: "contratos", modulo: "contratos", rotulo: t("Contratos"), icone: "contract", desc: t("Locação, comodato e compra — custo mensal e vencimento") },

@@ -318,7 +318,7 @@ def test_tecnico_e_avisado_so_da_planta_e_do_inventario_dele(pronto):
     with TestingSession() as db:
         do_ti = [f for f in avisos.atuais(db, db.get(Usuario, 90)) if f["tipo"] == "funcionario"]
         assert [f["titulo"] for f in do_ti] == ["Falta recolher o equipamento de Bruno Costa"]
-        assert do_ti[0]["rota"].startswith("#/ativos?id=")
+        assert do_ti[0]["rota"] == "#/desligamentos"
         assert not [f for f in avisos.atuais(db, db.get(Usuario, 91)) if f["tipo"] == "funcionario"]
 
 
