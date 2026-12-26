@@ -54,7 +54,7 @@ MODULOS: dict[str, str] = {
     "desligamentos": "Desligamentos",
 }
 
-INVENTARIOS: dict[str, str] = {"ti": "Inventário de TI", "impressora": "Inventário de Impressoras"}
+INVENTARIOS: dict[str, str] = {"ti": "Computadores", "impressora": "Impressoras"}
 
 ACOES: tuple[str, ...] = ("pode_escrever", "pode_excluir")
 

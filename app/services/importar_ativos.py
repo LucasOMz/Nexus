@@ -59,7 +59,7 @@ from app.models.enums import (
 # A descrição é o que a tela mostra antes de a pessoa abrir o Excel.
 COLUNAS: list[tuple[str, bool, str]] = [
     ("patrimonio", True, "Identificação única do bem. É o que vai na etiqueta. Não pode repetir."),
-    ("dominio", True, "`ti` ou `impressora`. Define qual ficha técnica a linha usa."),
+    ("dominio", True, "`computadores` ou `impressoras`. Define qual ficha técnica a linha usa."),
     ("tipo_item", False, "`ativo` ou `consumivel`. Vazio assume `ativo`."),
     ("numero_serie", False, "Número de série do fabricante."),
     ("modelo", False, "Ex.: Latitude 3420, LaserJet M404."),
@@ -97,7 +97,7 @@ NOMES = [c[0] for c in COLUNAS]
 # já mostrar os dois formatos sem precisar de explicação à parte.
 EXEMPLOS = [
     {
-        "patrimonio": "TI-0001", "dominio": "ti", "tipo_item": "ativo",
+        "patrimonio": "TI-0001", "dominio": "computadores", "tipo_item": "ativo",
         "numero_serie": "SN-ABC123", "modelo": "Latitude 3420", "marca": "Dell",
         "status": "estoque", "categoria": "Notebook", "fornecedor": "Dell Brasil",
         "localizacao": "Escritório Central", "departamento": "TI",
@@ -110,7 +110,7 @@ EXEMPLOS = [
         "ram_gb": "16", "armazenamento_gb": "512",
     },
     {
-        "patrimonio": "IMP-0001", "dominio": "impressora", "tipo_item": "ativo",
+        "patrimonio": "IMP-0001", "dominio": "impressoras", "tipo_item": "ativo",
         "numero_serie": "SN-PRN456", "modelo": "LaserJet M404dn", "marca": "HP",
         "status": "em_uso", "categoria": "Impressora", "fornecedor": "HP Brasil",
         "localizacao": "Escritório Central", "departamento": "Administrativo",
@@ -255,6 +255,9 @@ def _booleano(v: str | None) -> bool | None:
     return v.lower() in ("sim", "s", "true", "1", "yes", "y")
 
 
+_NOMES_DO_INVENTARIO = {"computadores": "ti", "computador": "ti", "impressoras": "impressora"}
+
+
 def _enum_seguro(enum_cls: Any, valor: str | None, padrao: Any = None) -> Any:
     if valor is None:
         return padrao
@@ -371,12 +374,11 @@ def analisar(conteudo: bytes, db: Session, planta_id: int | None) -> Analise:
             if numero_serie_lido and numero_serie_lido in series_existentes:
                 linha.erros.append(f"série `{numero_serie_lido}` já existe no sistema")
 
-            dominio = _enum_seguro(
-                Dominio,
-                _texto(col("dominio")),
-            )
+            # O nome da tela e o código antigo (`ti`) valem os dois.
+            inventario = _texto(col("dominio"))
+            dominio = _enum_seguro(Dominio, _NOMES_DO_INVENTARIO.get((inventario or "").lower(), inventario))
             if dominio is None:
-                linha.erros.append("`dominio` vazio (use `ti` ou `impressora`)")
+                linha.erros.append("`dominio` vazio (use `computadores` ou `impressoras`)")
 
             linha.dados = {
                 "patrimonio": patrimonio,

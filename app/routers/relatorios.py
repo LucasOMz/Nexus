@@ -113,7 +113,7 @@ def relatorio_inventario(
 
     headers = ["Patrimônio", "Modelo", "Marca", "S/N", "Status", "Localização", "Departamento", "Garantia", "Valor"]
     return _deliver(formato, f"inventario_{dominio.value}.{formato}", "Inventário de Ativos", headers, rows,
-                    "Impressoras" if dominio == Dominio.IMPRESSORA else "Equipamentos de TI", db=db, user=user)
+                    "Impressoras" if dominio == Dominio.IMPRESSORA else "Computadores", db=db, user=user)
 
 
 @router.get("/ativos-por-usuario")

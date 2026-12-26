@@ -46,7 +46,7 @@ def dados_do_ativo(ativo: Any, payload_qr: str | None = None) -> dict[str, str]:
         "modelo": ativo.modelo or "",
         "marca": ativo.marca or "",
         "status": getattr(ativo.status, "value", ativo.status) or "",
-        "dominio": "TI" if getattr(ativo.dominio, "value", ativo.dominio) == "ti" else "Impressora",
+        "dominio": "Computadores" if getattr(ativo.dominio, "value", ativo.dominio) == "ti" else "Impressoras",
         "valor": f"R$ {float(ativo.valor):.2f}".replace(".", ",") if ativo.valor else "",
         "garantia": ativo.data_garantia.strftime("%d/%m/%Y") if ativo.data_garantia else "",
         "categoria": getattr(getattr(ativo, "categoria", None), "nome", "") or "",

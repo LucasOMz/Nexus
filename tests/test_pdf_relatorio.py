@@ -20,7 +20,7 @@ def _paginas(pdf: bytes) -> list[str]:
 
 def _dados(**extra) -> dict:
     return {
-        "titulo": "Garantias a vencer", "total": 2, "unidade": "ativos", "fonte": "inventário de TI", "planta": "todas",
+        "titulo": "Garantias a vencer", "total": 2, "unidade": "ativos", "fonte": "inventário de computadores", "planta": "todas",
         "composicao": None, "ranking": None, "destaques": [],
         "tabela": {"colunas": [{"chave": "p", "rotulo": "Patrimônio", "tipo": "texto", "forte": True},
                                {"chave": "s", "rotulo": "Status", "tipo": "texto", "forte": False},

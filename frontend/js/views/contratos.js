@@ -27,7 +27,7 @@ const TIPO_ROTULO = Object.fromEntries(TIPOS);
 const MESES = [t("jan"), t("fev"), t("mar"), t("abr"), t("mai"), t("jun"), t("jul"), t("ago"), t("set"), t("out"), t("nov"), t("dez")];
 const NOME_INVENTARIO = {
   impressora: (n) => plural(n, "{n} impressora", "{n} impressoras"),
-  ti: (n) => plural(n, "{n} equipamento de TI", "{n} equipamentos de TI"),
+  ti: (n) => plural(n, "{n} equipamento em Computadores", "{n} equipamentos em Computadores"),
 };
 
 // Aba, busca e recorte sobrevivem a um recarregamento da tela.

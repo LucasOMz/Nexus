@@ -29,7 +29,7 @@ let raiz = null;
 const numero = new Intl.NumberFormat(LOCALE_NUMEROS);
 const dinheiro = (v) => fmtMoney(v || 0).replace(/,00$/, "");
 const iniciais = (nome) => (nome || "?").trim().split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0].toUpperCase()).join("");
-const ROTULO_INVENTARIO = { ti: "TI", impressora: t("Impressoras") };
+const ROTULO_INVENTARIO = { ti: t("Computadores"), impressora: t("Impressoras") };
 const COLUNAS_NUMERO = [t("Pessoas"), t("Ativos"), t("Valor em ativos"), t("Contratos"), t("Preenchidos")];
 const ROTULO_TIPO = { texto: t("Texto"), numero: t("Número"), data: t("Data"), lista: t("Lista"), sim_nao: t("Sim/não") };
 
@@ -124,7 +124,7 @@ function formCategoria(c = {}) {
     titulo: c.id ? t("Editar categoria") : t("Nova categoria"),
     campos: [
       campoTexto("nome", t("Nome da categoria"), c.nome, { required: true, maxlength: 120 }),
-      campoSelect("dominio", t("Inventário"), c.dominio, [["", t("Os dois")], ["ti", "TI"], ["impressora", t("Impressoras")]]),
+      campoSelect("dominio", t("Inventário"), c.dominio, [["", t("Os dois")], ["ti", t("Computadores")], ["impressora", t("Impressoras")]]),
       el("div", { class: "field span-2" }, el("label", {}, t("Descrição")), el("textarea", { name: "descricao" }, c.descricao || "")),
     ],
     salvar: (x) => {
@@ -163,7 +163,7 @@ async function formCampoExtra(c = {}) {
       campoTexto("nome", t("Nome do campo"), c.nome, { required: true, maxlength: 80, placeholder: t("Ex.: Ramal, Lacre, Número do chamado") }),
       tipo,
       opcoes,
-      campoSelect("dominio", t("Inventário"), c.dominio, [["", t("Os dois")], ["ti", "TI"], ["impressora", t("Impressoras")]]),
+      campoSelect("dominio", t("Inventário"), c.dominio, [["", t("Os dois")], ["ti", t("Computadores")], ["impressora", t("Impressoras")]]),
       campoSelect("categoria_id", t("Categoria"), c.categoria_id, [["", t("Todas as categorias")], ...categorias.map((x) => [x.id, x.nome])],
         t("Só aparece na ficha dos ativos desta categoria.")),
       campoTexto("ordem", t("Ordem na ficha"), c.ordem ?? 0, { type: "number", min: 0, max: 999 }),
@@ -284,7 +284,7 @@ function importarPlanilha(secao, existentes) {
       cfg.colunas.forEach((c) => { const i = cab.indexOf(c); if (i >= 0 && String(l[i] || "").trim()) item[c] = String(l[i]).trim(); });
       if (!item.nome) continue;
       if (nomes.has(sem(item.nome)) || vistos.has(sem(item.nome))) { repetidos++; continue; }
-      if (item.dominio) item.dominio = { ti: "ti", impressora: "impressora", impressoras: "impressora" }[sem(item.dominio)] || null;
+      if (item.dominio) item.dominio = { ti: "ti", computador: "ti", computadores: "ti", impressora: "impressora", impressoras: "impressora" }[sem(item.dominio)] || null;
       vistos.add(sem(item.nome));
       novos.push(item);
     }
@@ -433,7 +433,7 @@ const SECOES = {
     linha: (x) => el("tr", {},
       el("td", {}, el("b", {}, x.nome), x.obrigatorio ? el("span", { class: "cad-selo" }, t("obrigatório")) : null),
       el("td", {}, ROTULO_TIPO[x.tipo] || x.tipo, x.tipo === "lista" && x.opcoes?.length ? el("small", { class: "cad-sub" }, x.opcoes.join(" · ")) : null),
-      el("td", {}, [ROTULO_INVENTARIO[x.dominio] ? t("Inventário de {inventario}", { inventario: ROTULO_INVENTARIO[x.dominio] }) : t("Os dois inventários"), x.categoria].filter(Boolean).join(" · ")),
+      el("td", {}, [ROTULO_INVENTARIO[x.dominio] ? ROTULO_INVENTARIO[x.dominio] : t("Os dois inventários"), x.categoria].filter(Boolean).join(" · ")),
       el("td", { class: "num" }, numero.format(x.preenchidos)),
       acoesLinha(() => formCampoExtra(x), [[t("Excluir"), "trash", () => excluir(`/campos-extras/${x.id}`, x.nome, t("campo")), true]])),
     rodape: (d) => plural(d.linhas.length, "{n} campo", "{n} campos") + " · " + plural(d.linhas.filter((x) => x.obrigatorio).length, "{n} obrigatório", "{n} obrigatórios"),

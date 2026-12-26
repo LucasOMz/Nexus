@@ -416,7 +416,7 @@ async function abrirNova(root, { sala = null, agendar = false } = {}) {
   const nome = el("input", { placeholder: t("Ex.: contagem mensal (opcional)") });
   const dominio = el("select", {},
     el("option", { value: "" }, t("Todos os inventários")),
-    el("option", { value: "ti" }, t("Ativos de TI")),
+    el("option", { value: "ti" }, t("Computadores")),
     el("option", { value: "impressora" }, t("Impressoras")),
   );
   if (state.dominio === "ti" || state.dominio === "impressora") dominio.value = state.dominio;

@@ -33,8 +33,12 @@ function identificarSessao(token) {
 }
 
 const ROTULO_INVENTARIO = {
-  ti: t("Inventário de TI"),
-  impressora: t("Inventário de Impressoras"),
+  ti: t("Computadores"),
+  impressora: t("Impressoras"),
+};
+const INVENTARIO_NA_FRASE = {
+  ti: t("inventário de computadores"),
+  impressora: t("inventário de impressoras"),
 };
 
 export const state = {
@@ -297,8 +301,8 @@ export const state = {
   podeEditar(modulo) { return this.nivel(modulo) >= 2; },
   podeApagar(modulo) { return this.nivel(modulo) >= 3; },
   get dominioLabel() { return ROTULO_INVENTARIO[this.dominio] || this.dominio; },
-  /** Para o meio de uma frase: "inventário de TI" (a sigla continua maiúscula). */
-  get dominioNaFrase() { return /^\p{Lu}{2}/u.test(this.dominioLabel) ? this.dominioLabel : this.dominioLabel.charAt(0).toLowerCase() + this.dominioLabel.slice(1); },
+  /** Para o meio de uma frase: "64 equipamentos no inventário de computadores". */
+  get dominioNaFrase() { return INVENTARIO_NA_FRASE[this.dominio] || this.dominioLabel; },
 
   /** Módulos que este usuário pode acessar. */
   modulosPermitidos() {

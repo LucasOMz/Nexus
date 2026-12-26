@@ -92,7 +92,7 @@ function abrirTemplate(template) {
       <div class="field"><label>${t("Inventário")}</label>
         <select name="dominio">
           <option value="">${t("Ambos")}</option>
-          <option value="ti" ${modeloEtq.dominio === "ti" ? "selected" : ""}>TI</option>
+          <option value="ti" ${modeloEtq.dominio === "ti" ? "selected" : ""}>${t("Computadores")}</option>
           <option value="impressora" ${modeloEtq.dominio === "impressora" ? "selected" : ""}>${t("Impressoras")}</option>
         </select>
       </div>

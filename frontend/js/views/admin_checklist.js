@@ -92,7 +92,7 @@ async function abrirForm(item, root) {
   categoria.value = e.categoria_id ?? "";
   const dominio = el("select", {},
     el("option", { value: "" }, t("Todos os inventários")),
-    el("option", { value: "ti" }, t("Ativos de TI")),
+    el("option", { value: "ti" }, t("Computadores")),
     el("option", { value: "impressora" }, t("Impressoras")));
   dominio.value = e.dominio || "";
 

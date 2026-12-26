@@ -5,4 +5,4 @@
  * @module version
  */
 export const APP_VERSION = "1.0.0";
-export const SW_VERSION = "v429";
+export const SW_VERSION = "v430";

@@ -413,7 +413,7 @@ async function telaResumo(caixa) {
       quantidade(g.nao_informada, t("Sem data")),
     ),
     el("p", { class: "muted", style: "font-size:12.5px;margin-top:10px" },
-      t("A depreciação é linear: 20% ao ano para TI, 10% para impressoras. Só se aplica ao que é comprado.")),
+      t("A depreciação é linear: 20% ao ano para computadores, 10% para impressoras. Só se aplica ao que é comprado.")),
   ].filter(Boolean));
 }
 

@@ -223,7 +223,7 @@ async function abrirDispositivo(disp) {
       <div class="field"><label>${t("Inventário")}</label>
         <select name="dominio">
           <option value="">${t("Ambos")}</option>
-          <option value="ti" ${d.dominio === "ti" ? "selected" : ""}>TI</option>
+          <option value="ti" ${d.dominio === "ti" ? "selected" : ""}>${t("Computadores")}</option>
           <option value="impressora" ${d.dominio === "impressora" ? "selected" : ""}>${t("Impressoras")}</option>
         </select>
       </div>
@@ -321,7 +321,7 @@ function abrirUploadFoto() {
   const file = el("input", { type: "file", accept: "image/png,image/jpeg,image/webp,image/gif" });
   const nome = el("input", { placeholder: t("Ex.: Notebook Dell Latitude") });
   const tags = el("input", { placeholder: t("notebook, dell, ti") });
-  const dominio = el("select", {}, el("option", { value: "" }, t("Ambos")), el("option", { value: "ti" }, "TI"), el("option", { value: "impressora" }, t("Impressoras")));
+  const dominio = el("select", {}, el("option", { value: "" }, t("Ambos")), el("option", { value: "ti" }, t("Computadores")), el("option", { value: "impressora" }, t("Impressoras")));
   const descricao = el("textarea", { placeholder: t("Descrição (opcional)") });
 
   dialog({

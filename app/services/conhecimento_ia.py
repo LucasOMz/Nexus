@@ -19,7 +19,7 @@ class ConsultaTelas(BaseModel):
 
 # Rótulo, instrução e aba administrativa quando necessária.
 TELAS = {
-    "ativos": ("Ativos", "Escolha o inventário de TI ou Impressoras. Busque por patrimônio, hostname ou número de série. Abra Detalhes para ver a ficha e o inventário coletado."),
+    "ativos": ("Ativos", "Escolha o inventário Computadores ou Impressoras. Busque por patrimônio, hostname ou número de série. Abra Detalhes para ver a ficha e o inventário coletado."),
     "produtos": ("Consumíveis", "Busque o consumível pelo nome ou SKU. Use as ações do item para ver o histórico, cadastrar entradas e saídas ou registrar a instalação em um ativo."),
     "movimentacoes": ("Transferências", "Consulte transferências e movimentações. Use os filtros da tela para localizar o registro do equipamento."),
     "manutencoes": ("Manutenções", "Registre e acompanhe ordens de manutenção, do chamado à conclusão com laudo."),

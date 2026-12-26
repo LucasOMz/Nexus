@@ -9,6 +9,7 @@ from pydantic import Field, model_validator
 from sqlalchemy import Integer, String, and_, case, cast, extract, func, or_, select, true
 from sqlalchemy.orm import Session
 
+from app.core.permissoes import INVENTARIOS
 from app.core.planta import aplicar_filtro
 from app.models.contrato import Contrato
 from app.models.core import (
@@ -857,13 +858,15 @@ def _executar(db: Session, consulta: ConsultaInventario, planta_id: int | None, 
         ordenada = agrupada.order_by(ranking.asc() if consulta.ordem == "menor" else ranking.desc(), *grupos)
         linhas = ordenada.all() if completo else ordenada.limit(consulta.limite + 1).all()
         k = len(grupos)
-        resultado["grupos"] = [{"valores": [_valor_do_grupo(v) for v in linha[:k]], **metricas(linha[k:])}
+        resultado["grupos"] = [{"valores": [_valor_do_grupo(c, v) for c, v in zip(consulta.agrupar_por, linha[:k], strict=True)], **metricas(linha[k:])}
                                for linha in (linhas if completo else linhas[:consulta.limite])]
         resultado["truncado"] = not completo and len(linhas) > consulta.limite
     return resultado
 
 
-def _valor_do_grupo(valor):
+def _valor_do_grupo(campo: str, valor):
+    if campo == "dominio":
+        return INVENTARIOS.get(str(valor), valor)
     return valor_legivel(valor) if isinstance(valor, bool) else valor
 
 

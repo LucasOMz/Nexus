@@ -396,7 +396,7 @@ async function renderGraficos(container) {
     ];
 
     if (isTI) {
-      cards.push(chartCard(t("Sistemas operacionais"), t("Distribuição do parque de TI"), barsH((g.extra || {}).por_so || [], { campo: "so" })));
+      cards.push(chartCard(t("Sistemas operacionais"), t("Distribuição dos computadores"), barsH((g.extra || {}).por_so || [], { campo: "so" })));
       cards.push(chartCard(t("Memória RAM"), t("Capacidade instalada"), barsH((g.extra || {}).por_ram || [], { campo: "ram" })));
     } else {
       cards.push(chartCard(t("Contador por impressora"), t("Volume de páginas impressas"), barsH((g.extra || {}).contador_por_impressora || [], { campo: "contador" })));
