@@ -5,19 +5,33 @@ o mesmo de lá. Quem não pode ver o módulo não recebe o bloco.
 """
 from __future__ import annotations
 
+import json
 import logging
+from collections import Counter
 from datetime import date, datetime, timedelta, timezone
 from functools import cached_property
 from typing import Any
 
+from fastapi import HTTPException
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from app.core.inventarios import so_os_da_conta
 from app.core.permissoes import pode_inventario, pode_modulo, so_dados_basicos
 from app.core.planta import aplicar_filtro
 from app.models.contrato import Contrato
-from app.models.core import Ativo, Categoria, Departamento, Manutencao, Planta, Usuario
+from app.models.core import (
+    Ativo,
+    Categoria,
+    Departamento,
+    Fornecedor,
+    Manutencao,
+    Planta,
+    Transferencia,
+    Usuario,
+)
 from app.models.enums import Dominio, FormaAquisicao, StatusAtivo, StatusManut
+from app.models.smartphone import LinhaMovel
 from app.services import linhas
 
 log = logging.getLogger("app")
@@ -148,18 +162,36 @@ def _desligamentos(c: Contexto, op: Any) -> dict:
 
 
 def _manutencoes(c: Contexto, op: Any) -> dict:
-    from app.routers.manutencoes import SLA_DIAS_UTEIS, _data, _dias_uteis
-    q = (aplicar_filtro(c.db.query(Manutencao).join(Ativo, Ativo.id == Manutencao.ativo_id).filter(
+    from app.routers.manutencoes import SLA_DIAS_UTEIS, _data, _dias_uteis, painel
+    q = (aplicar_filtro(c.db.query(Manutencao).join(Ativo, Ativo.id == Manutencao.ativo_id).outerjoin(Fornecedor, Fornecedor.id == Manutencao.fornecedor_id).filter(
         Manutencao.deleted_at.is_(None), Ativo.deleted_at.is_(None), Ativo.dominio.in_(c.dominios(op)),
         Manutencao.status.in_((StatusManut.ABERTA, StatusManut.EM_ANDAMENTO))), Ativo, c.planta_id)
-        .with_entities(Manutencao.id, Manutencao.descricao, Manutencao.data_abertura, Manutencao.prazo_dias, Ativo.patrimonio, Ativo.numero_serie)
+        .with_entities(Manutencao.id, Manutencao.descricao, Manutencao.data_abertura, Manutencao.prazo_dias, Manutencao.custo,
+                       Manutencao.orcamento, Manutencao.orcamento_status, Fornecedor.nome.label("fornecedor"), Ativo.id.label("ativo_id"),
+                       Ativo.dominio, Ativo.patrimonio, Ativo.numero_serie, Ativo.marca, Ativo.modelo)
         .order_by(Manutencao.data_abertura, Manutencao.id))
     itens = []
-    for i, descricao, aberta, prazo, patrimonio, serie in q:
-        dias = _dias_uteis(_data(aberta), c.hoje)
-        itens.append({"os": f"OS-{i:04d}", "codigo": patrimonio or serie, "nome": descricao, "dias": dias,
-                      "fora_prazo": dias > (prazo or SLA_DIAS_UTEIS)})
-    return {"total": len(itens), "fora_prazo": sum(i["fora_prazo"] for i in itens), "itens": itens[:LIMITE_DA_LISTA]}
+    for m in q:
+        dias = _dias_uteis(_data(m.data_abertura), c.hoje)
+        pendente = m.orcamento_status == "pendente"
+        custo = m.orcamento if pendente else m.custo
+        itens.append({"os": f"OS-{m.id:04d}", **_do_ativo(m), "nome": m.descricao, "dias": dias, "fora_prazo": dias > (m.prazo_dias or SLA_DIAS_UTEIS),
+                      "fornecedor": m.fornecedor, "custo": float(custo) if custo is not None else None, "orcamento_pendente": pendente})
+    saida = {"total": len(itens), "fora_prazo": sum(i["fora_prazo"] for i in itens)}
+    if op.formato == "barras":
+        por = Counter(i["fornecedor"] for i in itens)
+        saida["grupos"] = [{"nome": nome, "valor": n} for nome, n in sorted(por.items(), key=lambda x: (-x[1], x[0] or ""))]
+    if op.formato == "resumo":
+        with so_os_da_conta(c.db, c.user):
+            saida["resumo"] = json.loads(painel(op.inventario.value if op.inventario else None, c.db, c.user, c.planta_id).body)["resumo"]
+    visiveis = [i for i in itens if op.quais != "alerta" or i["fora_prazo"]]
+    return {**saida, "itens": visiveis[:LIMITE_DA_LISTA]}
+
+
+def _do_ativo(a: Any) -> dict:
+    """O que a tela precisa para dizer qual é o equipamento e abrir a ficha dele."""
+    return {"ativo_id": a.ativo_id, "dominio": a.dominio.value, "codigo": a.patrimonio or a.numero_serie,
+            "modelo": " ".join(filter(None, [a.marca, a.modelo])) or None}
 
 
 def _emprestimos(c: Contexto, op: Any) -> dict:
@@ -170,28 +202,116 @@ def _emprestimos(c: Contexto, op: Any) -> dict:
         Ativo.deleted_at.is_(None), Ativo.dominio.in_(c.dominios(op))), Emprestimo, c.planta_id)
     itens = [_item_painel(e, c.hoje) for e in q]
     itens.sort(key=lambda i: (-i["dias_atraso"], i["fim"]))
-    return {"total": len(itens), "atrasados": sum(i["atrasado"] for i in itens), "itens": [
-        {"codigo": i["patrimonio"], "pessoa": i["pessoa"], "atraso": i["dias_atraso"],
-         "volta": i["devolucao_prevista"].date().isoformat() if i["devolucao_prevista"] else None} for i in itens[:LIMITE_DA_LISTA]]}
+    visiveis = [i for i in itens if op.quais != "alerta" or i["atrasado"]]
+    return {"total": len(itens), "atrasados": sum(i["atrasado"] for i in itens), "hoje": c.hoje.isoformat(), "itens": [
+        {"ativo_id": i["ativo_id"], "dominio": i["dominio"], "codigo": i["patrimonio"], "modelo": i["modelo"], "pessoa": i["pessoa"],
+         "finalidade": i["finalidade"], "desde": i["inicio"], "atraso": i["dias_atraso"],
+         "volta": i["devolucao_prevista"].date().isoformat() if i["devolucao_prevista"] else None} for i in visiveis[:LIMITE_DA_LISTA]]}
 
 
 def _consumiveis(c: Contexto, op: Any) -> dict:
     from app.routers.produtos import painel_produtos
     painel = painel_produtos(op.inventario, c.db, c.user)
     ordem = {"zerado": 0, "abaixo": 1, "atencao": 2}
-    itens = sorted(painel["itens"], key=lambda i: (ordem.get(i["situacao"], 3), i["nome"]))
-    return {"abaixo": painel["resumo"]["abaixo_minimo"], "total": len(itens), "itens": [
-        {"nome": i["nome"], "saldo": i["saldo"], "minimo": i["estoque_minimo"], "baixo": i["situacao"] in ("zerado", "abaixo")}
-        for i in itens[:LIMITE_DA_LISTA]]}
+    itens = [{"id": i["id"], "nome": i["nome"], "saldo": i["saldo"], "minimo": i["estoque_minimo"], "baixo": i["situacao"] in ("zerado", "abaixo"),
+              "dias": i["dias_restantes"], "consumo": i["consumo_mensal"], "comprar": i["comprar"], "valor_compra": i["valor_compra"]}
+             for i in sorted(painel["itens"], key=lambda i: (ordem.get(i["situacao"], 3), i["nome"]))]
+    quais = op.quais or ("alerta" if op.formato == "lista" else "todas")
+    if quais == "alerta":
+        itens = [i for i in itens if i["baixo"]]
+    elif quais == "escolhidas":
+        itens = [i for i in itens if i["id"] in set(op.ids or [])]
+    return {"abaixo": painel["resumo"]["abaixo_minimo"], "total": len(painel["itens"]), "itens": itens[:200]}
 
 
 def _linhas(c: Contexto, op: Any) -> dict:
     q = linhas.consulta(c.planta_id)
     r = linhas.resumir(c.db, q)
+    saida = {"total": r.total, "sem_uso": r.sem_uso, "custo": r.custo, "custo_sem_uso": r.custo_sem_uso}
+    if op.formato == "barras":
+        soma = func.coalesce(func.sum(LinhaMovel.valor_mensal), 0)
+        por = c.db.execute(q.with_only_columns(LinhaMovel.operadora, soma, func.count(LinhaMovel.id), maintain_column_froms=True).group_by(LinhaMovel.operadora))
+        saida["grupos"] = sorted(({"nome": nome, "valor": float(v), "linhas": n} for nome, v, n in por), key=lambda g: (-g["valor"], g["nome"] or ""))
     # As paradas vêm primeiro na lista.
-    paradas = [i for i in linhas.listar(c.db, q, limite=LIMITE_DA_LISTA) if not i["em_uso"]]
-    return {"total": r.total, "sem_uso": r.sem_uso, "custo": r.custo, "custo_sem_uso": r.custo_sem_uso,
-            "itens": [{"numero": linhas.fmt_numero(i["numero"]), "operadora": i["operadora"], "valor": i["valor_mensal"]} for i in paradas]}
+    todas = linhas.listar(c.db, q, limite=LIMITE_DA_LISTA)
+    quais = op.quais or ("todas" if op.formato == "tabela" else "alerta")
+    return {**saida, "itens": [
+        {"numero": linhas.fmt_numero(i["numero"]), "operadora": i["operadora"], "plano": i["plano"], "valor": i["valor_mensal"], "em_uso": i["em_uso"],
+         "com_quem": i["com_quem"], "departamento": i["departamento"], "aparelho": (i["aparelho"] or {}).get("codigo")}
+        for i in todas if quais != "alerta" or not i["em_uso"]]}
+
+
+def _equipamento(c: Contexto, op: Any) -> dict:
+    """Um equipamento só, com o que a ficha dele mostra."""
+    from app.routers.ativo_ficha import _ativo
+    from app.services import ficha_ativo
+    if not op.ids:
+        return {"escolher": True}
+    try:
+        ativo = _ativo(c.db, op.ids[0], c.planta_id, c.user)
+    except HTTPException:
+        return {"fora": True}
+    f = ficha_ativo.montar(c.db, ativo, c.user, restrito=so_dados_basicos(c.user))
+    hw = f["hardware"] or {}
+    return {
+        "ativo_id": ativo.id, "dominio": ativo.dominio.value, "codigo": ativo.patrimonio or ativo.numero_serie,
+        "modelo": " ".join(filter(None, [ativo.marca, ativo.modelo])) or None, "categoria": f["categoria"], "status": ativo.status.value,
+        "responsavel": (f["responsavel"] or {}).get("nome"), "departamento": f["departamento"], "local": f["local"],
+        "garantia": f["garantia"] and {"fim": f["garantia"]["fim"].isoformat(), "dias": f["garantia"]["dias_restantes"]},
+        "agente": {k: hw[k] for k in ("coletado_em", "online", "sistema", "memoria_gb", "disco_gb", "disco_uso_pct", "bateria_saude_pct")} if hw.get("coletado_em") else None,
+        "alertas": [{k: a[k] for k in ("nivel", "titulo", "detalhe")} for a in f["alertas"] if a["nivel"] != "ok"],
+    }
+
+
+def _software(c: Contexto, op: Any) -> dict:
+    """Só nomes, quantidades, datas e valores: chave de licença nunca vem para cá."""
+    from app.routers.software import _linhas_conformidade
+    from app.services import painel_software
+    with so_os_da_conta(c.db, c.user):
+        p = painel_software.montar(c.db, c.planta_id, _linhas_conformidade(c.db, c.planta_id))
+    return {
+        "indice": p["indice"], "gasto": float(p["gasto"]["anual"]), "ocioso": float(p["gasto"]["ocioso"]), "licencas": p["contagens"]["licencas"],
+        "riscos": [{k: r[k] for k in ("nivel", "titulo", "detalhe")} for r in p["riscos"]],
+        "itens": [{"nome": i["software"], "fabricante": i["fabricante"], "licencas": i["licencas"], "em_uso": i["em_uso"], "vencida": i["vencida"],
+                   "validade": i["validade"].isoformat() if i["validade"] else None, "gasto": float(i["gasto_anual"])} for i in p["tabela"]],
+    }
+
+
+def _contagens(c: Contexto, op: Any) -> dict:
+    from app.services.conferencias import quadro
+    with so_os_da_conta(c.db, c.user):
+        q = quadro(c.db, c.planta_id, "abertas", False, op.inventario.value if op.inventario else None)
+    k = q["kpis"]
+    return {
+        "acuracidade": k["acuracidade"]["pct"], "delta": k["acuracidade"]["delta"], "andamento": k["andamento"]["total"], "aprovacao": k["aprovacao"]["total"],
+        "itens": [{"nome": i["titulo"], "detalhe": i["sub"], "status": i["status"], "esperados": i["esperados"], "conferidos": i["conferidos"],
+                   "divergencias": i["divergencias"], "agendada_para": i["agendada_para"].isoformat() if i["agendada_para"] else None}
+                  for i in q["linhas"][:LIMITE_DA_LISTA]],
+        "atrasadas": k["atrasadas"]["total"],
+        "salas": [{"nome": s["nome"], "planta": s["planta"], "dias": s["dias"], "ativos": s["ativos"]} for s in q["salas_atrasadas"]],
+    }
+
+
+def _transferencias(c: Contexto, op: Any) -> dict:
+    from app.routers.transferencias import _em_andamento, _serializar, pendentes_para_mim
+    q = c.db.query(Transferencia).join(Ativo, Ativo.id == Transferencia.ativo_id).filter(
+        Ativo.dominio.in_(c.dominios(op)), Transferencia.status.in_(("aguardando_destino", "aguardando_admin", "aprovada", "em_transito")))
+    if c.planta_id is not None:
+        q = q.filter(or_(Transferencia.planta_origem_id == c.planta_id, Transferencia.planta_destino_id == c.planta_id))
+    abertas = [t for t in q.order_by(Transferencia.id) if _em_andamento(t)]
+    minhas = {t["id"] for t in pendentes_para_mim(c.db, c.user)["itens"]}
+    etapas = Counter(t.status for t in abertas)
+    itens = []
+    for t in abertas:
+        if op.quais == "alerta" and t.id not in minhas:
+            continue
+        d = _serializar(t)
+        itens.append({"ativo_id": t.ativo_id, "dominio": t.ativo.dominio.value, "codigo": t.ativo.patrimonio or t.ativo.numero_serie,
+                      "modelo": " ".join(filter(None, [t.ativo.marca, t.ativo.modelo])) or None, "origem": d["planta_origem"], "destino": d["planta_destino"],
+                      "etapa": t.status, "pedido_por": d["solicitado_por"], "quando": d["criado_em"], "decidir": t.id in minhas})
+    return {"total": len(abertas), "decidir": sum(t.id in minhas for t in abertas),
+            "etapas": [{"chave": e, "valor": etapas[e]} for e in ("aguardando_destino", "aguardando_admin", "aprovada", "em_transito") if etapas[e]],
+            "itens": itens[:LIMITE_DA_LISTA]}
 
 
 def _contratos(c: Contexto, op: Any) -> dict:
@@ -294,6 +414,10 @@ TIPOS: dict[str, tuple] = {
     "linhas": (_ve_linhas, _linhas),
     "valor": (_modulo("financeiro"), _valor),
     "contratos": (_modulo("contratos"), _contratos),
+    "equipamento": (_modulo("ativos"), _equipamento),
+    "software": (lambda u: pode_modulo(u, "software") and pode_inventario(u, Dominio.TI.value), _software),
+    "contagens": (_modulo("contagens"), _contagens),
+    "transferencias": (_modulo("movimentacoes"), _transferencias),
     "atalhos": (lambda u: True, lambda c, op: {}),
 }
 
