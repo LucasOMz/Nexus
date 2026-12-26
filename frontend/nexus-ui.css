@@ -3688,3 +3688,24 @@ table.data.ln-lista td.actions { display: table-cell; }
   .inv-filtro { flex-wrap: nowrap; overflow-x: auto; margin-inline: -4px; padding: 2px 4px 4px; }
   .inv-filtro-item { flex: none; }
 }
+
+/* ============ Leitura rápida (janela do botão "Ler QR code") ============ */
+.dialog.lr-janela { position: relative; max-width: 520px; }
+.lr-janela > h2 { padding-right: 44px; }
+.lr-fechar { position: absolute; top: 14px; right: 14px; }
+.lr-corpo { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.lr-janela .dialog-actions:empty { display: none; }
+.lr-corpo form { display: flex; gap: 10px; }
+.lr-corpo form input { flex: 1; min-width: 0; height: 46px; padding: 0 15px; border: 1px solid var(--md-sys-color-outline); border-radius: 12px; font: inherit;
+  background: var(--md-sys-color-surface); color: var(--md-sys-color-on-surface); }
+.lr-corpo form input:focus { outline: none; border-color: var(--md-sys-color-primary); box-shadow: 0 0 0 1px var(--md-sys-color-primary); }
+.lr-retorno { margin: 0; font-size: .9rem; color: var(--md-sys-color-on-surface-variant); overflow-wrap: anywhere; }
+.lr-retorno:empty { display: none; }
+.lr-retorno.erro { color: var(--md-sys-color-error); font-weight: 600; }
+.lr-sem-camera { display: flex; align-items: center; gap: 10px; margin: 0; padding: 12px 14px; border-radius: 12px; font-size: .9rem; background: var(--md-sys-color-surface-container-high); }
+.lr-sem-camera span { display: grid; flex: none; }
+.lr-completa { justify-self: center; }
+.lr-corpo .lt-ultimo-titulo h3 { margin: 2px 0; font-size: 1.35rem; font-weight: 740; overflow-wrap: anywhere; }
+.lr-dados { grid-template-columns: auto 1fr; margin: 4px 0 0; }
+.lr-acoes { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px; margin-top: 6px; }
+@media (max-width: 560px) { .lr-acoes .btn { flex: 1; justify-content: center; } }

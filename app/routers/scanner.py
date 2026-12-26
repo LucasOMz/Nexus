@@ -78,6 +78,7 @@ class ZeradoResumo(BaseModel):
     codigo: str
     payload: str
     lote: str
+    dominio: str | None = None  # inventário para o qual a etiqueta foi gerada
     assinatura_valida: bool = True
     pode_escrever: bool = False
 
@@ -214,6 +215,7 @@ def buscar(
                 codigo=etiqueta.codigo,
                 payload=etiqueta.payload,
                 lote=etiqueta.lote,
+                dominio=etiqueta.dominio,
                 assinatura_valida=assinatura_ok,
                 pode_escrever=pode_acao(user, "pode_escrever"),
             ),

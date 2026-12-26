@@ -498,6 +498,12 @@ verificar("todo modulo esta registrado em MODULOS", chavesModulos.length >= 26);
   verificar("quem tem um inventario so entra direto nele", niveis.telaDeEntrada() === "inventario");
   state.user = null;
 }
+{
+  const rapida = fs.readFileSync(new URL("../frontend/js/views/leitura_rapida.js", import.meta.url), "utf8");
+  const inicio = fs.readFileSync(new URL("../frontend/js/views/inventario.js", import.meta.url), "utf8");
+  verificar("ler QR code abre a janela, sem sair da tela", /onclick: abrirLeituraRapida, html: icon\("qr"/.test(inicio));
+  verificar("fechar a leitura rapida desliga a camera", /const fechar = \(\) => \{ stopScanner\(\);/.test(rapida) && !/[^r]\.close\(\)/.test(rapida));
+}
 verificar("nenhum modulo e excluido de favoritar",
   !/FORA_DA_BARRA|naoFavoritavel|semFavorito/.test(fonteApp));
 verificar("a gaveta itera MODULOS (aba nova entra sozinha)",

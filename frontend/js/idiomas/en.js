@@ -5262,6 +5262,10 @@ export default {
   "{modulo}: de qual inventário?": "{modulo}: which inventory?",
   "{n} módulos. Clique para abrir ou use a estrela para fixar na barra.": "{n} modules. Click to open or use the star to pin to the bar.",
   "{uso} de {total} em uso": "{uso} of {total} in use",
+  "Procurando…": "Searching…",
+  "Conferir sala ou gerar etiquetas": "Check a room or generate labels",
+  "Equipamento encontrado": "Equipment found",
+  "Ler outro": "Scan another",
 };
 
 /** Frases que o servidor manda prontas. `{_nome}` também é traduzido; os outros valores ficam como vieram. */

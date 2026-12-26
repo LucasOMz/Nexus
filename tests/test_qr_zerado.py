@@ -202,6 +202,7 @@ class TestLeituraEVinculo:
         assert r.status_code == 200, r.text
         corpo = r.json()
         assert corpo["tipo"] == "zerado"
+        assert corpo["zerado"]["dominio"] == "ti"
         assert corpo["ativo"] is None
         assert corpo["zerado"]["codigo"] == dados["itens"][0]["codigo"]
         assert corpo["zerado"]["payload"] == payload

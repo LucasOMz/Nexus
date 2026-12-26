@@ -9,6 +9,7 @@ import { el, icon, skeleton } from "../ui.js";
 import { etiquetaInventario } from "../filtro_inventario.js";
 import { ehDeInventario, modulosDeInventario } from "../niveis.js";
 import { renderPainelGestor } from "./painel_gestor.js";
+import { abrirLeituraRapida } from "./leitura_rapida.js";
 import { cartaoTourNovidades } from "./tour_novidades.js";
 import { LOCALE, LOCALE_NUMEROS, t, tServidor } from "../idioma.js";
 
@@ -195,7 +196,7 @@ export function renderHome(root) {
 }
 
 const botaoLer = () => (state.podeModulo("scanner") ? el("button", { type: "button", class: "btn outline",
-  onclick: () => ctx.navigate("scanner"), html: icon("qr", 18) + " " + t("Ler QR code") }) : null);
+  onclick: abrirLeituraRapida, html: icon("qr", 18) + " " + t("Ler QR code") }) : null);
 
 /** Tela inicial: os inventários lado a lado, o que pede ação e os totais da empresa. */
 function renderGeral(root) {

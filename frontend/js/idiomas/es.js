@@ -5262,6 +5262,10 @@ export default {
   "{modulo}: de qual inventário?": "{modulo}: ¿de qué inventario?",
   "{n} módulos. Clique para abrir ou use a estrela para fixar na barra.": "{n} módulos. Haga clic para abrir o use la estrella para fijar en la barra.",
   "{uso} de {total} em uso": "{uso} de {total} en uso",
+  "Procurando…": "Buscando…",
+  "Conferir sala ou gerar etiquetas": "Verificar sala o generar etiquetas",
+  "Equipamento encontrado": "Equipo encontrado",
+  "Ler outro": "Leer otro",
 };
 
 /** Frases que o servidor manda prontas. `{_nome}` também é traduzido; os outros valores ficam como vieram. */

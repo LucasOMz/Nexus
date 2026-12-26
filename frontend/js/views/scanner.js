@@ -66,6 +66,8 @@ export async function ligarCamera(caixa, aoLer) {
     toast(e.name === "NotAllowedError" ? t("A câmera foi bloqueada. Libere o acesso nas permissões do navegador.") : t("Não foi possível abrir a câmera."));
     return;
   }
+  // A janela pode ter sido fechada enquanto o navegador pedia permissão.
+  if (!caixa.isConnected) { stopScanner(); return; }
   desenharCamera(caixa, aoLer);
 }
 
@@ -309,7 +311,7 @@ function relativo(iso) {
   return fmtDate(iso);
 }
 
-function haQuantoTempo(iso) {
+export function haQuantoTempo(iso) {
   if (!iso) return t("primeira leitura");
   const dias = Math.floor((Date.now() - new Date(iso)) / 86400000);
   if (dias < 1) return t("hoje");
@@ -317,7 +319,7 @@ function haQuantoTempo(iso) {
   return t("há {n} dias", { n: dias });
 }
 
-function garantiaTexto(data) {
+export function garantiaTexto(data) {
   if (!data) return [t("sem garantia cadastrada"), "muted"];
   const d = new Date(data + "T12:00");
   return d >= new Date() ? [t("até {data}", { data: d.toLocaleDateString(LOCALE) }), ""] : [t("vencida em {data}", { data: d.toLocaleDateString(LOCALE) }), "ativos-aviso"];
@@ -362,7 +364,7 @@ async function lerNaConferencia(texto) {
 }
 
 /** Etiqueta em branco lida: leva o operador direto para o cadastro do equipamento. */
-function abrirCadastroDeEtiqueta(zerado) {
+export function abrirCadastroDeEtiqueta(zerado, aoCadastrar = (ativo) => { atualizarResumoEtiquetas(); processar(ativo.numero_serie); }) {
   if (!state.podeEditar("ativos")) {
     dialog({
       title: t("Etiqueta em branco {codigo}", { codigo: zerado.codigo }),
@@ -374,8 +376,7 @@ function abrirCadastroDeEtiqueta(zerado) {
   }
   abrirNovoAtivoComQR(zerado.payload, zerado.codigo, (ativo) => {
     toast(t("Ativo {patrimonio} cadastrado com a etiqueta {codigo}", { patrimonio: ativo.patrimonio, codigo: zerado.codigo }));
-    atualizarResumoEtiquetas();
-    processar(ativo.numero_serie);
+    aoCadastrar(ativo);
   }, zerado.dominio);
 }
 
