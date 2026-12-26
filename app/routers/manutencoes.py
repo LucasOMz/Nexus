@@ -43,17 +43,19 @@ def _ip(request: Request) -> str | None:
 
 def _restaurar_status_ativo(db: Session, ativo: Ativo) -> str:
     """Restaura o status do ativo após conclusão/cancelamento da manutenção."""
-    tinha_atribuicao = (
-        db.query(Movimentacao)
+    # A última entrega ou devolução: quem já devolveu não volta a ser o dono.
+    ultima = (
+        db.query(Movimentacao.tipo)
         .filter(
             Movimentacao.ativo_id == ativo.id,
-            Movimentacao.tipo == TipoMov.ATRIBUICAO,
+            Movimentacao.tipo.in_((TipoMov.ATRIBUICAO, TipoMov.DEVOLUCAO)),
             Movimentacao.deleted_at.is_(None),
         )
-        .first()
-        is not None
+        .order_by(Movimentacao.data_mov.desc(), Movimentacao.id.desc())
+        .limit(1)
+        .scalar()
     )
-    novo = StatusAtivo.EM_USO if tinha_atribuicao else StatusAtivo.ESTOQUE
+    novo = StatusAtivo.EM_USO if ultima == TipoMov.ATRIBUICAO else StatusAtivo.ESTOQUE
     ativo.status = novo
     return novo.value
 

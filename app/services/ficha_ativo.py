@@ -23,7 +23,7 @@ from app.models.enums import StatusAtivo
 from app.models.kanban import Atividade
 from app.models.software import SoftwareInstalado
 from app.models.termo_entrega import EntregaTermo
-from app.services import campos_extras, financeiro
+from app.services import campos_extras, donos, financeiro
 from app.services import termo_entrega as termos
 
 DIAS_COLETA = 7
@@ -228,6 +228,9 @@ def ultima_leitura(db: Session, ativo: Ativo) -> dict | None:
 
 
 def responsavel(db: Session, ativo: Ativo) -> dict | None:
+    dono = donos.atual(db, ativo.id)
+    if dono is not None and dono.nome:
+        return {"nome": dono.nome, "departamento": getattr(ativo.departamento, "nome", None), "desde": dono.de}
     nome = ativo.emprestado_para_nome or ativo.ultimo_usuario
     if not nome:
         return None

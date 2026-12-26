@@ -20,8 +20,9 @@ import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, statusBadge, fmtDate, mostrarErro } from "../ui.js";
 import { openForm as openFormManutencao } from "./manutencoes.js";
-import { loadLookups, optionsOf } from "../lookups.js";
+import { loadLookups } from "../lookups.js";
 import { mensagemErro } from "../erros.js";
+import { atribuir } from "../donos.js";
 import { abrirNovoAtivo, abrirNovoAtivoComQR, abrirTransferencia } from "./ativos.js";
 import { LOCALE, plural, t, tServidor } from "../idioma.js";
 
@@ -265,23 +266,6 @@ function secaoEtiquetasBrancas() {
   );
   atualizarResumoEtiquetas();
   return card;
-}
-
-async function atribuir(ativo) {
-  const lookups = await loadLookups();
-  const sel = el("select", { html: optionsOf(lookups.usuarios, { label: "nome" }) });
-  dialog({
-    title: t("Atribuir a colaborador"),
-    body: el("div", { class: "field" }, el("label", {}, t("Colaborador")), sel),
-    actions: [
-      { label: t("Cancelar"), variant: "text" },
-      { label: t("Atribuir e gerar Termo"), variant: "filled", onClick: async (close) => {
-        if (!sel.value) { toast(t("Selecione um colaborador")); return; }
-        try { await api.post(`/ativos/${ativo.id}/atribuir`, { usuario_id: Number(sel.value) }); close(); toast(t("Atribuído — Termo gerado")); }
-        catch (e) { mostrarErro(e); }
-      } },
-    ],
-  });
 }
 
 async function imprimir(ativo) {

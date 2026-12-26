@@ -20,7 +20,12 @@ from app.core.deps import (
     require_write,
 )
 from app.core.pagination import paginate
-from app.core.permissoes import permissoes_efetivas, pode_inventario, so_dados_basicos
+from app.core.permissoes import (
+    acessa_todas_as_plantas,
+    permissoes_efetivas,
+    pode_inventario,
+    so_dados_basicos,
+)
 from app.core.planta import aplicar_filtro, exigir_planta, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import (
@@ -36,6 +41,7 @@ from app.models.core import (
     Usuario,
 )
 from app.models.enums import Dominio, FormaAquisicao, StatusAtivo, TipoMov
+from app.models.funcionario import Funcionario
 from app.models.impressora import AtivoImpressora, LeituraContador, SuprimentoImpressora
 from app.models.termo_entrega import EntregaTermo
 from app.models.ti import AtivoTI
@@ -55,7 +61,14 @@ from app.schemas.ativos import (
     SuprimentoOut,
 )
 from app.schemas.common import Page
-from app.services import atribuicao_ad, campos_extras, unicidade, zerado_service
+from app.services import (
+    atribuicao_ad,
+    campos_extras,
+    donos,
+    funcionarios_ad,
+    unicidade,
+    zerado_service,
+)
 from app.services.audit_service import audit
 from app.services.counter_service import register_leitura
 from app.services.pdf_service import build_termo_pdf
@@ -638,8 +651,11 @@ def update_ativo(
         categoria = data["categoria_id"] if "categoria_id" in data else ativo.categoria_id
         data["campos_extras"] = campos_extras.validar(db, data["campos_extras"], dominio=ativo.dominio.value,
                                                       categoria_id=categoria, planta_id=ativo.planta_id)
+    antes = ativo.status
     for k, v in data.items():
         setattr(ativo, k, v)
+    if ativo.status != antes and ativo.status.value in donos.DEVOLVIDO:
+        donos.registrar_volta(db, ativo, user)
     _apply_extension(ativo, ativo.dominio, body.ti, body.impressora)
     audit(db, user, "update", "ativo", ativo.id, ip=_ip(request), diff=data)
     db.commit()
@@ -669,6 +685,8 @@ def change_status(
     ativo = _get_ativo(db, ativo_id, planta_id, user)
     old = ativo.status.value
     ativo.status = body.status
+    if body.status.value in donos.DEVOLVIDO and old != body.status.value:
+        donos.registrar_volta(db, ativo, user)
     # Emprestar tem fluxo próprio (exige chamado e data de devolução), então
     # este atalho NÃO pode deixar o ativo "emprestado" sem esses dados.
     if body.status == StatusAtivo.EMPRESTADO:
@@ -748,7 +766,7 @@ def registrar_emprestimo(
             ativo_id=ativo.id,
             destino_usuario_id=body.usuario_id,
             usuario_id=user.id,
-            observacoes=body.observacoes or f"Empréstimo — chamado {chamado}",
+            observacoes=f"Empréstimo — chamado {chamado}" + (f"\n{body.observacoes}" if body.observacoes else ""),
         )
     )
     audit(
@@ -822,6 +840,29 @@ def buscar_colaborador_ad(
     return atribuicao_ad.buscar_colaborador(db, body.login_ad)
 
 
+@router.get("/{ativo_id}/pessoas")
+def pessoas_para_atribuir(
+    ativo_id: int, busca: str = Query("", max_length=120), todas: bool = False, db: Session = Depends(get_db),
+    user: Usuario = Depends(require_write), planta_id: int | None = Depends(planta_ativa_obrigatoria),
+) -> dict:
+    """Quem pode receber o equipamento, e com quem ele está hoje."""
+    ativo = _get_ativo(db, ativo_id, planta_id, user)
+    livre = acessa_todas_as_plantas(user)
+    itens, mais = funcionarios_ad.pessoas_para_atribuir(db, busca, None if todas and livre else ativo.planta_id, 20)
+    ids = [i["funcionario_id"] for i in itens if "funcionario_id" in i]
+    com = funcionarios_ad.equipamentos_de(
+        db, list(db.scalars(select(Funcionario).where(Funcionario.id.in_(ids)))),
+        None if livre else ativo.planta_id, permissoes_efetivas(user)["inventarios"])
+    dono = donos.atual(db, ativo.id)
+    for i in itens:
+        fid, uid = i.get("funcionario_id"), i.get("usuario_id")
+        i["equipamentos"] = len(com.get(fid, [])) if fid else None
+        i["atual"] = dono is not None and (dono.funcionario_id == fid if fid else dono.conta_id == uid)
+    return {"itens": itens, "mais": mais, "planta": ativo.planta.nome if ativo.planta else None, "todas": livre,
+            "lista": db.scalar(select(Funcionario.id).where(Funcionario.situacao == "ativo").limit(1)) is not None,
+            "dono": {"nome": dono.nome, "desde": dono.de} if dono else None}
+
+
 @router.post("/{ativo_id}/atribuir", response_model=AtivoOut)
 def atribuir(
     ativo_id: int, body: AtribuirRequest, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(require_write),
@@ -830,19 +871,32 @@ def atribuir(
     ativo = _get_ativo(db, ativo_id, planta_id, user)
     if ativo.status == StatusAtivo.DESCARTADO:
         raise HTTPException(400, "Ativo descartado não pode ser atribuído")
-    dados_ad = None
+    dados_ad = funcionario = None
     if body.login_ad is not None:
         _exigir_atribuicao_ad(ativo, user)
         dados_ad = atribuicao_ad.buscar_colaborador(db, body.login_ad)
-        colaborador = atribuicao_ad.vincular_colaborador(db, dados_ad, ativo.planta_id)
+        funcionario = db.scalar(select(Funcionario).where(
+            func.lower(Funcionario.login) == dados_ad.login.lower(), Funcionario.situacao == "ativo").limit(1))
+        colaborador = (funcionarios_ad.vincular_funcionario(db, funcionario) if funcionario
+                       else atribuicao_ad.vincular_colaborador(db, dados_ad, ativo.planta_id))
+    elif body.funcionario_id is not None:
+        funcionario = db.get(Funcionario, body.funcionario_id)
+        if funcionario is None or (funcionario.planta_id != ativo.planta_id and not acessa_todas_as_plantas(user)):
+            raise HTTPException(404, "Funcionário não encontrado.")
+        if funcionario.situacao != "ativo":
+            raise HTTPException(409, "Esta pessoa não está mais ativa no AD.")
+        colaborador = funcionarios_ad.vincular_funcionario(db, funcionario)
     else:
         colaborador = db.get(Usuario, body.usuario_id)
     if colaborador is None or colaborador.deleted_at is not None:
         raise HTTPException(404, "Colaborador não encontrado")
 
+    anterior = donos.atual(db, ativo.id)
+    if ativo.status == StatusAtivo.EMPRESTADO:
+        _limpar_emprestimo(ativo)
     ativo.status = StatusAtivo.EM_USO
     departamento = colaborador.departamento
-    if departamento and (dados_ad is None or departamento.planta_id in (None, ativo.planta_id)):
+    if departamento and (dados_ad is None and funcionario is None or departamento.planta_id in (None, ativo.planta_id)):
         ativo.departamento_id = colaborador.departamento_id
     if body.localizacao_id:
         ativo.localizacao_id = body.localizacao_id
@@ -850,6 +904,7 @@ def atribuir(
     mov = Movimentacao(
         tipo=TipoMov.ATRIBUICAO,
         ativo_id=ativo.id,
+        origem_usuario_id=anterior.conta_id if anterior else None,
         destino_usuario_id=colaborador.id,
         usuario_id=user.id,
         observacoes=body.observacoes,
@@ -857,13 +912,14 @@ def atribuir(
     db.add(mov)
 
     # Termo de Responsabilidade em PDF com hash de integridade.
+    pessoa = funcionario or dados_ad or colaborador
     pdf_bytes, hash_sha = build_termo_pdf(
         patrimonio=ativo.patrimonio,
         modelo=ativo.modelo or "",
         dominio=ativo.dominio.value,
-        colaborador_nome=dados_ad.nome if dados_ad else colaborador.nome,
-        colaborador_email=dados_ad.email if dados_ad else colaborador.email,
-        departamento=colaborador.departamento.nome if colaborador.departamento else "",
+        colaborador_nome=pessoa.nome,
+        colaborador_email=pessoa.email or "",
+        departamento=colaborador.departamento.nome if colaborador.departamento else getattr(funcionario, "departamento", None) or "",
     )
     termo = Termo(ativo_id=ativo.id, usuario_id=colaborador.id, hash_sha256=hash_sha, entrega_elegivel=True)
     db.add(termo)
@@ -1192,7 +1248,9 @@ def historico_ativo(
     ids_atribuidos = {
         (log.diff or {}).get("usuario_id") for log in logs if log.acao == "atribuir"
     } - {None}
-    nomes = dict(db.query(Usuario.id, Usuario.nome).filter(Usuario.id.in_(ids_atribuidos)).all()) if ids_atribuidos else {}
+    nomes = dict(db.execute(select(Usuario.id, func.coalesce(Funcionario.nome, Usuario.nome))
+                            .outerjoin(Funcionario, Funcionario.id == Usuario.funcionario_id)
+                            .where(Usuario.id.in_(ids_atribuidos))).tuples().all()) if ids_atribuidos else {}
     # No acesso delegado, quem fez cada ação não é exposto.
     restrito = so_dados_basicos(user)
     return [
@@ -1258,6 +1316,8 @@ def alterar_status_lote(
         ativo.status = body.status
         if antigo == StatusAtivo.EMPRESTADO.value:
             _limpar_emprestimo(ativo)
+        if body.status.value in donos.DEVOLVIDO:
+            donos.registrar_volta(db, ativo, user)
         # Um registro por ativo: é o que alimenta o histórico de cada um.
         audit(db, user, "status", "ativo", ativo.id, ip=_ip(request),
               diff={"de": antigo, "para": body.status.value, "lote": True})

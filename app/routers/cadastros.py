@@ -500,6 +500,9 @@ def update_usuario(
         sessoes.revogar_do_usuario(db, obj)
     acessos_antes = acesso_usuario.resumo(obj)
     planta_antes = obj.planta_id
+    if "login_ad" in data and data["login_ad"] != obj.login_ad:
+        # Pode ser outra pessoa: a próxima sincronização liga de novo.
+        obj.funcionario_id = None
     for k, v in data.items():
         setattr(obj, k, v)
     if body.acessos is not None:

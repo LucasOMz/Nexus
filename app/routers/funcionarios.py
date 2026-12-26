@@ -15,8 +15,10 @@ from app.core.deps import require_admin
 from app.database import SessionLocal, get_db
 from app.models.core import ConfiguracaoSistema, Planta, Usuario
 from app.models.funcionario import Funcionario, OuFuncionarios
+from app.routers.ativos import download_termo
+from app.routers.termo_entrega import pdf_assinado
+from app.services import donos, ldap_service
 from app.services import funcionarios_ad as servico
-from app.services import ldap_service
 from app.services.atribuicao_ad import ad_disponivel
 from app.services.audit_service import audit
 
@@ -124,20 +126,44 @@ def listar(
     linhas = list(db.scalars(q.options(selectinload(Funcionario.planta))
                              .order_by(Funcionario.nome, Funcionario.id).limit(limite).offset(inicio)))
     equipamentos = servico.equipamentos_de(db, linhas)
-    ativos = set(db.scalars(select(func.lower(Funcionario.login)).where(
-        Funcionario.situacao == "ativo", func.lower(Funcionario.login).in_([f.login.lower() for f in linhas]))))
     itens = []
     for f in linhas:
-        # O login passou para outra pessoa ativa: os equipamentos são dela.
-        herdado = f.situacao != "ativo" and f.login.lower() in ativos
         itens.append({
             "id": f.id, "nome": f.nome, "login": f.login, "matricula": f.matricula, "email": f.email,
             "departamento": f.departamento, "planta": f.planta.nome if f.planta else None, "planta_id": f.planta_id,
             "situacao": f.situacao, "situacao_em": None if f.ja_desligado else _iso(f.situacao_em),
-            "equipamentos": [] if herdado else [{"id": i, "patrimonio": p} for i, p in equipamentos.get(f.id, [])],
+            "equipamentos": [{"id": i, "patrimonio": p} for i, p in equipamentos.get(f.id, [])],
         })
     return {"itens": itens, "total": total, "geral": db.scalar(select(func.count(Funcionario.id))) or 0,
             "sucesso_em": _iso(servico.obter_estado(db).sucesso_em)}
+
+
+def _funcionario(db: Session, funcionario_id: int) -> Funcionario:
+    f = db.get(Funcionario, funcionario_id)
+    if f is None:
+        raise HTTPException(404, "Funcionário não encontrado.")
+    return f
+
+
+@router.get("/{funcionario_id}/equipamentos")
+def equipamentos(funcionario_id: int, db: Session = Depends(get_db), _: Usuario = Depends(require_admin)) -> list[dict]:
+    """O que está com a pessoa e o que ela já devolveu, com os termos."""
+    return [{**donos.saida(p), "ativo_id": a.id, "patrimonio": a.patrimonio or a.numero_serie,
+             "modelo": " ".join(x for x in (a.marca, a.modelo) if x) or None, "status": a.status.value,
+             "excluido": a.deleted_at is not None}
+            for a, p in servico.historico_de(db, _funcionario(db, funcionario_id))]
+
+
+@router.get("/{funcionario_id}/termos/{termo_id}/pdf")
+def termo_pdf(funcionario_id: int, termo_id: int, db: Session = Depends(get_db), user: Usuario = Depends(require_admin)):
+    """O PDF do termo da pessoa, seja qual for a planta escolhida no topo."""
+    posse = next((p for _, p in servico.historico_de(db, _funcionario(db, funcionario_id))
+                  if p.termo and p.termo["id"] == termo_id), None)
+    if posse is None:
+        raise HTTPException(404, "Termo não encontrado")
+    if posse.termo["entrega_id"]:
+        return pdf_assinado(posse.ativo_id, posse.termo["entrega_id"], db=db, user=user, planta_id=None)
+    return download_termo(posse.ativo_id, termo_id, db=db, user=user, planta_id=None)
 
 
 # ---------------------------------------------------------------------------

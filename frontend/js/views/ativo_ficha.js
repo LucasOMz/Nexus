@@ -12,6 +12,7 @@ import { api } from "../api.js";
 import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { abrirTermoEntrega } from "../termos_entrega_ativo.js";
+import { atribuir, quadroDeDonos } from "../donos.js";
 import { el, icon, toast, confirmSheet, emptyState, skeleton, fmtMoney, mostrarErro, STATUS_LABEL } from "../ui.js";
 import { loadLookups } from "../lookups.js";
 import { abrirDetalhes } from "./ativo_detalhes.js";
@@ -19,7 +20,7 @@ import { botaoAcoesAgente } from "./ativo_acoes_agente.js";
 import { openForm as abrirManutencao } from "./manutencoes.js";
 import { cartaoAvisosImpressora } from "./avisos_email.js";
 import {
-  openForm, acaoQR, escolherDispositivo, alterarStatus, atribuir, excluirAtivo, abrirTransferencia,
+  openForm, acaoQR, escolherDispositivo, alterarStatus, excluirAtivo, abrirTransferencia,
   menuDeAcoes, diaMesAno, nomeEquipamento,
   CONEXAO, TIPO_IMPRESSAO,
 } from "./ativos.js";
@@ -86,7 +87,7 @@ export async function renderFichaAtivo(root, id) {
   const maisAcoes = el("button", { type: "button", class: "btn outline icone", title: t("Mais ações"),
     "aria-label": t("Mais ações"), "aria-haspopup": "menu", html: icon("dotsV", 18),
     onclick: (e) => menuDeAcoes(e.currentTarget, [
-      podeEditar && [t("Atribuir a alguém"), "user", () => atribuir(ativo, lookups, () => {})],
+      podeEditar && [t("Atribuir a alguém"), "user", () => atribuir(ativo, recarregar)],
       podeEditar && [t("Alterar status"), "alternar", () => alterarStatus(ativo)],
       podeEditar && state.podeModulo("manutencoes") && [t("Abrir manutenção"), "manutencoes", () => abrirManutencao(lookups, ativo)],
       podeEditar && [t("QR Code e etiqueta"), "qr", () => acaoQR(ativo)],
@@ -380,9 +381,9 @@ export async function renderFichaAtivo(root, id) {
 
   // Histórico ----------------------------------------------------------------
   async function abaHistorico() {
-    const lista = await api.get(`/ativos/${id}/historico`, { limite: 50 });
-    painel.replaceChildren(el("section", { class: "card fa-lista" },
-      el("div", { class: "fa-linha" }, el("h2", {}, t("Histórico")),
+    const [lista, donos] = await Promise.all([api.get(`/ativos/${id}/historico`, { limite: 50 }), api.get(`/ativos/${id}/donos`)]);
+    painel.replaceChildren(...(donos.length ? [quadroDeDonos(ativo, donos)] : []), el("section", { class: "card fa-lista" },
+      el("div", { class: "fa-linha" }, el("h2", {}, donos.length ? t("Tudo o que aconteceu") : t("Histórico")),
         c.historico > lista.length ? el("span", { class: "muted" }, t("últimos {n} de {historico}", { n: lista.length, historico: c.historico })) : null),
       lista.length ? el("ul", { class: "fa-eventos" }, ...lista.map(linhaEvento))
         : emptyState("historico", t("Nada registrado ainda"), t("Cadastro, entregas, transferências e manutenções aparecem aqui."))));

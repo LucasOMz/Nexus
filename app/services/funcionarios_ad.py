@@ -15,18 +15,23 @@ import logging
 import re
 import unicodedata
 from datetime import datetime, time, timedelta, timezone
+from secrets import token_urlsafe
 from time import monotonic
 from zoneinfo import ZoneInfo
 
 from ldap3.core.exceptions import LDAPException
+from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy import func, or_, select, update
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from app.core.inventarios import TODOS
+from app.core.permissoes import email_da_conta_root
+from app.core.security import hash_password
 from app.models.core import Ativo, ConfiguracaoSistema, Movimentacao, Usuario
-from app.models.enums import StatusAtivo, TipoMov
+from app.models.emprestimo import Emprestimo
+from app.models.enums import PapelUsuario, TipoMov
 from app.models.funcionario import Funcionario, OuFuncionarios, SincronizacaoFuncionarios
-from app.services import ldap_service
+from app.services import donos, ldap_service, unicidade
 from app.services.atribuicao_ad import ad_disponivel
 
 log = logging.getLogger("app.funcionarios")
@@ -39,6 +44,8 @@ TRAVA_EXPIRA = timedelta(minutes=30)
 NOVA_TENTATIVA = timedelta(hours=1)
 SEM_AD = "A integração com o AD precisa estar ligada em Autenticação (AD)."
 RETIDAS = ("vazia", "encolheu")
+# Endereço que não existe, para a conta sem acesso de quem não tem e-mail próprio.
+SEM_EMAIL = "sem-email.nexus"
 
 
 def agora() -> datetime:
@@ -224,6 +231,8 @@ def _executar(db: Session, aceitar_ou: int | None) -> str | None:
         # Quem é de uma OU retida não some por falta dela.
         vistos |= set(db.scalars(select(Funcionario.guid).where(Funcionario.ou_id.in_(retidas))))
     conta = _aplicar(db, aplicar, ous, vistos, completa, agora())
+    db.flush()
+    ligar_contas(db)
     est = obter_estado(db)
     for campo, valor in conta.items():
         setattr(est, campo, valor)
@@ -280,15 +289,16 @@ def _login_puro(login: str) -> str:
     return re.sub(r"^.*\\|@.*$", "", login).strip().lower()
 
 
-def equipamentos_de(db: Session, funcionarios: list[Funcionario], planta_id: int | None = None,
-                    dominios: list[str] | None = None) -> dict[int, list[tuple[int, str]]]:
-    """`{funcionario.id: [(ativo.id, patrimônio)]}`, só de quem tem algo no nome.
+def _email_valido(email: str) -> bool:
+    try:
+        TypeAdapter(EmailStr).validate_python(email)
+    except ValidationError:
+        return False
+    return True
 
-    O dono é o destino da última atribuição do equipamento ainda em uso ou
-    emprestado: a mesma regra do termo e do painel do gestor.
-    """
-    if not funcionarios:
-        return {}
+
+def _procurar_dono(funcionarios: list[Funcionario]):
+    """Função que diz de quem é uma conta ainda não ligada, pelo login ou, sem ele, pelo e-mail."""
     logins: dict[str, Funcionario] = {}
     emails: dict[str, Funcionario] = {}
     # O login pode passar para outra pessoa: fica com quem está ativo.
@@ -296,35 +306,67 @@ def equipamentos_de(db: Session, funcionarios: list[Funcionario], planta_id: int
         logins[f.login.lower()] = f
         if f.email:
             emails[f.email.lower()] = f
-    contas: dict[int, int] = {}
-    for uid, login, email in db.execute(select(Usuario.id, Usuario.login_ad, Usuario.email)
-                                        .where(Usuario.deleted_at.is_(None))):
-        dono = logins.get(_login_puro(login)) if login else emails.get((email or "").lower())
+    return lambda login, email: logins.get(_login_puro(login)) if login else emails.get((email or "").lower())
+
+
+def ligar_contas(db: Session) -> None:
+    """Liga cada conta do Nexus à pessoa da lista. Depois de ligada, não depende mais do login."""
+    contas = list(db.scalars(select(Usuario).where(Usuario.funcionario_id.is_(None), Usuario.deleted_at.is_(None))))
+    if not contas:
+        return
+    logins = {_login_puro(c.login_ad) for c in contas if c.login_ad}
+    emails = {c.email.lower() for c in contas if not c.login_ad}
+    dono_de = _procurar_dono(list(db.scalars(select(Funcionario).where(
+        or_(func.lower(Funcionario.login).in_(logins), func.lower(Funcionario.email).in_(emails))))))
+    for conta in contas:
+        dono = dono_de(conta.login_ad, conta.email)
         if dono is not None:
+            conta.funcionario_id = dono.id
+
+
+def contas_de(db: Session, funcionarios: list[Funcionario]) -> dict[int, int]:
+    """`{conta do Nexus: funcionario.id}`, incluindo contas ainda não ligadas."""
+    por_id = {f.id for f in funcionarios}
+    fora = [f.login.lower() for f in funcionarios if f.situacao != "ativo"]
+    # O login que voltou para alguém ativo é dessa pessoa, não de quem saiu.
+    de_outro = set(db.scalars(select(func.lower(Funcionario.login)).where(
+        Funcionario.situacao == "ativo", func.lower(Funcionario.login).in_(fora)))) if fora else set()
+    dono_de = _procurar_dono([f for f in funcionarios if f.situacao == "ativo" or f.login.lower() not in de_outro])
+    contas: dict[int, int] = {}
+    for uid, login, email, ligada, excluida in db.execute(
+            select(Usuario.id, Usuario.login_ad, Usuario.email, Usuario.funcionario_id, Usuario.deleted_at)):
+        if ligada is not None:
+            # Excluir a conta não devolve o equipamento.
+            if ligada in por_id:
+                contas[uid] = ligada
+        elif excluida is None and (dono := dono_de(login, email)) is not None:
             contas[uid] = dono.id
+    return contas
+
+
+def equipamentos_de(db: Session, funcionarios: list[Funcionario], planta_id: int | None = None,
+                    dominios: list[str] | None = None) -> dict[int, list[tuple[int, str]]]:
+    """`{funcionario.id: [(ativo.id, patrimônio)]}`, só de quem tem algo no nome."""
+    contas = contas_de(db, funcionarios) if funcionarios else {}
     if not contas:
         return {}
-    ultima = select(
-        Movimentacao.ativo_id, Movimentacao.destino_usuario_id,
-        func.row_number().over(partition_by=Movimentacao.ativo_id,
-                               order_by=(Movimentacao.data_mov.desc(), Movimentacao.id.desc())).label("ordem"),
-    ).where(Movimentacao.ativo_id.is_not(None), Movimentacao.deleted_at.is_(None),
-            Movimentacao.tipo.in_((TipoMov.ATRIBUICAO, TipoMov.DEVOLUCAO)),
-            Movimentacao.ativo_id.in_(select(Movimentacao.ativo_id).where(
-                Movimentacao.destino_usuario_id.in_(contas)))).subquery()
-    consulta = (select(Ativo.id, Ativo.patrimonio, Ativo.numero_serie, ultima.c.destino_usuario_id)
-                .join(ultima, ultima.c.ativo_id == Ativo.id)
-                .where(ultima.c.ordem == 1, ultima.c.destino_usuario_id.is_not(None), Ativo.deleted_at.is_(None),
-                       Ativo.status.in_((StatusAtivo.EM_USO, StatusAtivo.EMPRESTADO)))
-                .order_by(Ativo.patrimonio))
+    consulta = select(Ativo.id, Ativo.patrimonio, Ativo.numero_serie).where(
+        Ativo.deleted_at.is_(None), Ativo.status.in_(donos.COM_PESSOA), or_(
+            Ativo.emprestado_para_id.in_(contas),
+            Ativo.id.in_(select(Movimentacao.ativo_id).where(
+                Movimentacao.tipo == TipoMov.ATRIBUICAO, Movimentacao.destino_usuario_id.in_(contas)))),
+    ).order_by(Ativo.patrimonio)
     if planta_id is not None:
         consulta = consulta.where(Ativo.planta_id == planta_id)
     if dominios is not None:
         consulta = consulta.where(Ativo.dominio.in_(dominios))
+    ativos = db.execute(consulta.execution_options(**TODOS)).all()
+    periodos = donos.posses(db, [a.id for a in ativos], termos=False)
     saida: dict[int, list[tuple[int, str]]] = {}
-    for ativo_id, patrimonio, serie, uid in db.execute(consulta.execution_options(**TODOS)):
-        if uid in contas:
-            saida.setdefault(contas[uid], []).append((ativo_id, patrimonio or serie))
+    for a in ativos:
+        ultimo = periodos[a.id][-1] if periodos[a.id] else None
+        if ultimo is not None and ultimo.atual and ultimo.conta_id in contas:
+            saida.setdefault(contas[ultimo.conta_id], []).append((a.id, a.patrimonio or a.numero_serie))
     return saida
 
 
@@ -333,22 +375,84 @@ def saiu_com_equipamento(db: Session, planta_id: int | None = None, dominios: li
     """Desligados e não encontrados que ainda têm equipamento no nome."""
     # Só quem tem conta aqui pode ter equipamento: a OU de desligados pode ter milhares.
     logins, emails = set(), set()
-    for login, email in db.execute(select(Usuario.login_ad, Usuario.email).where(Usuario.deleted_at.is_(None))):
+    for login, email in db.execute(select(Usuario.login_ad, Usuario.email).where(
+            Usuario.deleted_at.is_(None), Usuario.funcionario_id.is_(None))):
         if login:
             logins.add(_login_puro(login))
         elif email:
             emails.add(email.lower())
     fora = list(db.scalars(select(Funcionario).where(
         Funcionario.situacao != "ativo",
-        or_(func.lower(Funcionario.login).in_(logins), func.lower(Funcionario.email).in_(emails)))
+        or_(Funcionario.id.in_(select(Usuario.funcionario_id).where(Usuario.funcionario_id.is_not(None))),
+            func.lower(Funcionario.login).in_(logins), func.lower(Funcionario.email).in_(emails)))
         .order_by(Funcionario.nome)))
-    if not fora:
-        return []
-    # O login que voltou para alguém ativo é dessa pessoa, não de quem saiu.
-    ativos = set(db.scalars(select(func.lower(Funcionario.login)).where(Funcionario.situacao == "ativo")))
-    fora = [f for f in fora if f.login.lower() not in ativos]
     com = equipamentos_de(db, fora, planta_id, dominios)
     return [(f, com[f.id]) for f in fora if f.id in com]
+
+
+def historico_de(db: Session, funcionario: Funcionario) -> list[tuple[Ativo, donos.Posse]]:
+    """Todo equipamento que já passou pela pessoa, do período mais novo para o mais antigo."""
+    contas = contas_de(db, [funcionario])
+    if not contas:
+        return []
+    ids = set(db.scalars(select(Movimentacao.ativo_id).where(
+        Movimentacao.tipo == TipoMov.ATRIBUICAO, Movimentacao.destino_usuario_id.in_(contas),
+        Movimentacao.ativo_id.is_not(None))))
+    ids |= set(db.scalars(select(Emprestimo.ativo_id).where(Emprestimo.usuario_id.in_(contas))))
+    ids |= set(db.scalars(select(Ativo.id).where(Ativo.emprestado_para_id.in_(contas)).execution_options(**TODOS)))
+    ativos = {a.id: a for a in db.scalars(select(Ativo).where(Ativo.id.in_(ids)).execution_options(**TODOS))}
+    achados = [(ativos[p.ativo_id], p) for lista in donos.posses(db, ids).values() for p in lista if p.conta_id in contas]
+    return sorted(achados, key=lambda x: x[1].de, reverse=True)
+
+
+def pessoas_para_atribuir(db: Session, busca: str, planta_id: int | None, limite: int) -> tuple[list[dict], bool]:
+    """Funcionários ativos e, depois, quem só tem conta no Nexus. Diz também se há mais gente."""
+    palavras = simplificar(busca).split()
+    q = select(Funcionario).options(selectinload(Funcionario.planta)).where(Funcionario.situacao == "ativo")
+    if planta_id is not None:
+        q = q.where(Funcionario.planta_id == planta_id)
+    for palavra in palavras:
+        q = q.where(Funcionario.busca.contains(palavra, autoescape=True))
+    achados = list(db.scalars(q.order_by(Funcionario.nome, Funcionario.id).limit(limite + 1)))
+    itens = [{"funcionario_id": f.id, "nome": f.nome, "login": f.login, "matricula": f.matricula,
+              "departamento": f.departamento, "planta": f.planta.nome if f.planta else None} for f in achados]
+    if len(itens) <= limite:
+        contas = [c for c in db.execute(select(Usuario.id, Usuario.nome, Usuario.email, Usuario.login_ad)
+                                        .where(Usuario.deleted_at.is_(None), Usuario.funcionario_id.is_(None))
+                                        .order_by(Usuario.nome, Usuario.id))
+                  if all(p in simplificar(f"{c.nome} {c.email} {c.login_ad or ''}") for p in palavras)]
+        contas = contas[:limite * 2]
+        # Conta nova, ainda não ligada, de quem está na lista: a pessoa já apareceu acima.
+        dono_de = _procurar_dono(list(db.scalars(select(Funcionario).where(or_(
+            func.lower(Funcionario.login).in_([_login_puro(c.login_ad) for c in contas if c.login_ad]),
+            func.lower(Funcionario.email).in_([c.email.lower() for c in contas if not c.login_ad]))))))
+        itens += [{"usuario_id": c.id, "nome": c.nome, "email": c.email, "conta_ad": bool(c.login_ad)}
+                  for c in contas if dono_de(c.login_ad, c.email) is None]
+    return itens[:limite], len(itens) > limite
+
+
+def vincular_funcionario(db: Session, f: Funcionario) -> Usuario:
+    """A conta que representa a pessoa nos termos e movimentações; cria uma sem acesso se não houver."""
+    contas = sorted((db.get(Usuario, uid) for uid in contas_de(db, [f])), key=lambda c: (not c.ativo, c.id))
+    conta = next((c for c in contas if c.deleted_at is None), None)
+    if conta is not None:
+        conta.funcionario_id = f.id
+        return conta
+    # Login ou e-mail presos à conta de outra pessoa (reaproveitados ou caixa
+    # compartilhada) não impedem a entrega: a pessoa é reconhecida pela lista.
+    login_livre = not db.scalar(select(Usuario.id).where(func.lower(Usuario.login_ad) == f.login.lower(),
+                                                         Usuario.deleted_at.is_(None)))
+    email = (f.email or "").lower()
+    if not email or len(email) > 160 or email_da_conta_root(email) or not _email_valido(email) or db.scalar(
+            select(Usuario.id).where(func.lower(Usuario.email) == email)):
+        email = f"funcionario-{f.id}@{SEM_EMAIL}"
+        unicidade.liberar(db, Usuario, "email", email, limite=160)
+    conta = Usuario(nome=f.nome[:160], email=email, login_ad=f.login if login_livre else None, origem="ad",
+                    funcionario_id=f.id, ativo=False, chat_ia_ativo=False, papel=PapelUsuario.LEITOR,
+                    planta_id=f.planta_id, senha_hash=hash_password(token_urlsafe(32)), mfa_obrigatorio=True)
+    db.add(conta)
+    db.flush()
+    return conta
 
 
 def validar_caminho(caminho: str) -> str:
