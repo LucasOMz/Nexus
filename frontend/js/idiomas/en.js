@@ -5896,13 +5896,10 @@ export default {
   "Este é o endereço do próprio Nexus.": "This is the address of Nexus itself.",
   "Para mostrar uma tela do Nexus, use “Nova tela”.": "To show a Nexus screen, use “New screen”.",
   "{endereco} ainda não foi liberado.": "{endereco} is not allowed yet.",
-  "Libere só endereços de sistemas da empresa. Vale para todas as TVs.": "Only allow addresses of company systems. It applies to every TV.",
   "Peça a um administrador para liberar aqui nesta janela.": "Ask an administrator to allow it here in this window.",
   "O Nexus abre com https e esta página com http. O navegador não deixa misturar.": "Nexus opens with https and this page with http. The browser does not allow mixing them.",
   "Coloque https também no outro sistema, por exemplo no Nginx Proxy Manager.": "Use https on the other system too, for example with Nginx Proxy Manager.",
-  "O outro sistema não deixa ser aberto dentro do Nexus.": "The other system does not allow being opened inside Nexus.",
   "No Zabbix: Administração > Geral > Outros, na parte Segurança. Em “X-Frame-Options”, coloque: {valor}": "In Zabbix: Administration > General > Other, under Security. In “X-Frame-Options”, enter: {valor}",
-  "Procure nas configurações dele a opção de permitir abrir em outros sites (iframe) e libere {endereco}.": "Look in its settings for the option to allow embedding in other sites (iframe) and allow {endereco}.",
   "A página leva para {endereco}, que ainda não foi liberado.": "The page leads to {endereco}, which is not allowed yet.",
   "O certificado do outro sistema não foi reconhecido.": "The other system's certificate was not recognized.",
   "Se ele abrir sem aviso de segurança no navegador da TV, vai funcionar.": "If it opens without a security warning in the TV's browser, it will work.",
@@ -5924,6 +5921,10 @@ export default {
   "Página colocada na TV": "Page added to the TV",
   "Para mostrar o Zabbix, o Grafana ou outro sistema junto com as suas telas.": "To show Zabbix, Grafana or another system along with your screens.",
   "Pôr na TV": "Put on the TV",
+  "Libere só sites em que você confia, da empresa ou de fora. Vale para todas as TVs.": "Only allow sites you trust, from the company or outside. It applies to every TV.",
+  "Este site não deixa ser aberto dentro do Nexus.": "This site does not allow being opened inside Nexus.",
+  "Do YouTube, cole o link de um vídeo, de uma transmissão ou de uma playlist. A página inicial e os canais não abrem.": "From YouTube, paste the link of a video, live stream or playlist. The home page and channels do not open.",
+  "Se o sistema for da empresa, libere {endereco} nas configurações dele (opção de iframe). Se for um site de fora, só abre se ele oferecer um link de “incorporar” (embed).": "If it is a company system, allow {endereco} in its settings (iframe option). If it is an outside site, it only opens if it offers an “embed” link.",
 };
 
 /** Frases que o servidor manda prontas. `{_nome}` também é traduzido; os outros valores ficam como vieram. */

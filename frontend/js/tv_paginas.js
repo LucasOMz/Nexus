@@ -6,7 +6,7 @@
  */
 import { t } from "./idioma.js";
 import { el } from "./ui.js";
-import { quadroDaPagina } from "./views/telas.js";
+import { conferirPagina, quadroDaPagina } from "./views/telas.js";
 
 const TEMPO = { suave: 700, deslizar: 600 };
 const opcoes = (efeito) => ({ duration: TEMPO[efeito], easing: "ease-in-out" });
@@ -24,10 +24,12 @@ export function camadaDePaginas() {
     p.desde = Date.now();
     p.falhou = false;
     try {
-      const quadro = await quadroDaPagina(p.url);
+      const [quadro, r] = await Promise.all([quadroDaPagina(p.url), conferirPagina(p.url).catch(() => null)]);
       if (abertas.get(p.id) !== p) return;
+      // Sem isto apareceria o quadro cinza de erro do navegador. Quando o site liberar, abre sozinha.
+      if (r?.situacao === "recusa") { p.falhou = true; p.no.replaceChildren(el("p", { class: "tv-espera" }, t("Este site não deixa ser aberto dentro do Nexus."))); return; }
       // Um quadro novo a cada vez, para a volta do navegador não passar por ele.
-      p.no.replaceChildren(el("iframe", { src: quadro, title: p.nome }));
+      p.no.replaceChildren(el("iframe", { src: quadro, title: p.nome, allow: "autoplay" }));
     } catch (e) {
       p.falhou = true;
       // Sem conexão, o que já estava aberto continua na tela.

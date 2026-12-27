@@ -99,7 +99,7 @@ def quadro(url: str) -> tuple[str, str]:
         '<!doctype html><html><head><meta charset="utf-8"><title>TV</title>'
         "<style>html,body,iframe{margin:0;width:100%;height:100%;border:0;display:block;overflow:hidden}</style></head><body>"
         f'<iframe src="{escape(url, quote=True)}" sandbox="allow-scripts allow-same-origin allow-forms" '
-        'referrerpolicy="origin"></iframe></body></html>'
+        'referrerpolicy="origin" allow="autoplay"></iframe></body></html>'
     )
     politica = (f"default-src 'none'; style-src 'unsafe-inline'; frame-src {origem(url)}; "
                 "frame-ancestors 'self'; base-uri 'none'; form-action 'none'")
