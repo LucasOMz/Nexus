@@ -3562,8 +3562,36 @@ button.sm-tag:focus-visible { outline: 2px solid var(--md-sys-color-primary); ou
 .sm-form [hidden] { display: none; }
 .sm-aviso p { margin: 0; font-size: .9rem; line-height: 1.5; }
 .sm-extras:has(> [hidden]) { display: none; }
+.ct-campos { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ct-senha { display: flex; align-items: center; gap: 8px; }
+.ct-senha input { flex: 1; min-width: 0; }
+.ct-senha .btn { flex: none; }
+.ct-linha { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; padding: 10px 0; }
+.ct-linha + .ct-linha { border-top: 1px solid var(--md-sys-color-outline-variant); }
+.ct-linha > div { flex: 1 1 180px; min-width: 0; }
+.ct-linha small { display: block; margin-bottom: 2px; font-size: .82rem; color: var(--md-sys-color-on-surface-variant); }
+.ct-linha b { font-size: .94rem; font-weight: 600; overflow-wrap: anywhere; }
+.ct-linha .ct-pontos { letter-spacing: 3px; }
+.ct-linha .ct-aberta { font-family: ui-monospace, Consolas, monospace; font-size: 1rem; white-space: pre-wrap; }
+.ct-linha + .sm-dica { margin-top: 2px; }
+.ativo-extras-vazio { margin: 0; }
+.nc-form .field + .field { margin-top: 14px; }
+.nc-form [hidden] { display: none; }
+.nc-marca { display: flex; align-items: center; gap: 10px; margin-top: 16px; }
+.nc-marca input { flex: none; width: 18px; height: 18px; margin: 0; accent-color: var(--md-sys-color-primary); }
+.ln-posta:empty { display: none; }
+.ln-posta .ln-cartao { margin: 0 0 12px; }
+.ln-achadas { max-height: 264px; margin-top: 6px; overflow-y: auto; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 10px;
+  background: var(--md-sys-color-surface-container-lowest, var(--md-sys-color-surface)); box-shadow: 0 6px 18px #0000001f; }
+.ln-achada { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 14px; cursor: pointer; }
+.ln-achada + .ln-achada { border-top: 1px solid var(--md-sys-color-outline-variant); }
+.ln-achada:is(:hover, [aria-selected="true"]) { background: var(--md-sys-color-secondary-container); color: var(--md-sys-color-on-secondary-container); }
+.ln-achada small { display: block; color: inherit; opacity: .8; }
+.ln-achada > small { flex: none; }
 .sm-extras .form-grid { grid-template-columns: 1fr; gap: 14px; }
 .sm-extras .form-grid .span-2 { grid-column: auto; margin: 0; }
+.sm-extras .ativo-extras { margin: 0; }
+.sm-extras .form-grid .ativo-extras-titulo { padding: 0; border: 0; font-size: 1rem; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--md-sys-color-on-surface); }
 .sm-rodape { display: none; }
 .sm-dados { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 14px 18px; margin-top: 6px; }
 .sm-dados > div { min-width: 0; overflow-wrap: anywhere; }
@@ -3601,6 +3629,9 @@ table.data.ln-lista td.actions { display: table-cell; }
 @media (max-width: 1100px) { .sm-duo { grid-template-columns: 1fr; } }
 @media (max-width: 700px) {
   .sm-campos { grid-template-columns: 1fr; }
+  .ct-linha:has(> button + button) > div { flex-basis: 100%; }
+  .ct-senha { flex-wrap: wrap; }
+  .ct-senha input { flex-basis: 100%; }
   /* No celular, cada aparelho é um cartão. */
   .ativos-rolagem:has(> .sm-lista) { overflow: visible; }
   .sm-lista, .sm-lista tbody { display: block; width: 100%; min-width: 0; }

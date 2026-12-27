@@ -276,6 +276,7 @@ _VERBOS = {
     "enviar_termo_entrega": "enviou o termo de entrega de", "assinar_termo_entrega": "registrou a assinatura do termo de",
     "certificado_descarte": "emitiu o certificado de descarte de", "corrigir_local": "corrigiu o local de",
     "mudar_inventario": "levou para Smartphones o aparelho",
+    "ver_senha_email": "viu a senha do e-mail de",
     "colocar_linha": "colocou linha no aparelho", "tirar_linha": "tirou a linha do aparelho",
     "excluir": "excluiu", "delete": "excluiu", "exercer_compra": "registrou a compra de",
 }

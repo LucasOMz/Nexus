@@ -5,9 +5,10 @@ import re
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import or_, select
+from sqlalchemy import event, or_, select
 from sqlalchemy.orm import Session, selectinload
 
+from app.core import segredos
 from app.models.acesso import AcessoUsuario, PerfilAcesso
 from app.models.core import Ativo, CampoExtra, Categoria, Usuario
 from app.models.enums import Dominio, StatusAtivo
@@ -18,6 +19,8 @@ from app.services.config_service import obter_config
 from app.services.tipo_equipamento import tipo_movel
 
 ACAO_MUDANCA = "mudar_inventario"
+ACAO_VER_SENHA = "ver_senha_email"
+SEM_CHAVE = "A chave mestra não está configurada (NEXUS_CHAVE_LICENCAS). Sem ela a senha não pode ser guardada com segurança."
 
 
 def limpar_imei(valor: str | None) -> str | None:
@@ -42,6 +45,37 @@ def conferir_imei(db: Session, ficha: Any, ativo_id: int | None = None) -> None:
                    or_(AtivoSmartphone.imei1 == imei, AtivoSmartphone.imei2 == imei)).limit(1)).first()
         if repetido:
             raise HTTPException(409, f"IMEI {imei} já cadastrado no aparelho {repetido[0] or repetido[1]}.")
+
+
+def guardar_senha_email(ficha: AtivoSmartphone, senha: str | None) -> None:
+    """Cifra e guarda. Vazia, apaga a que existe."""
+    try:
+        segredo = segredos.cifrar(senha)
+    except segredos.ChaveMestraAusente:
+        raise HTTPException(400, SEM_CHAVE) from None
+    ficha.senha_email_cifrada = segredo.cifrado if segredo else None
+    ficha.senha_email_versao = segredo.versao if segredo else None
+
+
+def ler_senha_email(ficha: AtivoSmartphone) -> str:
+    try:
+        return segredos.decifrar(ficha.senha_email_cifrada, ficha.senha_email_versao) or ""
+    except (segredos.ChaveMestraAusente, segredos.SegredoIlegivel):
+        raise HTTPException(409, "Não foi possível abrir a senha: a chave de segurança do servidor mudou. Cadastre a senha de novo.") from None
+
+
+def apagar_conta(ativo: Ativo) -> None:
+    """O e-mail e a senha são da pessoa, não do aparelho: não passam para a próxima."""
+    if ativo.smartphone is not None:
+        ativo.smartphone.email_dono = None
+        guardar_senha_email(ativo.smartphone, None)
+
+
+@event.listens_for(Ativo.status, "set", active_history=True)
+def _ao_devolver(ativo: Ativo, novo: Any, antigo: Any, _evento: Any) -> None:
+    """Vale para todo caminho de volta: ficha, lote, empréstimo, desligamento e descarte."""
+    if novo in (StatusAtivo.ESTOQUE, StatusAtivo.DESCARTADO) and isinstance(antigo, StatusAtivo) and antigo != novo:
+        apagar_conta(ativo)
 
 
 def candidatos(db: Session, planta_id: int | None) -> list[tuple[Ativo, str]]:

@@ -579,6 +579,7 @@ ASSUNTOS: dict[str, Assunto] = {
             "tipo": _op("Tipo de aparelho", _IDENT, AtivoSmartphone.tipo, ("smartphone", "tablet")),
             "imei1": _c("IMEI 1", _IDENT, AtivoSmartphone.imei1, agrupavel=False, reservado=True),
             "imei2": _c("IMEI 2", _IDENT, AtivoSmartphone.imei2, agrupavel=False, reservado=True),
+            "email_dono": _c("E-mail do dono", _IDENT, AtivoSmartphone.email_dono, agrupavel=False, reservado=True),
             "linha": _c("Número da linha", _LINHA, _da_linha(_NUMERO_DA_LINHA), agrupavel=False, reservado=True, digitos=_da_linha(LinhaMovel.numero)),
             "operadora": _c("Operadora", _LINHA, _da_linha(LinhaMovel.operadora), reservado=True),
             **_USO,

@@ -13,6 +13,7 @@ import { atribuir, iniciais } from "../donos.js";
 import { topo, trilha } from "../devolucao.js";
 import { dialog, el, emptyState, fmtDate, fmtMoney, icon, mostrarErro, skeleton, statusBadge, STATUS_LABEL, toast } from "../ui.js";
 import { loadLookups, optionsOf } from "../lookups.js";
+import { camposDaConta, cartaoDaConta } from "./conta_aparelho.js";
 import { camposExtras, diaMesAno, lerCamposExtras, nomeEquipamento } from "./ativos.js";
 import { cartaoDaLinha, escolhaDeLinha } from "./linhas.js";
 import { plural, t, tServidor } from "../idioma.js";
@@ -129,6 +130,7 @@ async function montarFormulario(ativo, opcoes = {}) {
   const rotularImei = () => { imei1.linha.querySelector("label").textContent = exigeImei() ? t("IMEI 1 *") : t("IMEI 1"); };
   tipo.addEventListener("change", rotularImei);
   rotularImei();
+  const conta = camposDaConta(s, campo);
   const acessorios = campoAcessorios(s.acessorios || []);
   const tamanhos = [...new Set([...ARMAZENAMENTOS, ...(s.armazenamento_gb ? [s.armazenamento_gb] : [])])].sort((x, y) => x - y);
   const lista = (nome, itens, valor) => {
@@ -152,6 +154,7 @@ async function montarFormulario(ativo, opcoes = {}) {
             campo(t("Armazenamento"), escolha("armazenamento_gb", [["", "—"], ...tamanhos.map((n) => [n, fmtGb(n)])], s.armazenamento_gb)),
             campo(t("Cor"), texto("cor", s.cor, { maxlength: 40 }))),
           el("p", { class: "muted sm-dica" }, t("Para ver o IMEI, digite *#06# no aparelho."))),
+        cartao(t("Conta do aparelho"), conta.corpo),
         cartao(t("Acessórios que vieram"), acessorios.caixa),
         cartao(t("Compra e garantia"),
           el("div", { class: "sm-campos" },
@@ -173,9 +176,9 @@ async function montarFormulario(ativo, opcoes = {}) {
           campo(t("Sistema"), texto("so", s.so, { maxlength: 120, placeholder: t("Ex.: Android 16") })),
           campo(t("Foto do ativo (Banco de Fotos)"), escolha("foto_id", [["", t("Sem foto")], ...fotos.map((f) => [f.id, f.nome])], a.foto_id)),
           campo(t("Observações"), el("textarea", { name: "observacoes", rows: "3" }, a.observacoes || ""))),
-        el("section", { class: "card dv-cartao sm-aviso" }, el("p", {}, el("b", {}, t("Não anote senha nem PIN.")), " ",
-          t("O Nexus não guarda senhas, mensagens nem a localização do aparelho."))))));
-  const blocoExtras = camposExtras(form, extras, a.campos_extras);
+        el("section", { class: "card dv-cartao sm-aviso" }, el("p", {}, el("b", {}, t("Não anote senha nem PIN nas observações.")), " ",
+          t("A senha do e-mail tem campo próprio e fica criptografada."))))));
+  const blocoExtras = camposExtras(form, extras, a.campos_extras, "smartphone");
   if (blocoExtras) form.querySelector(".sm-col").append(el("section", { class: "card dv-cartao sm-extras" }, blocoExtras));
 
   /** Salva e devolve o aparelho; `null` quando falta ou está errado algum campo. */
@@ -188,6 +191,7 @@ async function montarFormulario(ativo, opcoes = {}) {
     if (exigeImei() && !imei1.ler()) return falta("imei1", t("Informe o IMEI 1. Para ver, digite *#06# no aparelho."));
     const certos = [imei1, imei2].filter((i) => !i.conferir(true));
     if (certos.length) { certos[0].entrada.focus(); toast(t("Número digitado errado. Confira o IMEI.")); return null; }
+    if (!conta.certo()) return null;
     const numero = (v) => (v ? Number(v) : null);
     const corpo = {
       dominio: "smartphone", tipo_item: "ativo", numero_serie: d.numero_serie.trim(), patrimonio: d.patrimonio.trim() || null,
@@ -196,7 +200,7 @@ async function montarFormulario(ativo, opcoes = {}) {
       data_aquisicao: d.data_aquisicao || null, data_garantia: d.data_garantia || null, valor: d.valor === "" ? null : Number(d.valor),
       forma_aquisicao: d.forma_aquisicao || null, nota_fiscal: d.nota_fiscal.trim() || null, observacoes: d.observacoes.trim() || null,
       smartphone: { tipo: d.tipo, imei1: imei1.ler(), imei2: imei2.ler(), armazenamento_gb: numero(d.armazenamento_gb),
-        cor: d.cor.trim() || null, so: d.so.trim() || null, acessorios: acessorios.ler() },
+        cor: d.cor.trim() || null, so: d.so.trim() || null, acessorios: acessorios.ler(), ...conta.ler() },
     };
     if (opcoes.qrPayload) corpo.qr_payload = opcoes.qrPayload;
     if (extras.length) {
@@ -204,7 +208,9 @@ async function montarFormulario(ativo, opcoes = {}) {
       if (corpo.campos_extras === null) return null;
     }
     try {
-      const salvo = ativo ? await api.put(`/ativos/${ativo.id}`, corpo) : await api.post("/ativos", corpo);
+      // Com senha, o pedido não pode esperar guardado no navegador até a rede voltar.
+      const enfileirar = !corpo.smartphone.senha_email;
+      const salvo = await api.request(ativo ? "PUT" : "POST", ativo ? `/ativos/${ativo.id}` : "/ativos", { body: corpo, enfileirar });
       toast(ativo ? t("Aparelho atualizado") : t("Aparelho cadastrado"));
       // O aparelho já está salvo: se a linha falhar, ela é colocada na ficha.
       if (d.status !== "descartado") await linha?.salvar(salvo.id).catch((e) => mostrarErro(e, t("colocar a linha")));
@@ -283,6 +289,7 @@ export function cartoesDoAparelho(ativo, ficha, recarregar) {
         ...(ficha.campos_extras || []).map((c) => dado(c.nome, c.valor))),
       semImei ? el("div", { class: "fn-faixa aviso" }, el("span", { class: "fn-ic", html: icon("alerta", 18) }),
         el("span", {}, t("Falta o IMEI deste aparelho.")), el("a", { href: `#/ativos?editar=${ativo.id}` }, t("Preencher"))) : null),
+    cartaoDaConta(ativo),
     cartaoDaLinha(ativo, recarregar),
     cartao(t("Entregue junto"), s.acessorios?.length
       ? el("div", { class: "sm-tags" }, ...s.acessorios.map((x) => el("span", { class: "sm-tag on" }, el("span", { html: icon("check", 15) }), NOME_ACESSORIO[x] || x)))
@@ -308,6 +315,8 @@ export function devolver(ativo, pessoa, aoConcluir) {
     body: el("div", {},
       el("p", {}, pessoa ? t("O aparelho volta para o estoque e o período de {nome} é encerrado. O termo e o histórico continuam guardados.", { nome: pessoa })
         : t("O aparelho volta para o estoque. O histórico continua guardado.")),
+      ativo.smartphone?.email_dono || ativo.smartphone?.tem_senha_email
+        ? el("p", {}, t("O e-mail e a senha guardados aqui são apagados, para não passarem para a próxima pessoa.")) : null,
       el("p", { class: "muted" }, t("Antes de guardar, tire a conta Google ou iCloud e apague o aparelho."))),
     actions: [{ label: t("Cancelar"), variant: "text" }, { label: t("Devolver"), variant: "filled", onClick: async (close) => {
       try {

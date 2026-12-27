@@ -10,10 +10,10 @@ from datetime import date
 from typing import Any
 
 from fastapi import HTTPException
-from sqlalchemy import or_
+from sqlalchemy import String, cast, or_, select
 from sqlalchemy.orm import Session
 
-from app.models.core import CampoExtra
+from app.models.core import Ativo, CampoExtra
 
 
 def aplicaveis(db: Session, *, dominio: str | None, categoria_id: int | None, planta_id: int | None) -> list[CampoExtra]:
@@ -25,6 +25,19 @@ def aplicaveis(db: Session, *, dominio: str | None, categoria_id: int | None, pl
         q = q.filter(or_(CampoExtra.dominio.is_(None), CampoExtra.dominio == dominio))
     q = q.filter(or_(CampoExtra.categoria_id.is_(None), CampoExtra.categoria_id == categoria_id))
     return q.order_by(CampoExtra.ordem, CampoExtra.nome).all()
+
+
+def condicoes_de_busca(db: Session) -> list:
+    """O valor de cada campo pesquisável, em texto, para comparar com o que foi digitado."""
+    return [cast(Ativo.campos_extras[str(campo_id)].as_string(), String) for campo_id in db.scalars(
+        select(CampoExtra.id).where(CampoExtra.deleted_at.is_(None), CampoExtra.tipo.in_(("texto", "lista", "numero"))))]
+
+
+def achado(ativo: Ativo, termo: str) -> str | None:
+    """O valor que casou, para a busca mostrar por que o equipamento apareceu."""
+    alvo = termo.strip().lower()
+    return next((str(v) for v in (ativo.campos_extras or {}).values()
+                 if not isinstance(v, bool) and v is not None and alvo and alvo in str(v).lower()), None)
 
 
 def _converter(campo: CampoExtra, valor: Any) -> Any:

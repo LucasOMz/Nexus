@@ -5,7 +5,18 @@ from datetime import date
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
-from sqlalchemy import JSON, Date, ForeignKey, Index, Integer, Numeric, String, Text, text
+from sqlalchemy import (
+    JSON,
+    Date,
+    ForeignKey,
+    Index,
+    Integer,
+    LargeBinary,
+    Numeric,
+    String,
+    Text,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.models.base import Base, BaseModel
@@ -17,7 +28,8 @@ if TYPE_CHECKING:
 class AtivoSmartphone(Base):
     """Relacionamento 1:1 com `Ativo` (ativo_id é PK e FK).
 
-    Senha, PIN, mensagens e localização do aparelho não são guardados.
+    PIN, mensagens e localização do aparelho não são guardados. A senha do e-mail
+    da conta fica cifrada e só sai por `POST /ativos/{id}/senha-email`.
     """
 
     __tablename__ = "ativos_smartphone"
@@ -33,6 +45,14 @@ class AtivoSmartphone(Base):
     so: Mapped[str | None] = mapped_column(String(120))
     # O que foi entregue junto: ["Carregador", "Capa"]
     acessorios: Mapped[list | None] = mapped_column(JSON)
+    # A conta do aparelho. É de quem está com ele: some quando ele é devolvido.
+    email_dono: Mapped[str | None] = mapped_column(String(160))
+    senha_email_cifrada: Mapped[bytes | None] = mapped_column(LargeBinary)
+    senha_email_versao: Mapped[int | None] = mapped_column(Integer)
+
+    @property
+    def tem_senha_email(self) -> bool:
+        return bool(self.senha_email_cifrada)
 
     ativo: Mapped["Ativo"] = relationship(back_populates="smartphone")
     # Só leitura: colocar e tirar a linha passa por `services/linhas.py`.

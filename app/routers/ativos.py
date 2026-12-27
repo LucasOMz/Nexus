@@ -5,7 +5,7 @@ import os
 from datetime import date, datetime, timedelta, timezone
 from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from sqlalchemy import func, or_, select
@@ -24,6 +24,7 @@ from app.core.permissoes import (
     acessa_todas_as_plantas,
     permissoes_efetivas,
     pode_inventario,
+    pode_ver_senha_email,
     so_dados_basicos,
 )
 from app.core.planta import aplicar_filtro, exigir_planta, planta_ativa_obrigatoria
@@ -50,12 +51,13 @@ from app.routers.dashboard import dashboard_stats
 from app.schemas.ativos import (
     AtivoCreate,
     AtivoOut,
-    AtivoSmartphoneBase,
+    AtivoSmartphoneIn,
     AtivoUpdate,
     AtribuirRequest,
     BuscarColaboradorAD,
     LeituraContadorCreate,
     LeituraContadorOut,
+    SenhaEmailPedido,
     StatusChange,
     SuprimentoCreate,
     SuprimentoOut,
@@ -128,7 +130,7 @@ def _completar(db: Session, ativos: list[Ativo]) -> None:
         ativo.com_quem = quem[ativo.id]
 
 
-def _aplicar_smartphone(db: Session, ativo: Ativo, ficha: AtivoSmartphoneBase, novo: bool) -> None:
+def _aplicar_smartphone(db: Session, ativo: Ativo, ficha: AtivoSmartphoneIn, novo: bool) -> None:
     try:
         ficha.imei1, ficha.imei2 = smartphones.limpar_imei(ficha.imei1), smartphones.limpar_imei(ficha.imei2)
     except ValueError as erro:
@@ -140,8 +142,12 @@ def _aplicar_smartphone(db: Session, ativo: Ativo, ficha: AtivoSmartphoneBase, n
     smartphones.conferir_imei(db, ficha, ativo.id)
     if ativo.smartphone is None:
         ativo.smartphone = AtivoSmartphone()
-    for campo, valor in ficha.model_dump().items():
+    # Quem não manda a conta (importação, tela antiga) não apaga a que existe.
+    fora = {"senha_email"} | ({"email_dono"} - ficha.model_fields_set)
+    for campo, valor in ficha.model_dump(exclude=fora).items():
         setattr(ativo.smartphone, campo, valor)
+    if "senha_email" in ficha.model_fields_set:
+        smartphones.guardar_senha_email(ativo.smartphone, ficha.senha_email.get_secret_value() if ficha.senha_email else None)
 
 
 def _apply_extension(
@@ -150,7 +156,7 @@ def _apply_extension(
     """Cria/atualiza a extensão 1:1 conforme o domínio."""
     dominio, ti, impressora = ativo.dominio, body.ti, body.impressora
     if dominio == Dominio.SMARTPHONE and (body.smartphone is not None or novo):
-        _aplicar_smartphone(db, ativo, body.smartphone or AtivoSmartphoneBase(), novo)
+        _aplicar_smartphone(db, ativo, body.smartphone or AtivoSmartphoneIn(), novo)
     if dominio == Dominio.TI and ti is not None:
         data = ti.model_dump()
         if ativo.ti is None:
@@ -170,7 +176,7 @@ def _apply_extension(
 # ---------------------------------------------------------------------------
 # Listagem + Dashboard
 # ---------------------------------------------------------------------------
-def _filtrar_busca_ativos(consulta, busca: str):
+def _filtrar_busca_ativos(db: Session, consulta, busca: str, *, restrito: bool):
     termo = f"%{busca}%"
     # O IMEI costuma ser colado com espaços.
     sem_espaco = "".join(busca.split())
@@ -203,6 +209,7 @@ def _filtrar_busca_ativos(consulta, busca: str):
                 AtivoSmartphone.imei1.ilike(imei),
                 AtivoSmartphone.imei2.ilike(imei),
                 *([LinhaMovel.numero.contains(numero)] if numero else []),
+                *([] if restrito else [AtivoSmartphone.email_dono.ilike(termo), *(c.ilike(termo) for c in campos_extras.condicoes_de_busca(db))]),
             )
         )
     )
@@ -305,7 +312,7 @@ def _consulta_filtrada(
             raise HTTPException(403, "O filtro de contrato não está disponível no acesso delegado.")
         q = q.filter(Ativo.contrato_id == contrato_id)
     if search:
-        q = _filtrar_busca_ativos(q, search)
+        q = _filtrar_busca_ativos(db, q, search, restrito=so_dados_basicos(user))
     return _filtrar_operadora(q, operadora)
 
 
@@ -707,13 +714,35 @@ def update_ativo(
     antes = ativo.status
     for k, v in data.items():
         setattr(ativo, k, v)
+    _apply_extension(db, ativo, body)
     if ativo.status != antes and ativo.status.value in donos.DEVOLVIDO:
         donos.registrar_volta(db, ativo, user)
-    _apply_extension(db, ativo, body)
+        # O formulário devolve a conta que estava na tela.
+        smartphones.apagar_conta(ativo)
+    elif body.smartphone is not None and "senha_email" in body.smartphone.model_fields_set:
+        data["senha_do_email"] = "alterada" if body.smartphone.senha_email else "apagada"
     audit(db, user, "update", "ativo", ativo.id, ip=_ip(request), diff=data)
     db.commit()
     db.refresh(ativo)
     return _ativo_visivel(ativo, user)
+
+
+@router.post("/{ativo_id}/senha-email")
+def ver_senha_email(
+    ativo_id: int, body: SenhaEmailPedido, request: Request, response: Response, db: Session = Depends(get_db),
+    user: Usuario = Depends(get_current_user), planta_id: int | None = Depends(planta_ativa_obrigatoria),
+) -> dict:
+    """O único lugar por onde a senha do e-mail sai. Toda consulta fica na auditoria."""
+    if not pode_ver_senha_email(user):
+        raise HTTPException(403, "Você não tem permissão para ver senhas de e-mail. Peça ao administrador.")
+    ativo = _get_ativo(db, ativo_id, planta_id, user)
+    if ativo.smartphone is None or not ativo.smartphone.tem_senha_email:
+        raise HTTPException(404, "Este aparelho não tem senha de e-mail guardada.")
+    senha = smartphones.ler_senha_email(ativo.smartphone)
+    audit(db, user, smartphones.ACAO_VER_SENHA, "ativo", ativo.id, ip=_ip(request), diff={"para": body.para})
+    db.commit()
+    response.headers["Cache-Control"] = "no-store"
+    return {"senha": senha}
 
 
 @router.delete("/{ativo_id}", status_code=204)
@@ -948,6 +977,9 @@ def atribuir(
     if ativo.status == StatusAtivo.EMPRESTADO:
         _limpar_emprestimo(ativo)
     ativo.status = StatusAtivo.EM_USO
+    if anterior and anterior.conta_id != colaborador.id and (
+            anterior.funcionario_id is None or anterior.funcionario_id != colaborador.funcionario_id):
+        smartphones.apagar_conta(ativo)
     departamento = colaborador.departamento
     if departamento and (dados_ad is None and funcionario is None or departamento.planta_id in (None, ativo.planta_id)):
         ativo.departamento_id = colaborador.departamento_id
@@ -1155,7 +1187,7 @@ def excluir_lote(
         if body.forma_aquisicao is not None:
             consulta = consulta.filter(Ativo.forma_aquisicao == body.forma_aquisicao)
         if body.search:
-            consulta = _filtrar_busca_ativos(consulta, body.search)
+            consulta = _filtrar_busca_ativos(db, consulta, body.search, restrito=so_dados_basicos(user))
         consulta = _filtrar_operadora(consulta, body.operadora)
         consulta = _aplicar_garantia(consulta, body.garantia)
     else:
@@ -1228,6 +1260,7 @@ _ROTULOS_HISTORICO = {
     "print": "Etiqueta impressa",
     "qrcode": "QR Code gerado",
     "scan": "Lido pelo QR Code",
+    "ver_senha_email": "Senha do e-mail consultada",
     "mudar_inventario": "Veio do inventário de computadores",
     "enviar_termo_entrega": "Termo de entrega enviado",
     "assinar_termo_entrega": "Termo de entrega assinado",

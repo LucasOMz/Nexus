@@ -8,7 +8,8 @@ from app.schemas.common import SemVazios
 
 class QRGenerateOut(BaseModel):
     ativo_id: int
-    patrimonio: str
+    # Opcional no cadastro: o equipamento sem patrimônio também tem etiqueta.
+    patrimonio: str | None
     qr_payload: str
     qr_data_url: str
 

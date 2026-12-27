@@ -74,27 +74,83 @@ export async function abrirLinha(linha, aoSalvar) {
 // ---------------------------------------------------------------------------
 const colocar = (ativoId, linhaId) => api.request("PUT", `/linhas/aparelho/${ativoId}`, { body: { linha_id: linhaId }, enfileirar: false });
 
-/** A escolha da linha: a do aparelho e as que estão guardadas. */
+const NA_LISTA = 30;
+const semAcento = (v) => String(v || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+/** A escolha da linha: a do aparelho e as guardadas, achadas pelo número, pela operadora ou pelo final do chip. */
 export async function escolhaDeLinha(atual) {
   const livres = await api.get("/linhas/livres");
-  const opcoes = [...(atual ? [atual] : []), ...livres];
-  const select = el("select", { "aria-label": t("Linha") }, el("option", { value: "" }, t("Sem linha")),
-    ...opcoes.map((l) => el("option", { value: l.id, selected: l.id === atual?.id || null }, `${fmtNumero(l.numero)} · ${l.operadora}`)));
-  const ajuda = el("p", { class: "muted sm-dica" });
-  const explicar = () => {
-    const l = opcoes.find((o) => String(o.id) === select.value);
-    const guardada = l && l.id !== atual?.id && l.desde ? t("chip guardado desde {data}", { data: diaMesAno(l.desde) }) : null;
-    ajuda.textContent = l ? [l.operadora, l.plano, porMes(l.valor_mensal), guardada].filter(Boolean).join(" · ")
-      : livres.length ? t("Só aparecem linhas que não estão em nenhum aparelho.") : t("Nenhuma linha guardada. Cadastre em Linhas.");
-  };
-  select.addEventListener("change", explicar);
-  explicar();
+  let escolhida = atual || null, aberta = false, marcado = 0, achadas = [];
+  const id = `ln-busca-${Date.now()}`;
+  const busca = el("input", { type: "search", autocomplete: "off", spellcheck: "false", placeholder: t("Número, operadora ou final do chip"),
+    "aria-label": t("Buscar linha"), role: "combobox", "aria-expanded": "false", "aria-controls": id, "aria-autocomplete": "list" });
+  const lista = el("div", { class: "ln-achadas", id, role: "listbox", "aria-label": t("Linhas livres"), hidden: true });
+  const ajuda = el("p", { class: "muted sm-dica", "aria-live": "polite" });
+  const posta = el("div", { class: "ln-posta" });
+  const detalhe = (l) => [l.operadora, l.plano, l.chip_final ? t("chip final {n}", { n: l.chip_final }) : null].filter(Boolean).join(" · ");
+
+  function filtrar() {
+    const texto = semAcento(busca.value).trim();
+    const digitos = /^[\d\s().+-]+$/.test(texto) ? texto.replace(/\D/g, "") : "";
+    const palavras = texto.split(/\s+/).filter(Boolean);
+    return livres.filter((l) => {
+      if (l.id === escolhida?.id) return false;
+      if (digitos) return l.numero.includes(digitos) || (l.chip_final || "").includes(digitos);
+      const alvo = semAcento(`${l.numero} ${l.operadora} ${l.plano || ""} ${l.chip_final || ""}`);
+      return palavras.every((p) => alvo.includes(p));
+    });
+  }
+  function escolher(l) {
+    escolhida = l;
+    busca.value = "";
+    fechar();
+  }
+  function desenhar() {
+    achadas = filtrar();
+    marcado = Math.min(marcado, Math.max(0, Math.min(achadas.length, NA_LISTA) - 1));
+    lista.replaceChildren(...achadas.slice(0, NA_LISTA).map((l, i) => el("div", { role: "option", id: `${id}-${i}`, class: "ln-achada", "aria-selected": String(i === marcado),
+      // `mousedown`: o clique vale antes de o campo perder o foco.
+      onmousedown: (e) => { e.preventDefault(); escolher(l); } },
+    el("span", {}, el("b", {}, fmtNumero(l.numero)), el("small", {}, detalhe(l))),
+    l.valor_mensal != null ? el("small", {}, porMes(l.valor_mensal)) : null)));
+    lista.hidden = !aberta || !achadas.length;
+    busca.setAttribute("aria-expanded", String(!lista.hidden));
+    if (lista.hidden) busca.removeAttribute("aria-activedescendant");
+    else busca.setAttribute("aria-activedescendant", `${id}-${marcado}`);
+    posta.replaceChildren(...(escolhida ? [el("div", { class: "ln-cartao" }, el("span", { class: "ativos-miniatura", html: icon("chip", 20) }),
+      el("div", {}, el("b", {}, fmtNumero(escolhida.numero)), el("small", { class: "muted" }, detalhe(escolhida))),
+      el("button", { type: "button", class: "btn text small", onclick: () => { escolhida = null; desenhar(); busca.focus(); } }, t("Tirar")))] : []));
+    const total = livres.length;
+    ajuda.textContent = !total ? t("Nenhuma linha guardada. Cadastre em Linhas.")
+      : busca.value.trim() ? (achadas.length ? t("{n} de {total} linhas livres", { n: achadas.length, total }) : t("Nenhuma linha livre com esse texto."))
+        : achadas.length > NA_LISTA && aberta ? t("Mostrando {n} de {total}. Digite para achar a linha.", { n: NA_LISTA, total: achadas.length })
+          : t("Só aparecem linhas que não estão em nenhum aparelho.");
+  }
+  const abrir = () => { aberta = true; desenhar(); };
+  function fechar() { aberta = false; marcado = 0; desenhar(); }
+  busca.addEventListener("input", () => { marcado = 0; abrir(); });
+  busca.addEventListener("click", abrir);
+  busca.addEventListener("blur", fechar);
+  busca.addEventListener("keydown", (e) => {
+    const quantas = Math.min(achadas.length, NA_LISTA);
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!aberta) { abrir(); return; }
+      if (quantas) marcado = (marcado + (e.key === "ArrowDown" ? 1 : quantas - 1)) % quantas;
+      desenhar();
+      lista.children[marcado]?.scrollIntoView({ block: "nearest" });
+    } else if (e.key === "Enter") {
+      e.preventDefault(); // Não salva o cadastro sem querer.
+      if (aberta && quantas) escolher(achadas[marcado]);
+    } else if (e.key === "Escape" && aberta) { e.stopPropagation(); fechar(); }
+  });
+  desenhar();
   return {
-    corpo: el("div", { class: "field" }, select, ajuda),
+    corpo: el("div", { class: "field ln-escolha" }, posta, busca, lista, ajuda),
     /** Grava se mudou. */
     salvar: async (ativoId) => {
-      const id = Number(select.value) || null;
-      if (id !== (atual?.id ?? null)) await colocar(ativoId, id);
+      const novo = escolhida?.id ?? null;
+      if (novo !== (atual?.id ?? null)) await colocar(ativoId, novo);
     },
   };
 }

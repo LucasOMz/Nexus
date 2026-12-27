@@ -99,7 +99,7 @@ docker compose up -d --build
    docker cp NOME-DO-CONTEINER:/app/segredos ./nexus-segredos
    ```
 
-   > ⚠️ Leve essa pasta para um lugar seguro, fora do servidor e longe dos backups. **O backup não inclui as chaves.** Sem elas, o MFA, as licenças e os QR já impressos deixam de funcionar.
+   > ⚠️ Leve essa pasta para um lugar seguro, fora do servidor e longe dos backups. **O backup não inclui as chaves.** Sem elas, o MFA, as licenças, as senhas de e-mail dos celulares e os QR já impressos deixam de funcionar.
 
 5. Cadastre as plantas, os departamentos e os usuários.
 

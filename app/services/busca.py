@@ -26,7 +26,7 @@ from app.models.impressora import AtivoImpressora
 from app.models.smartphone import AtivoSmartphone, LinhaMovel
 from app.models.software import Software
 from app.models.ti import AtivoTI
-from app.services import donos, linhas
+from app.services import campos_extras, donos, linhas
 
 # Quantos resultados por grupo. A busca mostra os primeiros de cada tipo; quem
 # quer a lista completa vai para a tela do módulo.
@@ -153,7 +153,7 @@ def _em_transito(db: Session, ids: list[int]) -> dict[int, str]:
     return saida
 
 
-def _linha_do_ativo(a, termo: str, transito: str | None = None, pessoa: str | None = None) -> str:
+def _linha_do_ativo(a, termo: str, transito: str | None = None, pessoa: str | None = None, *, completo: bool = True) -> str:
     """Situação · com quem · onde — o que se pergunta ao procurar um ativo.
 
     Se o termo casou num campo técnico (hostname, IP, série), ele vem antes:
@@ -163,8 +163,11 @@ def _linha_do_ativo(a, termo: str, transito: str | None = None, pessoa: str | No
     ti = getattr(a, "ti", None)
     imp = getattr(a, "impressora", None)
     host = (getattr(ti, "hostname", None) or getattr(imp, "hostname", None) or "").strip()
+    email = getattr(getattr(a, "smartphone", None), "email_dono", None) if completo else None
     ip = (getattr(ti, "ip", None) or getattr(imp, "ip", None) or "").strip()
-    tecnico = next((v for v in (host, ip, a.numero_serie) if alvo and v and alvo in v.lower()), None)
+    tecnico = next((v for v in (host, ip, a.numero_serie, email) if alvo and v and alvo in v.lower()), None)
+    if completo and not tecnico:
+        tecnico = campos_extras.achado(a, alvo)
     if transito:
         partes = [tecnico, "Em trânsito", transito]
     else:
@@ -205,6 +208,7 @@ def buscar(
         .filter(Ativo.deleted_at.is_(None))
         .outerjoin(AtivoTI, AtivoTI.ativo_id == Ativo.id)
         .outerjoin(AtivoImpressora, AtivoImpressora.ativo_id == Ativo.id)
+        .outerjoin(AtivoSmartphone, AtivoSmartphone.ativo_id == Ativo.id)
         .outerjoin(pessoa, pessoa.id == Ativo.emprestado_para_id)
         .outerjoin(Localizacao, Localizacao.id == Ativo.localizacao_id)
     )
@@ -213,6 +217,9 @@ def buscar(
     if permissoes is not None:
         inventarios = permissoes["inventarios"]
         q = q.filter(Ativo.dominio.in_(inventarios if "ativos" in permissoes["modulos"] else []))
+    # No acesso só a dados básicos, estes campos não aparecem na ficha nem aqui.
+    restrito = bool(permissoes and permissoes.get("dados_basicos"))
+    extras = [] if restrito else campos_extras.condicoes_de_busca(db)
     por_palavra = []
     for palavra in _palavras(limpo):
         por_palavra.append(or_(
@@ -233,6 +240,7 @@ def buscar(
             _contem(pessoa.nome, palavra),
             _contem(donos.RESPONSAVEL, palavra),
             _contem(Localizacao.nome, palavra),
+            *([] if restrito else [_contem(AtivoSmartphone.email_dono, palavra), *(_contem(c, palavra) for c in extras)]),
         ))
     casa = [and_(*por_palavra)]
     # Número de telefone ou IMEI: costuma vir com espaço, traço e parênteses.
@@ -257,7 +265,7 @@ def buscar(
         Achado(
             grupo="Ativos",
             titulo=_titulo_do_ativo(a),
-            detalhe=_linha_do_ativo(a, limpo, transito.get(a.id), quem[a.id]),
+            detalhe=_linha_do_ativo(a, limpo, transito.get(a.id), quem[a.id], completo=not restrito),
             rota=f"#/ativos?id={a.id}",
             icone={"impressora": "print", "smartphone": "celular"}.get(a.dominio.value, "ativos"),
         )
@@ -265,12 +273,18 @@ def buscar(
     ]
 
     # --- Linhas de celular ------------------------------------------------
-    if numero and (permissoes is None or (
-            "ativos" in permissoes["modulos"] and "smartphone" in permissoes["inventarios"])):
-        achadas = linhas.listar(db, linhas.consulta(planta_id).where(LinhaMovel.numero.contains(numero)), limite=POR_GRUPO)
+    if permissoes is None or (
+            "ativos" in permissoes["modulos"] and "smartphone" in permissoes["inventarios"] and not restrito):
+        casou = (or_(LinhaMovel.numero.contains(numero), LinhaMovel.chip_final.contains(numero)) if numero
+                 else _contem(LinhaMovel.operadora, limpo))
+        q_linhas = linhas.consulta(planta_id).where(casou)
+        r.totais["Linhas"] = db.scalar(
+            q_linhas.with_only_columns(func.count(LinhaMovel.id), maintain_column_froms=True)) or 0
+        achadas = linhas.listar(db, q_linhas, limite=POR_GRUPO)
         r.grupos["Linhas"] = [
             Achado(grupo="Linhas", titulo=linhas.fmt_numero(i["numero"]),
-                   detalhe=" · ".join(filter(None, [i["operadora"], i["aparelho"]["codigo"] if i["aparelho"] else "Sem aparelho", i["com_quem"]])),
+                   detalhe=" · ".join(filter(None, [i["operadora"], i["chip_final"] and f"Chip final {i['chip_final']}",
+                                                      i["aparelho"]["codigo"] if i["aparelho"] else "Sem aparelho", i["com_quem"]])),
                    rota=f"#/linhas?busca={i['numero']}", icone="chip")
             for i in achadas]
 

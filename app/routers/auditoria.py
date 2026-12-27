@@ -94,6 +94,7 @@ ROTULO_ACAO = {
     "coletar_snmp": "Leu a impressora",
     "coletar_snmp_lote": "Leu as impressoras (lote)",
     "corrigir_local": "Corrigiu o local", "mudar_inventario": "Mudou de inventário",
+    "ver_senha_email": "Viu a senha do e-mail do aparelho",
     "colocar_linha": "Colocou linha no aparelho", "tirar_linha": "Tirou a linha do aparelho",
     "criar": "Criou",
     "criar_padrao": "Criou o padrão",

@@ -159,7 +159,8 @@ function linhasIniciais(usuario, acessos, perfis) {
   return [{ planta_id: usuario.planta_id, perfil_id: perfil.id, mudancas: diferencas(perfil.permissoes, {
     niveis: hoje.niveis, inventarios: perfil.permissoes.inventarios.filter((i) => hoje.inventarios.includes(i)),
     especiais: { ...perfil.permissoes.especiais, acoes_agente: hoje.pode_acoes_agente, assistente: hoje.assistente,
-      ver_chave: hoje.permissoes_extra.length > 0, so_departamento: hoje.so_departamento },
+      ver_chave: hoje.permissoes_extra.includes("licencas.ver_chave"),
+      ver_senha_email: hoje.permissoes_extra.includes("smartphones.ver_senha_email"), so_departamento: hoje.so_departamento },
   }) }];
 }
 

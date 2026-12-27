@@ -24,6 +24,7 @@ from app.core.permissoes import (
     PERFIL_DO_PAPEL,
     VER,
     VER_CHAVE,
+    VER_SENHA_EMAIL,
     diferencas,
     normalizar,
     permissoes_antigas,
@@ -128,6 +129,7 @@ def _das_antigas(efetivas: dict[str, Any], assistente: bool) -> dict[str, Any]:
         "especiais": {
             "acoes_agente": efetivas["pode_acoes_agente"], "assistente": assistente,
             "ver_chave": VER_CHAVE in (efetivas.get("permissoes_extra") or []),
+            "ver_senha_email": VER_SENHA_EMAIL in (efetivas.get("permissoes_extra") or []),
             "so_departamento": efetivas["so_departamento"],
         },
     })

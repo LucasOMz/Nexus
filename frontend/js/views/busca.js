@@ -139,7 +139,7 @@ export function abrirBusca() {
       el("span", {}, el("kbd", {}, "↑↓"), " " + t("navegar")),
       el("span", {}, el("kbd", {}, t("Enter")), " " + t("abrir")),
       el("span", {}, el("kbd", {}, ">"), " " + t("só ações"))),
-    el("span", { class: "busca-ajuda" }, t("Busca por patrimônio, série, hostname, pessoa ou tela")));
+    el("span", { class: "busca-ajuda" }, t("Busca por patrimônio, série, IMEI, telefone, pessoa ou tela")));
 
   const caixa = el("div", { class: "busca-caixa card elevated", role: "dialog", "aria-label": t("Busca") },
     el("div", { class: "busca-topo" },
@@ -195,6 +195,11 @@ export function abrirBusca() {
           extras.push({ titulo: t("Abrir manutenção para {titulo}", { titulo: primeiro.titulo.split(" · ")[0] }), icone: "manutencoes",
             rota: `#/manutencoes?novo=1&ativo=${id}` });
         }
+      }
+      const linhas = (dados?.grupos || []).find((g) => g.nome === "Linhas");
+      if (linhas && linhas.total > linhas.itens.length) {
+        extras.push({ titulo: t("Ver todas as linhas com \"{termo}\"", { termo: resumo(termo) }), icone: "filter",
+          rota: `#/linhas?busca=${encodeURIComponent(termo)}`, lado: plural(linhas.total, "{n} resultado", "{n} resultados") });
       }
       const acoes = acoesQueCasam(termo).filter((a) => !(extras.some((x) => x.icone === "manutencoes") && a.id === "manutencao"));
       const telasEAcoes = [...extras, ...telas, ...acoes];

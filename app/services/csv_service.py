@@ -54,7 +54,7 @@ _COLUNAS: dict[str, list[str]] = {
     ],
     "ativos_ti": ["patrimonio", "hostname", "mac_address", "ip", "so", "dominio_ad", "cpu", "ram_gb", "armazenamento_gb"],
     "ativos_impressora": ["patrimonio", "ip", "hostname", "driver", "tipo_impressao", "colorida", "contador_paginas", "conectividade"],
-    "ativos_smartphone": ["patrimonio", "tipo", "imei1", "imei2", "armazenamento_gb", "cor", "so", "acessorios"],
+    "ativos_smartphone": ["patrimonio", "tipo", "imei1", "imei2", "armazenamento_gb", "cor", "so", "acessorios", "email_dono"],
     "linhas_moveis": ["numero", "operadora", "plano", "chip_final", "valor_mensal", "patrimonio", "desde", "observacoes"],
     "produtos": ["sku", "nome", "descricao", "categoria", "fornecedor", "dominio", "tipo_item", "unidade", "estoque_minimo", "preco_unitario"],
     "movimentacoes": ["tipo", "patrimonio", "produto_sku", "quantidade", "data_mov", "observacoes"],
@@ -134,6 +134,7 @@ def _linhas(db: Session) -> dict[str, list[dict[str, str]]]:
                 "patrimonio": a.patrimonio, "tipo": a.smartphone.tipo, "imei1": a.smartphone.imei1 or "",
                 "imei2": a.smartphone.imei2 or "", "armazenamento_gb": _fmt(a.smartphone.armazenamento_gb),
                 "cor": a.smartphone.cor or "", "so": a.smartphone.so or "", "acessorios": " | ".join(a.smartphone.acessorios or []),
+                "email_dono": a.smartphone.email_dono or "",
             })
     dados["ativos"] = lista_ativos
     dados["ativos_smartphone"] = ativos_sm
@@ -436,7 +437,7 @@ def importar_zip(db: Session, conteudo: bytes, dry_run: bool = True, atualizar: 
                 continue
             contar("ativos_smartphone", "novos")
             if not dry_run:
-                texto = {k: (linha.get(k) or "").strip() or None for k in ("imei1", "imei2", "cor", "so")}
+                texto = {k: (linha.get(k) or "").strip() or None for k in ("imei1", "imei2", "cor", "so", "email_dono")}
                 ativo.smartphone = AtivoSmartphone(
                     tipo="tablet" if (linha.get("tipo") or "").strip().lower() == "tablet" else "smartphone", **texto,
                     armazenamento_gb=_num(linha.get("armazenamento_gb")),
