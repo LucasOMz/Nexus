@@ -29,7 +29,7 @@ from app.models.core import (
     Usuario,
 )
 from app.models.enums import Dominio, StatusAtivo, StatusManut
-from app.services import linhas
+from app.services import infraestrutura, linhas
 
 router = APIRouter(prefix="/inicio", tags=["inicio"])
 
@@ -240,6 +240,9 @@ def _atencao(db: Session, user: Usuario, base, dominio: Dominio, planta_id: int 
         elif uso.total:
             em_ordem.append("nenhuma linha sem uso")
 
+    if dominio == Dominio.INFRA and pode_modulo(user, "ativos") and not so_dados_basicos(user):
+        itens += infraestrutura.pendencias(db, planta_id)
+
     if dominio == Dominio.IMPRESSORA and pode_modulo(user, "monitor"):
         from app.models.impressora import EstadoMonitorImpressora
         fora = (db.query(func.count(EstadoMonitorImpressora.ativo_id))
@@ -275,7 +278,7 @@ _VERBOS = {
     "devolucao": "recebeu a devolução de", "transferir": "transferiu", "anexo": "anexou um arquivo a",
     "enviar_termo_entrega": "enviou o termo de entrega de", "assinar_termo_entrega": "registrou a assinatura do termo de",
     "certificado_descarte": "emitiu o certificado de descarte de", "corrigir_local": "corrigiu o local de",
-    "mudar_inventario": "levou para Smartphones o aparelho",
+    "mudar_inventario": "mudou de inventário o equipamento",
     "ver_senha_email": "viu a senha do e-mail de",
     "colocar_linha": "colocou linha no aparelho", "tirar_linha": "tirou a linha do aparelho",
     "excluir": "excluiu", "delete": "excluiu", "exercer_compra": "registrou a compra de",

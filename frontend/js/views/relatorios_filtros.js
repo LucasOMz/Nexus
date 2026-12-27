@@ -34,6 +34,10 @@ const EXEMPLOS = {
     [t("Falta o IMEI"), { campo: "imei1", op: "vazio" }], [t("Sem ninguém vinculado"), { campo: "com_quem", op: "vazio" }],
     [t("Garantia vence em 90 dias"), { campo: "data_garantia", op: "proximos", valor: dias(90) }], [t("Só tablets"), { campo: "tipo", op: "um_destes", valor: ["tablet"] }],
   ],
+  infraestrutura: [
+    [t("Suporte vence em 90 dias"), { campo: "suporte_ate", op: "proximos", valor: dias(90) }], [t("Fora do rack"), { campo: "rack", op: "vazio" }],
+    [t("Garantia vence em 90 dias"), { campo: "data_garantia", op: "proximos", valor: dias(90) }], [t("Falta o IP"), { campo: "ip", op: "vazio" }],
+  ],
   linhas: [
     [t("Pagas sem ninguém usando"), { campo: "situacao", op: "um_destes", valor: ["sem_uso"] }], [t("Sem aparelho"), { campo: "patrimonio", op: "vazio" }],
     [t("Custam R$ 50 ou mais"), { campo: "valor_mensal", op: "minimo", valor: "50" }], [t("Falta o valor"), { campo: "valor_mensal", op: "vazio" }],

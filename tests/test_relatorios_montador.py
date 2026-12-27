@@ -29,6 +29,7 @@ from app.models.emprestimo import Emprestimo
 from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora
 from app.models.integracao import ChamadoIntegracao
 from app.models.kanban import Atividade, AtividadeItem, AtividadeResponsavel, Bucket
+from app.models.infraestrutura import AtivoInfra
 from app.models.smartphone import AtivoSmartphone, LinhaMovel
 from app.models.software import AtribuicaoLicenca, Licenca, Software, SoftwareInstalado
 from app.models.termo_entrega import EntregaTermo, ModeloTermoEntrega
@@ -81,6 +82,11 @@ def parque(client):
         db.add(AtivoSmartphone(ativo_id=8, imei1="350000000000006", armazenamento_gb=128, cor="Azul"))
         db.add_all([LinhaMovel(numero="11900000012", operadora="Operadora A", valor_mensal=45, planta_id=1, ativo_id=8, desde=_dias(-40)),
                     LinhaMovel(numero="1533000001", operadora="Operadora B", valor_mensal=30, planta_id=1, desde=_dias(-5))])
+        for id_, tipo, ficha in ((20, "rack", {"altura_u": 42}), (21, "switch", {"ip": "192.0.2.2", "mac": "02:00:00:00:00:21", "nome": "Principal", "firmware": "17.9",
+                                                                              "rack_id": 20, "rack_u": 12, "suporte_empresa": "Fornecedor", "suporte_ate": HOJE + timedelta(days=20)})):
+            db.add(Ativo(id=id_, planta_id=1, dominio="infra", patrimonio=f"IN-{id_}", numero_serie=f"R{id_}", modelo="Modelo", status="em_uso", qr_payload=f"r{id_}"))
+            db.flush()
+            db.add(AtivoInfra(ativo_id=id_, tipo=tipo, **ficha))
         db.add_all([CampoExtra(id=1, nome="Lacre", tipo="texto"), CampoExtra(id=2, nome="Ramal", tipo="numero"),
                     CampoExtra(id=3, nome="Seguro", tipo="sim_nao"), CampoExtra(id=4, nome="Vistoria", tipo="data")])
         chrome = Software(id=1, nome="Google Chrome", fabricante="Google")
@@ -333,8 +339,8 @@ def test_departamentos_e_salas_contam_cada_equipamento_uma_vez(client, auth_head
                                                   filtro=_filtro(("planta", "um_destes", ["Matriz"])), ordem=[{"campo": "departamento"}, {"campo": "sala"}]))
     assert [linha["v"] for linha in corpo["linhas"]] == [
         ["Engenharia", "Engenharia", "2", "2", "100%", "R$ 3.000,00"], ["Financeiro", "Almoxarifado", "1", "0", "0%", "R$ 3.000,00"],
-        ["Jurídico", "—", "0", "0", "—", "—"], ["—", "Sala vazia", "0", "0", "—", "—"], ["—", "—", "4", "3", "75%", "—"]]
-    assert corpo["totais"]["equipamentos"] == "7"
+        ["Jurídico", "—", "0", "0", "—", "—"], ["—", "Sala vazia", "0", "0", "—", "—"], ["—", "—", "6", "5", "83%", "—"]]
+    assert corpo["totais"]["equipamentos"] == "9"
 
 
 def test_contagem_tem_os_mesmos_numeros_da_tela(client, auth_headers, parque):

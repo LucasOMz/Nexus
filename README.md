@@ -142,3 +142,4 @@ O comando redefine a senha e o MFA e mostra uma senha temporária **uma única v
 - [Banco de dados](docs/banco-setup.md): configuração, banco externo e troca de senha
 - [Software e licenças](docs/software.md)
 - [Contratos de locação](docs/locacao.md)
+- [Infraestrutura](docs/infraestrutura.md): racks, portas, mapa da rede e descoberta automática

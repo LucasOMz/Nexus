@@ -41,6 +41,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.enums import (
@@ -61,7 +62,7 @@ from app.services.tipo_equipamento import tipo_movel
 # A descrição é o que a tela mostra antes de a pessoa abrir o Excel.
 COLUNAS: list[tuple[str, bool, str]] = [
     ("patrimonio", True, "Identificação única do bem. É o que vai na etiqueta. Não pode repetir."),
-    ("dominio", True, "`computadores`, `impressoras` ou `smartphones`. Define qual ficha técnica a linha usa."),
+    ("dominio", True, "`computadores`, `impressoras`, `smartphones` ou `infraestrutura`. Define qual ficha técnica a linha usa."),
     ("tipo_item", False, "`ativo` ou `consumivel`. Vazio assume `ativo`."),
     ("numero_serie", False, "Número de série do fabricante."),
     ("modelo", False, "Ex.: Latitude 3420, LaserJet M404."),
@@ -95,6 +96,17 @@ COLUNAS: list[tuple[str, bool, str]] = [
     ("imei1", False, "[Smartphone] IMEI do aparelho, 15 números. Digite *#06# para ver."),
     ("imei2", False, "[Smartphone] Segundo IMEI, se houver."),
     ("cor", False, "[Smartphone] Cor do aparelho."),
+    # --- ficha de infraestrutura ---
+    ("tipo", False, "[Infra] switch, roteador, firewall, access point, servidor, storage, nobreak, pdu, camera, gravador, patch panel, rack ou outro."),
+    ("nome", False, "[Infra] Como a equipe chama. Ex.: Switch da expedição."),
+    ("firmware", False, "[Infra] Versão do sistema do equipamento."),
+    ("rack", False, "[Infra] Patrimônio do rack onde está. Cadastre o rack antes ou no mesmo arquivo, acima."),
+    ("rack_u", False, "[Infra] Posição no rack, contando de baixo. Ex.: 12"),
+    ("altura_u", False, "[Infra] Quantas posições ocupa. No rack, a altura dele. Ex.: 42"),
+    ("portas", False, "[Infra] Quantas portas tem."),
+    ("suporte_empresa", False, "[Infra] Quem dá suporte."),
+    ("suporte_telefone", False, "[Infra] Telefone do suporte."),
+    ("suporte_ate", False, "[Infra] Fim do suporte, AAAA-MM-DD."),
 ]
 
 NOMES = [c[0] for c in COLUNAS]
@@ -131,6 +143,12 @@ EXEMPLOS = [
         "status": "estoque", "categoria": "Celular", "localizacao": "Escritório Central", "departamento": "TI",
         "data_aquisicao": "2026-01-12", "data_garantia": "2027-01-12", "valor": "1899.00",
         "forma_aquisicao": "comprado", "armazenamento_gb": "128", "imei1": "350000000000006", "cor": "Azul",
+    },
+    {
+        "patrimonio": "SW-0001", "dominio": "infraestrutura", "tipo_item": "ativo",
+        "numero_serie": "SN-SWT321", "modelo": "Catalyst 9200", "marca": "Cisco", "status": "em_uso", "categoria": "Switch",
+        "localizacao": "CPD", "departamento": "TI", "data_garantia": "2028-10-19", "ip": "192.0.2.2",
+        "tipo": "switch", "nome": "Switch principal", "altura_u": "1", "portas": "48",
     },
 ]
 
@@ -269,7 +287,8 @@ def _booleano(v: str | None) -> bool | None:
 
 
 _NOMES_DO_INVENTARIO = {"computadores": "ti", "computador": "ti", "impressoras": "impressora", "smartphones": "smartphone",
-                         "celular": "smartphone", "celulares": "smartphone", "tablet": "smartphone", "tablets": "smartphone"}
+                         "celular": "smartphone", "celulares": "smartphone", "tablet": "smartphone", "tablets": "smartphone",
+                         "infraestrutura": "infra"}
 
 
 def _enum_seguro(enum_cls: Any, valor: str | None, padrao: Any = None) -> Any:
@@ -390,7 +409,7 @@ def analisar(conteudo: bytes, db: Session, planta_id: int | None) -> Analise:
             inventario = _texto(col("dominio"))
             dominio = _enum_seguro(Dominio, _NOMES_DO_INVENTARIO.get((inventario or "").lower(), inventario))
             if dominio is None:
-                linha.erros.append("`dominio` vazio (use `computadores`, `impressoras` ou `smartphones`)")
+                linha.erros.append("`dominio` vazio (use `computadores`, `impressoras`, `smartphones` ou `infraestrutura`)")
 
             linha.dados = {
                 "patrimonio": patrimonio,
@@ -540,7 +559,27 @@ def _ficha(dominio: Any, col: Any) -> dict[str, Any] | None:
             "imei1": limpar_imei(_texto(col("imei1"))), "imei2": limpar_imei(_texto(col("imei2"))), "so": _texto(col("so")),
             "cor": _texto(col("cor")), "armazenamento_gb": _inteiro(col("armazenamento_gb")),
         }
+    if nome == "infra":
+        return _ficha_infra(col)
     return None
+
+
+def _ficha_infra(col: Any) -> dict[str, Any]:
+    from app.services import infraestrutura as infra
+
+    pedido = (_texto(col("tipo")) or "").lower().replace("â", "a").replace(" ", "_").replace("-", "_")
+    tipo = pedido if pedido in infra.TIPOS else infra.tipo_infra(
+        " ".join(filter(None, (_texto(col("tipo")), _texto(col("categoria"))))), _texto(col("modelo")), _texto(col("marca"))) or "outro"
+    portas = _inteiro(col("portas")) if tipo in infra.COM_PORTAS else None
+    return {
+        "tipo": tipo, "nome": _texto(col("nome")) or _texto(col("hostname")), "ip": infra.limpar_ip(_texto(col("ip"))),
+        "mac": infra.limpar_mac(_texto(col("mac_address"))), "firmware": _texto(col("firmware")),
+        # O patrimônio do rack vira o vínculo na gravação.
+        "rack": _texto(col("rack")), "rack_u": _inteiro(col("rack_u")),
+        "altura_u": _inteiro(col("altura_u")) or (infra.ALTURA_PADRAO_RACK if tipo == "rack" else None),
+        "suporte_empresa": _texto(col("suporte_empresa")), "suporte_telefone": _texto(col("suporte_telefone")),
+        "suporte_ate": _data(col("suporte_ate")), "dados": infra.limpar_dados(tipo, {"portas": portas}) if portas else None,
+    }
 
 
 # ---------------------------------------------------------------------------
@@ -603,8 +642,10 @@ def importar(conteudo: bytes, db: Session, planta_id: int | None,
     from app.models.core import Ativo, Categoria, Departamento, Fornecedor, Localizacao
     from app.models.enums import StatusAtivo, TipoItem
     from app.models.impressora import AtivoImpressora
+    from app.models.infraestrutura import AtivoInfra
     from app.models.smartphone import AtivoSmartphone
     from app.models.ti import AtivoTI
+    from app.services.infraestrutura import conferir_vaga
     from app.services.smartphones import conferir_imei
 
     MODELO_POR_CHAVE = {
@@ -721,6 +762,19 @@ def importar(conteudo: bytes, db: Session, planta_id: int | None,
                 if limpa:
                     if getattr(ativo.dominio, "value", ativo.dominio) == "ti":
                         db.add(AtivoTI(ativo_id=ativo.id, **limpa))
+                    elif ativo.dominio == Dominio.INFRA:
+                        rack = limpa.pop("rack", None)
+                        aparelho = AtivoInfra(ativo_id=ativo.id, **limpa)
+                        if rack:
+                            onde = db.scalar(select(Ativo.id).where(Ativo.patrimonio == rack, Ativo.deleted_at.is_(None)))
+                            if onde is None:
+                                raise ValueError(f"rack {rack} não encontrado, na linha do {ativo.patrimonio}")
+                            conferir_vaga(db, ativo, onde, aparelho.rack_u, aparelho.altura_u)
+                            aparelho.rack_id = onde
+                        else:
+                            aparelho.rack_u = None
+                        db.add(aparelho)
+                        db.flush()
                     elif ativo.dominio == Dominio.SMARTPHONE:
                         aparelho = AtivoSmartphone(ativo_id=ativo.id, **limpa)
                         conferir_imei(db, aparelho, ativo.id)

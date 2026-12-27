@@ -226,6 +226,7 @@ async function abrirDispositivo(disp) {
           <option value="ti" ${d.dominio === "ti" ? "selected" : ""}>${t("Computadores")}</option>
           <option value="impressora" ${d.dominio === "impressora" ? "selected" : ""}>${t("Impressoras")}</option>
           <option value="smartphone" ${d.dominio === "smartphone" ? "selected" : ""}>${t("Smartphones")}</option>
+          <option value="infra" ${d.dominio === "infra" ? "selected" : ""}>${t("Infraestrutura")}</option>
         </select>
       </div>
       <div class="field span-2"><label>${t("Observações")}</label><textarea name="observacoes">${esc(d.observacoes)}</textarea></div>

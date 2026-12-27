@@ -34,7 +34,7 @@ router = APIRouter(prefix="/acessos", tags=["acessos"])
 class Permissoes(MudancasAcesso):
     """Num perfil, os inventários são sempre informados."""
 
-    inventarios: list[Literal["ti", "impressora", "smartphone"]] = Field(min_length=1, max_length=3)
+    inventarios: list[Literal["ti", "impressora", "smartphone", "infra"]] = Field(min_length=1, max_length=4)
 
 
 class PerfilIn(BaseModel):

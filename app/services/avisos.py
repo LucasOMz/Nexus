@@ -59,6 +59,7 @@ TIPOS: dict[str, tuple[str, str]] = {
     "funcionario": ("Funcionários", "user"),
     "desligamento": ("Desligamentos", "porta"),
     "linha": ("Linhas", "chip"),
+    "infra": ("Infraestrutura", "server"),
     "bloco": ("Tela inicial", "home"),
 }
 
@@ -460,6 +461,24 @@ def _linhas(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
              "detalhe": " · ".join([*partes, numeros])[:200], "rota": "#/linhas?situacao=sem_uso", "acao": "Ver linhas", "pede_acao": True}]
 
 
+def _infra(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
+    """Bateria de nobreak, licença de firewall e suporte que venceram ou vencem logo."""
+    if not pode_nivel(user, "ativos", EDITAR) or not pode_inventario(user, "infra") or so_dados_basicos(user):
+        return []
+    from app.services import infraestrutura as infra
+
+    nomes = {"bateria": "Bateria do", "licenca": "Licença do", "suporte": "Suporte do"}
+    saida = []
+    for a in infra.da_planta(db, escopo):
+        for p in infra.prazos(a):
+            quando = "venceu" if p["dias"] < 0 else "vence hoje" if p["dias"] == 0 else f"vence em {p['dias']} dia{'s' if p['dias'] > 1 else ''}"
+            # A troca muda a data, e com ela a chave: o próximo prazo é um aviso novo.
+            saida.append({"chave": f"infra:{p['qual']}:{a.id}:{p['ate'].isoformat()}{':v' if p['dias'] < 0 else ''}", "tipo": "infra",
+                          "nivel": "erro" if p["dias"] < 0 else "aviso", "titulo": f"{nomes[p['qual']]} {infra.codigo_de(a)} {quando}",
+                          "detalhe": infra.nome_de(a)[:200], "rota": f"#/ativos?id={a.id}", "acao": "Abrir a ficha", "pede_acao": True})
+    return saida
+
+
 def _blocos(db: Session, user: Usuario, escopo: int | None) -> list[dict]:
     """O que vem da tela inicial da própria pessoa: números que passaram do limite e blocos que um colega enviou."""
     if not user.tela_inicial:
@@ -499,7 +518,7 @@ def atuais(db: Session, user: Usuario) -> list[dict]:
         return []
     return [*_emprestimos(db, user, escopo), *_transferencias(db, user), *_contratos(db, user, escopo),
             *_impressoras(db, user, escopo), *_contagens(db, user, escopo), *_agente(db, user), *_backup(user),
-            *_funcionarios(db, user, escopo), *_desligamentos(db, user, escopo), *_linhas(db, user, escopo), *_blocos(db, user, escopo)]
+            *_funcionarios(db, user, escopo), *_desligamentos(db, user, escopo), *_linhas(db, user, escopo), *_infra(db, user, escopo), *_blocos(db, user, escopo)]
 
 
 # ---------------------------------------------------------------------------

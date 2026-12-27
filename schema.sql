@@ -784,6 +784,23 @@ CREATE INDEX ix_sessoes_usuarios_expira_em ON sessoes_usuarios (expira_em);
 
 CREATE INDEX ix_sessoes_usuarios_usuario_id ON sessoes_usuarios (usuario_id);
 
+-- A descoberta automática de uma planta. Nasce desligada.
+CREATE TABLE infra_descoberta (
+    planta_id INTEGER NOT NULL,
+    ligada BOOLEAN NOT NULL,
+    endereco VARCHAR(45),
+    comunidade_cifrada BYTEA,
+    comunidade_versao INTEGER,
+    intervalo_horas INTEGER,
+    lendo_desde TIMESTAMP WITH TIME ZONE,
+    ultima_em TIMESTAMP WITH TIME ZONE,
+    ultimo_erro TEXT,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    PRIMARY KEY (planta_id),
+    FOREIGN KEY(planta_id) REFERENCES plantas (id) ON DELETE CASCADE
+);
+
 -- O produto de software, sem relação com quantas licenças existem dele.
 CREATE TABLE softwares (
     id SERIAL NOT NULL,
@@ -1537,6 +1554,102 @@ CREATE TABLE chamados_integracao (
     CONSTRAINT uq_chamado_integracao_ativo_ref UNIQUE (ativo_id, referencia),
     FOREIGN KEY(ativo_id) REFERENCES ativos (id) ON DELETE CASCADE
 );
+
+-- Relacionamento 1:1 com `Ativo` (ativo_id é PK e FK).
+CREATE TABLE ativos_infra (
+    ativo_id INTEGER NOT NULL,
+    tipo VARCHAR(20) NOT NULL,
+    nome VARCHAR(120),
+    ip VARCHAR(45),
+    mac VARCHAR(17),
+    firmware VARCHAR(120),
+    rack_id INTEGER,
+    rack_u INTEGER,
+    altura_u INTEGER,
+    energia_id INTEGER,
+    peso_kg FLOAT,
+    consumo_w INTEGER,
+    suporte_empresa VARCHAR(120),
+    suporte_telefone VARCHAR(40),
+    suporte_contrato VARCHAR(60),
+    suporte_ate DATE,
+    dados JSON,
+    PRIMARY KEY (ativo_id),
+    FOREIGN KEY(ativo_id) REFERENCES ativos (id) ON DELETE CASCADE,
+    FOREIGN KEY(rack_id) REFERENCES ativos (id) ON DELETE SET NULL,
+    FOREIGN KEY(energia_id) REFERENCES ativos (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_ativos_infra_energia_id ON ativos_infra (energia_id);
+
+CREATE INDEX ix_ativos_infra_ip ON ativos_infra (ip);
+
+CREATE INDEX ix_ativos_infra_mac ON ativos_infra (mac);
+
+CREATE INDEX ix_ativos_infra_rack_id ON ativos_infra (rack_id);
+
+CREATE INDEX ix_ativos_infra_tipo ON ativos_infra (tipo);
+
+-- Uma porta de switch, roteador, firewall ou patch panel.
+CREATE TABLE portas_infra (
+    id SERIAL NOT NULL,
+    ativo_id INTEGER NOT NULL,
+    numero INTEGER NOT NULL,
+    ligado_em_id INTEGER,
+    ligado_em_texto VARCHAR(120),
+    ponto VARCHAR(60),
+    vlan INTEGER,
+    observacao VARCHAR(200),
+    desativada BOOLEAN NOT NULL,
+    lida_nome VARCHAR(80),
+    lida_em_uso BOOLEAN,
+    lida_velocidade INTEGER,
+    lida_vlan INTEGER,
+    lida_ligado_em_id INTEGER,
+    lida_vizinho VARCHAR(160),
+    lida_macs JSON,
+    lida_em TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_portas_infra_numero UNIQUE (ativo_id, numero),
+    FOREIGN KEY(ativo_id) REFERENCES ativos (id) ON DELETE CASCADE,
+    FOREIGN KEY(ligado_em_id) REFERENCES ativos (id) ON DELETE SET NULL,
+    FOREIGN KEY(lida_ligado_em_id) REFERENCES ativos (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_portas_infra_ativo_id ON portas_infra (ativo_id);
+
+CREATE INDEX ix_portas_infra_lida_ligado_em_id ON portas_infra (lida_ligado_em_id);
+
+CREATE INDEX ix_portas_infra_ligado_em_id ON portas_infra (ligado_em_id);
+
+-- Um equipamento de rede visto pela descoberta. Só vira cadastro se alguém aprovar.
+CREATE TABLE infra_achados (
+    id SERIAL NOT NULL,
+    planta_id INTEGER NOT NULL,
+    ip VARCHAR(45) NOT NULL,
+    tipo VARCHAR(20) NOT NULL,
+    nome VARCHAR(160),
+    descricao VARCHAR(300),
+    numero_serie VARCHAR(120),
+    mac VARCHAR(17),
+    portas INTEGER,
+    respondeu BOOLEAN NOT NULL,
+    ignorado BOOLEAN NOT NULL,
+    ativo_id INTEGER,
+    visto_em TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    updated_at TIMESTAMP WITH TIME ZONE DEFAULT now() NOT NULL,
+    PRIMARY KEY (id),
+    CONSTRAINT uq_infra_achados_ip UNIQUE (planta_id, ip),
+    FOREIGN KEY(planta_id) REFERENCES plantas (id) ON DELETE CASCADE,
+    FOREIGN KEY(ativo_id) REFERENCES ativos (id) ON DELETE SET NULL
+);
+
+CREATE INDEX ix_infra_achados_ativo_id ON infra_achados (ativo_id);
+
+CREATE INDEX ix_infra_achados_planta_id ON infra_achados (planta_id);
 
 -- Relacionamento 1:1 com `Ativo` (ativo_id é PK e FK).
 CREATE TABLE ativos_smartphone (

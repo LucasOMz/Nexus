@@ -44,6 +44,7 @@ from app.models.core import (
 from app.models.enums import Dominio, FormaAquisicao, StatusAtivo, TipoMov
 from app.models.funcionario import Funcionario
 from app.models.impressora import AtivoImpressora, LeituraContador, SuprimentoImpressora
+from app.models.infraestrutura import AtivoInfra
 from app.models.smartphone import AtivoSmartphone, LinhaMovel
 from app.models.termo_entrega import EntregaTermo
 from app.models.ti import AtivoTI
@@ -51,6 +52,7 @@ from app.routers.dashboard import dashboard_stats
 from app.schemas.ativos import (
     AtivoCreate,
     AtivoOut,
+    AtivoInfraBase,
     AtivoSmartphoneIn,
     AtivoUpdate,
     AtribuirRequest,
@@ -69,6 +71,7 @@ from app.services import (
     donos,
     funcionarios_ad,
     linhas,
+    infraestrutura,
     smartphones,
     unicidade,
     zerado_service,
@@ -91,7 +94,7 @@ def _ativo_visivel(ativo: Ativo, user: Usuario):
         return ativo
     return AtivoOut.model_validate(ativo).model_copy(update=dict.fromkeys((
         "valor", "valor_residual", "nota_fiscal", "contrato_id", "contrato_numero", "ultimo_usuario", "ultimo_usuario_em", "com_quem",
-        "emprestado_para_id", "emprestado_para_nome", "numero_chamado", "qr_payload", "ti", "impressora", "smartphone",
+        "emprestado_para_id", "emprestado_para_nome", "numero_chamado", "qr_payload", "ti", "impressora", "smartphone", "infra",
     )))
 
 
@@ -155,6 +158,8 @@ def _apply_extension(
 ) -> None:
     """Cria/atualiza a extensão 1:1 conforme o domínio."""
     dominio, ti, impressora = ativo.dominio, body.ti, body.impressora
+    if dominio == Dominio.INFRA and (body.infra is not None or novo):
+        infraestrutura.aplicar_ficha(db, ativo, body.infra or AtivoInfraBase())
     if dominio == Dominio.SMARTPHONE and (body.smartphone is not None or novo):
         _aplicar_smartphone(db, ativo, body.smartphone or AtivoSmartphoneIn(), novo)
     if dominio == Dominio.TI and ti is not None:
@@ -190,6 +195,7 @@ def _filtrar_busca_ativos(db: Session, consulta, busca: str, *, restrito: bool):
         consulta.outerjoin(AtivoTI, AtivoTI.ativo_id == Ativo.id)
         .outerjoin(AtivoImpressora, AtivoImpressora.ativo_id == Ativo.id)
         .outerjoin(AtivoSmartphone, AtivoSmartphone.ativo_id == Ativo.id)
+        .outerjoin(AtivoInfra, AtivoInfra.ativo_id == Ativo.id)
         .outerjoin(LinhaMovel, (LinhaMovel.ativo_id == Ativo.id) & LinhaMovel.deleted_at.is_(None))
         .outerjoin(emprestado_para, emprestado_para.id == Ativo.emprestado_para_id)
         .filter(
@@ -206,6 +212,9 @@ def _filtrar_busca_ativos(db: Session, consulta, busca: str, *, restrito: bool):
                 AtivoTI.mac_address.ilike(termo),
                 AtivoImpressora.hostname.ilike(termo),
                 AtivoImpressora.ip.ilike(termo),
+                AtivoInfra.nome.ilike(termo),
+                AtivoInfra.ip.ilike(termo),
+                AtivoInfra.mac.ilike(termo),
                 AtivoSmartphone.imei1.ilike(imei),
                 AtivoSmartphone.imei2.ilike(imei),
                 *([LinhaMovel.numero.contains(numero)] if numero else []),
@@ -280,6 +289,7 @@ def _consulta_filtrada(
     contrato_id: int | None,
     search: str | None,
     operadora: str | None = None,
+    grupo: str | None = None,
 ):
     """Ativos visíveis ao usuário com os filtros da lista, menos o de status.
 
@@ -313,6 +323,8 @@ def _consulta_filtrada(
         q = q.filter(Ativo.contrato_id == contrato_id)
     if search:
         q = _filtrar_busca_ativos(db, q, search, restrito=so_dados_basicos(user))
+    if grupo:
+        q = q.filter(Ativo.id.in_(select(AtivoInfra.ativo_id).where(AtivoInfra.tipo.in_(infraestrutura.GRUPOS.get(grupo, (grupo,))))))
     return _filtrar_operadora(q, operadora)
 
 
@@ -326,6 +338,8 @@ def contar_ativos(
     contrato_id: int | None = Query(default=None),
     search: str | None = Query(default=None),
     operadora: str | None = Query(default=None, max_length=80),
+    # Infraestrutura: um tipo ou um grupo deles ("rede", "energia"...).
+    grupo: str | None = Query(default=None, max_length=20),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa_obrigatoria),
@@ -338,7 +352,7 @@ def contar_ativos(
     q = _consulta_filtrada(
         db, user, planta_id, dominio=dominio, categoria_id=categoria_id,
         departamento_id=departamento_id, localizacao_id=localizacao_id,
-        forma_aquisicao=forma_aquisicao, contrato_id=contrato_id, search=search, operadora=operadora,
+        forma_aquisicao=forma_aquisicao, contrato_id=contrato_id, search=search, operadora=operadora, grupo=grupo,
     )
     linhas = q.with_entities(Ativo.status, func.count(Ativo.id)).group_by(Ativo.status).all()
     por_status = {s.value: 0 for s in StatusAtivo}
@@ -369,6 +383,8 @@ def list_ativos(
     contrato_id: int | None = Query(default=None),
     search: str | None = Query(default=None),
     operadora: str | None = Query(default=None, max_length=80),
+    # Infraestrutura: um tipo ou um grupo deles ("rede", "energia"...).
+    grupo: str | None = Query(default=None, max_length=20),
     garantia: FiltroGarantia | None = Query(default=None),
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=200),
@@ -380,7 +396,7 @@ def list_ativos(
     q = _consulta_filtrada(
         db, user, planta_id, dominio=dominio, categoria_id=categoria_id,
         departamento_id=departamento_id, localizacao_id=localizacao_id,
-        forma_aquisicao=forma_aquisicao, contrato_id=contrato_id, search=search, operadora=operadora,
+        forma_aquisicao=forma_aquisicao, contrato_id=contrato_id, search=search, operadora=operadora, grupo=grupo,
     )
     if status is not None:
         q = q.filter(Ativo.status == status)
@@ -392,7 +408,7 @@ def list_ativos(
         q = q.order_by(Ativo.id.desc())
 
     # Eager load evita N+1 ao serializar extensões.
-    q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.smartphone).selectinload(AtivoSmartphone.linha), selectinload(Ativo.contrato))
+    q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.smartphone).selectinload(AtivoSmartphone.linha), selectinload(Ativo.infra), selectinload(Ativo.contrato))
     result = paginate(q, page, size)
     _completar(db, result["items"])
     result["items"] = [_ativo_visivel(ativo, user) for ativo in result["items"]]
@@ -413,6 +429,8 @@ def exportar_ativos(
     contrato_id: int | None = Query(default=None),
     search: str | None = Query(default=None),
     operadora: str | None = Query(default=None, max_length=80),
+    # Infraestrutura: um tipo ou um grupo deles ("rede", "energia"...).
+    grupo: str | None = Query(default=None, max_length=20),
     garantia: FiltroGarantia | None = Query(default=None),
     formato: Literal["csv", "pdf"] = Query(default="csv"),
     db: Session = Depends(get_db),
@@ -429,17 +447,17 @@ def exportar_ativos(
     q = _consulta_filtrada(
         db, user, planta_id, dominio=dominio, categoria_id=categoria_id,
         departamento_id=departamento_id, localizacao_id=localizacao_id,
-        forma_aquisicao=forma_aquisicao, contrato_id=contrato_id, search=search, operadora=operadora,
+        forma_aquisicao=forma_aquisicao, contrato_id=contrato_id, search=search, operadora=operadora, grupo=grupo,
     )
     if status is not None:
         q = q.filter(Ativo.status == status)
     q = _aplicar_garantia(q, garantia)
-    ativos = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.smartphone).selectinload(AtivoSmartphone.linha)).order_by(Ativo.patrimonio).all()
+    ativos = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.smartphone).selectinload(AtivoSmartphone.linha), selectinload(Ativo.infra)).order_by(Ativo.patrimonio).all()
 
     # No acesso delegado, valor e pessoa ficam de fora — como na própria lista.
     restrito = so_dados_basicos(user)
-    moveis = dominio == Dominio.SMARTPHONE
-    headers = ["Patrimônio", *(["Linha"] if moveis else []), "IMEI" if moveis else "Hostname", "Nº de série", "Modelo", "Marca", "Categoria", "Status",
+    moveis, de_infra = dominio == Dominio.SMARTPHONE, dominio == Dominio.INFRA
+    headers = ["Patrimônio", *(["Linha"] if moveis else []), *(["Tipo", "Nome", "IP"] if de_infra else ["IMEI" if moveis else "Hostname"]), "Nº de série", "Modelo", "Marca", "Categoria", "Status",
                "Departamento", "Localização", "Planta", "Aquisição", "Garantia"]
     pos = headers.index("Departamento")
     if not restrito:
@@ -451,7 +469,8 @@ def exportar_ativos(
         ficha = a.smartphone
         hostname = " / ".join(filter(None, [ficha.imei1, ficha.imei2])) if moveis and ficha else (a.ti.hostname if a.ti else None) or (a.impressora.hostname if a.impressora else None)
         linha = [
-            a.patrimonio, *([linhas.fmt_numero(ficha.linha.numero) if ficha and ficha.linha else ""] if moveis else []), hostname, a.numero_serie, a.modelo, a.marca,
+            a.patrimonio, *([linhas.fmt_numero(ficha.linha.numero) if ficha and ficha.linha else ""] if moveis else []),
+            *([infraestrutura.ROTULO_TIPO.get(a.infra.tipo), a.infra.nome or "", a.infra.ip or ""] if a.infra else [""] * 3 if de_infra else [hostname]), a.numero_serie, a.modelo, a.marca,
             a.categoria.nome if a.categoria else "", a.status.value,
             a.departamento.nome if a.departamento else "",
             a.localizacao.nome if a.localizacao else "",
@@ -472,7 +491,7 @@ def exportar_ativos(
 # estoque", "Locados da Produção") e elas viram abas. Ficam no banco para
 # acompanhar a pessoa em qualquer computador.
 TIPO_VISAO = "ativos_visao"
-_CHAVES_VISAO = {"status", "garantia", "categoria_id", "departamento_id", "localizacao_id", "forma_aquisicao", "search", "operadora"}
+_CHAVES_VISAO = {"status", "garantia", "categoria_id", "departamento_id", "localizacao_id", "forma_aquisicao", "search", "operadora", "grupo"}
 
 
 class VisaoIn(BaseModel):
@@ -570,7 +589,7 @@ def get_ativo(
     q = db.query(Ativo).filter(Ativo.id == ativo_id, Ativo.deleted_at.is_(None))
     q = aplicar_filtro(q, Ativo, planta_id)
     q = q.filter(Ativo.dominio.in_(permissoes_efetivas(user)["inventarios"]))
-    q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.smartphone).selectinload(AtivoSmartphone.linha))
+    q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.smartphone).selectinload(AtivoSmartphone.linha), selectinload(Ativo.infra))
     obj = q.first()
     if obj is None:
         raise HTTPException(404, "Ativo não encontrado")
@@ -612,7 +631,7 @@ def create_ativo(
     if body.patrimonio:
         unicidade.liberar(db, Ativo, "patrimonio", body.patrimonio, limite=80)
 
-    data = body.model_dump(exclude={"ti", "impressora", "smartphone"})
+    data = body.model_dump(exclude={"ti", "impressora", "smartphone", "infra"})
 
     # Um ativo NÃO nasce emprestado — ver a explicação em `update_ativo`.
     # Criar já com este status daria o mesmo problema: emprestado para
@@ -681,8 +700,8 @@ def update_ativo(
             "Cadastre um novo ativo no outro inventário, se for o caso.",
         )
 
-    data = body.model_dump(exclude_unset=True, exclude={"ti", "impressora", "smartphone", "dominio", "tipo_item"})
-    if so_dados_basicos(user) and (data.keys() - _CAMPOS_DELEGADOS or body.ti or body.impressora or body.smartphone):
+    data = body.model_dump(exclude_unset=True, exclude={"ti", "impressora", "smartphone", "infra", "dominio", "tipo_item"})
+    if so_dados_basicos(user) and (data.keys() - _CAMPOS_DELEGADOS or body.ti or body.impressora or body.smartphone or body.infra):
         raise HTTPException(403, "Seu acesso permite editar só patrimônio, modelo, marca e observações.")
 
     # --- "Emprestado" não se define aqui --------------------------------
@@ -752,6 +771,7 @@ def delete_ativo(
 ):
     ativo = _get_ativo(db, ativo_id, planta_id, user)
     ativo.deleted_at = datetime.now(timezone.utc)
+    infraestrutura.soltar(db, ativo)
     audit(db, user, "delete", "ativo", ativo.id, ip=_ip(request))
     db.commit()
 

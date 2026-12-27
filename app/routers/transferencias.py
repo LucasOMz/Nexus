@@ -23,7 +23,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Form, HTTPException, Query, Request
 from pydantic import ValidationError
 from sqlalchemy import or_
-from sqlalchemy.orm import Session, selectinload
+from sqlalchemy.orm import Session, object_session, selectinload
 
 from app.core.deps import get_current_user, require_write
 from app.core.permissoes import acessa_todas_as_plantas, planta_em_uso
@@ -31,7 +31,7 @@ from app.core.planta import planta_ativa
 from app.database import get_db
 from app.models.core import Ativo, Manutencao, Planta, Transferencia, Usuario
 from app.models.enums import StatusAtivo
-from app.services import avisos_email
+from app.services import avisos_email, infraestrutura
 from app.services.audit_service import audit
 from app.services.avisos_email import AvisosTransferencia
 
@@ -143,6 +143,9 @@ def _pode_aprovar_destino(t: Transferencia, user: Usuario) -> bool:
 
 
 def _mover_ativo(ativo: Ativo, planta_id: int) -> None:
+    # O rack, a tomada e os cabos ficaram na planta antiga.
+    if db := object_session(ativo):
+        infraestrutura.soltar(db, ativo)
     ativo.planta_id = planta_id
     ativo.mapa_x = ativo.mapa_z = ativo.mapa_rotacao = ativo.mapa_escala = None
 
@@ -187,7 +190,7 @@ def pendentes_para_mim(
 @router.get("")
 def listar(
     status: str | None = Query(default=None),
-    dominio: str | None = Query(default=None, pattern="^(ti|impressora|smartphone)$"),
+    dominio: str | None = Query(default=None, pattern="^(ti|impressora|smartphone|infra)$"),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa),

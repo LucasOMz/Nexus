@@ -28,6 +28,7 @@ const MESES = [t("jan"), t("fev"), t("mar"), t("abr"), t("mai"), t("jun"), t("ju
 const NOME_INVENTARIO = {
   impressora: (n) => plural(n, "{n} impressora", "{n} impressoras"),
   smartphone: (n) => plural(n, "{n} smartphone ou tablet", "{n} smartphones e tablets"),
+  infra: (n) => plural(n, "{n} equipamento em Infraestrutura", "{n} equipamentos em Infraestrutura"),
   ti: (n) => plural(n, "{n} equipamento em Computadores", "{n} equipamentos em Computadores"),
 };
 

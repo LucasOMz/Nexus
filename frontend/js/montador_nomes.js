@@ -55,6 +55,8 @@ const VALORES = {
   em_contagem: t("Em contagem"), finalizada: t("Finalizada"), rascunho: t("Rascunho"), emitido: t("Emitido"), sucata: t("Sucata"), doacao: t("Doação"),
   venda: t("Venda"), perda: t("Perda"), comprado: t("Comprado"), locado: t("Locado"), sim: t("Sim"), nao: t("Não"),
   notebook: t("Notebook"), desktop: t("Desktop"), computador: t("Computador"), raspberry: "Raspberry", celular: t("Celular"), tablet: t("Tablet"), outro: t("Outro"),
+  switch: t("Switch"), roteador: t("Roteador"), firewall: t("Firewall"), access_point: t("Access point"), servidor: t("Servidor"), storage: t("Storage"), nobreak: t("Nobreak"),
+  pdu: t("Régua de energia"), camera: t("Câmera"), gravador: t("Gravador"), patch_panel: t("Patch panel"), rack: t("Rack"),
   ...STATUS_LABEL, ...ROTULO_INVENTARIO,
 };
 // A mesma palavra guardada, com outro sentido, conforme o campo.

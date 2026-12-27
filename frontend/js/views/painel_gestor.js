@@ -104,6 +104,7 @@ export async function renderPainelGestor(root) {
   const subtitulo = el("p", { class: "page-sub" }, inventario === "impressora"
     ? t("Saúde do inventário de impressoras · o que precisa da sua decisão esta semana")
     : inventario === "smartphone" ? t("Saúde do inventário de smartphones · o que precisa da sua decisão esta semana")
+    : inventario === "infra" ? t("Saúde do inventário de infraestrutura · o que precisa da sua decisão esta semana")
     : inventario === "ti" ? t("Saúde do inventário de computadores · o que precisa da sua decisão esta semana")
     : t("Saúde dos inventários · o que precisa da sua decisão esta semana"));
   let periodo = periodoSalvo();

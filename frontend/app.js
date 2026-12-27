@@ -21,6 +21,7 @@ import { renderHome, renderInventario } from "./js/views/inventario.js";
 import { mostrarConviteDoTour } from "./js/views/tour_novidades.js";
 import { renderAtivos } from "./js/views/ativos.js";
 import { renderLinhas } from "./js/views/linhas.js";
+import { renderRacks, renderRede } from "./js/views/rede.js";
 import { renderImpressao } from "./js/views/impressao.js";
 import { renderCalendario } from "./js/views/calendario.js";
 import { renderKanban } from "./js/views/kanban.js";
@@ -57,6 +58,8 @@ import { IDIOMA, IDIOMAS, t, guardarIdioma, escolhaNaEntrada } from "./js/idioma
 const MODULOS = {
   ativos: { rotulo: t("Equipamentos"), icone: "ativos" },
   linhas: { rotulo: t("Linhas"), icone: "chip" },
+  racks: { rotulo: t("Racks"), icone: "modulos" },
+  rede: { rotulo: t("Mapa da rede"), icone: "switchRede" },
   produtos: { rotulo: t("Consumíveis"), icone: "produtos" },
   movimentacoes: { rotulo: t("Transferências"), icone: "movimentacoes" },
   manutencoes: { rotulo: t("Manutenções"), icone: "manutencoes" },
@@ -89,6 +92,8 @@ const VIEWS = {
   inventario: renderInventario,
   ativos: renderAtivos,
   linhas: renderLinhas,
+  racks: renderRacks,
+  rede: renderRede,
   auditoria: renderHistorico,
   produtos: renderProdutos,
   movimentacoes: renderMovimentacoes,

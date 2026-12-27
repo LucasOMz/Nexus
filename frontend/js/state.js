@@ -38,18 +38,21 @@ export const ROTULO_INVENTARIO = {
   ti: t("Computadores"),
   impressora: t("Impressoras"),
   smartphone: t("Smartphones"),
+  infra: t("Infraestrutura"),
 };
-export const ICONE_INVENTARIO = { ti: "ativos", impressora: "print", smartphone: "celular" };
+export const ICONE_INVENTARIO = { ti: "ativos", impressora: "print", smartphone: "celular", infra: "server" };
 const INVENTARIO_NA_FRASE = {
   ti: t("inventário de computadores"),
   impressora: t("inventário de impressoras"),
   smartphone: t("inventário de smartphones"),
+  infra: t("inventário de infraestrutura"),
 };
 /** Como cada inventário chama os seus itens, no menu, nos títulos e nos botões. */
 const ITENS = {
   ti: { lista: t("Equipamentos"), novo: t("Novo equipamento"), icone: "ativos" },
   impressora: { lista: t("Impressoras"), novo: t("Nova impressora"), icone: "print" },
   smartphone: { lista: t("Aparelhos"), novo: t("Novo smartphone"), icone: "celular" },
+  infra: { lista: t("Equipamentos"), novo: t("Novo equipamento"), icone: "server" },
 };
 
 export const state = {
@@ -349,6 +352,8 @@ export const state = {
   podeModulo(modulo) {
     // As linhas de celular fazem parte dos aparelhos: quem abre um abre o outro.
     if (modulo === "linhas") return this.podeInventario("smartphone") && !this.soDadosBasicos && this.podeModulo("ativos");
+    // As telas de infraestrutura são outra vista dos mesmos equipamentos.
+    if (["racks", "rede"].includes(modulo)) return this.podeInventario("infra") && !this.soDadosBasicos && this.podeModulo("ativos");
     // Os avisos são de cada pessoa: não dependem de permissão.
     return this.isAdmin || modulo === "avisos" || this.modulosPermitidos().includes(modulo);
   },

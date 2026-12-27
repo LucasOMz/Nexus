@@ -110,6 +110,35 @@ class AtivoSmartphoneOut(AtivoSmartphoneBase):
     tem_senha_email: bool = False
 
 
+class AtivoInfraBase(SemVazios):
+    model_config = ConfigDict(extra="forbid")
+
+    tipo: Literal["switch", "roteador", "firewall", "access_point", "servidor", "storage", "nobreak", "pdu", "camera", "gravador",
+                  "patch_panel", "rack", "outro"] = "outro"
+    nome: str | None = Field(default=None, max_length=120)
+    ip: str | None = Field(default=None, max_length=45)
+    mac: str | None = Field(default=None, max_length=30)
+    firmware: str | None = Field(default=None, max_length=120)
+    rack_id: int | None = None
+    rack_u: int | None = Field(default=None, ge=1, le=60)
+    altura_u: int | None = Field(default=None, ge=1, le=60)
+    energia_id: int | None = None
+    peso_kg: float | None = Field(default=None, ge=0, le=5000)
+    consumo_w: int | None = Field(default=None, ge=0, le=100_000)
+    suporte_empresa: str | None = Field(default=None, max_length=120)
+    suporte_telefone: str | None = Field(default=None, max_length=40)
+    suporte_contrato: str | None = Field(default=None, max_length=60)
+    suporte_ate: date | None = None
+    # Conferidos por tipo em `services/infraestrutura.limpar_dados`.
+    dados: dict[str, Any] | None = None
+
+
+class AtivoInfraOut(AtivoInfraBase):
+    model_config = ConfigDict(from_attributes=True)
+
+    ativo_id: int
+
+
 class AtivoBase(SemVazios):
     model_config = ConfigDict(extra="forbid")
 
@@ -159,6 +188,7 @@ class AtivoCreate(AtivoBase):
     ti: AtivoTIBase | None = None
     impressora: AtivoImpressoraBase | None = None
     smartphone: AtivoSmartphoneIn | None = None
+    infra: AtivoInfraBase | None = None
 
 
 class AtivoUpdate(SemVazios):
@@ -207,6 +237,7 @@ class AtivoUpdate(SemVazios):
     ti: AtivoTIBase | None = None
     impressora: AtivoImpressoraBase | None = None
     smartphone: AtivoSmartphoneIn | None = None
+    infra: AtivoInfraBase | None = None
 
 
 class AtivoOut(AtivoBase, DatasComFuso):
@@ -248,6 +279,7 @@ class AtivoOut(AtivoBase, DatasComFuso):
     ti: AtivoTIOut | None = None
     impressora: AtivoImpressoraOut | None = None
     smartphone: AtivoSmartphoneOut | None = None
+    infra: AtivoInfraOut | None = None
     created_at: datetime
     updated_at: datetime
 

@@ -119,7 +119,7 @@ Combine quantos filtros a pergunta pedir. Todos valem ao mesmo tempo (E). Faça 
 
 REGRAS DE consultar_inventario
 - Quantos = contar. Quais, liste, mostre = listar. "Por departamento/planta/modelo" = agrupar_por.
-- PC, computador ou máquina: tipo_equipamento igual computador. Impressora: tipo_equipamento igual impressora. Celular: tipo_equipamento igual smartphone. Servidor, monitor e tablet: tipo_equipamento com esse nome.
+- PC, computador ou máquina: tipo_equipamento igual computador. Impressora: tipo_equipamento igual impressora. Celular: tipo_equipamento igual smartphone. Servidor, monitor, tablet, switch, roteador, firewall, access point, nobreak, storage, câmera, gravador e rack: tipo_equipamento com esse nome.
 - Cidade, unidade ou sigla de unidade: campo planta. Setor: campo departamento. Use o nome da pergunta, com operador igual. "TI" depois de setor ou departamento é departamento, não dominio.
 - Programa instalado: softwares, com nome sem a versão e a versão em versao. A versão 120 inclui 120.0.1. Use anterior_a, ate, a_partir_de ou acima_de para comparar versões. Sem o programa: situacao ausente.
 - Nível de toner ou tinta: suprimentos, com operador e percentual. "Algum toner abaixo de 10%" = {"tipo":"toner","operador":"menor_que","percentual":10}. Uma cor específica vai em cor.

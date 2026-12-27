@@ -16,6 +16,7 @@ import { loadLookups, optionsOf } from "../lookups.js";
 import { renderLabelSVG, renderAvisos } from "../label.js";
 import { escolherInventario } from "../filtro_inventario.js";
 import { importarAtivos } from "./importar_ativos.js";
+import { abrirCadastroInfra, botaoTrazerInfra, GRUPOS_INFRA, iconeDoTipo, lugarNoRack, nomeDoTipo, renderCadastroInfra, TIPO_INFRA } from "./infraestrutura.js";
 import { abrirCadastro, botaoTrazer, fmtGb, fmtImei, renderCadastro, resumoDoAparelho, TIPO_APARELHO } from "./smartphones.js";
 import { fmtNumero } from "./linhas.js";
 import { precisaListaDelegada, renderAtivosDelegados } from "./ativos_delegados.js";
@@ -49,7 +50,7 @@ function aplicarDestaqueDaUrl() {
     filtroLocalizacao = local ? local[1] : "";
     filtroCategoria = categoria ? categoria[1] : "";
     filtroSearch = "";
-    filtroStatus = filtroGarantia = filtroForma = filtroDepartamento = filtroOperadora = "";
+    filtroStatus = filtroGarantia = filtroForma = filtroDepartamento = filtroOperadora = filtroGrupo = "";
     page = 1;
   }
   if (busca) filtroSearch = decodeURIComponent(busca[1]);
@@ -63,6 +64,10 @@ let filtroStatus = "";
 let filtroForma = "";
 // A operadora da linha que está no aparelho; "-" é sem linha. Só em Smartphones.
 let filtroOperadora = "";
+let filtroGrupo = "";
+// Infraestrutura: o código de cada rack, para dizer onde o equipamento está.
+let racksDaLista = new Map();
+const noRack = (a) => (a.infra?.rack_id ? [racksDaLista.get(a.infra.rack_id), lugarNoRack(a.infra.rack_u, a.infra.altura_u || 1)].filter(Boolean).join(" · ") : null);
 let filtroSearch = "";
 let filtroDepartamento = "";
 let filtroCategoria = "";
@@ -326,6 +331,7 @@ function buildPayload(data) {
 
 export async function openForm(ativo, lookups, opcoes = {}) {
   if ((ativo?.dominio || state.dominio) === "smartphone") return abrirCadastro(ativo, opcoes);
+  if ((ativo?.dominio || state.dominio) === "infra") return abrirCadastroInfra(ativo, opcoes);
   const isEdit = Boolean(ativo);
   const qrPayload = opcoes.qrPayload || null;
   let fotos = [];
@@ -775,6 +781,7 @@ function filtrosAtivos() {
     garantia: filtroGarantia || null,
     forma_aquisicao: filtroForma || null,
     operadora: filtroOperadora || null,
+    grupo: filtroGrupo || null,
     search: filtroSearch || null,
     departamento_id: filtroDepartamento === "" ? null : Number(filtroDepartamento),
     categoria_id: Number(filtroCategoria) || null,
@@ -1090,7 +1097,7 @@ function celulaPessoa(ativo, departamento) {
       departamento ? el("small", { class: "muted" }, departamento) : null));
 }
 
-export const nomeEquipamento = (ativo) => [ativo.marca, ativo.modelo].filter(Boolean).join(" ") || ativo.numero_serie || t("Ativo");
+export const nomeEquipamento = (ativo) => ativo.infra?.nome || [ativo.marca, ativo.modelo].filter(Boolean).join(" ") || ativo.numero_serie || t("Ativo");
 
 /** "há 12 min", "há 3 h", "ontem", "há 5 dias" ou a data. */
 function tempoAtras(iso) {
@@ -1116,21 +1123,24 @@ export const TIPO_IMPRESSAO = { laser: t("Laser"), jato: t("Jato de tinta"), ter
 export const CONEXAO = { usb: "USB", rede: t("Rede"), wifi: "Wi-Fi", paralela: t("Paralela"), serial: t("Serial") };
 const FORMA = { comprado: t("Comprado"), locado: t("Locado") };
 
-export const ICONE_DOMINIO = { ti: "ativos", impressora: "printerMonitor", smartphone: "celular" };
+export const ICONE_DOMINIO = { ti: "ativos", impressora: "printerMonitor", smartphone: "celular", infra: "server" };
+export const iconeDoAtivo = (a) => (a.infra ? iconeDoTipo(a.infra.tipo) : ICONE_DOMINIO[a.dominio]);
 
 // `texto(ativo, lookups)` monta a célula; sem ele, a célula é desenhada na lista.
 const COLUNAS = [
   { chave: "equipamento", rotulo: t("Equipamento"), grupo: t("Principais") },
   { chave: "sm_linha", rotulo: t("Linha"), grupo: t("Principais"), dominio: "smartphone" },
+  { chave: "if_ip", rotulo: t("IP"), grupo: t("Principais"), dominio: "infra", texto: (a) => a.infra?.ip },
+  { chave: "if_onde", rotulo: t("Onde está"), grupo: t("Principais"), dominio: "infra" },
   { chave: "status", rotulo: t("Status"), grupo: t("Principais") },
-  { chave: "pessoa", rotulo: t("Com quem está"), grupo: t("Principais") },
-  { chave: "local", rotulo: t("Local"), grupo: t("Principais"), classe: "col-secundaria" },
+  { chave: "pessoa", rotulo: t("Com quem está"), grupo: t("Principais"), fora: "infra" },
+  { chave: "local", rotulo: t("Local"), grupo: t("Principais"), classe: "col-secundaria", fora: "infra" },
   { chave: "garantia", rotulo: t("Garantia"), grupo: t("Principais") },
   { chave: "categoria", rotulo: t("Categoria"), grupo: t("Identificação"), texto: (a, l) => nomeEm(l.categorias, a.categoria_id) },
   { chave: "marca", rotulo: t("Marca"), grupo: t("Identificação"), texto: (a) => a.marca },
   { chave: "modelo", rotulo: t("Modelo"), grupo: t("Identificação"), texto: (a) => a.modelo },
   { chave: "serie", rotulo: t("Nº de série"), grupo: t("Identificação"), texto: (a) => a.numero_serie },
-  { chave: "hostname", rotulo: t("Hostname"), grupo: t("Identificação"), fora: "smartphone", texto: (a) => a.hostname },
+  { chave: "hostname", rotulo: t("Hostname"), grupo: t("Identificação"), fora: ["smartphone", "infra"], texto: (a) => a.hostname },
   { chave: "departamento", rotulo: t("Departamento"), grupo: t("Uso"), texto: (a, l) => nomeEm(l.departamentos, a.departamento_id) },
   { chave: "planta", rotulo: t("Planta"), grupo: t("Uso"), texto: (a) => a.planta_sigla },
   { chave: "ultimo_uso", rotulo: t("Último uso"), grupo: t("Uso"), dominio: "ti", texto: (a) => (a.ultimo_usuario_em ? fmtDate(a.ultimo_usuario_em, true) : null) },
@@ -1142,7 +1152,7 @@ const COLUNAS = [
   { chave: "fornecedor", rotulo: t("Fornecedor"), grupo: t("Compra e contrato"), texto: (a, l) => nomeEm(l.fornecedores, a.fornecedor_id) },
   { chave: "nota", rotulo: t("Nota fiscal"), grupo: t("Compra e contrato"), texto: (a) => a.nota_fiscal },
   { chave: "contrato", rotulo: t("Contrato"), grupo: t("Compra e contrato"), texto: (a) => a.contrato_numero },
-  { chave: "ip", rotulo: t("IP"), grupo: t("Rede e hardware"), fora: "smartphone", texto: (a) => a.ti?.ip || a.impressora?.ip },
+  { chave: "ip", rotulo: t("IP"), grupo: t("Rede e hardware"), fora: ["smartphone", "infra"], texto: (a) => a.ti?.ip || a.impressora?.ip },
   { chave: "mac", rotulo: t("MAC"), grupo: t("Rede e hardware"), dominio: "ti", texto: (a) => a.ti?.mac_address },
   { chave: "so", rotulo: t("Sistema"), grupo: t("Rede e hardware"), dominio: "ti", texto: (a) => a.ti?.so },
   { chave: "cpu", rotulo: t("Processador"), grupo: t("Rede e hardware"), dominio: "ti", texto: (a) => a.ti?.cpu },
@@ -1160,12 +1170,17 @@ const COLUNAS = [
   { chave: "sm_disco", rotulo: t("Armazenamento"), grupo: t("Aparelho"), dominio: "smartphone", classe: "num", texto: (a) => fmtGb(a.smartphone?.armazenamento_gb) },
   { chave: "sm_cor", rotulo: t("Cor"), grupo: t("Aparelho"), dominio: "smartphone", texto: (a) => a.smartphone?.cor },
   { chave: "sm_so", rotulo: t("Sistema"), grupo: t("Aparelho"), dominio: "smartphone", texto: (a) => a.smartphone?.so },
+  { chave: "if_tipo", rotulo: t("Tipo"), grupo: t("Rede e hardware"), dominio: "infra", texto: (a) => (a.infra ? nomeDoTipo(a.infra.tipo) : null) },
+  { chave: "if_mac", rotulo: t("MAC"), grupo: t("Rede e hardware"), dominio: "infra", texto: (a) => a.infra?.mac },
+  { chave: "if_versao", rotulo: t("Versão do sistema"), grupo: t("Rede e hardware"), dominio: "infra", texto: (a) => a.infra?.firmware },
+  { chave: "if_suporte", rotulo: t("Suporte até"), grupo: t("Compra e contrato"), dominio: "infra", texto: (a) => soDia(a.infra?.suporte_ate) },
   { chave: "cadastrado", rotulo: t("Cadastrado em"), grupo: t("Cadastro"), texto: (a) => fmtDate(a.created_at) },
   { chave: "atualizado", rotulo: t("Atualizado em"), grupo: t("Cadastro"), texto: (a) => fmtDate(a.updated_at, true) },
   { chave: "observacoes", rotulo: t("Observações"), grupo: t("Cadastro"), texto: (a) => a.observacoes },
 ];
-const COLUNAS_PADRAO = ["equipamento", "sm_linha", "status", "pessoa", "garantia"];
-const CHAVE_COLUNAS = "nexus.ativos.colunas";
+const COLUNAS_PADRAO = ["equipamento", "sm_linha", "if_ip", "if_onde", "status", "pessoa", "garantia"];
+// Infraestrutura guarda a própria escolha: as colunas dela não existem nos outros inventários.
+const CHAVE_COLUNAS = state.dominio === "infra" ? "nexus.ativos.colunas.infra" : "nexus.ativos.colunas";
 
 // Campos que a empresa criou em Cadastros → Campos extras, deste inventário.
 let colunasExtras = [];
@@ -1174,7 +1189,7 @@ const valorExtra = (campo, valor) => {
   if (campo.tipo === "sim_nao") return valor ? t("Sim") : t("Não");
   return campo.tipo === "data" ? diaMesAno(valor) : String(valor);
 };
-const colunasDoInventario = () => [...COLUNAS.filter((c) => (!c.dominio || c.dominio === state.dominio) && c.fora !== state.dominio)
+const colunasDoInventario = () => [...COLUNAS.filter((c) => (!c.dominio || c.dominio === state.dominio) && ![].concat(c.fora || []).includes(state.dominio))
   .map((c) => (c.chave === "equipamento" && state.dominio === "smartphone" ? { ...c, rotulo: t("Aparelho") } : c)), ...colunasExtras];
 
 async function carregarColunasExtras() {
@@ -1273,7 +1288,7 @@ function montarPainel(painel, ativo, lookups, plantas, aoFechar) {
     ativo.foto_id
       ? fotoProtegida(ativo.foto_id, { class: "ativos-painel-foto", alt: t("Foto do ativo") })
       : el("div", { class: "ativos-painel-foto vazia",
-        html: icon(ICONE_DOMINIO[ativo.dominio], 40) }),
+        html: icon(iconeDoAtivo(ativo), 40) }),
     state.podeEditar("ativos") ? el("div", { class: "ativos-painel-acoes" },
       acao(t("Atribuir"), "user", () => atribuir(ativo, refreshView)),
       podeManutencao ? acao(t("Manutenção"), "manutencoes", () => abrirManutencao(lookups, ativo)) : null,
@@ -1281,8 +1296,8 @@ function montarPainel(painel, ativo, lookups, plantas, aoFechar) {
     ) : null,
     el("button", { type: "button", class: "btn outline ativos-painel-ficha", onclick: () => openDetail(ativo) }, t("Abrir ficha completa")),
     el("dl", { class: "ativos-painel-dados" },
-      ...linha(t("Com quem está"), pessoa ? pessoa + (ativo.termo_entrega_assinado ? " · " + t("termo assinado") : "") : ""),
-      ...(ativo.smartphone ? linha(t("IMEI 1"), fmtImei(ativo.smartphone.imei1)) : hostname ? linha(t("Hostname"), hostname) : linha(t("Nº de série"), ativo.numero_serie)),
+      ...(ativo.infra ? [...linha(t("Tipo"), nomeDoTipo(ativo.infra.tipo)), ...linha(t("Rack"), noRack(ativo))] : linha(t("Com quem está"), pessoa ? pessoa + (ativo.termo_entrega_assinado ? " · " + t("termo assinado") : "") : "")),
+      ...(ativo.smartphone ? linha(t("IMEI 1"), fmtImei(ativo.smartphone.imei1)) : ativo.infra ? linha("IP", ativo.infra.ip) : hostname ? linha(t("Hostname"), hostname) : linha(t("Nº de série"), ativo.numero_serie)),
       ...linha(t("Local"), [planta, local].filter(Boolean).join(" · ")),
       ...linha(t("Aquisição"), aquisicao),
       ...linha(t("Garantia"), g.resumo, g.classe === "muted" ? "" : g.classe),
@@ -1468,7 +1483,7 @@ async function renderList(root, lookups, contexto) {
   // Local fica de fora com o resumo aberto: ele já está no painel.
   const colunas = [{ chave: "patrimonio", rotulo: t("Patrimônio") }, ...colunasDoInventario().filter((c) => visiveis.has(c.chave))];
 
-  const table = el("table", { class: `data ativos-tabela ativos-lista${state.dominio === "smartphone" ? " sm-lista" : ""}` },
+  const table = el("table", { class: `data ativos-tabela ativos-lista${state.dominio === "smartphone" ? " sm-lista" : state.dominio === "infra" ? " if-lista" : ""}` },
     el("thead", {}, el("tr", {},
       podeLote ? el("th", { style: "width:36px" }, caixaTodos) : null,
       ...colunas.map((c) => el("th", { class: c.classe }, el("span", {}, c.rotulo))),
@@ -1508,15 +1523,17 @@ async function renderList(root, lookups, contexto) {
           el("small", { class: "muted" }, a.smartphone?.imei1 ? `IMEI ${fmtImei(a.smartphone.imei1)}` : a.numero_serie ? t("SN {numero_serie}", { numero_serie: a.numero_serie }) : (a.hostname || a.ti?.hostname || "")))),
         equipamento: el("td", {}, el("div", { class: "ativos-equipamento" },
           a.foto_id ? fotoProtegida(a.foto_id, { class: "ativos-miniatura", alt: "", loading: "lazy" })
-            : el("span", { class: "ativos-miniatura", html: icon(ICONE_DOMINIO[a.dominio], 20) }),
+            : el("span", { class: "ativos-miniatura", html: icon(iconeDoAtivo(a), 20) }),
           el("div", { class: "ativos-duas-linhas" },
             el("button", { type: "button", class: "ativos-modelo", title: t("Abrir ficha do ativo"), onclick: (ev) => {
               ev.stopPropagation();
               openDetail(a);
             } }, nomeEquipamento(a)),
-            resumoDoAparelho(a.smartphone) || categoria ? el("small", { class: "muted" }, resumoDoAparelho(a.smartphone) || categoria) : null))),
+            a.infra?.nome ? el("small", { class: "muted" }, [a.marca, a.modelo].filter(Boolean).join(" ") || nomeDoTipo(a.infra.tipo)) : resumoDoAparelho(a.smartphone) || categoria ? el("small", { class: "muted" }, resumoDoAparelho(a.smartphone) || categoria) : null))),
         sm_linha: el("td", {}, a.smartphone?.linha ? el("div", { class: "ativos-duas-linhas" }, el("span", {}, fmtNumero(a.smartphone.linha.numero)),
           el("small", { class: "muted" }, a.smartphone.linha.operadora)) : el("span", { class: "muted" }, t("Sem linha"))),
+        if_onde: el("td", {}, el("div", { class: "ativos-duas-linhas" }, el("span", {}, loc || "—"),
+          noRack(a) ? el("small", { class: "muted" }, noRack(a)) : null)),
         status: el("td", {}, el("span", { html: statusBadge(a.status) }),
           a.termo_entrega_assinado ? el("div", { class: "ativos-termo" }, el("span", { class: "badge ok" }, t("Termo assinado"))) : null),
         pessoa: el("td", {}, celulaPessoa(a, departamento)),
@@ -1627,9 +1644,19 @@ export async function renderAtivos(root) {
   if (fichaId > 0) return renderFichaAtivo(root, fichaId);
   if (precisaListaDelegada()) return renderAtivosDelegados(root);
   const deCelular = state.dominio === "smartphone";
+  const deInfra = state.dominio === "infra";
   const consulta = new URLSearchParams(location.hash.split("?")[1] || "");
   const editar = Number(consulta.get("editar"));
-  if (state.podeEditar("ativos") && (editar > 0 || (deCelular && consulta.get("cadastro")))) return renderCadastro(root, editar);
+  if (state.podeEditar("ativos") && (editar > 0 || ((deCelular || deInfra) && consulta.get("cadastro")))) return (deInfra ? renderCadastroInfra : renderCadastro)(root, editar);
+  // Vindo do panorama: a lista abre só com aquele grupo, local ou situação.
+  if (deInfra && ["grupo", "local", "status"].some((k) => consulta.get(k))) {
+    filtroGrupo = consulta.get("grupo") || "";
+    filtroLocalizacao = consulta.get("local") || "";
+    filtroStatus = consulta.get("status") || "";
+    filtroCategoria = filtroDepartamento = filtroForma = filtroGarantia = filtroSearch = "";
+    page = 1;
+    history.replaceState(null, "", "#/ativos");
+  }
   const novoRotulo = state.itens.novo;
   ctx.setTitle(state.itens.lista);
   ctx.setFab(null);
@@ -1642,6 +1669,7 @@ export async function renderAtivos(root) {
   let lookups = null;
   let plantas = [];
   let operadoras = [];
+  racksDaLista = new Map();
   let listRoot = null;
   let contagem = null;
   let visoes = [];
@@ -1758,6 +1786,7 @@ export async function renderAtivos(root) {
     filtroLocalizacao = f.localizacao_id ? String(f.localizacao_id) : "";
     filtroForma = f.forma_aquisicao || "";
     filtroOperadora = f.operadora || "";
+    filtroGrupo = f.grupo || "";
     filtroSearch = f.search || "";
     campoBusca.value = filtroSearch;
     limparSelecao();
@@ -1845,7 +1874,7 @@ export async function renderAtivos(root) {
   // --- Busca e filtros -------------------------------------------------------
   const campoBusca = el("input", {
     type: "search",
-    placeholder: deCelular ? t("Patrimônio, IMEI, linha ou pessoa") : t("Patrimônio, série, hostname ou pessoa"),
+    placeholder: deCelular ? t("Patrimônio, IMEI, linha ou pessoa") : deInfra ? t("Patrimônio, série, nome ou IP") : t("Patrimônio, série, hostname ou pessoa"),
     "aria-label": t("Buscar ativos"),
     value: filtroSearch,
     oninput: (e) => {
@@ -1859,6 +1888,8 @@ export async function renderAtivos(root) {
 
   const opcoesDe = (itens) => (itens || []).map(item => [item.id, item.nome]);
   const FILTROS = [
+    ...(deInfra ? [{ rotulo: t("Tipo"), icone: "server", opcoes: () => [...GRUPOS_INFRA, ...Object.entries(TIPO_INFRA).map(([k, [nome]]) => [k, nome])],
+      obter: () => filtroGrupo, definir: (v) => { filtroGrupo = v; } }] : []),
     { rotulo: t("Categoria"), icone: "tag", opcoes: () => opcoesDe(lookups?.categorias),
       obter: () => filtroCategoria, definir: (v) => { filtroCategoria = v; } },
     { rotulo: t("Departamento"), icone: "building", opcoes: () => [...opcoesDe(lookups?.departamentos), ["0", t("Sem departamento")]],
@@ -1907,7 +1938,7 @@ export async function renderAtivos(root) {
   const limpar = el("button", {
     type: "button", class: "btn text small", hidden: true,
     onclick: () => {
-      filtroSearch = ""; filtroDepartamento = ""; filtroCategoria = ""; filtroForma = ""; filtroLocalizacao = ""; filtroOperadora = "";
+      filtroSearch = ""; filtroDepartamento = ""; filtroCategoria = ""; filtroForma = ""; filtroLocalizacao = ""; filtroOperadora = ""; filtroGrupo = "";
       campoBusca.value = "";
       mudouFiltro();
     },
@@ -1921,7 +1952,7 @@ export async function renderAtivos(root) {
   function atualizarToolbar() {
     botoesTamanho.forEach(([valor, botao]) => botao.classList.toggle("selected", pageSize === valor));
     desenharChips();
-    limpar.hidden = !(filtroSearch || filtroDepartamento || filtroCategoria || filtroForma || filtroLocalizacao || filtroOperadora);
+    limpar.hidden = !(filtroSearch || filtroDepartamento || filtroCategoria || filtroForma || filtroLocalizacao || filtroOperadora || filtroGrupo);
   }
 
   const botaoColunas = el("button", {
@@ -1957,11 +1988,11 @@ export async function renderAtivos(root) {
 
   const lugarTrazer = el("span", { hidden: true });
   const mostrarTrazer = async () => {
-    const botao = await botaoTrazer(() => { mostrarTrazer(); refresh(); });
+    const botao = await (deInfra ? botaoTrazerInfra : botaoTrazer)(() => { mostrarTrazer(); refresh(); });
     lugarTrazer.replaceChildren(...(botao ? [botao] : []));
     lugarTrazer.hidden = !botao;
   };
-  if (deCelular) mostrarTrazer();
+  if (deCelular || deInfra) mostrarTrazer();
 
   root.innerHTML = "";
   root.append(
@@ -1994,7 +2025,8 @@ export async function renderAtivos(root) {
 
   listRoot = root.querySelector("#ativos-list");
   [lookups, plantas, operadoras] = await Promise.all([loadLookups(), api.get("/plantas/opcoes").catch(() => []),
-    deCelular ? api.get("/linhas/operadoras").catch(() => []) : [], carregarColunasExtras()]);
+    deCelular ? api.get("/linhas/operadoras").catch(() => []) : [], carregarColunasExtras(),
+    deInfra ? api.get("/infraestrutura/racks").then((r) => { racksDaLista = new Map(r.racks.map((x) => [x.id, x.codigo])); }).catch(() => {}) : null]);
   if (!listRoot.isConnected) return;
   // Um filtro guardado que não existe mais nesta planta é descartado.
   const existe = (itens, valor) => (itens || []).some(item => String(item.id) === String(valor));
