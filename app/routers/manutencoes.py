@@ -2,7 +2,7 @@
 
 Regra de negócio central: abrir manutenção move o ativo para `manutencao`;
 concluir/cancelar restaura o status anterior (em_uso se havia atribuição,
-senão estoque) — reflete os triggers documentados em schema.sql.
+senão estoque).
 """
 from __future__ import annotations
 

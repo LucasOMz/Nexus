@@ -1,7 +1,7 @@
 """Enums de domínio como `StrEnum` (Python 3.11+).
 
 Os valores são persistidos como STRING (portátil entre SQLite e PostgreSQL).
-Em produção (schema.sql) existem os ENUMs nativos equivalentes.
+No PostgreSQL, a maioria vira um tipo ENUM do banco (ver schema.sql).
 """
 from __future__ import annotations
 

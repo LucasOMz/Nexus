@@ -20,7 +20,7 @@ class AtivoTI(Base):
 
     ativo_id: Mapped[int] = mapped_column(ForeignKey("ativos.id", ondelete="CASCADE"), primary_key=True)
     hostname: Mapped[str | None] = mapped_column(String(120), index=True)
-    mac_address: Mapped[str | None] = mapped_column(String(17))  # MACADDR nativo no schema.sql de produção
+    mac_address: Mapped[str | None] = mapped_column(String(17))
     ip: Mapped[str | None] = mapped_column(String(45))
     so: Mapped[str | None] = mapped_column(String(120))
     dominio_ad: Mapped[str | None] = mapped_column(String(120))
