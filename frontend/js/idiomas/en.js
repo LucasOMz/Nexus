@@ -3421,7 +3421,7 @@ export default {
   "Atribuir a — pessoa *": "Assign to — person *",
   "Atribuir seat": "Assign seat",
   "Licença *": "Licence *",
-  "Para licença contada **por pessoa**, atribua a um usuário — é assim que a contagem de seats por pessoa é feita. Para licença por máquina, atribua ao ativo.": "For a licence counted **per person**, assign it to a user — that is how seats per person are counted. For a per-machine licence, assign it to the asset.",
+  "Para licença contada por pessoa, atribua a um usuário — é assim que a contagem de seats por pessoa é feita. Para licença por máquina, atribua ao ativo.": "For a licence counted per person, assign it to a user — that is how seats per person are counted. For a per-machine licence, assign it to the asset.",
   "Informe o ID do ativo": "Enter the asset ID",
   "Informe o ID do usuário": "Enter the user ID",
   "Seat atribuído": "Seat assigned",

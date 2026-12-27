@@ -4,10 +4,12 @@ from __future__ import annotations
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import or_
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.deps import get_current_user, require_write
 from app.core.pagination import paginate
+from app.core.permissoes import pode_modulo
 from app.core.planta import planta_ativa
 from app.database import get_db
 from app.models.core import Ativo, Movimentacao, Produto, Usuario
@@ -28,28 +30,21 @@ _ATIVO_STATUS_EFEITO = {
 
 
 
-def _so_da_planta(q, modelo, db: Session, planta: int | None):
-    """Restringe a consulta aos registros de ativos da planta.
+def _visiveis(db: Session, user: Usuario, planta: int | None):
+    """As movimentações que a pessoa pode ver.
 
-    `planta is None` (administrador na visão consolidada) devolve a consulta
-    intacta — é o que permite ver todas as unidades de propósito.
+    A de equipamento segue a planta dele (`planta is None` = todas). O estoque
+    de consumíveis não é separado por planta: vale o acesso ao módulo, como na
+    tela de Consumíveis. O inventário já é limitado pela sessão.
     """
-    if planta is None:
-        return q
-    return q.filter(
-        modelo.ativo_id.in_(
-            db.query(Ativo.id).filter(
-                Ativo.planta_id == planta, Ativo.deleted_at.is_(None)
-            )
-        )
-    )
+    ativos = db.query(Ativo.id)
+    if planta is not None:
+        ativos = ativos.filter(Ativo.planta_id == planta, Ativo.deleted_at.is_(None))
+    partes = [Movimentacao.ativo_id.in_(ativos)]
+    if pode_modulo(user, "produtos"):
+        partes.append(Movimentacao.produto_id.isnot(None))
+    return db.query(Movimentacao).filter(Movimentacao.deleted_at.is_(None), or_(*partes))
 
-
-def _da_planta(q, modelo, registro_id: int, db: Session, planta: int | None):
-    """Busca UM registro conferindo a planta. `None` se não for visível."""
-    return _so_da_planta(
-        q.filter(modelo.id == registro_id), modelo, db, planta
-    ).first()
 
 @router.get("", response_model=Page[MovimentacaoOut])
 def list_movimentacoes(
@@ -61,10 +56,10 @@ def list_movimentacoes(
     page: int = Query(default=1, ge=1),
     size: int = Query(default=20, ge=1, le=200),
     db: Session = Depends(get_db),
-    _: Usuario = Depends(get_current_user),
-    planta: int | None = Depends(planta_ativa),):
-    q = db.query(Movimentacao).filter(Movimentacao.deleted_at.is_(None))
-    q = _so_da_planta(q, Movimentacao, db, planta)
+    user: Usuario = Depends(get_current_user),
+    planta: int | None = Depends(planta_ativa),
+):
+    q = _visiveis(db, user, planta)
     # Carrega os relacionados de uma vez: o histórico mostra nomes, e sem isto
     # cada linha faria sua própria consulta (N+1).
     q = q.options(
@@ -90,9 +85,11 @@ def list_movimentacoes(
 
 
 @router.get("/{mov_id}", response_model=MovimentacaoOut)
-def get_movimentacao(mov_id: int, db: Session = Depends(get_db), _: Usuario = Depends(get_current_user),
-planta: int | None = Depends(planta_ativa),):
-    obj = _da_planta(db.query(Movimentacao), Movimentacao, mov_id, db, planta)
+def get_movimentacao(
+    mov_id: int, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user),
+    planta: int | None = Depends(planta_ativa),
+):
+    obj = _visiveis(db, user, planta).filter(Movimentacao.id == mov_id).first()
     if obj is None:
         raise HTTPException(404, "Movimentação não encontrada")
     return obj

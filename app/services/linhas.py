@@ -73,7 +73,7 @@ def filtrar(q, *, operadora: str | None = None, busca: str | None = None):
     if busca and busca.strip():
         termo = f"%{busca.strip()}%"
         condicoes = [LinhaMovel.operadora.ilike(termo), LinhaMovel.plano.ilike(termo), Ativo.patrimonio.ilike(termo),
-                     Ativo.modelo.ilike(termo), Ativo.ultimo_usuario.ilike(termo),
+                     Ativo.modelo.ilike(termo), Ativo.ultimo_usuario.ilike(termo), donos.RESPONSAVEL.ilike(termo),
                      Ativo.emprestado_para_id.in_(select(Usuario.id).where(Usuario.nome.ilike(termo)))]
         if numero := numero_da_busca(busca):
             condicoes += [LinhaMovel.numero.contains(numero), LinhaMovel.chip_final.contains(numero)]

@@ -88,7 +88,7 @@ def _ativo_visivel(ativo: Ativo, user: Usuario):
     if not so_dados_basicos(user):
         return ativo
     return AtivoOut.model_validate(ativo).model_copy(update=dict.fromkeys((
-        "valor", "valor_residual", "nota_fiscal", "contrato_id", "contrato_numero", "ultimo_usuario", "ultimo_usuario_em",
+        "valor", "valor_residual", "nota_fiscal", "contrato_id", "contrato_numero", "ultimo_usuario", "ultimo_usuario_em", "com_quem",
         "emprestado_para_id", "emprestado_para_nome", "numero_chamado", "qr_payload", "ti", "impressora", "smartphone",
     )))
 
@@ -113,7 +113,7 @@ def _get_ativo(db: Session, ativo_id: int, planta_id: int | None, user: Usuario)
     return obj
 
 
-def _marcar_termos_assinados(db: Session, ativos: list[Ativo]) -> None:
+def _completar(db: Session, ativos: list[Ativo]) -> None:
     if not ativos:
         return
     ultimos = select(func.max(Termo.id)).where(
@@ -122,8 +122,10 @@ def _marcar_termos_assinados(db: Session, ativos: list[Ativo]) -> None:
     ).group_by(Termo.ativo_id)
     assinados = set(db.scalars(select(Termo.ativo_id).join(EntregaTermo, EntregaTermo.termo_id == Termo.id)
                                .where(Termo.id.in_(ultimos), EntregaTermo.estado == "assinado")).all())
+    quem = donos.nomes(db, ativos)
     for ativo in ativos:
         ativo.termo_entrega_assinado = ativo.id in assinados
+        ativo.com_quem = quem[ativo.id]
 
 
 def _aplicar_smartphone(db: Session, ativo: Ativo, ficha: AtivoSmartphoneBase, novo: bool) -> None:
@@ -174,8 +176,8 @@ def _filtrar_busca_ativos(consulta, busca: str):
     sem_espaco = "".join(busca.split())
     imei = f"%{sem_espaco}%" if sem_espaco.isdigit() else termo
     numero = linhas.numero_da_busca(busca)
-    # A busca também acha o equipamento pela PESSOA: quem o agente viu logado
-    # ou quem recebeu o empréstimo. "Onde está o notebook da Ana?" é a
+    # A busca também acha o equipamento pela PESSOA: o responsável, quem o
+    # agente viu logado ou quem recebeu o empréstimo. "Onde está o notebook da Ana?" é a
     # pergunta mais comum na tela.
     emprestado_para = aliased(Usuario)
     return (
@@ -188,6 +190,7 @@ def _filtrar_busca_ativos(consulta, busca: str):
             or_(
                 Ativo.patrimonio.ilike(termo),
                 Ativo.ultimo_usuario.ilike(termo),
+                donos.RESPONSAVEL.ilike(termo),
                 emprestado_para.nome.ilike(termo),
                 Ativo.numero_serie.ilike(termo),
                 Ativo.modelo.ilike(termo),
@@ -384,7 +387,7 @@ def list_ativos(
     # Eager load evita N+1 ao serializar extensões.
     q = q.options(selectinload(Ativo.ti), selectinload(Ativo.impressora), selectinload(Ativo.smartphone).selectinload(AtivoSmartphone.linha), selectinload(Ativo.contrato))
     result = paginate(q, page, size)
-    _marcar_termos_assinados(db, result["items"])
+    _completar(db, result["items"])
     result["items"] = [_ativo_visivel(ativo, user) for ativo in result["items"]]
     return Page[AtivoOut](**result)
 
@@ -435,6 +438,7 @@ def exportar_ativos(
     if not restrito:
         headers.insert(pos, "Com quem está")
         headers.append("Valor")
+    quem = {} if restrito else donos.nomes(db, ativos)
     rows = []
     for a in ativos:
         ficha = a.smartphone
@@ -447,7 +451,7 @@ def exportar_ativos(
             a.planta_sigla, a.forma_aquisicao.value if a.forma_aquisicao else "", a.data_garantia,
         ]
         if not restrito:
-            linha[pos:pos] = [a.ultimo_usuario or a.emprestado_para_nome or ""]
+            linha[pos:pos] = [quem[a.id] or ""]
             linha.append(a.valor)
         rows.append(linha)
     nome = f"ativos_{dominio.value if dominio else 'todos'}.{formato}"
@@ -563,7 +567,7 @@ def get_ativo(
     obj = q.first()
     if obj is None:
         raise HTTPException(404, "Ativo não encontrado")
-    _marcar_termos_assinados(db, [obj])
+    _completar(db, [obj])
     return _ativo_visivel(obj, user)
 
 

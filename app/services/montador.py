@@ -157,7 +157,7 @@ _EQUIPAMENTOS = Assunto(
         "situacao": _o("Situação", cast(Ativo.status, String), [s for s in StatusAtivo if s != StatusAtivo.DESCARTADO]),
         "planta": _t("Planta", Planta.nome), "departamento": _t("Departamento", Departamento.nome), "local": _t("Local", Localizacao.nome),
         "com_quem": _t("Com quem está", case((Ativo.status.in_(donos.COM_PESSOA), func.coalesce(
-            _EMPRESTADO_A, _nome_vinculado(Usuario, Ativo.emprestado_para_id), Ativo.ultimo_usuario)))),
+            _EMPRESTADO_A, _nome_vinculado(Usuario, Ativo.emprestado_para_id), donos.RESPONSAVEL, Ativo.ultimo_usuario)))),
         "fornecedor": _t("Fornecedor", _nome_vinculado(Fornecedor, Ativo.fornecedor_id)),
         "forma_aquisicao": _o("Forma de aquisição", cast(Ativo.forma_aquisicao, String), FormaAquisicao),
         "aquisicao": _d("Aquisição", Ativo.data_aquisicao), "garantia": _d("Garantia", Ativo.data_garantia),

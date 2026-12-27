@@ -31,8 +31,11 @@ export const EM_VOLTA = { nada: t("Sem nada"), topo: t("Só cabeçalho"), rodape
 export const paginaNova = (id, nome, url) => ({ ...telaNova(id), segundos: 30, pagina: { nome, url, em_volta: "nada", zoom: 100, recarregar: 30 } });
 
 /** Os blocos que a TV mostra: os da tela, sem os botões de resolver. */
+// O modelo nasce com ids novos a cada vez: guardado, os dados pedidos continuam batendo com os blocos.
+const doPadrao = new WeakMap();
 export function blocosDaTV(tela) {
-  return (tela.blocos || doModelo("padrao")).filter(podeUsar).map(b => { const { agir, ...opcoes } = b.opcoes; return { ...b, opcoes }; });
+  if (!tela.blocos && !doPadrao.has(tela)) doPadrao.set(tela, doModelo("padrao"));
+  return (tela.blocos || doPadrao.get(tela)).filter(podeUsar).map(b => { const { agir, ...opcoes } = b.opcoes; return { ...b, opcoes }; });
 }
 
 /** O tema de agora: com "claro de dia, escuro à noite" ligado, o relógio manda. */

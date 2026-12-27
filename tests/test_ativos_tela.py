@@ -212,3 +212,48 @@ def test_historico_de_ativo_de_outra_planta_da_404(client, cenario):
     headers = {**cenario["tecnico"]}
     resposta = client.get(f"{API}/{cenario['ids'][5]}/historico", headers=headers)
     assert resposta.status_code == 404
+
+
+# --- Com quem está -----------------------------------------------------------
+def test_com_quem_esta_mostra_o_responsavel_em_toda_tela(client, auth_headers, cenario):
+    """O responsável vale mais que o último usuário visto pelo agente, e é o mesmo da ficha."""
+    h, visto, novo = auth_headers, cenario["ids"][0], cenario["ids"][2]
+    with TestingSession() as db:
+        ana = db.query(Usuario).filter_by(email="ana@teste.com").one().id
+    antes = {i["id"]: i["com_quem"] for i in _get(client, h, size=50)["items"]}
+    assert antes[visto] == "marcos.lima", "sem responsável, vale quem o agente viu"
+    assert antes[novo] is None
+
+    for ativo in (visto, novo):
+        r = client.post(f"{API}/{ativo}/atribuir", json={"usuario_id": ana}, headers=h)
+        assert r.status_code == 200, r.text
+        assert _get(client, h, f"/{ativo}")["com_quem"] == "Ana Souza"
+        assert client.get(f"{API}/{ativo}/ficha", headers=h).json()["responsavel"]["nome"] == "Ana Souza"
+    lista = {i["id"]: i["com_quem"] for i in _get(client, h, size=50)["items"]}
+    assert (lista[visto], lista[novo]) == ("Ana Souza", "Ana Souza")
+    # A pessoa também é achada pela busca da lista, pela busca geral e pela leitura.
+    assert {visto, novo} <= {i["id"] for i in _get(client, h, search="ana souza", size=50)["items"]}
+    achados = client.get("/api/v1/busca", params={"q": "ana souza"}, headers=h)
+    assert achados.status_code == 200 and "PAT-2" in achados.text
+    lido = client.post("/api/v1/scanner/buscar", json={"codigo": "PAT-2"}, headers=h).json()["ativo"]
+    assert lido["com_quem"] == "Ana Souza"
+    assert "Ana Souza" in client.get(f"{API}/exportar", params={"dominio": "ti", "search": "PAT-2"}, headers=h).content.decode("utf-8-sig")
+
+    # Devolvido, ninguém fica no lugar.
+    assert client.patch(f"{API}/{novo}/status", json={"status": "estoque"}, headers=h).status_code == 200
+    assert _get(client, h, f"/{novo}")["com_quem"] is None
+    assert novo not in {i["id"] for i in _get(client, h, search="ana souza", size=50)["items"]}
+
+
+def test_com_quem_esta_fica_escondido_no_acesso_delegado(client, cenario):
+    from app.routers.ativos import _ativo_visivel
+    from app.schemas.ativos import AtivoOut
+
+    assert "com_quem" in AtivoOut.model_fields
+    with TestingSession() as db:
+        ativo = db.get(Ativo, cenario["ids"][0])
+        ativo.com_quem = "Alguém"
+        gestor = Usuario(nome="G", papel="gestor", ativo=True, permissoes={"escopo": "x"})
+        from unittest.mock import patch
+        with patch("app.routers.ativos.so_dados_basicos", return_value=True):
+            assert _ativo_visivel(ativo, gestor).com_quem is None

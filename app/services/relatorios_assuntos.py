@@ -51,6 +51,7 @@ from app.models.software import AtribuicaoLicenca, Licenca, Software
 from app.models.termo_entrega import EntregaTermo, ModeloTermoEntrega
 from app.models.ti import AtivoTI
 from app.models.usuario_ativo import UsuarioDoAtivo
+from app.services import donos
 from app.services.filtros_ia import dias_entre
 from app.services.inventario_ia import HOSTNAME, tipo_do_equipamento, vinculo_no_escopo
 from app.services.niveis_ia import ler_niveis
@@ -185,7 +186,7 @@ _EQUIP = "Equipamento"
 _TIPOS_EQUIPAMENTO = ("notebook", "desktop", "raspberry", "computador", "outro")
 _COMUNICACAO = ("online", "sem_resposta", "sem_endereco", "indisponivel", "falha_na_consulta", "aguardando")
 _LINHA = "Linha de celular"
-_COM_QUEM = func.coalesce(Usuario.nome, Ativo.ultimo_usuario)
+_COM_QUEM = func.coalesce(Usuario.nome, donos.RESPONSAVEL, Ativo.ultimo_usuario)
 
 _IDENTIFICACAO = {
     "patrimonio": _c("Patrimônio", _IDENT, Ativo.patrimonio, agrupavel=False),

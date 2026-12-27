@@ -43,7 +43,7 @@ from app.schemas.contagens import (
     LeituraIn,
     LeituraOut,
 )
-from app.services import conferencias
+from app.services import conferencias, donos
 from app.services.audit_service import audit
 from app.services.qr_service import resolver_codigo
 
@@ -399,10 +399,6 @@ def _planta_da_contagem(contagem: Contagem) -> int | None:
     return contagem.localizacao.planta_id if contagem.localizacao else None
 
 
-def _quem(ativo: Ativo) -> str | None:
-    return ativo.emprestado_para_nome or ativo.ultimo_usuario
-
-
 @router.get("/{contagem_id}/painel", response_model=dict)
 def painel(
     contagem_id: int,
@@ -432,6 +428,7 @@ def painel(
         .order_by(ContagemItem.lido_em.desc(), ContagemItem.id.desc())
         .all()
     )
+    quem = donos.nomes(db, [*esperados, *(i.ativo for i in itens)])
     vistos: set = set()
     lidos = []
     for i in itens:
@@ -454,7 +451,7 @@ def painel(
             "patrimonio": a.patrimonio if a else None,
             "numero_serie": a.numero_serie if a else None,
             "modelo": " ".join(x for x in (a.marca, a.modelo) if x) if a else None,
-            "com_quem": _quem(a) if a else None,
+            "com_quem": quem[a.id] if a else None,
             "cadastrado_em": _local_de(a) if a and situacao == "outro_local" else None,
             "mesma_planta": bool(a and (planta_ref is None or a.planta_id == planta_ref)),
             "lido_em": i.lido_em.isoformat() if i.lido_em else None,
@@ -463,7 +460,7 @@ def painel(
     lidos_ids = {x["ativo_id"] for x in lidos if x["situacao"] == "encontrado"}
     faltam = [
         {"id": a.id, "patrimonio": a.patrimonio, "numero_serie": a.numero_serie,
-         "modelo": " ".join(x for x in (a.marca, a.modelo) if x) or None, "com_quem": _quem(a)}
+         "modelo": " ".join(x for x in (a.marca, a.modelo) if x) or None, "com_quem": quem[a.id]}
         for a in esperados if a.id not in lidos_ids
     ]
     local = contagem.localizacao
