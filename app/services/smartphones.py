@@ -112,11 +112,11 @@ def trazer(db: Session, ids: list[int], planta_id: int | None, user: Usuario, ip
         ativo.dominio = Dominio.SMARTPHONE
         audit(db, user, ACAO_MUDANCA, "ativo", ativo.id, ip=ip, diff={"de": "ti", "para": "smartphone", "ficha": antes})
     db.flush()
-    _levar_cadastros(db, categorias)
+    levar_cadastros(db, categorias, Dominio.SMARTPHONE)
     return len(escolhidos)
 
 
-def _levar_cadastros(db: Session, categorias: set[Categoria]) -> None:
+def levar_cadastros(db: Session, categorias: set[Categoria], destino: Dominio) -> None:
     """A categoria e os campos extras dela acompanham os aparelhos.
 
     Se ainda houver equipamento da mesma categoria em Computadores, ela passa
@@ -127,7 +127,7 @@ def _levar_cadastros(db: Session, categorias: set[Categoria]) -> None:
             continue
         ficou = db.scalar(select(Ativo.id).where(Ativo.categoria_id == categoria.id, Ativo.dominio == Dominio.TI,
                                                  Ativo.deleted_at.is_(None)).limit(1))
-        categoria.dominio = None if ficou else Dominio.SMARTPHONE
+        categoria.dominio = None if ficou else destino
     for campo in db.scalars(select(CampoExtra).where(CampoExtra.dominio == Dominio.TI,
                                                      CampoExtra.categoria_id.in_([c.id for c in categorias]))):
         campo.dominio = None

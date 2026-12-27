@@ -16,9 +16,10 @@ const MENU = {
   ti: ["ativos", "software", ...COMUNS],
   impressora: ["ativos", "monitor", ...COMUNS],
   smartphone: ["ativos", "linhas", ...COMUNS],
+  infra: ["ativos", "racks", "rede", ...COMUNS],
 };
 /** Módulos de um inventário só. */
-const FIXOS = { software: "ti", monitor: "impressora", linhas: "smartphone" };
+const FIXOS = { software: "ti", monitor: "impressora", linhas: "smartphone", racks: "infra", rede: "infra" };
 /** Abrem dos dois jeitos: com tudo junto ou só com um inventário. */
 const NOS_DOIS = ["manutencoes", "emprestimos", "scanner"];
 const DE_INVENTARIO = ["ativos", ...COMUNS, ...Object.keys(FIXOS)].filter(m => !NOS_DOIS.includes(m));

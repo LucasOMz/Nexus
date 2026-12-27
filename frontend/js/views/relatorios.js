@@ -400,6 +400,8 @@ async function renderGraficos(container) {
       // Com todos juntos, os gráficos de um inventário só não se aplicam.
     } else if (state.dominioConsulta === "smartphone") {
       cards.push(chartCard(t("Aparelhos por marca"), t("Quantos aparelhos de cada fabricante"), barsH((g.extra || {}).por_marca || [])));
+    } else if (state.dominioConsulta === "infra") {
+      cards.push(chartCard(t("Equipamentos por tipo"), t("O que há na infraestrutura"), barsH(doSistema((g.extra || {}).por_tipo || []))));
     } else if (isTI) {
       cards.push(chartCard(t("Sistemas operacionais"), t("Distribuição dos computadores"), barsH((g.extra || {}).por_so || [], { campo: "so" })));
       cards.push(chartCard(t("Memória RAM"), t("Capacidade instalada"), barsH((g.extra || {}).por_ram || [], { campo: "ram" })));

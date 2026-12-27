@@ -24,6 +24,7 @@ from app.models.core import (
 )
 from app.models.enums import Conectividade, Dominio, FormaAquisicao, StatusAtivo, TipoImpressao
 from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora
+from app.models.infraestrutura import AtivoInfra
 from app.models.smartphone import AtivoSmartphone
 from app.models.software import Software, SoftwareInstalado
 from app.models.ti import AtivoTI
@@ -133,6 +134,13 @@ _TIPOS_EQUIPAMENTO = {
 }
 # O aparelho pode estar em Smartphones ou, por categoria, ainda em Computadores.
 _MOVEIS = {**dict.fromkeys(("celular", "celulare", "smartphone"), ("smartphone", "celular")), "tablet": ("tablet", "tablet")}
+# O equipamento de rede pode estar em Infraestrutura ou, por categoria, ainda em Computadores.
+_DE_INFRA = {
+    "switch": "switch", "switche": "switch", "roteador": "roteador", "roteadore": "roteador", "firewall": "firewall",
+    "access point": "access_point", "access_point": "access_point", "servidor": "servidor", "servidore": "servidor",
+    "storage": "storage", "nobreak": "nobreak", "camera": "camera", "gravador": "gravador", "gravadore": "gravador",
+    "patch panel": "patch_panel", "patch_panel": "patch_panel", "rack": "rack", "regua de energia": "pdu", "pdu": "pdu",
+}
 _TODOS_OS_TIPOS = {"ativo", "equipamento", "todo", "todos os ativo", "todos os equipamento", "todo os ativo"}
 _PREFIXO_CADASTRO = re.compile(r"^(?:(?:departamento|setor|planta|unidade)\s+)?(?:d(?:e|a|o|as|os)\s+)?")
 _CONTAGEM_DEPARTAMENTO = re.compile(
@@ -288,6 +296,7 @@ def tipo_do_equipamento():
         (select(AtivoSmartphone.ativo_id).where(AtivoSmartphone.ativo_id == Ativo.id, AtivoSmartphone.tipo == "tablet")
          .correlate(Ativo).exists(), "tablet"),
         (Ativo.dominio == Dominio.SMARTPHONE, "smartphone"),
+        (Ativo.dominio == Dominio.INFRA, select(AtivoInfra.tipo).where(AtivoInfra.ativo_id == Ativo.id).correlate(Ativo).scalar_subquery()),
         (or_(func.upper(HOSTNAME).regexp_match(r"^N[A-Z]{3}[0-9]{4}([.]|$)"), cat.contains("notebook"), cat.contains("laptop")), "notebook"),
         (or_(func.upper(HOSTNAME).regexp_match(r"^D[A-Z]{3}[0-9]{4}([.]|$)"), cat.contains("desktop")), "desktop"),
         (or_(func.upper(HOSTNAME).regexp_match(r"^R[A-Z]{3}[0-9]{4}([.]|$)"), cat.contains("raspberry")), "raspberry"),
@@ -753,6 +762,9 @@ def _executar(db: Session, consulta: ConsultaInventario, planta_id: int | None, 
             if tipo in _MOVEIS:
                 classe_movel, categoria = _MOVEIS[tipo]
                 return or_(coluna == classe_movel, condicao_texto(Categoria.nome, "contém", categoria))
+            if tipo in _DE_INFRA:
+                condicao = or_(coluna == _DE_INFRA[tipo], and_(Ativo.dominio != Dominio.INFRA, condicao_texto(Categoria.nome, "contém", re.sub(r"(?<=[rh])e$", "", tipo))))
+                return or_(coluna.is_(None), ~condicao) if operador == "diferente" else condicao
             tipos = _TIPOS_EQUIPAMENTO.get(tipo)
             # Servidor, monitor, tablet e outros tipos são categorias do cadastro.
             condicao = coluna.in_(tipos) if tipos else condicao_texto(Categoria.nome, "contém", re.sub(r"(?<=r)e$", "", tipo))

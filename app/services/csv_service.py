@@ -13,10 +13,12 @@ from __future__ import annotations
 import csv
 import io
 import json
+import re
 import zipfile
 from datetime import date, datetime
 from typing import Any, Callable
 
+from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
 
@@ -35,8 +37,9 @@ from app.models.core import (
     Produto,
     Usuario,
 )
+from app.models.infraestrutura import AtivoInfra
 from app.models.smartphone import LinhaMovel
-from app.services import linhas
+from app.services import infraestrutura, linhas
 
 # ---------------------------------------------------------------------------
 # Exportação
@@ -55,6 +58,8 @@ _COLUNAS: dict[str, list[str]] = {
     "ativos_ti": ["patrimonio", "hostname", "mac_address", "ip", "so", "dominio_ad", "cpu", "ram_gb", "armazenamento_gb"],
     "ativos_impressora": ["patrimonio", "ip", "hostname", "driver", "tipo_impressao", "colorida", "contador_paginas", "conectividade"],
     "ativos_smartphone": ["patrimonio", "tipo", "imei1", "imei2", "armazenamento_gb", "cor", "so", "acessorios", "email_dono"],
+    "ativos_infra": ["patrimonio", "tipo", "nome", "ip", "mac", "firmware", "rack", "rack_u", "altura_u", "energia", "peso_kg", "consumo_w",
+                     "suporte_empresa", "suporte_telefone", "suporte_contrato", "suporte_ate", "dados"],
     "linhas_moveis": ["numero", "operadora", "plano", "chip_final", "valor_mensal", "patrimonio", "desde", "observacoes"],
     "produtos": ["sku", "nome", "descricao", "categoria", "fornecedor", "dominio", "tipo_item", "unidade", "estoque_minimo", "preco_unitario"],
     "movimentacoes": ["tipo", "patrimonio", "produto_sku", "quantidade", "data_mov", "observacoes"],
@@ -63,7 +68,10 @@ _COLUNAS: dict[str, list[str]] = {
 }
 
 
-_DOMINIOS = {"ti", "impressora", "smartphone"}
+_DOMINIOS = {"ti", "impressora", "smartphone", "infra"}
+# O rack e o nobreak vão pelo patrimônio deles; os campos do tipo, em JSON.
+_INFRA_TEXTO = ("nome", "ip", "mac", "firmware", "suporte_empresa", "suporte_telefone", "suporte_contrato")
+_INFRA_NUMERO = ("rack_u", "altura_u", "consumo_w")
 
 
 def _fmt(valor: Any) -> str:
@@ -96,7 +104,7 @@ def _linhas(db: Session) -> dict[str, list[dict[str, str]]]:
         for i in db.query(Imagem).filter(Imagem.deleted_at.is_(None))
     ]
 
-    ativos_ti, ativos_imp, ativos_sm = [], [], []
+    ativos_ti, ativos_imp, ativos_sm, ativos_in = [], [], [], []
     lista_ativos = []
     # Carregamento em lote: sem isto cada ativo buscava categoria, fornecedor,
     # local, departamento, foto e fichas um por um (60 mil consultas com
@@ -104,8 +112,10 @@ def _linhas(db: Session) -> dict[str, list[dict[str, str]]]:
     consulta_ativos = db.query(Ativo).filter(Ativo.deleted_at.is_(None)).options(
         selectinload(Ativo.categoria), selectinload(Ativo.fornecedor), selectinload(Ativo.localizacao),
         selectinload(Ativo.departamento), selectinload(Ativo.foto), selectinload(Ativo.ti),
-        selectinload(Ativo.impressora), selectinload(Ativo.smartphone),
+        selectinload(Ativo.impressora), selectinload(Ativo.smartphone), selectinload(Ativo.infra),
     )
+    consulta_ativos = consulta_ativos.all()
+    patrimonios = {a.id: a.patrimonio or "" for a in consulta_ativos}
     for a in consulta_ativos:
         lista_ativos.append({
             "patrimonio": a.patrimonio, "numero_serie": a.numero_serie or "", "modelo": a.modelo or "",
@@ -136,7 +146,16 @@ def _linhas(db: Session) -> dict[str, list[dict[str, str]]]:
                 "cor": a.smartphone.cor or "", "so": a.smartphone.so or "", "acessorios": " | ".join(a.smartphone.acessorios or []),
                 "email_dono": a.smartphone.email_dono or "",
             })
+        if a.infra:
+            f = a.infra
+            ativos_in.append({
+                "patrimonio": a.patrimonio, "tipo": f.tipo, **{k: getattr(f, k) or "" for k in _INFRA_TEXTO},
+                **{k: _fmt(getattr(f, k)) for k in (*_INFRA_NUMERO, "peso_kg", "suporte_ate")},
+                "rack": patrimonios.get(f.rack_id, ""), "energia": patrimonios.get(f.energia_id, ""),
+                "dados": json.dumps(f.dados, ensure_ascii=False) if f.dados else "",
+            })
     dados["ativos"] = lista_ativos
+    dados["ativos_infra"] = ativos_in
     dados["ativos_smartphone"] = ativos_sm
     dados["linhas_moveis"] = [
         {"numero": linha.numero, "operadora": linha.operadora, "plano": linha.plano or "", "chip_final": linha.chip_final or "",
@@ -444,6 +463,38 @@ def importar_zip(db: Session, conteudo: bytes, dry_run: bool = True, atualizar: 
                     acessorios=[x.strip() for x in (linha.get("acessorios") or "").split("|") if x.strip()] or None,
                 )
                 db.flush()
+
+        fichas_infra = []
+        for linha in _ler_csv(zf, "ativos_infra"):
+            ativo = ativos.get((linha.get("patrimonio") or "").strip().lower())
+            if not ativo:
+                contar("ativos_infra", "ignorados")
+                continue
+            if getattr(ativo, "infra", None) is not None:
+                contar("ativos_infra", "duplicados")
+                continue
+            contar("ativos_infra", "novos")
+            if not dry_run:
+                texto = {k: (linha.get(k) or "").strip() or None for k in ("tipo", *_INFRA_TEXTO)}
+                numero = {k: int(v) if (v := _num(linha.get(k))) else None for k in _INFRA_NUMERO}
+                tipo = texto["tipo"] if texto["tipo"] in infraestrutura.TIPOS else "outro"
+                ate = (linha.get("suporte_ate") or "").strip()
+                try:
+                    proprios = infraestrutura.limpar_dados(tipo, json.loads(linha.get("dados") or "{}"))
+                except (ValueError, AttributeError, HTTPException):
+                    proprios = None
+                ativo.infra = AtivoInfra(**{**texto, **numero, "tipo": tipo}, peso_kg=_num(linha.get("peso_kg")), dados=proprios,
+                                         suporte_ate=date.fromisoformat(ate[:10]) if re.match(r"\d{4}-\d\d-\d\d", ate) else None)
+                fichas_infra.append((ativo, linha))
+        # Só depois que todos existem dá para ligar um ao outro.
+        for ativo, linha in fichas_infra:
+            rack = ativos.get((linha.get("rack") or "").strip().lower())
+            energia = ativos.get((linha.get("energia") or "").strip().lower())
+            ativo.infra.rack_id = rack.id if rack else None
+            ativo.infra.rack_u = ativo.infra.rack_u if rack else None
+            ativo.infra.energia_id = energia.id if energia else None
+        if fichas_infra:
+            db.flush()
 
         # --- Linhas de celular (chave: número) --------------------------------
         numeros = set(db.scalars(select(LinhaMovel.numero).where(LinhaMovel.deleted_at.is_(None))))

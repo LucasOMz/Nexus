@@ -6,7 +6,7 @@
  * @module views/admin_usuarios
  */
 import { api } from "../api.js";
-import { state } from "../state.js";
+import { ROTULO_INVENTARIO, state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, mostrarErro } from "../ui.js";
 import { loadLookups } from "../lookups.js";
@@ -105,14 +105,18 @@ function quadro(catalogo, valor, padrao, aoMudar) {
     return item;
   });
 
-  const nomesInventario = {
-    "ti,impressora,smartphone": t("Todos"), "ti,impressora": t("Computadores e Impressoras"), "ti,smartphone": t("Computadores e Smartphones"),
-    "impressora,smartphone": t("Impressoras e Smartphones"), ti: t("Somente Computadores"), impressora: t("Somente Impressoras"), smartphone: t("Somente Smartphones") };
-  const inventario = el("select", { "aria-label": t("Inventários que enxerga"),
-    onchange: () => { valor.inventarios = inventario.value.split(","); itemInventario.marcar(); aoMudar?.(); } },
-  ...Object.entries(nomesInventario).map(([v, r]) => el("option", { value: v, selected: v === valor.inventarios.join() }, r)));
+  // Uma caixa por inventário; ao menos um fica marcado.
+  const nomeDosInventarios = (lista) => (lista.length === Object.keys(ROTULO_INVENTARIO).length ? t("Todos") : lista.map((k) => ROTULO_INVENTARIO[k]).join(", "));
+  const inventario = el("div", { class: "ac-inventarios", role: "group", "aria-label": t("Inventários que enxerga") }, ...Object.entries(ROTULO_INVENTARIO).map(([k, rotulo]) =>
+    el("label", {}, el("input", { type: "checkbox", value: k, checked: valor.inventarios.includes(k) || null, onchange: (e) => {
+      const marcados = [...inventario.querySelectorAll("input:checked")].map((x) => x.value);
+      if (!marcados.length) { e.target.checked = true; toast(t("Deixe ao menos um inventário marcado")); return; }
+      valor.inventarios = marcados;
+      itemInventario.marcar();
+      aoMudar?.();
+    } }), rotulo)));
   const itemInventario = linha(t("Inventários que enxerga"), null, inventario,
-    () => nomesInventario[padrao.inventarios.join()], () => valor.inventarios.join() !== padrao.inventarios.join());
+    () => nomeDosInventarios(padrao.inventarios), () => [...valor.inventarios].sort().join() !== [...padrao.inventarios].sort().join());
 
   const areas = catalogo.areas.map(area);
   areas.push(el("div", { class: "ac-area" }, el("h4", {}, t("Especiais")), ...especiais, itemInventario));

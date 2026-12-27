@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session, aliased
 
 from app.models.core import Ativo, Localizacao, Planta, Produto, Transferencia, Usuario
 from app.models.impressora import AtivoImpressora
+from app.models.infraestrutura import AtivoInfra
 from app.models.smartphone import AtivoSmartphone, LinhaMovel
 from app.models.software import Software
 from app.models.ti import AtivoTI
@@ -162,9 +163,10 @@ def _linha_do_ativo(a, termo: str, transito: str | None = None, pessoa: str | No
     alvo = (termo or "").strip().lower()
     ti = getattr(a, "ti", None)
     imp = getattr(a, "impressora", None)
-    host = (getattr(ti, "hostname", None) or getattr(imp, "hostname", None) or "").strip()
+    infra = getattr(a, "infra", None)
+    host = (getattr(ti, "hostname", None) or getattr(imp, "hostname", None) or getattr(infra, "nome", None) or "").strip()
     email = getattr(getattr(a, "smartphone", None), "email_dono", None) if completo else None
-    ip = (getattr(ti, "ip", None) or getattr(imp, "ip", None) or "").strip()
+    ip = (getattr(ti, "ip", None) or getattr(imp, "ip", None) or getattr(infra, "ip", None) or "").strip()
     tecnico = next((v for v in (host, ip, a.numero_serie, email) if alvo and v and alvo in v.lower()), None)
     if completo and not tecnico:
         tecnico = campos_extras.achado(a, alvo)
@@ -209,6 +211,7 @@ def buscar(
         .outerjoin(AtivoTI, AtivoTI.ativo_id == Ativo.id)
         .outerjoin(AtivoImpressora, AtivoImpressora.ativo_id == Ativo.id)
         .outerjoin(AtivoSmartphone, AtivoSmartphone.ativo_id == Ativo.id)
+        .outerjoin(AtivoInfra, AtivoInfra.ativo_id == Ativo.id)
         .outerjoin(pessoa, pessoa.id == Ativo.emprestado_para_id)
         .outerjoin(Localizacao, Localizacao.id == Ativo.localizacao_id)
     )
@@ -235,6 +238,9 @@ def buscar(
             _contem(AtivoImpressora.hostname, palavra),
             _contem(AtivoTI.ip, palavra),
             _contem(AtivoImpressora.ip, palavra),
+            _contem(AtivoInfra.nome, palavra),
+            _contem(AtivoInfra.ip, palavra),
+            _contem(AtivoInfra.mac, palavra),
             # Pessoa e sala: "o notebook da Ana", "o que tem na sala 204".
             _contem(Ativo.ultimo_usuario, palavra),
             _contem(pessoa.nome, palavra),
@@ -267,7 +273,7 @@ def buscar(
             titulo=_titulo_do_ativo(a),
             detalhe=_linha_do_ativo(a, limpo, transito.get(a.id), quem[a.id], completo=not restrito),
             rota=f"#/ativos?id={a.id}",
-            icone={"impressora": "print", "smartphone": "celular"}.get(a.dominio.value, "ativos"),
+            icone={"impressora": "print", "smartphone": "celular", "infra": "server"}.get(a.dominio.value, "ativos"),
         )
         for a in ativos
     ]

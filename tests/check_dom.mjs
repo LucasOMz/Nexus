@@ -322,11 +322,10 @@ verificar("o destino inicial e usuarios e permissoes",
 
 verificar("cadastro de usuario tem o campo de inventarios",
   /"aria-label": t\("Inventários que enxerga"\)/.test(fonteUsuarios));
-verificar("oferece Ambos / Somente Computadores / Somente Impressoras",
-  /"ti,impressora": t\("Computadores e Impressoras"\)/.test(fonteUsuarios)
-  && /Somente Computadores/.test(fonteUsuarios) && /Somente Impressoras/.test(fonteUsuarios));
-verificar("'ambos' vira a lista completa no envio",
-  /valor\.inventarios = inventario\.value\.split\(","\)/.test(fonteUsuarios));
+verificar("oferece uma caixa por inventário, os novos também",
+  /Object\.entries\(ROTULO_INVENTARIO\)\.map\(\(\[k, rotulo\]\) =>\s+el\("label", \{\}, el\("input", \{ type: "checkbox", value: k/.test(fonteUsuarios));
+verificar("as caixas marcadas vão no envio e nunca ficam vazias",
+  /valor\.inventarios = marcados;/.test(fonteUsuarios) && /if \(!marcados\.length\) \{ e\.target\.checked = true;/.test(fonteUsuarios));
 verificar("nao sobraram os checkboxes antigos de inventario",
   !/name="inv_\$\{/.test(fonteAdmin) && !/invAtuais/.test(fonteAdmin));
 
@@ -482,10 +481,10 @@ verificar("todo modulo esta registrado em MODULOS", chavesModulos.length >= 26);
   const niveis = await import("../frontend/js/niveis.js");
   const painel = await import("../frontend/js/painel_modulos.js");
   state.user = { papel: "admin" };
-  const nosInventarios = Object.fromEntries(["ti", "impressora", "smartphone"].map((d) => [d, niveis.modulosDoInventario(d)]));
+  const nosInventarios = Object.fromEntries(["ti", "impressora", "smartphone", "infra"].map((d) => [d, niveis.modulosDoInventario(d)]));
   const gerais = niveis.GRUPOS_GERAIS.flatMap(([, chaves]) => chaves);
   const alcancados = new Set([...gerais, ...Object.values(nosInventarios).flat()]);
-  verificar("os 26 modulos continuam alcancaveis", chavesModulos.every((c) => alcancados.has(c)) && alcancados.size === chavesModulos.length);
+  verificar("todos os modulos continuam alcancaveis", chavesModulos.every((c) => alcancados.has(c)) && alcancados.size === chavesModulos.length);
   verificar("o painel lista todos, sem cair em Outros",
     JSON.stringify(painel.agrupar(chavesModulos).flatMap(([, c]) => c).sort()) === JSON.stringify([...chavesModulos].sort())
     && painel.agrupar(chavesModulos).length === 4);

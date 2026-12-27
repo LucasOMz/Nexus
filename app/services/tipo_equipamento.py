@@ -42,6 +42,11 @@ _COMPILADAS = tuple((tipo, re.compile(expr)) for tipo, expr in _REGRAS)
 # mapa e aparecem um a um, em vez de somados por categoria.
 INFRAESTRUTURA = frozenset({"ap", "antenna", "camera", "firewall", "switch", "router", "rack", "nobreak", "server"})
 
+# O tipo da ficha de Infraestrutura e a forma que o representa.
+_DA_INFRA = {"switch": "switch", "roteador": "router", "firewall": "firewall", "access_point": "ap", "servidor": "server",
+             "storage": "server", "nobreak": "nobreak", "pdu": "nobreak", "camera": "camera", "gravador": "server",
+             "patch_panel": "switch", "rack": "rack"}
+
 ROTULOS = {
     "ap": "Access point", "antenna": "Antena", "camera": "Câmera", "firewall": "Firewall",
     "switch": "Switch", "router": "Roteador", "rack": "Rack", "nobreak": "Nobreak", "server": "Servidor",
@@ -82,6 +87,8 @@ def tipo_do_ativo(ativo: Ativo) -> str:
         return "printer"
     if ativo.dominio == Dominio.SMARTPHONE:
         return ativo.smartphone.tipo if ativo.smartphone else "smartphone"
+    if ativo.dominio == Dominio.INFRA:
+        return _DA_INFRA.get(ativo.infra.tipo if ativo.infra else "", "server")
     hostname = ativo.ti.hostname if getattr(ativo, "ti", None) else None
     categoria = ativo.categoria.nome if ativo.categoria else None
     return tipo_por_texto(categoria, ativo.modelo, ativo.marca, hostname)

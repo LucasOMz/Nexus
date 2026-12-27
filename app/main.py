@@ -93,6 +93,7 @@ from app.routers import (
     relatorios_montador,
     reportes,
     scanner,
+    infraestrutura,
     smartphones,
     software,
     software_instalado,
@@ -104,7 +105,7 @@ from app.routers import (
 from app.routers import (
     print as print_router,
 )
-from app.services import backup_agendamento, notificacoes_agendador
+from app.services import backup_agendamento, infra_descoberta, notificacoes_agendador
 from app.services.audit_service import AuditoriaIndisponivel
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
@@ -171,7 +172,14 @@ async def lifespan(_app: FastAPI):
                 type(exc).__name__,
             )
 
+        # A descoberta de rede nasce desligada: sem ela ligada, o ciclo não faz nada.
+        try:
+            infra_descoberta.iniciar()
+        except Exception as exc:  # noqa: BLE001
+            log.exception("Infraestrutura: o agendador da descoberta não pôde ser iniciado (%s).", type(exc).__name__)
+
     yield
+    infra_descoberta.parar()
     notificacoes_agendador.parar()
     backup_agendamento.parar()
     if redis_contadores is not None:
@@ -393,6 +401,7 @@ app.include_router(ativos.router, prefix=API)  # gate no próprio router
 app.include_router(avisos.router, prefix=API, dependencies=[INVENTARIOS_DA_CONTA])
 app.include_router(avisos_email.router, prefix=API, dependencies=[INVENTARIOS_DA_CONTA])
 app.include_router(smartphones.router, prefix=API)
+app.include_router(infraestrutura.router, prefix=API)
 app.include_router(linhas.router, prefix=API)
 app.include_router(ativo_ficha.router, prefix=API)
 app.include_router(termo_entrega.router, prefix=API)

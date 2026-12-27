@@ -44,6 +44,7 @@ from app.models.enums import (
     TipoMov,
 )
 from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora
+from app.models.infraestrutura import AtivoInfra
 from app.models.integracao import ChamadoIntegracao
 from app.models.kanban import Atividade, AtividadeItem
 from app.models.smartphone import AtivoSmartphone, LinhaMovel
@@ -53,6 +54,7 @@ from app.models.ti import AtivoTI
 from app.models.usuario_ativo import UsuarioDoAtivo
 from app.services import donos
 from app.services.filtros_ia import dias_entre
+from app.services.infraestrutura import ROTULO_TIPO
 from app.services.inventario_ia import HOSTNAME, tipo_do_equipamento, vinculo_no_escopo
 from app.services.niveis_ia import ler_niveis
 from app.services.pdf_relatorio import ROTULOS as ROTULOS_OPCAO
@@ -186,6 +188,7 @@ _EQUIP = "Equipamento"
 _TIPOS_EQUIPAMENTO = ("notebook", "desktop", "raspberry", "computador", "outro")
 _COMUNICACAO = ("online", "sem_resposta", "sem_endereco", "indisponivel", "falha_na_consulta", "aguardando")
 _LINHA = "Linha de celular"
+_REDE, _SUPORTE = "Rede e rack", "Suporte"
 _COM_QUEM = func.coalesce(Usuario.nome, donos.RESPONSAVEL, Ativo.ultimo_usuario)
 
 _IDENTIFICACAO = {
@@ -246,6 +249,9 @@ def _equipamento(*, menos: tuple[str, ...] = ()) -> dict[str, Campo]:
 
 # --- De onde vêm as linhas ----------------------------------------------------
 
+_RACK = aliased(Ativo)
+
+
 def _montar_ativos(c: Contexto, usados: set[str], dominio: str):
     consulta = (
         c.db.query(Ativo.id).select_from(Ativo)
@@ -256,6 +262,8 @@ def _montar_ativos(c: Contexto, usados: set[str], dominio: str):
         .outerjoin(AtivoTI, AtivoTI.ativo_id == Ativo.id)
         .outerjoin(AtivoImpressora, AtivoImpressora.ativo_id == Ativo.id)
         .outerjoin(AtivoSmartphone, AtivoSmartphone.ativo_id == Ativo.id)
+        .outerjoin(AtivoInfra, AtivoInfra.ativo_id == Ativo.id)
+        .outerjoin(_RACK, _RACK.id == AtivoInfra.rack_id)
         .outerjoin(EstadoMonitorImpressora, EstadoMonitorImpressora.ativo_id == Ativo.id)
         .outerjoin(Fornecedor, vinculo_no_escopo(Fornecedor, Ativo.fornecedor_id))
         .outerjoin(Contrato, vinculo_no_escopo(Contrato, Ativo.contrato_id))
@@ -351,11 +359,11 @@ def _montar_locais(c: Contexto, _usados: set[str]):
     ocupados = select(
         a.c.planta_id, a.c.departamento_id, a.c.sala_id, func.count(a.c.id).label("equipamentos"),
         quantos(a.c.dominio == "ti").label("computadores"), quantos(a.c.dominio == "impressora").label("impressoras"),
-        quantos(a.c.dominio == "smartphone").label("smartphones"),
+        quantos(a.c.dominio == "smartphone").label("smartphones"), quantos(a.c.dominio == "infra").label("infraestrutura"),
         quantos(a.c.status == "em_uso").label("em_uso"), quantos(a.c.status == "estoque").label("estoque"),
         quantos(a.c.status == "manutencao").label("manutencao"), func.sum(a.c.valor).label("valor"),
     ).where(a.c.dominio.in_(c.dominios)).group_by(a.c.planta_id, a.c.departamento_id, a.c.sala_id).cte("ocupados")
-    zeros = [literal(0)] * 7
+    zeros = [literal(0)] * 8
     # Salas e departamentos sem nenhum equipamento também aparecem.
     salas = select(Localizacao.planta_id, Localizacao.departamento_id, Localizacao.id, *zeros, cast(None, Ativo.valor.type)).where(
         Localizacao.deleted_at.is_(None), ~select(ocupados.c.sala_id).where(ocupados.c.sala_id == Localizacao.id).exists())
@@ -587,6 +595,19 @@ ASSUNTOS: dict[str, Assunto] = {
             "cor": _c("Cor", _HARD, AtivoSmartphone.cor), "so": _c("Sistema", _HARD, AtivoSmartphone.so),
             **_AQUISICAO, **_DIVERSOS,
         }, ("patrimonio", "modelo", "imei1", "com_quem", "status", "departamento", "data_garantia"), "patrimonio", dominio="smartphone", extras=True),
+    "infraestrutura": Assunto(
+        "Infraestrutura", "server", "tipo, IP, rack, suporte", "ativos", "equipamento", "equipamentos",
+        lambda c, usados: _montar_ativos(c, usados, "infra"), {
+            **{k: v for k, v in _IDENTIFICACAO.items() if k != "hostname"},
+            "tipo": _op("Tipo", _IDENT, AtivoInfra.tipo, tuple(ROTULO_TIPO)), "nome": _c("Nome", _IDENT, AtivoInfra.nome, agrupavel=False),
+            **_USO,
+            "ip": _c("IP", _REDE, AtivoInfra.ip, agrupavel=False), "mac": _c("MAC", _REDE, AtivoInfra.mac, agrupavel=False),
+            "firmware": _c("Versão do sistema", _REDE, AtivoInfra.firmware),
+            "rack": _c("Rack", _REDE, _RACK.patrimonio), "rack_u": _c("Posição no rack", _REDE, AtivoInfra.rack_u, "numero", agrupavel=False),
+            "suporte_empresa": _c("Empresa do suporte", _SUPORTE, AtivoInfra.suporte_empresa),
+            "suporte_ate": _c("Suporte até", _SUPORTE, AtivoInfra.suporte_ate, "data"),
+            **_AQUISICAO, **_DIVERSOS,
+        }, ("patrimonio", "tipo", "nome", "ip", "rack", "sala", "data_garantia"), "patrimonio", dominio="infra", extras=True),
     "linhas": Assunto(
         "Linhas de celular", "chip", "número, operadora, custo por mês", "ativos", "linha", "linhas",
         lambda c, _u: CATALOGO_IA["linhas"].montar(c), {
@@ -660,7 +681,7 @@ ASSUNTOS: dict[str, Assunto] = {
             "sigla": _c("Sigla", "Local", Departamento.sigla), "centro_custo": _c("Centro de custo", "Local", Departamento.centro_custo),
             "gestor": _pessoa("Gestor", "Local", Departamento.gestor_id), "descricao": _c("Descrição da sala", "Local", Localizacao.descricao, agrupavel=False),
             **{k: _do_local(rotulo, k) for k, rotulo in (
-                ("equipamentos", "Equipamentos"), ("computadores", "Computadores"), ("impressoras", "Impressoras"), ("smartphones", "Smartphones"),
+                ("equipamentos", "Equipamentos"), ("computadores", "Computadores"), ("impressoras", "Impressoras"), ("smartphones", "Smartphones"), ("infraestrutura", "Infraestrutura"),
                 ("em_uso", "Em uso"), ("estoque", "Em estoque"), ("manutencao", "Em manutenção"))},
             "ocupacao": _c("Ocupação", "Equipamentos", lambda c: case((c.fontes["local"].c.equipamentos > 0, func.round(
                 c.fontes["local"].c.em_uso * 100.0 / c.fontes["local"].c.equipamentos))), "numero", unidade="%", agrupavel=False),

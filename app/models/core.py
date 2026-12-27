@@ -8,6 +8,7 @@ if TYPE_CHECKING:
     from app.models.acesso import AcessoUsuario
     from app.models.contrato import Contrato
     from app.models.impressora import AtivoImpressora, SuprimentoImpressora
+    from app.models.infraestrutura import AtivoInfra
     from app.models.smartphone import AtivoSmartphone
     from app.models.ti import AtivoTI
 
@@ -591,6 +592,9 @@ class Ativo(BaseModel, Base):
     )
     smartphone: Mapped[AtivoSmartphone | None] = relationship(
         back_populates="ativo", cascade="all, delete-orphan", uselist=False
+    )
+    infra: Mapped[AtivoInfra | None] = relationship(
+        back_populates="ativo", cascade="all, delete-orphan", uselist=False, foreign_keys="AtivoInfra.ativo_id"
     )
     # Sem `cascade`: o contrato existe por si. Apagar um ativo não pode
     # apagar o contrato que cobre outros cinquenta.

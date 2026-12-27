@@ -29,3 +29,12 @@ variables** → **Add an environment variable**. Depois, atualizar a stack.
 - Para trocar de verdade, seguir a seção 5 de [banco.md](banco.md).
 - Guardar a senha junto com a cópia das chaves (volume `segredos`), fora do
   servidor.
+
+## Infraestrutura (inventário novo)
+
+Texto-base em [infraestrutura.md](infraestrutura.md). Falta entrar nos manuais:
+
+- **Operacional:** cadastrar por tipo, portas, racks, mapa da rede e da energia,
+  trazer de Computadores.
+- **Administrador:** liberar o inventário em Usuários e ligar a descoberta
+  automática (SNMP, porta UDP 161).

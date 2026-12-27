@@ -38,7 +38,7 @@ def parque(client):
 def test_junta_os_inventarios_com_a_etiqueta_de_cada_um(client, auth_headers, parque):
     d = client.get(ROTA, headers=auth_headers).json()
     por = {i["dominio"]: i for i in d["inventarios"]}
-    assert list(por) == ["ti", "impressora", "smartphone"]
+    assert list(por) == ["ti", "impressora", "smartphone", "infra"]
     assert {n["rotulo"]: n["valor"] for n in por["ti"]["numeros"]} == {"equipamentos": 4, "em uso": 2, "em estoque": 1}
     assert por["ti"]["total"] == 4 and por["impressora"]["total"] == 2
     assert por["ti"]["alerta"]["titulo"] == "Devolução atrasada", "o mais grave aparece no cartão"
@@ -57,7 +57,7 @@ def test_contagem_sem_inventario_aparece_uma_vez_so(client, auth_headers):
                     for n, dom in (("Tudo", None), ("Só impressoras", "impressora"))])
     itens = [i for i in client.get(ROTA, headers=auth_headers).json()["atencao"] if i["tipo"] == "conferencia"]
     assert {(i["quantidade"], i["dominio"]) for i in itens} == {(1, None), (1, "impressora")}
-    assert client.get(f"{API}/inicio/quantidades", headers=auth_headers).json() == {"ti": 0, "impressora": 0, "smartphone": 0}
+    assert client.get(f"{API}/inicio/quantidades", headers=auth_headers).json() == {"ti": 0, "impressora": 0, "smartphone": 0, "infra": 0}
     for dominio, esperado in (("ti", 1), ("impressora", 2)):
         i = next(i for i in client.get(f"{API}/inicio", params={"dominio": dominio}, headers=auth_headers).json()["atencao"]
                  if i["tipo"] == "conferencia")

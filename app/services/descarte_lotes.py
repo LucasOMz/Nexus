@@ -28,7 +28,7 @@ _PESOS = (
     (("notebook", "laptop", "ultrabook"), 2.2), (("desktop", "computador", "pc", "workstation", "all-in-one"), 7.5),
     (("monitor",), 4.5), (("impressora", "multifuncional"), 9.0), (("servidor",), 18.0),
     (("celular", "smartphone"), 0.2), (("tablet",), 0.6), (("switch", "roteador", "firewall"), 2.5),
-    (("nobreak",), 8.0), (("teclado", "mouse", "headset", "webcam", "periferico", "periférico"), 0.5),
+    (("nobreak",), 8.0), (("storage",), 15.0), (("rack",), 60.0), (("access point", "access_point", "câmera", "camera"), 0.5), (("teclado", "mouse", "headset", "webcam", "periferico", "periférico"), 0.5),
 )
 # Categorias sem disco: o tratamento padrão é "não se aplica". Multifuncional
 # fica de fora de propósito: muitas guardam os documentos num disco interno.

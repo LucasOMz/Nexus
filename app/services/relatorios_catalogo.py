@@ -185,7 +185,7 @@ def _fonte_inventario(dominio: Dominio | None) -> str:
     if dominio is None:
         return "todos os inventários"
     return {"ti": "inventário de computadores", "impressora": "inventário de impressoras",
-            "smartphone": "inventário de smartphones"}.get(dominio.value, f"inventário {dominio.value}")
+            "smartphone": "inventário de smartphones", "infra": "inventário de infraestrutura"}.get(dominio.value, f"inventário {dominio.value}")
 
 
 # ---------------------------------------------------------------------------

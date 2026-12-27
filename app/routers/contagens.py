@@ -144,7 +144,7 @@ def listar(
 @router.get("/quadro", response_model=dict)
 def quadro(
     aba: str = Query(default="abertas", pattern="^(abertas|aprovadas|canceladas)$"),
-    dominio: str | None = Query(default=None, pattern="^(ti|impressora|smartphone)$"),
+    dominio: str | None = Query(default=None, pattern="^(ti|impressora|smartphone|infra)$"),
     db: Session = Depends(get_db),
     user: Usuario = Depends(get_current_user),
     planta_id: int | None = Depends(planta_ativa),

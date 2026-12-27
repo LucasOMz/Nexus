@@ -4,7 +4,7 @@ Cada pessoa tem uma linha de acesso por planta (`AcessoUsuario`), e cada linha
 aponta para um **perfil** (`PerfilAcesso`), que é um modelo pronto e editável:
 
   - niveis      : módulo -> 0 (sem acesso), 1 (ver), 2 (editar), 3 (excluir)
-  - inventarios : quais inventários pode abrir ("ti", "impressora", "smartphone")
+  - inventarios : quais inventários pode abrir ("ti", "impressora", "smartphone", "infra")
   - especiais   : o que não é por módulo (ações do agente, chaves de licença...)
 
 A linha guarda só o que é diferente do perfil (`mudancas`). O nível maior
@@ -54,7 +54,11 @@ MODULOS: dict[str, str] = {
     "desligamentos": "Desligamentos",
 }
 
-INVENTARIOS: dict[str, str] = {"ti": "Computadores", "impressora": "Impressoras", "smartphone": "Smartphones"}
+INVENTARIOS: dict[str, str] = {"ti": "Computadores", "impressora": "Impressoras", "smartphone": "Smartphones",
+                               "infra": "Infraestrutura"}
+# Estes só abrem para quem o administrador marcar em Usuários.
+_SO_MARCADOS = {"infra"}
+INVENTARIOS_PADRAO = tuple(i for i in INVENTARIOS if i not in _SO_MARCADOS)
 
 ACOES: tuple[str, ...] = ("pode_escrever", "pode_excluir")
 
@@ -95,7 +99,7 @@ ESPECIAIS: dict[str, str] = {
 
 def _padrao(niveis: dict[str, int], **especiais: bool) -> dict[str, Any]:
     return {"niveis": {m: min(niveis.get(m, 0), NIVEL_MAXIMO[m]) for m in MODULOS},
-            "inventarios": list(INVENTARIOS),
+            "inventarios": list(INVENTARIOS_PADRAO),
             "especiais": {e: bool(especiais.get(e, e == "assistente")) for e in ESPECIAIS}}
 
 
@@ -181,9 +185,9 @@ def _papel(usuario: Any) -> str:
 
 def permissoes_padrao(papel: str) -> dict[str, Any]:
     """Permissões antigas por papel, para conta sem linha de acesso nem customização."""
-    todos_inv = list(INVENTARIOS)
+    todos_inv = list(INVENTARIOS_PADRAO)
     if papel == "admin":
-        return {"inventarios": todos_inv, "modulos": list(MODULOS), "pode_escrever": True, "pode_excluir": True}
+        return {"inventarios": list(INVENTARIOS), "modulos": list(MODULOS), "pode_escrever": True, "pode_excluir": True}
     if papel == "ti":
         return {
             "inventarios": todos_inv,

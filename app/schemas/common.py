@@ -159,7 +159,7 @@ class MudancasAcesso(BaseModel):
 
     niveis: dict[str, int] | None = None
     especiais: dict[str, bool] | None = None
-    inventarios: list[Literal["ti", "impressora", "smartphone"]] | None = Field(default=None, min_length=1, max_length=3)
+    inventarios: list[Literal["ti", "impressora", "smartphone", "infra"]] | None = Field(default=None, min_length=1, max_length=4)
 
     @field_validator("niveis")
     @classmethod

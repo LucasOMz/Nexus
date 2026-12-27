@@ -29,7 +29,9 @@ from app.models.core import (
 )
 from app.models.enums import Dominio, FormaAquisicao, TipoMov
 from app.models.impressora import AtivoImpressora, SuprimentoImpressora
+from app.models.infraestrutura import AtivoInfra
 from app.models.ti import AtivoTI
+from app.services.infraestrutura import ROTULO_TIPO
 
 router = APIRouter(
     prefix="/relatorios/graficos",
@@ -246,6 +248,10 @@ def graficos(
             .all()
         )
         extra["por_ram"] = _serie([(f"{int(r)} GB" if r else "Não informado", c) for r, c in rows])
+    elif dominio == Dominio.INFRA:
+        rows = (db.query(AtivoInfra.tipo, func.count(Ativo.id)).join(Ativo, Ativo.id == AtivoInfra.ativo_id)
+                .filter(*cond).group_by(AtivoInfra.tipo).order_by(func.count(Ativo.id).desc()).all())
+        extra["por_tipo"] = _serie([(ROTULO_TIPO.get(t, "Outro"), c) for t, c in rows])
     elif dominio == Dominio.SMARTPHONE:
         marca = func.coalesce(func.nullif(func.trim(Ativo.marca), ""), "Não informado")
         rows = db.query(marca, func.count(Ativo.id)).filter(*cond).group_by(marca).order_by(func.count(Ativo.id).desc()).all()

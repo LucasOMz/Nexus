@@ -34,7 +34,7 @@ from app.models.enums import Dominio
 
 _CHAVE = "inventarios_da_conta"
 # O que os relatórios aceitam em `dominio`.
-InventarioOuTodos = Literal["ti", "impressora", "smartphone", "todos"]
+InventarioOuTodos = Literal["ti", "impressora", "smartphone", "infra", "todos"]
 TODOS = {"todos_inventarios": True}
 # O total de licenças em uso vale para a empresa toda: esconder um lugar
 # ocupado deixaria atribuir acima do contratado.
@@ -45,7 +45,7 @@ _COLUNAS_FORA = {"ativo_instalado_id"}
 SEM_ACESSO = "Seu usuário não tem acesso a este inventário."
 
 
-@lru_cache(maxsize=4)
+@lru_cache(maxsize=16)
 def _criterios(inventarios: tuple[str, ...]) -> tuple:
     ativos, produtos = Ativo.__table__, Produto.__table__
     visiveis = {

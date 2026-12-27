@@ -284,7 +284,8 @@ function importarPlanilha(secao, existentes) {
       if (!item.nome) continue;
       if (nomes.has(sem(item.nome)) || vistos.has(sem(item.nome))) { repetidos++; continue; }
       if (item.dominio) item.dominio = { ti: "ti", computador: "ti", computadores: "ti", impressora: "impressora", impressoras: "impressora",
-        smartphone: "smartphone", smartphones: "smartphone", celular: "smartphone", celulares: "smartphone" }[sem(item.dominio)] || null;
+        smartphone: "smartphone", smartphones: "smartphone", celular: "smartphone", celulares: "smartphone",
+        infra: "infra", infraestrutura: "infra", rede: "infra" }[sem(item.dominio)] || null;
       vistos.add(sem(item.nome));
       novos.push(item);
     }

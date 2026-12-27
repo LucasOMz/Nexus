@@ -22,9 +22,10 @@ import { cartaoAvisosImpressora } from "./avisos_email.js";
 import {
   openForm, acaoQR, escolherDispositivo, alterarStatus, excluirAtivo, abrirTransferencia,
   menuDeAcoes, diaMesAno, nomeEquipamento,
-  CONEXAO, ICONE_DOMINIO, TIPO_IMPRESSAO,
+  CONEXAO, iconeDoAtivo, TIPO_IMPRESSAO,
 } from "./ativos.js";
 import { trocarLinha } from "./linhas.js";
+import { cartoesLateraisInfra, painelDados, painelPortas, resumoDaFicha } from "./infraestrutura.js";
 import { cartaoComQuemEsta, cartoesDoAparelho, devolver } from "./smartphones.js";
 import { LOCALE, LOCALE_NUMEROS, plural, t, tServidor } from "../idioma.js";
 
@@ -88,6 +89,10 @@ export async function renderFichaAtivo(root, id) {
   const recarregar = () => renderFichaAtivo(root, id);
   const ehTI = ativo.dominio === "ti";
   const deCelular = ativo.dominio === "smartphone";
+  const deInfra = ativo.dominio === "infra";
+  // Sem as ligações (acesso delegado ou falha), a ficha abre com o resto.
+  const ligacoes = deInfra && !ficha.restrito ? await api.get(`/infraestrutura/${id}/ligacoes`).catch(() => null) : null;
+  if (!root.isConnected) return;
   const nomeDaLista = state.itens.lista;
   const podeEditar = state.podeEditar("ativos");
   const c = ficha.contagens;
@@ -111,7 +116,7 @@ export async function renderFichaAtivo(root, id) {
         el("a", { href: "#/ativos", html: icon("back", 16) + " " + nomeDaLista }), el("span", { "aria-hidden": "true" }, "/"),
         el("span", {}, codigo)),
       el("h1", { class: "page-title" }, nomeEquipamento(ativo)),
-      el("p", { class: "page-sub" }, [ativo.patrimonio, ativo.numero_serie && `NS ${ativo.numero_serie}`, ficha.categoria,
+      el("p", { class: "page-sub" }, [ativo.patrimonio, ativo.numero_serie && `NS ${ativo.numero_serie}`, ativo.infra?.nome ? [ativo.marca, ativo.modelo].filter(Boolean).join(" ") : ficha.categoria,
         ativo.planta_sigla].filter(Boolean).join(" · "))),
     deCelular ? el("div", { class: "fa-acoes" },
       podeEditar && ativo.smartphone?.linha && ativo.status !== "descartado" ? el("button", { type: "button", class: "btn outline",
@@ -158,7 +163,7 @@ export async function renderFichaAtivo(root, id) {
 
   const cartaoIdentidade = el("section", { class: "card fa-id" },
     el("div", { class: "fa-status" },
-      el("span", { class: `fa-status-ic ${ativo.status}`, html: icon(ICONE_DOMINIO[ativo.dominio] || "ativos", 30) }),
+      el("span", { class: `fa-status-ic ${ativo.status}`, html: icon(iconeDoAtivo(ativo), 30) }),
       el("div", {}, el("b", {}, statusTxt), situacao ? el("span", {}, situacao) : null)),
     el("div", { class: "fa-qr" },
       qr ? el("button", { type: "button", class: "fa-qr-img", title: t("Abrir QR Code e etiqueta"), "aria-label": t("Abrir QR Code e etiqueta"),
@@ -234,20 +239,27 @@ export async function renderFichaAtivo(root, id) {
   // --- Resumo acima das abas ---------------------------------------------
   const garantiaTxt = g ? `${diaMesAno(g.fim)}${g.dias_restantes < 0 ? " · vencida" : ""}` : null;
   const resumo = el("div", { class: "fa-resumo" },
-    ...[[t("Categoria"), ficha.categoria, t("Não informada")], [t("Departamento"), ficha.departamento, t("Não informado")],
-      [t("Garantia até"), garantiaTxt, t("Não informada")]]
+    ...(deInfra ? resumoDaFicha(ativo, ligacoes) : [[t("Categoria"), ficha.categoria, t("Não informada")], [t("Departamento"), ficha.departamento, t("Não informado")],
+      [t("Garantia até"), garantiaTxt, t("Não informada")]])
       .map(([rotulo, valor, vazio]) => el("div", { class: "fa-resumo-item" },
         el("span", {}, rotulo), el("b", { class: valor ? null : "muted" }, valor || vazio))));
 
   // --- Abas ---------------------------------------------------------------
   const ABAS = [
-    deCelular ? null : ["hardware", ehTI ? t("Hardware") : t("Impressora"), ehTI ? "server" : "printerMonitor", null],
+    ligacoes?.tem_portas ? ["portas", t("Portas"), "switchRede", ligacoes.portas.filter((p) => p.numero).length] : null,
+    deInfra ? ["dados", t("Dados"), "doc", null] : null,
+    deCelular || deInfra ? null : ["hardware", ehTI ? t("Hardware") : t("Impressora"), ehTI ? "server" : "printerMonitor", null],
     ehTI && state.podeModulo("software") ? ["software", t("Software"), "software", c.software] : null,
     deCelular ? ["historico", t("Histórico"), "historico", c.historico] : null,
     ["manutencoes", t("Manutenções"), "manutencoes", c.manutencoes],
     deCelular ? null : ["historico", t("Histórico"), "historico", c.historico],
     ["anexos", t("Anexos"), "arquivo", c.anexos],
   ].filter(Boolean);
+  // A porta salva muda o número lá em cima sem recarregar a ficha.
+  function mudouPorta(portas) {
+    ligacoes.portas = portas;
+    resumo.lastElementChild.querySelector("b").textContent = resumoDaFicha(ativo, ligacoes)[2][1];
+  }
   const abaPedida = new URLSearchParams(location.hash.split("?")[1] || "").get("aba");
   let abaAtual = ABAS.some((a) => a[0] === abaPedida) ? abaPedida : ABAS[0][0];
   const barra = el("div", { class: "fa-abas", role: "tablist", "aria-label": t("Detalhes do ativo") });
@@ -261,7 +273,7 @@ export async function renderFichaAtivo(root, id) {
       onclick: () => selecionarAba(k), html: `${icon(ic, 17)} ${rotulo}${n != null ? ` <em>${n}</em>` : ""}`,
     })));
     painel.replaceChildren(skeleton(4));
-    const render = { hardware: abaHardware, software: abaSoftware, manutencoes: abaManutencoes, historico: abaHistorico, anexos: abaAnexos }[chave];
+    const render = { portas: () => painelPortas(painel, ativo, ligacoes, mudouPorta), dados: () => painelDados(painel, ativo, ligacoes), hardware: abaHardware, software: abaSoftware, manutencoes: abaManutencoes, historico: abaHistorico, anexos: abaAnexos }[chave];
     Promise.resolve(render()).catch((e) => painel.replaceChildren(emptyState("ativos", t("Não foi possível carregar"), e.message)));
   }
 
@@ -453,7 +465,7 @@ export async function renderFichaAtivo(root, id) {
   root.replaceChildren(
     cabecalho,
     el("div", { class: "fa-layout" },
-      el("div", { class: "fa-esq" }, cartaoIdentidade, cartaoGarantia, cartaoTermo),
+      el("div", { class: "fa-esq" }, cartaoIdentidade, ...(deInfra ? cartoesLateraisInfra(ativo, ligacoes) : []), cartaoGarantia, deInfra ? null : cartaoTermo),
       el("div", { class: "fa-dir" }, resumo, barra, painel)));
   selecionarAba(abaAtual);
 }

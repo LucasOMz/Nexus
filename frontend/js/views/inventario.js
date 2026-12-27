@@ -11,6 +11,7 @@ import { cartaoInventario, haQuanto, numero, painelAtencao, painelAtividade, pai
 import { renderPainelGestor } from "./painel_gestor.js";
 import { abrirLeituraRapida } from "./leitura_rapida.js";
 import { montarTela, personalizar, emEdicao } from "./tela_personalizada.js";
+import { renderPanorama } from "./rede.js";
 import { abasDasTelas, escolherTela, telaAtual, telasGuardadas } from "./telas.js";
 import { cartaoTourNovidades } from "./tour_novidades.js";
 import { t, tServidor } from "../idioma.js";
@@ -205,6 +206,7 @@ function visaoPadrao(root, aoCarregar) {
 
 /** O resumo de um inventário: indicadores, pendências e atividade só dele. */
 export function renderInventario(root) {
+  if (state.dominio === "infra" && !state.soDadosBasicos && state.podeModulo("ativos")) return renderPanorama(root);
   document.title = t("{dominioLabel} — Resumo", { dominioLabel: state.dominioLabel });
   ctx.setFab(null);
   ctx.setChrome(true);

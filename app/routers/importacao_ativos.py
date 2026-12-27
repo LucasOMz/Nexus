@@ -40,7 +40,7 @@ TAMANHO_MAX = 20 * 1024 * 1024
 
 @router.get("/colunas")
 def colunas(
-    dominio: str | None = Query(default=None, description="ti, impressora ou smartphone"),
+    dominio: str | None = Query(default=None, description="ti, impressora, smartphone ou infra"),
     _: Usuario = Depends(require_admin),
 ) -> dict:
     """As colunas, o que cada uma significa e o que é obrigatório.
@@ -75,17 +75,19 @@ def colunas(
             return "ti"
         if desc.startswith("[Smartphone]"):
             return "smartphone"
+        if desc.startswith("[Infra]"):
+            return "infra"
         return None
 
     linhas = []
     for nome, obrig, desc in importar_ativos.COLUNAS:
         alvo = do_dominio(desc)
-        comum = dominio == "smartphone" and nome in ("so", "armazenamento_gb")
+        comum = dominio == "smartphone" and nome in ("so", "armazenamento_gb") or dominio == "infra" and nome in ("ip", "mac_address")
         if dominio and alvo and alvo != dominio and not comum:
             continue
         # O marcador é documentação para quem lê o código; na tela ele
         # poluiria o texto da coluna.
-        limpa = desc.replace("[TI] ", "").replace("[Impressora] ", "").replace("[Smartphone] ", "")
+        limpa = desc.replace("[TI] ", "").replace("[Impressora] ", "").replace("[Smartphone] ", "").replace("[Infra] ", "")
         linhas.append({"nome": nome, "obrigatoria": obrig, "descricao": limpa})
 
     return {

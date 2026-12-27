@@ -178,5 +178,5 @@ def test_pagina_de_outro_sistema_so_a_do_link(client, auth_headers, monkeypatch)
 
 def test_quem_nunca_personalizou_mostra_a_tela_padrao(client, auth_headers, parque):  # noqa: F811
     d = assistir(client, criar(client, auth_headers)["codigo"]).json()
-    assert [b["tipo"] for b in d["telas"][0]["blocos"]] == ["inventario"] * 3 + ["atencao", "gestao"]
+    assert [b["tipo"] for b in d["telas"][0]["blocos"]] == ["inventario"] * 4 + ["atencao", "gestao"]
     assert all(not x.get("erro") for x in _linhas(d).values()) and "Ana" not in json.dumps(d, ensure_ascii=False)

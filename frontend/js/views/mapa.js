@@ -237,7 +237,8 @@ function montarPainel(pagina, unidade, store, projeto, signal, { acesso, falhaIm
   const legenda = el("div", { class: "mapa-legenda" },
     el("span", {}, pontoTipo("ti"), t("Computadores")),
     departamento ? null : el("span", {}, pontoTipo("impressora"), t("Impressoras")),
-    departamento ? null : el("span", {}, pontoTipo("smartphone"), t("Smartphones")));
+    departamento ? null : el("span", {}, pontoTipo("smartphone"), t("Smartphones")),
+    departamento || !state.podeInventario("infra") ? null : el("span", {}, pontoTipo("infra"), t("Infraestrutura")));
   const dimensoes = el("span", { class: "mapa-dimensoes" });
   const cobertura = el("span", { class: "mapa-cobertura" });
   const estado = el("span", { class: "mapa-save", role: "status" });
