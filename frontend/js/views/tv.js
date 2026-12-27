@@ -9,6 +9,7 @@ import { t } from "../idioma.js";
 import { sairDaTV } from "../sessao.js";
 import { PADRAO_DA_TV, acertarRelogio, ajustarConteudo, blocosDaTV, desenharTela, partesDaTela, telaNova, temAlerta, textoDoEvento } from "../tv.js";
 import { el, icon } from "../ui.js";
+import { animarEntrada, animarSaida, camadaDePaginas } from "../tv_paginas.js";
 import { ROTA, disponivel, nomeDaTela, telasGuardadas } from "./telas.js";
 
 const ATUALIZAR_MS = 60000, PASSO_MS = 250, EVENTO_MS = 9000, ESCONDER_MS = 3000;
@@ -16,7 +17,7 @@ const EVENTOS = { id: "tveventos", tipo: "atividade", largura: 6, altura: 4, opc
 
 /** O que a TV mostra, na ordem. Sem nada escolhido, todas as telas. Tela excluída sai sozinha. */
 export function configDaTV({ telas, tv }) {
-  const itens = (tv?.telas || telas.map(x => telaNova(x.id))).filter(i => telas.some(x => x.id === i.id));
+  const itens = (tv?.telas || telas.map(x => telaNova(x.id))).filter(i => i.pagina || telas.some(x => x.id === i.id));
   return { ...PADRAO_DA_TV, ...tv, telas: itens.length ? itens : [telaNova(telas[0].id)] };
 }
 
@@ -27,15 +28,18 @@ export function abrirTV() {
   document.title = t("Modo TV — Nexus");
   const palco = el("div", { class: "tv-palco" });
   const botao = (icone, rotulo, acao) => el("button", { type: "button", class: "tv-botao", title: rotulo, "aria-label": rotulo, onclick: acao, html: icon(icone, 24) });
+  const paginas = camadaDePaginas();
+  const botaoMexer = el("button", { type: "button", class: "tv-botao com-nome", onclick: () => mexerNaPagina(true), html: icon("cursor", 22) + " " + t("Mexer na página") });
+  const pronto = el("button", { type: "button", class: "tv-pronto", onclick: () => mexerNaPagina(false), html: icon("play", 18) + " " + t("Pronto, continuar passando") });
   const botaoPausa = botao("pause", t("Pausar"), () => pausar());
   const controles = el("div", { class: "tv-controles", role: "toolbar", "aria-label": t("Controles da TV") },
     botao("chevL", t("Tela anterior"), () => mudar(-1)), botaoPausa, botao("chevR", t("Próxima tela"), () => mudar(1)),
-    botao("tela", t("Tela cheia"), telaCheia), botao("close", t("Sair do modo TV"), sair));
-  const raiz = el("div", { class: "tv-cheia" }, palco, controles);
+    botaoMexer, botao("tela", t("Tela cheia"), telaCheia), botao("close", t("Sair do modo TV"), sair));
+  const raiz = el("div", { class: "tv-cheia" }, palco, paginas.no, pronto, controles);
   document.body.append(raiz);
 
   let config = null, telas = [], assinatura = ""; // telas: [{ item, nome, blocos, dados, partes, alerta }]
-  let vez = 0, parte = 0, passou = 0, pausada = false, parada = null, eventos = [], evento = 0, desdeEvento = 0, mexeu = 0, vigilia = null, fim = false;
+  let vez = 0, parte = 0, passou = 0, pausada = false, parada = null, eventos = [], evento = 0, desdeEvento = 0, mexeu = 0, vigilia = null, mexendo = false, fim = false;
 
   // --- dados ----------------------------------------------------------------
   /** Traz de novo as telas e os números. O que mudou no computador aparece aqui sozinho. */
@@ -45,6 +49,7 @@ export function abrirTV() {
       const nova = JSON.stringify([guardado.telas, guardado.tv]);
       const novaConfig = configDaTV(guardado);
       const lista = nova === assinatura ? telas : novaConfig.telas.map(item => {
+        if (item.pagina) return { item, nome: item.pagina.nome, blocos: [], dados: null };
         const tela = guardado.telas.find(x => x.id === item.id);
         return { item, nome: nomeDaTela(tela), blocos: blocosDaTV(tela), dados: null };
       });
@@ -54,7 +59,8 @@ export function abrirTV() {
       if (fim) return;
       lista.forEach((x, i) => { x.dados = respostas[i]; x.alerta = novaConfig.parar && temAlerta(x.blocos, x.dados); });
       eventos = respostas[lista.length]?.blocos[EVENTOS.id].itens || [];
-      if (nova !== assinatura) { const atual = telas[vez]?.item.id; [config, telas, assinatura] = [novaConfig, lista, nova]; vez = Math.max(0, telas.findIndex(x => x.item.id === atual)); encaixarTudo(); }
+      if (nova !== assinatura) { const atual = telas[vez]?.item.id; [config, telas, assinatura] = [novaConfig, lista, nova]; vez = Math.max(0, telas.findIndex(x => x.item.id === atual)); encaixarTudo(); void paginas.usar(telas.map(x => x.item)); }
+      else paginas.tentarDeNovo(telas.length === 1);
       parada = null;
       desenhar();
     } catch {
@@ -77,14 +83,17 @@ export function abrirTV() {
     acertarRelogio(no, parada);
     palco.append(no);
     ajustarConteudo(no);
+    botaoMexer.hidden = !x.item.pagina;
+    if (!x.item.pagina && mexendo) mexerNaPagina(false);
     if (!sentido) no.querySelectorAll(".pz-corpo").forEach((n, i) => { n.scrollTop = rolagem[i] || 0; });
     mostrarEvento(no);
     acertarTempo();
     const calmo = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    if (!sentido || !anterior || config.efeito === "nenhum" || calmo) { palco.replaceChildren(no); return; }
-    const opcoes = { duration: config.efeito === "suave" ? 700 : 600, easing: "ease-in-out" };
-    no.animate(config.efeito === "suave" ? [{ opacity: 0 }, { opacity: 1 }] : [{ transform: `translateX(${100 * sentido}%)` }, { transform: "none" }], opcoes);
-    const saida = config.efeito === "suave" ? anterior.animate([{ opacity: 1 }, { opacity: 1 }], opcoes) : anterior.animate([{ transform: "none" }, { transform: `translateX(${-100 * sentido}%)` }], opcoes);
+    const semEfeito = !sentido || !anterior || config.efeito === "nenhum" || calmo;
+    paginas.mostrar(x.item, no, semEfeito ? null : config.efeito, sentido);
+    if (semEfeito) { palco.replaceChildren(no); return; }
+    animarEntrada(no, config.efeito, sentido);
+    const saida = animarSaida(anterior, config.efeito, sentido);
     saida.finished.catch(() => {}).then(() => anterior.remove());
   }
 
@@ -122,6 +131,15 @@ export function abrirTV() {
     raiz.classList.toggle("pausada", pausada);
   }
 
+  /** Para entrar com um login ou escolher algo na página. A troca espera. */
+  function mexerNaPagina(sim) {
+    if (sim === mexendo) return;
+    mexendo = sim;
+    raiz.classList.toggle("na-pagina", sim);
+    paginas.mexer(sim);
+    if (sim) botaoMexer.blur(); else mexeu = performance.now();
+  }
+
   /** Lista maior que o bloco desce devagar até o fim, espera e volta. */
   function rolar() {
     const tempo = passou / 1000;
@@ -141,7 +159,7 @@ export function abrirTV() {
     if (!telas.length || document.hidden) return;
     acertarRelogio(palco.lastElementChild, parada);
     if (agora - desdeEvento > EVENTO_MS) { desdeEvento = agora; evento += 1; mostrarEvento(); }
-    if (pausada) return;
+    if (pausada || mexendo) return;
     passou += foi;
     acertarTempo();
     if (passou >= duracao()) mudar(1);

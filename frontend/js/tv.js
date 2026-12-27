@@ -10,7 +10,7 @@
 import { ehPequeno } from "./blocos_inicio.js";
 import { LOCALE, plural, t, tServidor } from "./idioma.js";
 import { haQuanto } from "./pecas_inicio.js";
-import { desenharSemValores, el } from "./ui.js";
+import { desenharSemValores, el, icon } from "./ui.js";
 import { moldura } from "./views/tela_personalizada.js";
 import { doModelo, podeUsar } from "./views/telas.js";
 
@@ -25,6 +25,10 @@ const COLUNAS = 12, LINHA = 64, VAO = 14, LARGURA = 1440;
 /** Quanto o conteúdo pode diminuir para a tela não se dividir por pouco. */
 const APERTO = 0.86;
 const POR_MODELO = { painel: 6, quadros: 6, destaque: 4, um: 1 };
+
+/** O que o Nexus mostra em volta da página de outro sistema. */
+export const EM_VOLTA = { nada: t("Sem nada"), topo: t("Só cabeçalho"), rodape: t("Só rodapé"), tudo: t("Cabeçalho e rodapé") };
+export const paginaNova = (id, nome, url) => ({ ...telaNova(id), segundos: 30, pagina: { nome, url, em_volta: "nada", zoom: 100, recarregar: 30 } });
 
 /** Os blocos que a TV mostra: os da tela, sem os botões de resolver. */
 export function blocosDaTV(tela) {
@@ -87,6 +91,7 @@ function arrumar(modelo, blocos) {
 
 /** As partes de uma tela numa TV de `L`×`A`. Cada parte: `{ itens: [{ b, x, y, l, a }], linhas }`. */
 export function partesDaTela(blocos, item, config, L, A) {
+  if (item.pagina) return [{ itens: [], linhas: 1 }];
   const emPe = L < A;
   const z = escala(config, L, A);
   if (emPe || item.modelo === "montada") {
@@ -111,6 +116,8 @@ const alturaDaGrade = (config, A, z) => A - z * (84 + 20 + (config.rodape ? 46 :
  */
 export function desenharTela({ nome, parte, partes, item, config, dados, L, A, nomes = [] }) {
   const z = escala(config, L, A), tema = temaDeAgora(config, item);
+  if (item.pagina) config = { ...config, rodape: ["rodape", "tudo"].includes(item.pagina.em_volta), acontecimentos: config.rodape };
+  const topo = !item.pagina || ["topo", "tudo"].includes(item.pagina.em_volta);
   const altura = alturaDaGrade(config, A, z), largura = L - z * 48;
   const { itens, linhas } = partes[parte] || { itens: [], linhas: 1 };
   const vao = VAO * z;
@@ -125,13 +132,14 @@ export function desenharTela({ nome, parte, partes, item, config, dados, L, A, n
     no.style.zoom = ampliar;
     return no;
   }));
-  return el("div", { class: "tv", "data-tema": tema, "data-escuro": ESCUROS.includes(tema) ? "" : null, "data-em-pe": L < A ? "" : null, inert: true, style: `width:${L}px;height:${A}px;--z:${z}` },
-    el("header", { class: "tv-topo" }, el("span", { class: "tv-marca", "aria-hidden": "true" }),
+  return el("div", { class: "tv", "data-tema": tema, "data-escuro": ESCUROS.includes(tema) ? "" : null, "data-em-pe": L < A ? "" : null, "data-pagina": item.pagina?.em_volta, inert: true, style: `width:${L}px;height:${A}px;--z:${z}` },
+    topo ? el("header", { class: "tv-topo" }, el("span", { class: "tv-marca", "aria-hidden": "true" }),
       el("div", {}, el("h1", {}, nome, partes.length > 1 ? el("small", {}, t("{n} de {total}", { n: parte + 1, total: partes.length })) : null), config.relogio ? el("p", { class: "tv-data" }) : null),
-      el("span", { class: "tv-sinal" }), dados ? el("span", { class: "tv-planta" }, dados.planta || t("Todas as plantas")) : null, config.relogio ? el("time", { class: "tv-hora" }) : null),
-    el("div", { class: "tv-grade", style: `grid-template-rows:repeat(${linhas},minmax(0,1fr))` }, ...nos.length ? nos : [el("p", { class: "tv-vazia" }, t("Esta tela ainda não tem blocos."))]),
+      item.pagina ? null : el("span", { class: "tv-sinal" }), dados && !item.pagina ? el("span", { class: "tv-planta" }, dados.planta || t("Todas as plantas")) : null, config.relogio ? el("time", { class: "tv-hora" }) : null) : null,
+    item.pagina ? el("div", { class: "tv-lugar" }, el("span", { html: icon("globo", 64) }), el("b", {}, item.pagina.nome), el("small", {}, enderecoCurto(item.pagina.url)))
+      : el("div", { class: "tv-grade", style: `grid-template-rows:repeat(${linhas},minmax(0,1fr))` }, ...nos.length ? nos : [el("p", { class: "tv-vazia" }, t("Esta tela ainda não tem blocos."))]),
     config.rodape ? el("footer", { class: "tv-rodape" }, el("div", { class: "tv-nomes" }, ...nomes.flatMap(([n, atual]) => [el("span", { class: atual ? "atual" : "" }, n), atual ? el("i", { class: "tv-tempo", "aria-hidden": "true" }, el("i")) : null])),
-      el("p", { class: "tv-evento" })) : null);
+      config.acontecimentos === false ? null : el("p", { class: "tv-evento" })) : null);
 }
 
 /**
@@ -154,7 +162,7 @@ export function acertarRelogio(no, parada = null) {
   por(".tv-hora", hora(agora));
   por(".tv-data", agora.toLocaleDateString(LOCALE, { weekday: "long", day: "numeric", month: "long" }));
   por(".tv-sinal", parada ? t("Sem conexão desde {hora}", { hora: hora(parada) }) : t("Ao vivo"));
-  no.querySelector(".tv-sinal").classList.toggle("parada", Boolean(parada));
+  no.querySelector(".tv-sinal")?.classList.toggle("parada", Boolean(parada));
 }
 
 /** Uma linha do rodapé: "Ana entregou NB-0001 · há 4 min". */
@@ -165,5 +173,8 @@ export function textoDoEvento(e) {
 
 /** Algo em vermelho nesta tela? Vale o que o bloco já mostra em vermelho. */
 export const temAlerta = (blocos, dados) => Boolean(dados) && blocos.some(b => dados.blocos[b.id] && moldura(b, dados.blocos[b.id]).querySelector(".erro, .pz-erro"));
+
+/** "https://zabbix.empresa.com/x?y" → "zabbix.empresa.com". */
+export function enderecoCurto(url) { try { return new URL(url).host; } catch { return url; } }
 
 export const emPartes = (n) => plural(n, "{n} parte", "{n} partes");

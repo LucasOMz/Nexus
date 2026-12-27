@@ -942,6 +942,8 @@ class ConfiguracaoSistema(BaseModel, Base):
     ollama_historico_dias: Mapped[int | None] = mapped_column(Integer)
     # A atualização já deu acesso a Smartphones a quem abria Computadores.
     smartphones_liberados: Mapped[bool | None] = mapped_column(Boolean)
+    # Endereços de outros sistemas que o modo TV pode mostrar (lista em JSON).
+    tv_enderecos: Mapped[str | None] = mapped_column(Text)
     ia_provedor_externo: Mapped[str | None] = mapped_column(String(20))
     ia_externa_ativa: Mapped[bool | None] = mapped_column(Boolean)
     ia_modelo_externo: Mapped[str | None] = mapped_column(String(250))

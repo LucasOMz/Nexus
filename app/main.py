@@ -81,6 +81,7 @@ from app.routers import (
     movimentacoes,
     notificacoes,
     notificacoes_admin,
+    paginas_tv,
     painel_gestor,
     plantas,
     produtos,
@@ -107,6 +108,7 @@ from app.services.audit_service import AuditoriaIndisponivel
 
 FRONTEND_DIR = Path(__file__).resolve().parent.parent / "frontend"
 TOUR_URL = "/tour-novidades.html"
+QUADRO_URL = "/api/v1/tv/paginas/quadro"
 TOUR_ARQUIVO = FRONTEND_DIR.parent / "Apresentação" / "index.html"
 
 # ---------------------------------------------------------------------------
@@ -212,12 +214,12 @@ app.add_middleware(
 async def security_headers(request, call_next):
     response = await call_next(request)
     caminho = request.url.path
-    eh_tour = caminho == TOUR_URL and "Content-Security-Policy" in response.headers
-    response.headers["X-Frame-Options"] = "SAMEORIGIN" if eh_tour else "DENY"
+    em_quadro = caminho in (TOUR_URL, QUADRO_URL) and "Content-Security-Policy" in response.headers
+    response.headers["X-Frame-Options"] = "SAMEORIGIN" if em_quadro else "DENY"
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
     # CSP: sem scripts inline e sem recursos de terceiros (PWA offline-first).
-    if not eh_tour:
+    if not em_quadro:
         response.headers["Content-Security-Policy"] = (
             "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
             "img-src 'self' data: blob:; connect-src 'self'; font-src 'self'; "
@@ -378,6 +380,7 @@ app.include_router(cadastros_painel.router, prefix=API)
 app.include_router(dashboard.router, prefix=API)
 app.include_router(inicio.router, prefix=API)
 app.include_router(tela_inicial.router, prefix=API)
+app.include_router(paginas_tv.router, prefix=API)
 app.include_router(painel_gestor.router, prefix=API)
 app.include_router(produtos.router, prefix=API, dependencies=[Depends(require_module("produtos"))])
 # Importação ANTES do router de ativos: `/ativos/importar/...` precisa
