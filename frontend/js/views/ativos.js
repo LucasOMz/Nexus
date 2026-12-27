@@ -1988,6 +1988,7 @@ export async function renderAtivos(root) {
 
   const lugarTrazer = el("span", { hidden: true });
   const mostrarTrazer = async () => {
+    if (deInfra && lugarTrazer.childElementCount) return;
     const botao = await (deInfra ? botaoTrazerInfra : botaoTrazer)(() => { mostrarTrazer(); refresh(); });
     lugarTrazer.replaceChildren(...(botao ? [botao] : []));
     lugarTrazer.hidden = !botao;

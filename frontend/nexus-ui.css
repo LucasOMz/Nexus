@@ -3605,6 +3605,9 @@ button.sm-tag:focus-visible { outline: 2px solid var(--md-sys-color-primary); ou
 .sm-achado > span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .sm-achado small { display: block; color: var(--md-sys-color-on-surface-variant); }
 .sm-achado input { flex: none; width: 18px; height: 18px; accent-color: var(--md-sys-color-primary); }
+.sm-achado > span:first-child:not(:empty) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sm-achado > .btn { flex: none; }
+.sm-achado > select { flex: none; width: auto; max-width: 45%; min-height: 40px; padding: 0 10px; border: 1px solid var(--md-sys-color-outline); border-radius: 8px; background: var(--md-sys-color-surface); color: inherit; font: inherit; }
 .sm-achados { max-height: 46vh; overflow-y: auto; margin: 10px 0; }
 .mapa-workspace .mapa-ponto.smartphone { background: #7a45c0; }
 .mapa-workspace .mapa-ativo-icone.smartphone { color: #7a45c0; background: color-mix(in srgb, #7a45c0 14%, var(--mapa-painel)); }

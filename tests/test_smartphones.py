@@ -181,6 +181,15 @@ def test_importa_smartphones_pela_planilha(client, monkeypatch):
         assert fichas["SM-1"].imei1 == IMEI and fichas["SM-1"].cor == "Azul" and fichas["SM-2"].tipo == "tablet"
 
 
+
+def test_planilha_acusa_imei_repetido_na_previa(client, auth_headers):
+    assert client.post(f"{API}/ativos", headers=auth_headers, json=_corpo("S1")).status_code == 201
+    csv = "\r\n".join(["patrimonio;dominio;modelo;imei1;imei2", f"A;smartphones;X;{IMEI};", f"B;smartphones;X;{IMEI2};{IMEI2}", f"C;smartphones;X;{IMEI3};{IMEI2}"])
+    with TestingSession() as db:
+        erros = [linha.erros for linha in importar_ativos.analisar(csv.encode(), db, 1).linhas]
+    assert erros == [[f"IMEI {IMEI} já cadastrado no aparelho SM-S1."], [], [f"IMEI {IMEI2} já cadastrado no aparelho B."]]
+
+
 def test_conversas_antigas_do_chat_continuam_visiveis():
     from app.routers.ia import _recortes
 

@@ -35,8 +35,11 @@ passa despercebido — foi o que aconteceu no primeiro teste manual.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
+
 import pytest
 from sqlalchemy import create_engine
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import sessionmaker
 
 from app.models import Base
@@ -266,3 +269,33 @@ class TestSerieUnica:
 
         vivo = db.query(Ativo).filter(Ativo.deleted_at.is_(None)).one()
         assert vivo.numero_serie == "SERIAL-X"
+
+
+class TestCadastroExcluidoOuDeOutraPlanta:
+    """Banco antigo + departamento excluído: a prévia dizia "será criado" e o banco recusava."""
+
+    def test_nome_excluido_nao_trava(self, limpo):
+        db, planta_id = limpo
+        db.add(Departamento(nome="TI", planta_id=planta_id, deleted_at=datetime.now(timezone.utc)))
+        db.commit()
+        r = importar_ativos.importar(_csv(["PC-1;ti;ativo;S1;L;Dell;em_uso;Notebook;Recepção;TI"]), db, planta_id)
+        assert r["ok"], r
+        vivo = db.query(Departamento).filter(Departamento.deleted_at.is_(None)).one()
+        assert vivo.nome == "TI" and db.query(Ativo).one().departamento_id == vivo.id
+
+    def test_usa_e_cria_na_planta_dos_ativos(self, limpo):
+        db, planta_id = limpo
+        outra = Planta(nome="Boreal", sigla="BOR", ativa=True)
+        db.add(outra)
+        db.flush()
+        db.add(Departamento(nome="TI", planta_id=outra.id))
+        db.commit()
+        assert importar_ativos.importar(_csv(["PC-1;ti;ativo;S1;L;Dell;em_uso;Notebook;Recepção;TI"]), db, planta_id)["ok"]
+        ativo = db.query(Ativo).one()
+        for modelo, id_ in ((Departamento, ativo.departamento_id), (Localizacao, ativo.localizacao_id), (Categoria, ativo.categoria_id)):
+            assert db.get(modelo, id_).planta_id == planta_id
+
+    def test_erro_do_banco_vira_frase_simples(self):
+        erro = IntegrityError("INSERT INTO x", {}, Exception('duplicate key\nDETAIL:  Key (nome)=(Diretoria) already exists.'))
+        assert importar_ativos._motivo(erro) == 'O valor `Diretoria` já existe no sistema e não pode se repetir. Nada foi importado.'
+        assert "SELECT" not in importar_ativos._motivo(RuntimeError("SELECT senha"))
