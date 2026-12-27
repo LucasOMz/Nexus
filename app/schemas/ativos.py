@@ -4,7 +4,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import ConfigDict, Field, StringConstraints, model_validator
+from pydantic import ConfigDict, Field, SecretStr, StringConstraints, model_validator
 
 from app.models.enums import (
     Conectividade,
@@ -62,6 +62,9 @@ class AtivoImpressoraOut(AtivoImpressoraBase):
     ativo_id: int
 
 
+EmailDoDono = Annotated[str, StringConstraints(strip_whitespace=True, max_length=160, pattern=r"^[^@\s]+@[^@\s]+$")]
+
+
 class AtivoSmartphoneBase(SemVazios):
     model_config = ConfigDict(extra="forbid")
 
@@ -73,6 +76,18 @@ class AtivoSmartphoneBase(SemVazios):
     so: str | None = Field(default=None, max_length=120)
     acessorios: list[Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=60)]] | None = Field(
         default=None, max_length=20)
+    email_dono: EmailDoDono | None = None
+
+
+class AtivoSmartphoneIn(AtivoSmartphoneBase):
+    # Ausente: a senha guardada continua. Vazia: é apagada.
+    senha_email: SecretStr | None = Field(default=None, max_length=200)
+
+
+class SenhaEmailPedido(SemVazios):
+    model_config = ConfigDict(extra="forbid")
+
+    para: Literal["mostrar", "copiar"] = "mostrar"
 
 
 class LinhaDoAparelho(SemVazios):
@@ -91,6 +106,8 @@ class AtivoSmartphoneOut(AtivoSmartphoneBase):
 
     ativo_id: int
     linha: LinhaDoAparelho | None = None
+    # Só diz se existe: a senha nunca sai por aqui.
+    tem_senha_email: bool = False
 
 
 class AtivoBase(SemVazios):
@@ -141,7 +158,7 @@ class AtivoCreate(AtivoBase):
     qr_payload: str | None = None
     ti: AtivoTIBase | None = None
     impressora: AtivoImpressoraBase | None = None
-    smartphone: AtivoSmartphoneBase | None = None
+    smartphone: AtivoSmartphoneIn | None = None
 
 
 class AtivoUpdate(SemVazios):
@@ -189,7 +206,7 @@ class AtivoUpdate(SemVazios):
     campos_extras: dict[str, Any] | None = None
     ti: AtivoTIBase | None = None
     impressora: AtivoImpressoraBase | None = None
-    smartphone: AtivoSmartphoneBase | None = None
+    smartphone: AtivoSmartphoneIn | None = None
 
 
 class AtivoOut(AtivoBase, DatasComFuso):

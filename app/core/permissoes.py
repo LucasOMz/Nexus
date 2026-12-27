@@ -80,10 +80,14 @@ AREAS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 VER_CHAVE = "licencas.ver_chave"
+VER_SENHA_EMAIL = "smartphones.ver_senha_email"
+# A opção do perfil e o nome que o resto do sistema consulta.
+_EXTRAS = {"ver_chave": VER_CHAVE, "ver_senha_email": VER_SENHA_EMAIL}
 ESPECIAIS: dict[str, str] = {
     "acoes_agente": "Ações remotas do agente",
     "assistente": "Assistente do Nexus",
     "ver_chave": "Ver chaves de licença",
+    "ver_senha_email": "Ver senhas de e-mail dos celulares",
     "so_departamento": "Só o próprio departamento",
     "dados_basicos": "Só dados básicos dos ativos",
 }
@@ -163,7 +167,7 @@ def como_efetivas(permissoes: dict[str, Any]) -> dict[str, Any]:
         "modulos": [m for m in MODULOS if p["niveis"][m]],
         "pode_escrever": maior >= EDITAR, "pode_excluir": maior >= EXCLUIR,
         "pode_acoes_agente": p["especiais"]["acoes_agente"],
-        "permissoes_extra": [VER_CHAVE] if p["especiais"]["ver_chave"] else [],
+        "permissoes_extra": [nome for e, nome in _EXTRAS.items() if p["especiais"][e]],
         "so_departamento": p["especiais"]["so_departamento"],
         "dados_basicos": p["especiais"]["dados_basicos"],
         "assistente": p["especiais"]["assistente"],
@@ -278,6 +282,11 @@ def pode_inventario(usuario: Any, dominio: str) -> bool:
     if _papel(usuario) == "admin":
         return True
     return dominio in (permissoes_efetivas(usuario).get("inventarios") or [])
+
+
+def pode_ver_senha_email(usuario: Any) -> bool:
+    return eh_admin(usuario) or (
+        VER_SENHA_EMAIL in permissoes_efetivas(usuario)["permissoes_extra"] and not so_dados_basicos(usuario))
 
 
 def eh_admin(usuario: Any) -> bool:

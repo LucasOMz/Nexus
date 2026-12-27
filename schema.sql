@@ -1548,6 +1548,9 @@ CREATE TABLE ativos_smartphone (
     cor VARCHAR(40),
     so VARCHAR(120),
     acessorios JSON,
+    email_dono VARCHAR(160),
+    senha_email_cifrada BYTEA,
+    senha_email_versao INTEGER,
     PRIMARY KEY (ativo_id),
     FOREIGN KEY(ativo_id) REFERENCES ativos (id) ON DELETE CASCADE
 );

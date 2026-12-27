@@ -5,7 +5,7 @@
  */
 import { api } from "../api.js";
 import { fotoProtegida } from "../fotos.js";
-import { state } from "../state.js";
+import { ROTULO_INVENTARIO, state } from "../state.js";
 import { ctx } from "../context.js";
 import { abrirTermoEntrega } from "../termos_entrega_ativo.js";
 import { atribuir } from "../donos.js";
@@ -171,14 +171,54 @@ function commonFields(ativo, lookups, fotos) {
     </div>`;
 }
 
+const TIPOS_DE_CAMPO = [["texto", t("Texto")], ["numero", t("Número")], ["data", t("Data")], ["sim_nao", t("Sim ou não")], ["lista", t("Lista de opções")]];
+
+/** Cria um campo da empresa sem sair do cadastro. O que já foi preenchido continua lá. */
+function novoCampo(dominio, campos, aoCriar) {
+  const nome = el("input", { id: "nc-nome", maxlength: 80, autocomplete: "off", placeholder: t("Ex.: Número do lacre") });
+  const tipo = el("select", { id: "nc-tipo" }, ...TIPOS_DE_CAMPO.map(([v, r]) => el("option", { value: v }, r)));
+  const opcoes = el("textarea", { id: "nc-opcoes", rows: "3", placeholder: t("Uma opção por linha") });
+  const onde = el("select", { id: "nc-onde" }, el("option", { value: dominio }, t("Só em {inventario}", { inventario: ROTULO_INVENTARIO[dominio] })),
+    el("option", { value: "" }, t("Todos os inventários")));
+  const obrigatorio = el("input", { type: "checkbox" });
+  const linha = (rotulo, entrada) => el("div", { class: "field" }, el("label", { for: entrada.id }, rotulo), entrada);
+  const linhaOpcoes = linha(t("Opções da lista"), opcoes);
+  linhaOpcoes.hidden = true;
+  tipo.addEventListener("change", () => { linhaOpcoes.hidden = tipo.value !== "lista"; });
+  const criar = el("button", { type: "button", class: "btn filled" }, t("Criar campo"));
+  const cancelar = el("button", { type: "button", class: "btn text" }, t("Cancelar"));
+  const modal = dialog({ title: t("Novo campo"), fixa: true, actions: [{ elemento: cancelar }, { elemento: criar }],
+    body: el("div", { class: "nc-form" }, linha(t("Nome do campo"), nome), linha(t("Tipo"), tipo), linhaOpcoes, linha(t("Aparece em"), onde),
+      el("label", { class: "nc-marca" }, obrigatorio, t("Obrigatório no cadastro")),
+      el("p", { class: "muted" }, t("O campo passa a aparecer no cadastro, na ficha, nas colunas da lista e nos relatórios. Para mudar ou excluir, vá em Cadastros."))) });
+  cancelar.onclick = modal.close;
+  criar.onclick = async () => {
+    const titulo = nome.value.trim();
+    const itens = opcoes.value.split("\n").map((o) => o.trim()).filter(Boolean);
+    if (!titulo) { toast(t("Informe o nome do campo")); nome.focus(); return; }
+    if (campos.some((c) => c.nome.trim().toLowerCase() === titulo.toLowerCase())) { toast(t("Já existe um campo com esse nome")); nome.focus(); return; }
+    if (tipo.value === "lista" && !itens.length) { toast(t("Escreva as opções da lista")); opcoes.focus(); return; }
+    criar.disabled = true;
+    try {
+      const campo = await api.request("POST", "/campos-extras", { enfileirar: false, body: { nome: titulo, tipo: tipo.value,
+        opcoes: tipo.value === "lista" ? itens : null, dominio: onde.value || null, obrigatorio: obrigatorio.checked } });
+      modal.close();
+      toast(t("Campo criado"));
+      aoCriar(campo);
+    } catch (e) { mostrarErro(e, t("criar o campo")); criar.disabled = false; }
+  };
+  nome.focus();
+}
+
 /**
  * Os campos extras que a empresa cadastrou (Cadastros → Campos extras).
  * Cada um vale para um inventário e, se marcado, para uma categoria só: o
  * campo aparece e some conforme a categoria escolhida no formulário.
  */
-export function camposExtras(form, campos, valores) {
-  if (!campos.length) return null;
-  const linhas = campos.map((c) => {
+export function camposExtras(form, campos, valores, dominio = state.dominio) {
+  const podeCriar = state.podeEditar("cadastros");
+  if (!campos.length && !podeCriar) return null;
+  const montar = (c) => {
     const valor = valores?.[String(c.id)];
     const nome = `extra__${c.id}`;
     let entrada;
@@ -195,8 +235,19 @@ export function camposExtras(form, campos, valores) {
     }
     return el("div", { class: "field", "data-categoria": c.categoria_id ?? "" },
       el("label", {}, c.nome + (c.obrigatorio ? " *" : "")), entrada);
-  });
-  const bloco = el("div", { class: "form-grid ativo-extras" }, el("div", { class: "span-2 ativo-extras-titulo" }, t("Campos da empresa")), ...linhas);
+  };
+  const linhas = campos.map(montar);
+  const novo = podeCriar ? el("div", { class: "span-2" }, el("button", { type: "button", class: "btn outline", html: icon("add", 18) + " " + t("Novo campo"),
+    "aria-haspopup": "dialog", onclick: () => novoCampo(dominio, campos, (campo) => {
+      campos.push(campo);
+      const linha = montar(campo);
+      linhas.push(linha);
+      novo.before(linha);
+      filtrar();
+      linha.querySelector("input, select").focus();
+    }) })) : null;
+  const vazio = el("p", { class: "span-2 muted ativo-extras-vazio" }, t("Falta alguma informação? Crie o campo aqui."));
+  const bloco = el("div", { class: "form-grid ativo-extras" }, el("div", { class: "span-2 ativo-extras-titulo" }, t("Campos da empresa")), vazio, ...linhas, novo);
   const categoria = form.querySelector('[name="categoria_id"]');
   const filtrar = () => {
     let visiveis = 0;
@@ -205,7 +256,8 @@ export function camposExtras(form, campos, valores) {
       linha.hidden = Boolean(alvo) && alvo !== categoria.value;
       if (!linha.hidden) visiveis++;
     }
-    bloco.hidden = !visiveis;
+    vazio.hidden = visiveis > 0;
+    bloco.hidden = !visiveis && !podeCriar;
   };
   categoria?.addEventListener("change", filtrar);
   filtrar();
@@ -292,7 +344,7 @@ export async function openForm(ativo, lookups, opcoes = {}) {
     form.querySelector('[name="departamento_id"]').value = ativo.departamento_id || "";
     form.querySelector('[name="foto_id"]').value = ativo.foto_id || "";
   }
-  const blocoExtras = camposExtras(form, extras, ativo?.campos_extras);
+  const blocoExtras = camposExtras(form, extras, ativo?.campos_extras, ativo?.dominio || state.dominio);
   if (blocoExtras) form.querySelector(".form-grid").after(blocoExtras);
 
   // Veio de uma etiqueta em branco lida: avisa de forma destacada.
@@ -417,7 +469,7 @@ export async function acaoQR(ativo) {
         );
 
     dialog({
-      title: t("QR Code — {patrimonio}", { patrimonio: ativo.patrimonio }),
+      title: t("QR Code — {patrimonio}", { patrimonio: ativo.patrimonio || ativo.numero_serie }),
       body: corpo,
       wide: Boolean(layout),
       actions: [
@@ -437,7 +489,7 @@ async function baixarEtiquetasPdf(ativos) {
   const ids = ativos.map((a) => a.id).join(",");
   const a = document.createElement("a");
   a.href = await api.blob(`/print/etiquetas.pdf?ids=${encodeURIComponent(ids)}`);
-  a.download = ativos.length === 1 ? `etiqueta_${ativos[0].patrimonio}.pdf` : "etiquetas.pdf";
+  a.download = ativos.length === 1 ? `etiqueta_${ativos[0].patrimonio || ativos[0].numero_serie}.pdf` : "etiquetas.pdf";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
 }

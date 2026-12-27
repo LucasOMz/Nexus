@@ -40,6 +40,8 @@ CAMPOS_PROTEGIDOS: frozenset[str] = frozenset({
     "token", "access_token", "refresh_token", "api_key", "secret", "segredo_hash",
     # Chaves de integração
     "ldap_senha", "smtp_senha",
+    # E-mail dos celulares
+    "senha_email", "senha_email_cifrada",
 })
 
 
