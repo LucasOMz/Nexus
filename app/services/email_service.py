@@ -29,6 +29,7 @@ Três modos, porque os servidores corporativos variam:
 from __future__ import annotations
 
 import smtplib
+import socket
 import ssl
 from dataclasses import dataclass
 from email.message import EmailMessage
@@ -138,6 +139,39 @@ def _montar(
     return msg
 
 
+def _motivo(cfg: ConfiguracaoSMTP, e: Exception) -> str:
+    """O que dizer a quem configura. Todo erro de `smtplib` também é `OSError`, por isso a ordem conta."""
+    onde = f"{cfg.host}:{cfg.porta}"
+    if isinstance(e, ssl.SSLCertVerificationError):
+        return (
+            f"O Nexus não confia no certificado do servidor {onde}. Ele pode ser interno, estar "
+            f"vencido ou ter sido emitido para outro nome. Detalhe: {e.verify_message}."
+        )
+    if isinstance(e, ssl.SSLError):
+        return (
+            f"O servidor {onde} respondeu, mas não com a segurança escolhida. "
+            "Confira a porta: normalmente TLS usa a 587 e SSL usa a 465."
+        )
+    if isinstance(e, smtplib.SMTPNotSupportedError):
+        return f"O servidor {onde} não aceita a segurança ou o login escolhidos. Detalhe: {e}"
+    if isinstance(e, smtplib.SMTPServerDisconnected):
+        return f"O servidor {onde} encerrou a conexão. Confira a porta e a segurança escolhidas."
+    if isinstance(e, smtplib.SMTPResponseException):
+        resposta = e.smtp_error.decode("utf-8", "replace") if isinstance(e.smtp_error, bytes) else str(e.smtp_error)
+        return f"O servidor {onde} recusou o envio. Resposta dele: {e.smtp_code} {resposta}"
+    if isinstance(e, smtplib.SMTPException):
+        return f"Falha no protocolo SMTP: {e}"
+    if isinstance(e, UnicodeEncodeError) and e.encoding == "ascii":
+        return "O usuário ou a senha têm acentos ou símbolos que o envio de e-mail não aceita."
+    if isinstance(e, (socket.gaierror, UnicodeError)):
+        return f"O servidor {cfg.host} não foi encontrado. Confira se o nome está certo."
+    if isinstance(e, TimeoutError):
+        return f"O servidor {onde} não respondeu em {TIMEOUT}s. Confira a porta e a segurança, ou se um firewall está bloqueando."
+    if isinstance(e, ConnectionRefusedError):
+        return f"O servidor {onde} recusou a conexão. Confira a porta."
+    return f"Não foi possível conectar em {onde}. Confira o servidor, a porta e a rede."
+
+
 def enviar(
     db: Session,
     destinatario: str,
@@ -199,17 +233,8 @@ def enviar(
             "O servidor recusou o remetente. Ele costuma exigir que o remetente "
             "seja o mesmo usuário autenticado."
         ) from e
-    except smtplib.SMTPConnectError as e:
-        raise FalhaEnvio(
-            f"Não foi possível conectar em {cfg.host}:{cfg.porta}. "
-            "Porta bloqueada, ou serviço não está nesse endereço."
-        ) from e
-    except (TimeoutError, OSError) as e:
-        raise FalhaEnvio(
-            f"O servidor {cfg.host}:{cfg.porta} não respondeu em {TIMEOUT}s."
-        ) from e
-    except smtplib.SMTPException as e:
-        raise FalhaEnvio(f"Falha no protocolo SMTP: {e}") from e
+    except (OSError, UnicodeError) as e:
+        raise FalhaEnvio(_motivo(cfg, e)) from e
 
 
 def testar(db: Session, destinatario: str) -> None:
