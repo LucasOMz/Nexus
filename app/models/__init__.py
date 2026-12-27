@@ -74,6 +74,7 @@ from app.models.kanban import (
     AtividadeResponsavel,
     Bucket,
 )
+from app.models.link_tv import LinkTV
 from app.models.mapa import MapaProjeto
 from app.models.notificacao import (
     AvisoEmail,
@@ -163,6 +164,7 @@ __all__ = [
     "PlantaLocalidade",
     "Produto",
     "ReporteErro",
+    "LinkTV",
     "SessaoUsuario",
     "ResultadoItem",
     "StatusContagem",

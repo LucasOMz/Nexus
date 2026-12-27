@@ -8,10 +8,10 @@ import { ctx } from "../context.js";
 import { t } from "../idioma.js";
 import { chaves, escolhas, janela, secao } from "../pecas_janela.js";
 import { EM_VOLTA, MODELOS_DE_TV, TEMAS, acertarRelogio, ajustarConteudo, blocosDaTV, desenharTela, emPartes, enderecoCurto, paginaNova, partesDaTela, telaNova } from "../tv.js";
-import { camadaDePaginas } from "../tv_paginas.js";
 import { confirmSheet, el, icon, mostrarErro, toast } from "../ui.js";
 import { conferirPagina, escolherTela, gravarTV, nomeDaTela, novaTela, novoId, telaAtual, telasGuardadas } from "./telas.js";
-import { configDaTV, pedirDados } from "./tv.js";
+import { configDaTV, paginasDaConta, pedirDados } from "./tv.js";
+import { compartilhar } from "./tv_links.js";
 import { avisoDaPagina, janelaDaPagina } from "./tv_pagina.js";
 
 const L = 1600, A = 900, GUARDAR_MS = 500, NA_TV = 16;
@@ -26,21 +26,21 @@ export async function renderMontarTV(root) {
   const quadro = el("div", { class: "tm-quadro" }), nota = el("div", { class: "tm-nota" }), situacao = el("div"), fila = el("div", { class: "tm-fila" }), painel = el("div", { class: "card tm-painel" });
   pagina.replaceChildren(
     el("div", { class: "ini-cabecalho" }, el("div", {}, el("h1", { class: "page-title" }, t("Modo TV")), el("p", { class: "page-sub" }, t("Suas telas passando sozinhas em uma TV ou monitor."))),
-      el("div", { class: "ini-acoes" }, el("button", { type: "button", class: "btn outline", onclick: endereco }, t("Usar em outra TV")),
+      el("div", { class: "ini-acoes" }, el("button", { type: "button", class: "btn outline", onclick: () => compartilhar(config?.telas.map(i => [i.id, nomeDe(i)]) || []), html: icon("enviar", 18) + " " + t("Compartilhar") }),
         el("button", { type: "button", class: "btn filled", onclick: abrir, html: icon("tela", 18) + " " + t("Abrir em tela cheia") }))),
     el("div", { class: "tm" }, el("div", { class: "tm-lado" }, quadro, situacao, nota, fila), painel));
 
-  let guardado;
+  let guardado, config;
   try { guardado = await telasGuardadas(true); } catch (e) { quadro.append(el("p", { class: "tv-espera" }, t("Não foi possível carregar agora."))); mostrarErro(e, t("abrir o modo TV")); return; }
   if (!pagina.isConnected) return;
-  const config = configDaTV(guardado);
+  config = configDaTV(guardado);
   const dados = new Map();
   let escolhida = config.telas[0].id, parte = 0, espera = 0, gravando = Promise.resolve();
   const telaDe = (id) => guardado.telas.find(x => x.id === id);
   const atual = () => config.telas.find(i => i.id === escolhida);
   const nomeDe = (item) => item.pagina?.nome || nomeDaTela(telaDe(item.id));
   // A página de verdade fica aberta por cima da imagem, no mesmo tamanho reduzido.
-  const paginas = camadaDePaginas(), conferidas = new Map();
+  const paginas = paginasDaConta(), conferidas = new Map();
   paginas.no.classList.add("tm-paginas");
 
   const buscar = () => Promise.all(guardado.telas.map(async (x) => {
@@ -166,15 +166,4 @@ const tempo = (s) => (s % 60 ? t("{n} s", { n: s }) : t("{n} min", { n: s / 60 }
 function abrir() {
   document.documentElement.requestFullscreen?.().catch(() => {});
   location.hash = "#/tv";
-}
-
-function endereco() {
-  const link = `${location.origin}/#/tv`;
-  const campo = el("input", { type: "text", readonly: true, value: link, "aria-label": t("Endereço da TV"), onfocus: (e) => e.target.select() });
-  const copiar = async () => { try { await navigator.clipboard.writeText(link); toast(t("Endereço copiado")); } catch { campo.focus(); toast(t("Endereço selecionado. Use Ctrl+C para copiar.")); } };
-  janela(t("Usar em outra TV"), el("div", { class: "pz-config" },
-    el("ol", { class: "tm-passos" }, el("li", {}, t("No navegador da TV, ou do computador ligado nela, abra este endereço:")), el("li", {}, t("Entre com a conta que montou as telas.")), el("li", {}, t("O que você mudar aqui aparece lá em até 1 minuto."))), campo,
-    el("p", { class: "muted" }, t("A TV fica aberta sem pedir senha de novo. Ao sair do modo TV depois de um tempo parada, o sistema pede para entrar outra vez.")),
-    el("p", { class: "muted" }, t("Para uma TV em lugar de passagem, o melhor é criar uma conta que só consulta e montar as telas nela."))), "pz-media", [
-    { label: t("Fechar"), variant: "text" }, { label: t("Copiar endereço"), variant: "filled", onClick: copiar }]);
 }

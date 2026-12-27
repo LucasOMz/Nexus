@@ -509,6 +509,7 @@ CREATE TABLE configuracoes (
     ollama_historico_dias INTEGER,
     smartphones_liberados BOOLEAN,
     tv_enderecos TEXT,
+    tv_links BOOLEAN,
     ia_provedor_externo VARCHAR(20),
     ia_externa_ativa BOOLEAN,
     ia_modelo_externo VARCHAR(250),
@@ -627,6 +628,28 @@ CREATE TABLE kanban_buckets (
 CREATE INDEX ix_kanban_buckets_ordem ON kanban_buckets (ordem);
 
 CREATE INDEX ix_kanban_buckets_planta_id ON kanban_buckets (planta_id);
+
+CREATE TABLE links_tv (
+    id SERIAL NOT NULL,
+    usuario_id INTEGER NOT NULL,
+    nome VARCHAR(60) NOT NULL,
+    codigo_hash VARCHAR(64) NOT NULL,
+    codigo_cifrado TEXT NOT NULL,
+    telas JSON,
+    planta_id INTEGER,
+    pessoas BOOLEAN NOT NULL,
+    valores BOOLEAN NOT NULL,
+    criado_em TIMESTAMP WITH TIME ZONE NOT NULL,
+    expira_em TIMESTAMP WITH TIME ZONE,
+    visto_em TIMESTAMP WITH TIME ZONE,
+    visto_ip VARCHAR(64),
+    PRIMARY KEY (id),
+    FOREIGN KEY(usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE,
+    UNIQUE (codigo_hash),
+    FOREIGN KEY(planta_id) REFERENCES plantas (id) ON DELETE CASCADE
+);
+
+CREATE INDEX ix_links_tv_usuario_id ON links_tv (usuario_id);
 
 -- A planta de uma unidade: imagem de fundo, escala e paredes.
 CREATE TABLE mapas_projeto (
