@@ -481,7 +481,7 @@ function listaPendentesAntigos(pendentes, recarregar) {
       campo,
       el("div", { class: "ag-linha-acoes" },
         el("button", {
-          class: "btn small",
+          class: "btn outline small",
           onclick: async () => {
             const valor = campo.value.trim();
             if (!valor) { toast(t("Informe o identificador.")); return; }
@@ -541,7 +541,7 @@ async function desenharPolitica(alvo) {
   pintarDependencias();
 
   const salvar = el("button", {
-    class: "btn",
+    class: "btn outline",
     onclick: async (ev) => {
       const bt = ev.currentTarget;
       bt.disabled = true;
@@ -684,7 +684,7 @@ async function desenharConfiguracoesAntigas(alvo) {
     const areaCodigo = el("div", {});
 
     const botaoGerar = el("button", {
-      class: "btn",
+      class: "btn outline",
       onclick: async (ev) => {
         const bt = ev.currentTarget;
         bt.disabled = true;
@@ -770,7 +770,7 @@ async function desenharConfiguracoesAntigas(alvo) {
       campoSenha,
       el("div", { class: "row", style: "gap:8px;flex-wrap:wrap" },
         el("button", {
-          class: "btn",
+          class: "btn outline",
           onclick: async (ev) => {
             const bt = ev.currentTarget;
             const valor = campoSenha.value.trim();

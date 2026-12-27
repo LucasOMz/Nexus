@@ -1347,12 +1347,14 @@ button.lt-item:hover .lt-item-texto b { text-decoration: underline; }
   border-radius: 10px; background: var(--md-sys-color-surface); color: var(--md-sys-color-on-surface); font: inherit; font-size: .9rem; font-weight: 560; cursor: pointer; }
 .map-camada-check { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--md-sys-color-outline-variant); color: #fff; }
 .map-camada[aria-checked="true"] .map-camada-check { background: var(--md-sys-color-primary); border-color: var(--md-sys-color-primary); }
-.map-zoom { position: absolute; right: 18px; bottom: 18px; display: grid; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 10px;
+/* No alto: embaixo ficam a legenda e o botão do chat. */
+.map-zoom { position: absolute; right: 18px; top: 18px; display: grid; border: 1px solid var(--md-sys-color-outline-variant); border-radius: 10px;
   background: var(--md-sys-color-surface); overflow: hidden; }
 .map-zoom button { display: grid; place-items: center; width: 42px; height: 42px; border: 0; background: none; color: var(--md-sys-color-on-surface); cursor: pointer; }
 .map-zoom button + button { border-top: 1px solid var(--md-sys-color-outline-variant); }
 .map-zoom button:hover { background: var(--md-sys-color-surface-container-high); }
-.map-legenda { position: absolute; left: 18px; bottom: 18px; display: flex; flex-wrap: wrap; gap: 16px; padding: 10px 16px; border: 1px solid var(--md-sys-color-outline-variant);
+/* O espaço à direita é o do botão do chat. */
+.map-legenda { position: absolute; left: 18px; right: 78px; width: fit-content; bottom: 18px; display: flex; flex-wrap: wrap; gap: 16px; padding: 10px 16px; border: 1px solid var(--md-sys-color-outline-variant);
   border-radius: 10px; background: var(--md-sys-color-surface); font-size: .88rem; }
 .map-chave { display: inline-flex; align-items: center; gap: 7px; }
 .map-chave::before { content: ""; width: 10px; height: 10px; border-radius: 2px; }
@@ -1412,8 +1414,8 @@ button.map-linha:hover .map-linha-texto b { text-decoration: underline; }
   .map-camadas { top: 10px; left: 10px; gap: 5px; }
   .map-camada { height: 32px; padding: 0 10px 0 7px; font-size: .8rem; }
   .map-camada-check { width: 18px; height: 18px; }
-  .map-legenda { position: static; margin: 0 10px 10px; gap: 10px; font-size: .8rem; }
-  .map-zoom { right: 10px; bottom: auto; top: 10px; }
+  .map-legenda { position: static; width: auto; margin: 0 10px 10px; gap: 10px; font-size: .8rem; }
+  .map-zoom { right: 10px; top: 10px; }
   .map-zoom button { width: 36px; height: 36px; }
 }
 .map-layout { grid-template-columns: minmax(0, 1fr) 380px; }
