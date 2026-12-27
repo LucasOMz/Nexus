@@ -14,6 +14,19 @@ import { conferirPagina, enderecosLiberados, liberarEndereco, tirarEndereco } fr
 const ehAdmin = () => state.user?.papel === "admin";
 const ehZabbix = (url) => /\/zabbix\.php\?|zabbix/i.test(url);
 
+const doYouTube = (url) => /^https?:\/\/((www|m|music)\.)?(youtube\.com|youtu\.be)(\/|$)/i.test(url);
+
+/** O link comum de um vídeo do YouTube vira o de incorporar, que é o que abre dentro de outro site. */
+export function linkQueAbre(url) {
+  if (!doYouTube(url)) return url;
+  const u = new URL(url), partes = u.pathname.split("/").filter(Boolean), lista = u.searchParams.get("list");
+  const video = u.hostname.endsWith("youtu.be") ? partes[0] : u.pathname === "/watch" ? u.searchParams.get("v") : ["live", "shorts"].includes(partes[0]) ? partes[1] : null;
+  // Sem som, senão o navegador não começa sozinho. Terminou, começa de novo.
+  const jeito = "autoplay=1&mute=1&loop=1";
+  if (lista) return `https://www.youtube.com/embed/videoseries?list=${encodeURIComponent(lista)}&${jeito}`;
+  return video ? `https://www.youtube.com/embed/${encodeURIComponent(video)}?${jeito}&playlist=${encodeURIComponent(video)}` : url;
+}
+
 /** O painel do Zabbix tem um modo sem menus, ligado no próprio endereço. */
 function semMenu(url, sim) {
   const u = new URL(url);
@@ -29,10 +42,10 @@ function explicar(r, url) {
   return {
     abre: ["ok", t("Pronto: a página abre dentro do Nexus.")],
     proprio: ["erro", t("Este é o endereço do próprio Nexus."), t("Para mostrar uma tela do Nexus, use “Nova tela”.")],
-    nao_liberado: ["aviso", t("{endereco} ainda não foi liberado.", { endereco: r.endereco }), ehAdmin() ? t("Libere só endereços de sistemas da empresa. Vale para todas as TVs.") : t("Peça a um administrador para liberar aqui nesta janela.")],
+    nao_liberado: ["aviso", t("{endereco} ainda não foi liberado.", { endereco: r.endereco }), ehAdmin() ? t("Libere só sites em que você confia, da empresa ou de fora. Vale para todas as TVs.") : t("Peça a um administrador para liberar aqui nesta janela.")],
     sem_https: ["erro", t("O Nexus abre com https e esta página com http. O navegador não deixa misturar."), t("Coloque https também no outro sistema, por exemplo no Nginx Proxy Manager.")],
-    recusa: ["erro", t("O outro sistema não deixa ser aberto dentro do Nexus."),
-      zabbix ? t("No Zabbix: Administração > Geral > Outros, na parte Segurança. Em “X-Frame-Options”, coloque: {valor}", { valor: `'self' ${location.host}` }) : t("Procure nas configurações dele a opção de permitir abrir em outros sites (iframe) e libere {endereco}.", { endereco: location.origin })],
+    recusa: ["erro", t("Este site não deixa ser aberto dentro do Nexus."),
+      doYouTube(url) ? t("Do YouTube, cole o link de um vídeo, de uma transmissão ou de uma playlist. A página inicial e os canais não abrem.") : zabbix ? t("No Zabbix: Administração > Geral > Outros, na parte Segurança. Em “X-Frame-Options”, coloque: {valor}", { valor: `'self' ${location.host}` }) : t("Se o sistema for da empresa, libere {endereco} nas configurações dele (opção de iframe). Se for um site de fora, só abre se ele oferecer um link de “incorporar” (embed).", { endereco: location.origin })],
     outro_endereco: ["aviso", t("A página leva para {endereco}, que ainda não foi liberado.", { endereco: r.destino }), ehAdmin() ? "" : t("Peça a um administrador para liberar aqui nesta janela.")],
     certificado: ["aviso", t("O certificado do outro sistema não foi reconhecido."), t("Se ele abrir sem aviso de segurança no navegador da TV, vai funcionar.")],
     erro: ["erro", t("O outro sistema respondeu com erro {codigo}.", { codigo: r.codigo }), t("Confira se o endereço está completo.")],
@@ -65,7 +78,7 @@ export function janelaDaPagina(pagina, aoSalvar) {
   function lido() {
     let texto = url.value.trim();
     if (texto && !/^[a-z]+:\/\//i.test(texto)) texto = `https://${texto}`;
-    try { const u = new URL(texto); if (!/^https?:$/.test(u.protocol) || u.username || u.password) throw 0; url.value = u.href; return u.href; }
+    try { const u = new URL(texto); if (!/^https?:$/.test(u.protocol) || u.username || u.password) throw 0; return (url.value = linkQueAbre(u.href)); }
     catch { if (texto) retorno.replaceChildren(el("p", { class: "lr-retorno erro", role: "alert" }, t("Escreva o endereço completo, sem usuário nem senha."))); return null; }
   }
   async function conferir(deNovo = false) {
