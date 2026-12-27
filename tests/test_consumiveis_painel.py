@@ -86,3 +86,33 @@ def test_painel_exige_o_modulo(client):
         db.commit()
         cabecalho = {"Authorization": f"Bearer {create_access_token(sem.id, 'ti')}"}
     assert client.get(API, headers=cabecalho).status_code == 403
+
+
+def test_historico_do_consumivel_aparece_para_quem_e_de_uma_planta(client, auth_headers):
+    from app.core.security import create_access_token
+    from app.models.core import Planta, Usuario
+    from tests.conftest import TestingSession
+
+    r = client.post("/api/v1/produtos", json={"sku": "TON-H", "nome": "Toner", "dominio": "impressora"}, headers=auth_headers)
+    produto = r.json()["id"]
+    for tipo, qtd in (("entrada", 5), ("saida", 2)):
+        r = client.post("/api/v1/movimentacoes", json={"tipo": tipo, "produto_id": produto, "quantidade": qtd,
+                                                       **({"finalidade": "descarte"} if tipo == "saida" else {})}, headers=auth_headers)
+        assert r.status_code == 201, r.text
+    with TestingSession() as db:
+        matriz = db.query(Planta).filter_by(sigla="MAT").one().id
+        todos = {"modulos": ["produtos", "movimentacoes"], "inventarios": ["ti", "impressora"]}
+        contas = [Usuario(nome=n, email=f"{n}@t.com", senha_hash="x", papel="ti", ativo=True, planta_id=matriz, permissoes=p)
+                  for n, p in (("tec", None), ("so_ti", {**todos, "inventarios": ["ti"]}), ("sem_consumo", {**todos, "modulos": ["movimentacoes"]}))]
+        db.add_all(contas)
+        db.commit()
+        tec, so_ti, sem = ({"Authorization": f"Bearer {create_access_token(c.id, 'ti')}"} for c in contas)
+
+    def ver(h):
+        return client.get("/api/v1/movimentacoes", params={"produto_id": produto}, headers=h).json()["items"]
+
+    itens = ver(tec)
+    assert sorted((i["tipo"], i["quantidade"]) for i in itens) == [("entrada", 5), ("saida", 2)]
+    assert client.get(f"/api/v1/movimentacoes/{itens[0]['id']}", headers=tec).status_code == 200
+    assert ver(so_ti) == [], "outro inventário"
+    assert ver(sem) == [], "sem acesso a Consumíveis"

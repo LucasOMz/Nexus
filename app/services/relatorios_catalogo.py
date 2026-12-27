@@ -45,6 +45,7 @@ from app.models.core import (
 )
 from app.models.emprestimo import Emprestimo, SituacaoEmprestimo
 from app.models.enums import Dominio, StatusAtivo, StatusManut, TipoMov
+from app.services import donos
 
 LIMITE_LINHAS = 2000
 
@@ -142,8 +143,8 @@ def _fichas(q) -> list:
             .outerjoin(Ativo.emprestado_para)
             .with_entities(
                 Ativo.id, Ativo.patrimonio, Ativo.numero_serie, Ativo.marca, Ativo.modelo, Ativo.status, Ativo.valor,
-                Ativo.data_aquisicao, Ativo.data_garantia, Ativo.created_at, Ativo.forma_aquisicao, Ativo.ultimo_usuario,
-                Usuario.nome.label("emprestado_para_nome"), Departamento.nome.label("departamento"),
+                Ativo.data_aquisicao, Ativo.data_garantia, Ativo.created_at, Ativo.forma_aquisicao,
+                func.coalesce(Usuario.nome, donos.RESPONSAVEL, Ativo.ultimo_usuario).label("com_quem"), Departamento.nome.label("departamento"),
                 Categoria.nome.label("categoria"), Localizacao.nome.label("localizacao"), Planta.nome.label("planta"))
             .order_by(Ativo.id).all())
 
@@ -266,7 +267,7 @@ def ativos_por_departamento(db, user, planta_id, params, rel) -> dict:
     hoje = date.today()
     linhas = []
     for dep, lista in sorted(por_dep.items(), key=lambda kv: -len(kv[1])):
-        pessoas = {a.emprestado_para_nome or a.ultimo_usuario for a in lista} - {None}
+        pessoas = {a.com_quem for a in lista} - {None}
         valor = sum(float(a.valor or 0) for a in lista)
         linhas.append({"grupo": dep, "ativos": len(lista), "pessoas": len(pessoas),
                        "por_pessoa": round(len(lista) / len(pessoas), 1) if pessoas else None,

@@ -26,7 +26,7 @@ from app.models.impressora import AtivoImpressora
 from app.models.smartphone import AtivoSmartphone, LinhaMovel
 from app.models.software import Software
 from app.models.ti import AtivoTI
-from app.services import linhas
+from app.services import donos, linhas
 
 # Quantos resultados por grupo. A busca mostra os primeiros de cada tipo; quem
 # quer a lista completa vai para a tela do módulo.
@@ -153,7 +153,7 @@ def _em_transito(db: Session, ids: list[int]) -> dict[int, str]:
     return saida
 
 
-def _linha_do_ativo(a, termo: str, transito: str | None = None) -> str:
+def _linha_do_ativo(a, termo: str, transito: str | None = None, pessoa: str | None = None) -> str:
     """Situação · com quem · onde — o que se pergunta ao procurar um ativo.
 
     Se o termo casou num campo técnico (hostname, IP, série), ele vem antes:
@@ -169,8 +169,6 @@ def _linha_do_ativo(a, termo: str, transito: str | None = None) -> str:
         partes = [tecnico, "Em trânsito", transito]
     else:
         status = str(getattr(a.status, "value", a.status) or "")
-        pessoa = (a.emprestado_para.nome if getattr(a, "emprestado_para", None) else None) \
-            or getattr(a, "ultimo_usuario", None)
         local = a.localizacao.nome if getattr(a, "localizacao", None) else None
         partes = [tecnico, STATUS_ROTULO.get(status, status), pessoa, local]
         if not tecnico and not pessoa and not local:
@@ -233,6 +231,7 @@ def buscar(
             # Pessoa e sala: "o notebook da Ana", "o que tem na sala 204".
             _contem(Ativo.ultimo_usuario, palavra),
             _contem(pessoa.nome, palavra),
+            _contem(donos.RESPONSAVEL, palavra),
             _contem(Localizacao.nome, palavra),
         ))
     casa = [and_(*por_palavra)]
@@ -251,13 +250,14 @@ def buscar(
     exato = func.lower(func.coalesce(Ativo.patrimonio, "")) == limpo.lower()
     ativos = q.order_by(exato.desc(), Ativo.patrimonio).limit(POR_GRUPO).all()
     transito = _em_transito(db, [a.id for a in ativos])
+    quem = donos.nomes(db, ativos)
     r.totais["Ativos"] = sum(por_inventario.values())
     r.por_inventario = por_inventario
     r.grupos["Ativos"] = [
         Achado(
             grupo="Ativos",
             titulo=_titulo_do_ativo(a),
-            detalhe=_linha_do_ativo(a, limpo, transito.get(a.id)),
+            detalhe=_linha_do_ativo(a, limpo, transito.get(a.id), quem[a.id]),
             rota=f"#/ativos?id={a.id}",
             icone={"impressora": "print", "smartphone": "celular"}.get(a.dominio.value, "ativos"),
         )

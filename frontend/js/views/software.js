@@ -1052,7 +1052,7 @@ function formAtribuir(caixa, licencas, softwares) {
       el("div", { class: "field" }, el("label", {}, t("Tipo *")), selDono),
       campoDono,
       el("p", { class: "recado info", style: "margin:0" },
-        t("Para licença contada **por pessoa**, atribua a um usuário — é assim que a contagem de seats por pessoa é feita. Para licença por máquina, atribua ao ativo."))),
+        t("Para licença contada por pessoa, atribua a um usuário — é assim que a contagem de seats por pessoa é feita. Para licença por máquina, atribua ao ativo."))),
     actions: [
       { label: t("Cancelar"), variant: "text" },
       {

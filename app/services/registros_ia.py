@@ -78,7 +78,7 @@ from app.models.smartphone import LinhaMovel
 from app.models.software import AtribuicaoLicenca, Licenca
 from app.models.termo_entrega import EntregaTermo
 from app.models.usuario_ativo import UsuarioDoAtivo
-from app.services import linhas
+from app.services import donos, linhas
 from app.services.conhecimento_ia import link_nexus
 from app.services.dados_ia import informacoes
 from app.services.filtros_ia import (
@@ -488,7 +488,7 @@ ASSUNTOS: dict[str, Assunto] = {
             "situacao": _o("Situação", case((linhas.EM_USO, "em_uso"), else_="sem_uso"), ("em_uso", "sem_uso")),
             "desde": _d("Desde", LinhaMovel.desde), "aparelho": _t("Aparelho", func.coalesce(Ativo.patrimonio, Ativo.numero_serie)),
             "modelo": _t("Modelo", Ativo.modelo),
-            "com_quem": _t("Com quem está", case((linhas.EM_USO, func.coalesce(_nome_vinculado(Usuario, Ativo.emprestado_para_id), Ativo.ultimo_usuario)))),
+            "com_quem": _t("Com quem está", case((linhas.EM_USO, func.coalesce(_nome_vinculado(Usuario, Ativo.emprestado_para_id), donos.RESPONSAVEL, Ativo.ultimo_usuario)))),
             "departamento": _t("Departamento", Departamento.nome), "planta": _t("Planta", Planta.nome),
         }, ("numero", "operadora", "valor_mensal", "situacao", "aparelho", "com_quem"), "numero", unidade="linhas", tela="linhas",
         reservado=True, dominio="smartphone", crescente=True),

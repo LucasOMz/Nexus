@@ -3421,7 +3421,7 @@ export default {
   "Atribuir a — pessoa *": "Asignar a: persona *",
   "Atribuir seat": "Asignar puesto",
   "Licença *": "Licencia *",
-  "Para licença contada **por pessoa**, atribua a um usuário — é assim que a contagem de seats por pessoa é feita. Para licença por máquina, atribua ao ativo.": "Para una licencia contada **por persona**, asígnela a un usuario: así se cuentan los puestos por persona. Para una licencia por máquina, asígnela al activo.",
+  "Para licença contada por pessoa, atribua a um usuário — é assim que a contagem de seats por pessoa é feita. Para licença por máquina, atribua ao ativo.": "Para una licencia contada por persona, asígnela a un usuario: así se cuentan los puestos por persona. Para una licencia por máquina, asígnela al activo.",
   "Informe o ID do ativo": "Indique el ID del activo",
   "Informe o ID do usuário": "Indique el ID del usuario",
   "Seat atribuído": "Puesto asignado",

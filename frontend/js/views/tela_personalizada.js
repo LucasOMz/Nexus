@@ -572,7 +572,7 @@ export function personalizar(root, { aoCarregar, aoSair, aba = "" }) {
           const r = await api.get("/ativos", { search: texto, size: 8 });
           if (minha !== vez) return;
           achados.replaceChildren(...(r.items.length ? r.items.map(a => el("button", { type: "button", "aria-pressed": String((o.ids || [])[0] === a.id), onclick: () => mudar({ ids: [a.id] }) },
-            el("b", {}, a.patrimonio || a.numero_serie), el("small", {}, [[a.marca, a.modelo].filter(Boolean).join(" "), a.ultimo_usuario].filter(Boolean).join(" · ")))) : [el("p", { class: "muted" }, t("Nenhum equipamento encontrado."))]));
+            el("b", {}, a.patrimonio || a.numero_serie), el("small", {}, [[a.marca, a.modelo].filter(Boolean).join(" "), a.com_quem].filter(Boolean).join(" · ")))) : [el("p", { class: "muted" }, t("Nenhum equipamento encontrado."))]));
         } catch { if (minha === vez) achados.replaceChildren(el("p", { class: "muted" }, t("Não foi possível procurar agora."))); }
       };
       const atual = dados[b.id]?.codigo;

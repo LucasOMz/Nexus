@@ -10,8 +10,8 @@ from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import datetime, time, timezone
 
-from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy import case, func, select
+from sqlalchemy.orm import Session, aliased
 
 from app.core.inventarios import TODOS
 from app.models.core import Ativo, LogAuditoria, Movimentacao, Termo, Usuario
@@ -190,6 +190,39 @@ def atual(db: Session, ativo_id: int) -> Posse | None:
     """O período em aberto, se o equipamento está com alguém."""
     lista = posses(db, [ativo_id], termos=False).get(ativo_id)
     return lista[-1] if lista and lista[-1].atual else None
+
+
+def nomes(db: Session, ativos: Iterable[Ativo]) -> dict[int, str | None]:
+    """Quem aparece em "Com quem está", para uma lista de equipamentos.
+
+    É a pessoa da ficha: o responsável pelo equipamento. Sem ninguém no
+    registro, vale quem o agente viu usando a máquina.
+    """
+    ativos = [a for a in ativos if a is not None]
+    ids = [a.id for a in ativos if a.status in COM_PESSOA]
+    donos_de: dict[int, str | None] = {}
+    for i in range(0, len(ids), 1000):
+        for ativo_id, lista in posses(db, ids[i:i + 1000], termos=False).items():
+            if lista and lista[-1].atual:
+                donos_de[ativo_id] = lista[-1].nome
+    return {a.id: donos_de.get(a.id) or a.emprestado_para_nome or a.ultimo_usuario for a in ativos}
+
+
+def _responsavel_sql():
+    ultima, conta, pessoa = aliased(Movimentacao), aliased(Usuario), aliased(Funcionario)
+    qual = select(ultima.id).where(
+        ultima.ativo_id == Ativo.id, ultima.deleted_at.is_(None), ultima.tipo.in_(CUSTODIA),
+    ).order_by(ultima.data_mov.desc(), ultima.id.desc()).limit(1).correlate(Ativo).scalar_subquery()
+    mov = aliased(Movimentacao)
+    nome = (select(func.coalesce(pessoa.nome, conta.nome)).select_from(mov)
+            .join(conta, conta.id == mov.destino_usuario_id).outerjoin(pessoa, pessoa.id == conta.funcionario_id)
+            .where(mov.id == qual, mov.tipo == TipoMov.ATRIBUICAO).correlate(Ativo).scalar_subquery())
+    return case((Ativo.status.in_((StatusAtivo.EM_USO, StatusAtivo.MANUTENCAO)), nome))
+
+
+# O responsável em SQL, para busca, relatórios e blocos: a última atribuição sem
+# devolução depois. No empréstimo, quem consulta usa a pessoa do empréstimo.
+RESPONSAVEL = _responsavel_sql()
 
 
 def registrar_volta(db: Session, ativo: Ativo, user: Usuario) -> None:

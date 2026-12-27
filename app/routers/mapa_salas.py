@@ -30,7 +30,7 @@ from app.routers.mapa import (
     _verificar_planta,
     departamentos_visiveis,
 )
-from app.services import conferencias, salas_departamento
+from app.services import conferencias, donos, salas_departamento
 from app.services import monitor_impressoras as monitor
 from app.services.audit_service import audit
 from app.services.tipo_equipamento import INFRAESTRUTURA, ROTULOS, tipo_do_ativo
@@ -42,10 +42,6 @@ _FORA = (StatusAtivo.DESCARTADO,)
 
 def _valor(v):
     return getattr(v, "value", v)
-
-
-def _quem(ativo: Ativo) -> str | None:
-    return ativo.emprestado_para_nome or ativo.ultimo_usuario
 
 
 def _situacao_impressora(estado: EstadoMonitorImpressora | None, politica) -> dict:
@@ -144,6 +140,7 @@ def salas(
         consulta = consulta.filter(Ativo.departamento_id.in_([d.id for d in visiveis]),
                                    Ativo.dominio == Dominio.TI, Ativo.tipo_item == TipoItem.ATIVO)
     ativos = consulta.all()
+    quem = donos.nomes(db, ativos)
     locais = _salas_da_planta(db, planta_id, {a.localizacao_id for a in ativos if a.localizacao_id})
     if visiveis is not None:
         ids_visiveis = {d.id for d in visiveis}
@@ -182,7 +179,7 @@ def salas(
             lista.append({
                 "id": a.id, "patrimonio": a.patrimonio, "tipo": tipo, "tipo_rotulo": ROTULOS.get(tipo, "Equipamento"),
                 "marca": a.marca, "modelo": a.modelo, "categoria": a.categoria.nome if a.categoria else None,
-                "quem": _quem(a), "status": _valor(a.status),
+                "quem": quem[a.id], "status": _valor(a.status),
                 "hostname": a.ti.hostname if a.ti else None,
                 "numero_serie": a.numero_serie if visiveis is None else None,
             })
@@ -213,7 +210,7 @@ def salas(
             "x": sala.mapa_x, "y": sala.mapa_y, "largura": sala.mapa_largura, "altura": sala.mapa_altura,
             "ativos": len(itens),
             "impressoras": len(sit_impressoras),
-            "pessoas": len({q for q in map(_quem, itens) if q}),
+            "pessoas": len({q for q in (quem[a.id] for a in itens) if q}),
             "alerta": "sem_resposta" if "sem_resposta" in sit_impressoras else ("toner" if "toner" in sit_impressoras else None),
             "pontos": pontos,
             "itens": sorted(lista, key=lambda i: (i["tipo"], i["patrimonio"] or "")),

@@ -28,7 +28,7 @@ from app.core.rate_limit import scan_limiter
 from app.database import get_db
 from app.models.core import Ativo, LogAuditoria, Usuario
 from app.models.ti import AtivoTI
-from app.services import zerado_service
+from app.services import donos, zerado_service
 from app.services.audit_service import audit
 from app.services.qr_service import (
     extrair_codigo_zerado,
@@ -103,7 +103,7 @@ def _leitura_anterior(db: Session, ativo_id: int) -> datetime | None:
     )
 
 
-def _resumo_ativo(ativo: Ativo, origem: str, assinatura: bool | None, user: Usuario,
+def _resumo_ativo(db: Session, ativo: Ativo, origem: str, assinatura: bool | None, user: Usuario,
                   ultima_leitura: datetime | None = None) -> AtivoResumo:
     planta = getattr(ativo, "planta", None)
     local = getattr(ativo, "localizacao", None)
@@ -112,7 +112,7 @@ def _resumo_ativo(ativo: Ativo, origem: str, assinatura: bool | None, user: Usua
         planta=planta.nome if planta is not None else None,
         localizacao_id=ativo.localizacao_id,
         localizacao=local.nome if local is not None else None,
-        com_quem=ativo.emprestado_para_nome or ativo.ultimo_usuario,
+        com_quem=donos.nomes(db, [ativo])[ativo.id],
         hostname=ativo.hostname,
         data_garantia=ativo.data_garantia,
         ultima_leitura_em=ultima_leitura,
@@ -205,7 +205,7 @@ def buscar(
             audit(db, user, "scan", "ativo", ativo.id, ip=ip,
                   diff={"origem": "qr_zerado", "assinatura_valida": assinatura_ok})
             db.commit()
-            return LeituraOut(tipo="ativo", ativo=_resumo_ativo(ativo, "qr_zerado", assinatura_ok, user, anterior))
+            return LeituraOut(tipo="ativo", ativo=_resumo_ativo(db, ativo, "qr_zerado", assinatura_ok, user, anterior))
 
         # Livre: devolve os dados para a tela abrir o cadastro.
         return LeituraOut(
@@ -265,4 +265,4 @@ def buscar(
           diff={"origem": origem, "assinatura_valida": assinatura_valida})
     db.commit()
 
-    return LeituraOut(tipo="ativo", ativo=_resumo_ativo(ativo, origem, assinatura_valida, user, anterior))
+    return LeituraOut(tipo="ativo", ativo=_resumo_ativo(db, ativo, origem, assinatura_valida, user, anterior))

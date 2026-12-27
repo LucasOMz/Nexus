@@ -1013,16 +1013,12 @@ function prazo(ativo) {
 }
 
 /**
- * Quem usa a máquina. A ordem importa:
- *
- * 1. ultimo_usuario — quem o AGENTE viu logado. É o dado vivo,
- *    atualizado a cada coleta.
- * 2. emprestado_para_nome — quem o técnico atribuiu. Vale quando a
- *    máquina ainda não reportou, ou está em estoque com destino definido.
+ * O responsável pelo equipamento, o mesmo da ficha. Sem ninguém no registro,
+ * vale quem o agente viu usando a máquina. Quem decide é o servidor.
  *
  * Vazio é o normal em equipamento parado — não é dado faltando.
  */
-const comQuemEsta = (ativo) => ativo.ultimo_usuario || ativo.emprestado_para_nome || "";
+const comQuemEsta = (ativo) => ativo.com_quem || "";
 
 function iniciais(nome) {
   const partes = String(nome).replace(/[\\/].*$/, "").trim().split(/[\s._-]+/).filter(Boolean);
