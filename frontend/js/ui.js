@@ -84,6 +84,7 @@ const ICONS = {
   setaDir: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   bandeira: '<path d="M4 21V4h13l-2 4 2 4H4"/>',
   paleta: '<circle cx="12" cy="12" r="9"/><circle cx="8.5" cy="9.5" r="1"/><circle cx="15.5" cy="9.5" r="1"/><circle cx="9" cy="15" r="1"/>',
+  cursor: '<path d="M5 3l14 7.5-6.2 1.9L10 19z"/><path d="M13 12.6l5 5"/>',
   play: '<path d="M7 4.5v15l12-7.5z"/>',
   pause: '<path d="M8 5v14M16 5v14"/>',
   chevL: '<path d="M15 18l-6-6 6-6"/>',

@@ -515,6 +515,7 @@ CREATE TABLE configuracoes (
     agente_aprovacao_automatica   BOOLEAN NOT NULL DEFAULT TRUE,
     agente_dominios_permitidos    TEXT,
     smartphones_liberados         BOOLEAN,
+    tv_enderecos                  TEXT,
     agente_verificar_conta_ad     BOOLEAN NOT NULL DEFAULT TRUE,
     agente_aprovar_com_codigo     BOOLEAN NOT NULL DEFAULT FALSE,
     agente_exigir_codigo          BOOLEAN NOT NULL DEFAULT FALSE,

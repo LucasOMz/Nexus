@@ -47,6 +47,18 @@ export function gravarBlocos(id, blocos) {
 export const gravarTV = async (tv) => doServidor(await api.request("PUT", `${ROTA}/tv`, { body: tv, enfileirar: false }));
 
 // ---------------------------------------------------------------------------
+// Páginas de outros sistemas na TV
+// ---------------------------------------------------------------------------
+const PAGINAS = "/tv/paginas", daPagina = (metodo, rota, body) => api.request(metodo, `${PAGINAS}/${rota}`, { body, enfileirar: false });
+/** A página aceita abrir dentro do Nexus? `{ situacao, endereco, login }` */
+export const conferirPagina = (url) => daPagina("POST", "conferir", { url });
+/** O endereço do quadro onde a página abre. Vale por dois minutos. */
+export const quadroDaPagina = async (url) => (await daPagina("POST", "abrir", { url })).quadro;
+export const enderecosLiberados = () => daPagina("GET", "liberados");
+export const liberarEndereco = (url) => daPagina("POST", "liberados", { url });
+export const tirarEndereco = (endereco) => daPagina("DELETE", `liberados?endereco=${encodeURIComponent(endereco)}`);
+
+// ---------------------------------------------------------------------------
 // Blocos guardados e enviados
 // ---------------------------------------------------------------------------
 export const blocosDaLista = (lista) => guardada[lista] || [];
@@ -86,7 +98,7 @@ function enviarBloco(b, nomear) {
 // Modelos
 // ---------------------------------------------------------------------------
 let sequencia = 0;
-const novoId = (letra) => `${letra}${Date.now().toString(36)}${(sequencia++).toString(36)}`;
+export const novoId = (letra) => `${letra}${Date.now().toString(36)}${(sequencia++).toString(36)}`;
 export function novo(tipo, largura, altura, opcoes = {}) {
   const def = TIPOS[tipo];
   return { id: novoId("b"), tipo, largura: largura || def.tamanho[0], altura: altura || def.tamanho[1], opcoes: { ...(["emprestimos", "manutencoes", "transferencias"].includes(tipo) ? { agir: true } : {}), ...opcoes },

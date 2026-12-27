@@ -27,12 +27,13 @@ from app.core.planta import planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import Usuario
 from app.models.enums import Dominio
-from app.services import blocos_inicio, montador
+from app.services import blocos_inicio, montador, paginas_tv
 
 router = APIRouter(prefix="/inicio/tela", tags=["inicio"])
 
 MAXIMO_DE_BLOCOS = 40
 MAXIMO_DE_TELAS = 8
+MAXIMO_NA_TV = 16
 MAXIMO_GUARDADO = 30
 Chave = Annotated[str, StringConstraints(pattern=r"^[a-z0-9_]{1,40}$")]
 
@@ -152,6 +153,20 @@ class Telas(BaseModel):
         return telas
 
 
+class PaginaDaTV(BaseModel):
+    """A página de outro sistema passando na TV, como uma das telas."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    nome: _texto(40, 1)
+    url: paginas_tv.Endereco
+    # O que o Nexus mostra em volta dela.
+    em_volta: Literal["nada", "topo", "rodape", "tudo"] = "nada"
+    zoom: int = Field(default=100, ge=50, le=200)
+    # De quantos em quantos minutos abre de novo (0 = nunca).
+    recarregar: int = Field(default=30, ge=0, le=1440)
+
+
 class TelaDaTV(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -160,6 +175,7 @@ class TelaDaTV(BaseModel):
     # Como os blocos se arrumam na TV, sem mexer na tela de quem montou.
     modelo: Literal["montada", "painel", "destaque", "quadros", "um"] = "montada"
     tema: Literal["aurora", "claro", "noite", "brasa", "branco"] = "aurora"
+    pagina: PaginaDaTV | None = None
 
 
 class TV(BaseModel):
@@ -167,7 +183,7 @@ class TV(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    telas: list[TelaDaTV] = Field(min_length=1, max_length=MAXIMO_DE_TELAS)
+    telas: list[TelaDaTV] = Field(min_length=1, max_length=MAXIMO_NA_TV)
     dia_noite: bool = False
     letra: Literal["normal", "grande", "enorme"] = "normal"
     efeito: Literal["nenhum", "suave", "deslizar"] = "suave"
@@ -293,7 +309,7 @@ def voltar_ao_padrao(db: Session = Depends(get_db), user: Usuario = Depends(get_
 
 @router.put("/tv")
 def salvar_tv(body: TV, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)) -> dict:
-    _gravar(db, user, tv=body.model_dump(mode="json"))
+    _gravar(db, user, tv=body.model_dump(mode="json", exclude_none=True))
     return ver(db, user)
 
 
