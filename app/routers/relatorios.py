@@ -8,11 +8,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy import case, func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, aliased
 
 from app.core.deps import get_current_user
 from app.core.inventarios import InventarioOuTodos, inventarios_pedidos
-from app.core.permissoes import INVENTARIOS, permissoes_efetivas
+from app.core.permissoes import INVENTARIOS, permissoes_efetivas, so_dados_basicos
 from app.core.planta import aplicar_filtro, planta_ativa_obrigatoria
 from app.database import get_db
 from app.models.core import (
@@ -164,10 +164,22 @@ def relatorio_movimentacoes(
         q = q.filter(Movimentacao.data_mov >= data_inicio)
     if data_fim:
         q = q.filter(Movimentacao.data_mov <= data_fim)
-    rows = (q.with_entities(
-        Movimentacao.data_mov, Movimentacao.tipo, Ativo.patrimonio, Produto.nome, Movimentacao.quantidade,
-        Movimentacao.origem_localizacao_id, Movimentacao.destino_localizacao_id, Movimentacao.observacoes,
-    ).order_by(Movimentacao.data_mov.desc(), Movimentacao.id.desc()).all())
+    sala_de, sala_para, pessoa_de, pessoa_para = aliased(Localizacao), aliased(Localizacao), aliased(Usuario), aliased(Usuario)
+    linhas = (q.outerjoin(sala_de, sala_de.id == Movimentacao.origem_localizacao_id)
+              .outerjoin(sala_para, sala_para.id == Movimentacao.destino_localizacao_id)
+              .outerjoin(pessoa_de, pessoa_de.id == Movimentacao.origem_usuario_id)
+              .outerjoin(pessoa_para, pessoa_para.id == Movimentacao.destino_usuario_id)
+              .with_entities(Movimentacao.data_mov, Movimentacao.tipo, Ativo.patrimonio, Produto.nome, Movimentacao.quantidade,
+                             sala_de.nome, pessoa_de.nome, sala_para.nome, pessoa_para.nome, Movimentacao.observacoes)
+              .order_by(Movimentacao.data_mov.desc(), Movimentacao.id.desc()).all())
+    # Quem só vê dados básicos não vê com quem o equipamento está, como nas outras telas.
+    ve_pessoas = not so_dados_basicos(user)
+
+    def lugar(sala: str | None, pessoa: str | None) -> str:
+        return " · ".join(nome for nome in (pessoa if ve_pessoas else None, sala) if nome)
+
+    rows = [[data, tipo, patrimonio, produto, quantidade, lugar(de_sala, de_pessoa), lugar(para_sala, para_pessoa), obs]
+            for data, tipo, patrimonio, produto, quantidade, de_sala, de_pessoa, para_sala, para_pessoa, obs in linhas]
     headers = ["Data", "Tipo", "Ativo", "Produto", "Qtd", "Origem", "Destino", "Observações"]
     return _deliver(formato, f"movimentacoes.{formato}", "Movimentações", headers, rows, db=db, user=user)
 
