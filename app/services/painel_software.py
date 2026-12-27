@@ -151,11 +151,16 @@ def montar(db: Session, planta: int | None, linhas: list[dict]) -> dict:
             excesso = x["instalado"] - x["licenciado"]
             partes = [f"{x['licenciado']} licença{'s' if x['licenciado'] != 1 else ''}",
                       f"{x['instalado']} {_unidade(x, x['instalado'])}"]
-            if u:
+            titulo = f"{excesso} {_palavra_uso(x, excesso)} acima do contratado"
+            if excesso <= 0:
+                # Há licença para todos; falta dizer quem usa. Não há o que comprar.
+                falta = x["instalado"] - x["atribuido"]
+                titulo = f"{falta} {_unidade(x, falta)} sem licença atribuída"
+            elif u:
                 partes.append(f"regularizar ≈ R$ {_reais(u * excesso)}/ano")
             riscos.append({
-                "nivel": "erro", "icone": "alerta", "acao": "resolver", "software_id": sid,
-                "titulo": f"{x['software']} · {excesso} {_palavra_uso(x, excesso)} acima do contratado",
+                "nivel": "erro" if excesso > 0 else "aviso", "icone": "alerta", "acao": "resolver", "software_id": sid,
+                "titulo": f"{x['software']} · {titulo}",
                 "detalhe": " · ".join(partes), "explicacao": x.get("explicacao"), "acao_texto": x.get("acao"), "origens": x.get("origens", []),
             })
         elif x["situacao"] == SituacaoConformidade.SEM_LICENCA and sid not in vencidas_sw:

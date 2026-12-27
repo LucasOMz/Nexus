@@ -496,6 +496,11 @@ def explicar(linha: dict, padroes: list[str]) -> dict:
         )
         acao = "Nada a fazer."
 
+    elif situacao == SituacaoConformidade.EXCEDENTE and inst <= lic:
+        falta = inst - linha["atribuido"]
+        explicacao = f"Há licença para todos, mas {falta} {unidade} em uso ainda sem licença atribuída."
+        acao = "Atribuir as licenças livres em Atribuições."
+
     elif situacao == SituacaoConformidade.EXCEDENTE:
         explicacao = (
             f"{inst} {unidade} em uso e apenas {lic} seat(s) comprado(s). "

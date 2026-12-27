@@ -60,6 +60,27 @@ def _cenario():
         db.commit()
 
 
+def test_licenca_sobrando_sem_atribuicao_nao_mostra_numero_negativo(client, auth_headers):
+    """10 licenças, 3 máquinas e só 1 atribuída: falta atribuir, não comprar."""
+    with TestingSession() as db:
+        s = Software(nome="Editor Pago", padroes="editor pago*")
+        db.add(s)
+        db.flush()
+        maq = _maquinas(db, "ATR", 3)
+        _instalar(db, "Editor Pago 5", maq)
+        lic = Licenca(software_id=s.id, tipo="assinatura", situacao="ativa", seats=10, metrica="dispositivo",
+                      validade=date.today() + timedelta(days=300), valor_mensal=Decimal("100"))
+        db.add(lic)
+        db.flush()
+        db.add(AtribuicaoLicenca(licenca_id=lic.id, ativo_id=maq[0]))
+        db.commit()
+    risco = next(x for x in client.get(URL, headers=auth_headers).json()["riscos"] if "Editor Pago" in x["titulo"])
+    assert risco["titulo"] == "Editor Pago · 2 máquinas sem licença atribuída"
+    assert risco["detalhe"] == "10 licenças · 3 máquinas"
+    assert risco["nivel"] == "aviso"
+    assert risco["explicacao"].startswith("Há licença para todos, mas 2 máquina(s)")
+
+
 def test_painel_monta_riscos_de_auditoria(client, auth_headers):
     _cenario()
     r = client.get(URL, headers=auth_headers)
