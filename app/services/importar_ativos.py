@@ -36,12 +36,16 @@ from __future__ import annotations
 
 import csv
 import io
+import logging
+import re
 from dataclasses import dataclass, field
 from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from sqlalchemy import select
+from fastapi import HTTPException
+from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.models.enums import (
@@ -54,6 +58,8 @@ from app.models.enums import (
 )
 from app.services.smartphones import limpar_imei
 from app.services.tipo_equipamento import tipo_movel
+
+log = logging.getLogger("app")
 
 # ---------------------------------------------------------------------------
 # As colunas
@@ -360,6 +366,7 @@ def analisar(conteudo: bytes, db: Session, planta_id: int | None) -> Analise:
     }
 
     vistos: set[str] = set()
+    imeis = _imeis_em_uso(db)
 
     # Ids de imagem que existem — para acusar foto inexistente na PRÉVIA, e
     # não no meio da importação, quando metade já entrou.
@@ -447,6 +454,7 @@ def analisar(conteudo: bytes, db: Session, planta_id: int | None) -> Analise:
                 linha.dados["ficha"] = _ficha(linha.dados.get("dominio"), col)
             except ValueError as e:
                 linha.erros.append(str(e))
+        _conferir_imeis(linha, imeis)
 
         # --- foto ----------------------------------------------------------
         #
@@ -478,6 +486,40 @@ def analisar(conteudo: bytes, db: Session, planta_id: int | None) -> Analise:
     return a
 
 
+def _motivo(erro: Exception) -> str:
+    """O que mostrar a quem importa. O erro técnico completo fica no registro do servidor."""
+    if isinstance(erro, HTTPException):
+        return f"{erro.detail} Nada foi importado."
+    if isinstance(erro, IntegrityError):
+        repetido = re.search(r"\(([^()]*)\)=\((.*)\) already exists", str(erro.orig))
+        if repetido:
+            return f"O valor `{repetido[2]}` já existe no sistema e não pode se repetir. Nada foi importado."
+    if isinstance(erro, ValueError):
+        return f"{erro}. Nada foi importado."
+    return "Não foi possível gravar a planilha. Nada foi importado. O motivo está no registro do servidor."
+
+
+def _imeis_em_uso(db: Session) -> dict[str, str]:
+    """IMEI → aparelho que já o usa. Lido uma vez: perguntar a cada linha deixava a planilha grande lenta."""
+    from app.models.core import Ativo
+    from app.models.smartphone import AtivoSmartphone
+
+    consulta = (select(AtivoSmartphone.imei1, AtivoSmartphone.imei2, Ativo.patrimonio, Ativo.numero_serie)
+                .join(Ativo, Ativo.id == AtivoSmartphone.ativo_id).where(Ativo.deleted_at.is_(None)))
+    return {imei: patrimonio or serie or "" for um, dois, patrimonio, serie in db.execute(consulta) for imei in (um, dois) if imei}
+
+
+def _conferir_imeis(linha: LinhaAnalisada, em_uso: dict[str, str]) -> None:
+    ficha = linha.dados.get("ficha")
+    if not linha.ok or not ficha:
+        return
+    # Em conjunto: o mesmo número nos dois campos do aparelho não é outro aparelho.
+    meus = {imei for imei in (ficha.get("imei1"), ficha.get("imei2")) if imei}
+    linha.erros += [f"IMEI {imei} já cadastrado no aparelho {em_uso[imei]}." for imei in sorted(meus & em_uso.keys())]
+    if linha.ok:
+        em_uso.update(dict.fromkeys(meus, linha.dados["patrimonio"]))
+
+
 def _resolver_vinculos(linha: LinhaAnalisada, col: Any, db: Session,
                        planta_id: int | None) -> list[str]:
     """Liga categoria/fornecedor/local/departamento por NOME.
@@ -503,17 +545,16 @@ def _resolver_vinculos(linha: LinhaAnalisada, col: Any, db: Session,
         nome = _texto(col(chave))
         if not nome:
             continue
-        achado = (
-            db.query(modelo)
-            .filter(modelo.deleted_at.is_(None))
-            .filter(campo == nome)
-            .first()
-        )
+        # Só o que vale nesta planta: o dela ou o antigo, sem planta.
+        vivos = db.query(modelo).filter(modelo.deleted_at.is_(None))
+        if planta_id is not None:
+            vivos = vivos.filter(or_(modelo.planta_id == planta_id, modelo.planta_id.is_(None))).order_by(modelo.planta_id.is_(None))
+        achado = vivos.filter(campo == nome).first()
         if achado:
             linha.dados[destino] = achado.id
             continue
         # Procura sem diferenciar acento/caixa antes de decidir criar.
-        for m in db.query(modelo).filter(modelo.deleted_at.is_(None)).all():
+        for m in vivos.all():
             if normalizar(getattr(m, "nome", "")) == normalizar(nome):
                 linha.dados[destino] = m.id
                 linha.avisos.append(
@@ -645,14 +686,15 @@ def importar(conteudo: bytes, db: Session, planta_id: int | None,
     from app.models.infraestrutura import AtivoInfra
     from app.models.smartphone import AtivoSmartphone
     from app.models.ti import AtivoTI
+    from app.services import unicidade
     from app.services.infraestrutura import conferir_vaga
-    from app.services.smartphones import conferir_imei
 
     MODELO_POR_CHAVE = {
         "categoria": Categoria, "fornecedor": Fornecedor,
         "localizacao": Localizacao, "departamento": Departamento,
     }
 
+    planta = exigir_planta(db, planta_id, "importar ativos")
     criados: list[str] = []
     novos_vinculos: dict[tuple[str, str], int] = {}
 
@@ -696,27 +738,15 @@ def importar(conteudo: bytes, db: Session, planta_id: int | None,
                     d[f"{chave}_id"] = novos_vinculos[vinculo]
                     continue
 
-                # ## Cadastros de apoio são GLOBAIS, não por planta
-                #
-                # `Categoria`, `Fornecedor`, `Localizacao` e `Departamento`
-                # **não têm `planta_id`** — existem uma vez para o sistema
-                # todo. O código passava o argumento mesmo assim, e o
-                # SQLAlchemy recusava:
-                #
-                #     TypeError: 'planta_id' is an invalid keyword argument
-                #                for Categoria
-                #
-                # O erro ficou escondido enquanto o backup falhava: a
-                # importação morria antes de chegar nesta linha, e a causa
-                # visível era sempre "sem backup".
-                #
-                # Só `Categoria` tem `dominio` — e ele importa: sem isso, uma
-                # categoria criada por um ativo de impressora apareceria
-                # também no inventário de TI.
-                argumentos: dict = {"nome": nome}
+                # O cadastro nasce na planta dos ativos: sem planta, não
+                # apareceria na lista dela. A categoria leva também o
+                # inventário, senão a de impressora apareceria em Computadores.
+                argumentos: dict = {"nome": nome, "planta_id": planta}
                 if "dominio" in modelo.__table__.columns and d.get("dominio") is not None:
                     argumentos["dominio"] = d["dominio"]
 
+                # Um cadastro excluído com o mesmo nome não prende o nome.
+                unicidade.liberar(db, modelo, "nome", nome, limite=modelo.nome.type.length)
                 obj = modelo(**argumentos)
                 db.add(obj)
                 db.flush()
@@ -725,7 +755,7 @@ def importar(conteudo: bytes, db: Session, planta_id: int | None,
 
             d.setdefault("tipo_item", TipoItem.ATIVO)
             d.setdefault("status", StatusAtivo.ESTOQUE)
-            d["planta_id"] = exigir_planta(db, planta_id, "importar ativos")
+            d["planta_id"] = planta
 
             # --- libera os valores únicos presos em linhas excluídas --------
             #
@@ -746,8 +776,6 @@ def importar(conteudo: bytes, db: Session, planta_id: int | None,
             #
             # `liberar` renomeia o detentor excluído para `VALOR (excluído #id)`
             # — o histórico continua legível, e o valor volta a estar livre.
-            from app.services import unicidade
-
             for campo in ("numero_serie", "patrimonio"):
                 valor = d.get(campo)
                 if valor:
@@ -776,10 +804,7 @@ def importar(conteudo: bytes, db: Session, planta_id: int | None,
                         db.add(aparelho)
                         db.flush()
                     elif ativo.dominio == Dominio.SMARTPHONE:
-                        aparelho = AtivoSmartphone(ativo_id=ativo.id, **limpa)
-                        conferir_imei(db, aparelho, ativo.id)
-                        db.add(aparelho)
-                        db.flush()
+                        db.add(AtivoSmartphone(ativo_id=ativo.id, **limpa))
                     else:
                         db.add(AtivoImpressora(ativo_id=ativo.id, **limpa))
 
@@ -788,12 +813,9 @@ def importar(conteudo: bytes, db: Session, planta_id: int | None,
         db.commit()
     except Exception as e:  # noqa: BLE001
         db.rollback()
+        log.exception("importação de ativos falhou")
         return {
-            "ok": False, "criados": 0,
-            "mensagem": (
-                f"Falha ao gravar ({type(e).__name__}: {e}). Nada foi "
-                "importado — o banco voltou ao estado anterior."
-            ),
+            "ok": False, "criados": 0, "mensagem": _motivo(e),
             "backup": backup.get("arquivo") or backup.get("nome"),
         }
 

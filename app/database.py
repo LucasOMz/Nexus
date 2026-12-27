@@ -302,6 +302,46 @@ def _remover_residuos_do_ocs(bind) -> list[str]:
     return feito
 
 
+def _remover_nome_unico_global(bind) -> list[str]:  # noqa: ANN001
+    """Tira dos cadastros a regra antiga de nome único no sistema inteiro.
+
+    Ela é de antes das plantas. Com ela, duas plantas não podem ter
+    "Financeiro", e um cadastro excluído prende o nome para sempre. No
+    departamento, a regra atual (única por planta) entra no lugar.
+    """
+    import logging
+
+    from sqlalchemy import inspect, text
+
+    if bind.dialect.name != "postgresql":
+        return []  # no SQLite a regra não sai sem recriar a tabela, e a produção é PostgreSQL
+    inspetor = inspect(bind)
+    feito: list[str] = []
+    for tabela in ("departamentos", "localizacoes", "fornecedores", "categorias"):
+        if not inspetor.has_table(tabela):
+            continue
+        regras = [r["name"] for r in inspetor.get_unique_constraints(tabela) if r["column_names"] == ["nome"]]
+        indices = [i["name"] for i in inspetor.get_indexes(tabela)
+                   if i["unique"] and i["column_names"] == ["nome"] and not i.get("duplicates_constraint")]
+        comandos = [f'ALTER TABLE {tabela} DROP CONSTRAINT "{nome}"' for nome in regras] + [f'DROP INDEX "{nome}"' for nome in indices]
+        try:
+            with bind.begin() as conexao:
+                for comando in comandos:
+                    conexao.execute(text(comando))
+            feito += regras + indices
+        except Exception:  # noqa: BLE001 — a regra antiga não impede o sistema de subir
+            logging.getLogger("app").warning("Não foi possível tirar a regra de nome único de %s", tabela, exc_info=True)
+    if inspetor.has_table("departamentos") and not any(
+            r["column_names"] == ["planta_id", "nome"] for r in inspetor.get_unique_constraints("departamentos")):
+        try:
+            with bind.begin() as conexao:
+                conexao.execute(text("ALTER TABLE departamentos ADD CONSTRAINT uq_departamento_planta_nome UNIQUE (planta_id, nome)"))
+            feito.append("uq_departamento_planta_nome")
+        except Exception:  # noqa: BLE001 — já existem repetidos na mesma planta
+            logging.getLogger("app").warning("Há departamentos repetidos na mesma planta; a regra por planta não foi criada", exc_info=True)
+    return feito
+
+
 def mudancas_de_estrutura(bind=None) -> dict[str, list[str]]:
     """O que a próxima subida vai criar: tabelas e colunas que o código tem e o banco não.
 
@@ -349,6 +389,9 @@ def sincronizar_estrutura() -> None:
     # antes de qualquer escrita: sem isso, a primeira gravacao sem o
     # campo falha com not-null violation.
     _relaxar_colunas_agora_opcionais(engine)
+    regras = _remover_nome_unico_global(engine)
+    if regras:
+        logging.getLogger("app").info("Regra de nome único dos cadastros atualizada: %s", ", ".join(regras))
 
     indices = _criar_indices_faltantes(engine)
     if indices:

@@ -468,11 +468,14 @@ function editarPorta(ativo, p, aoSalvar) {
 // ---------------------------------------------------------------------------
 // Trazer de Computadores
 // ---------------------------------------------------------------------------
-/** O botão só existe enquanto houver equipamento de rede em Computadores. */
-export async function botaoTrazerInfra(aoConcluir) {
+/** O Nexus sugere o que reconhece pelo nome; o resto a pessoa procura. */
+export function botaoTrazerInfra(aoConcluir) {
   if (!state.podeEditar("ativos") || !state.podeInventario("ti")) return null;
-  const achados = await api.get("/infraestrutura/em-computadores").catch(() => []);
-  return achados.length ? el("button", { type: "button", class: "btn outline", "aria-haspopup": "dialog", onclick: () => trazer(achados, aoConcluir) }, t("Trazer de Computadores")) : null;
+  const botao = el("button", { type: "button", class: "btn outline", "aria-haspopup": "dialog", onclick: async () => {
+    botao.disabled = true;
+    try { trazer(await api.get("/infraestrutura/em-computadores"), aoConcluir); } catch (e) { mostrarErro(e, t("procurar em Computadores")); } finally { botao.disabled = false; }
+  } }, t("Trazer de Computadores"));
+  return botao;
 }
 
 function trazer(achados, aoConcluir) {
@@ -483,19 +486,52 @@ function trazer(achados, aoConcluir) {
     confirmar.disabled = !escolhidos.size;
     confirmar.textContent = plural(escolhidos.size, "Trazer {n} equipamento", "Trazer {n} equipamentos");
   };
+  const tipos = {};
+  const descricao = (a) => el("span", {}, el("b", {}, [a.codigo, a.nome || a.aparelho].filter(Boolean).join(" · ")), el("small", {}, a.nome ? a.aparelho || "" : ""));
+  const marca = (a) => el("input", { type: "checkbox", checked: true, "aria-label": a.codigo, onchange: (e) => { if (e.target.checked) escolhidos.add(a.id); else escolhidos.delete(a.id); contar(); } });
+  const lista = el("div", { class: "sm-achados" }, ...achados.map((a) => el("label", { class: "sm-achado" }, marca(a), descricao(a), el("span", { class: "ac-et" }, nomeDoTipo(a.tipo)))));
+  const naLista = new Set(escolhidos);
+  const juntar = (a, linha) => {
+    tipos[a.id] = a.tipo || "outro";
+    escolhidos.add(a.id);
+    naLista.add(a.id);
+    const tipo = escolha("tipo", Object.keys(TIPO_INFRA).map((k) => [k, nomeDoTipo(k)]), tipos[a.id]);
+    tipo.setAttribute("aria-label", t("Tipo de {codigo}", { codigo: a.codigo }));
+    tipo.addEventListener("change", () => { tipos[a.id] = tipo.value; });
+    lista.prepend(el("div", { class: "sm-achado" }, marca(a), descricao(a), tipo));
+    lista.scrollTop = 0;
+    linha.remove();
+    contar();
+    tipo.focus();
+  };
+  const resultado = el("div", { "aria-live": "polite" });
+  const busca = el("input", { type: "search", autocomplete: "off", placeholder: t("Patrimônio, série, modelo ou nome") });
+  let espera, pedido = 0;
+  busca.addEventListener("input", () => {
+    clearTimeout(espera);
+    const texto = busca.value.trim(), este = ++pedido;
+    if (texto.length < 2) { resultado.replaceChildren(); return; }
+    espera = setTimeout(async () => {
+      let vieram;
+      try { vieram = await api.get(`/infraestrutura/em-computadores?busca=${encodeURIComponent(texto)}`); } catch (e) { mostrarErro(e, t("procurar em Computadores")); return; }
+      if (este !== pedido) return;
+      const novos = vieram.filter((a) => !naLista.has(a.id));
+      resultado.replaceChildren(...(novos.length ? novos.map((a) => {
+        const linha = el("div", { class: "sm-achado" }, descricao(a), el("button", { type: "button", class: "btn outline small", onclick: () => juntar(a, linha) }, t("Adicionar")));
+        return linha;
+      }) : [el("p", { class: "muted" }, t("Nada encontrado, ou já está na lista acima."))]));
+    }, 300);
+  });
   const modal = dialog({ title: t("Trazer de Computadores"), actions: [{ elemento: cancelar }, { elemento: confirmar }], body: el("div", {},
-    el("p", { class: "muted" }, plural(achados.length, "O Nexus achou {n} equipamento de infraestrutura em Computadores.", "O Nexus achou {n} equipamentos de infraestrutura em Computadores."),
-      " ", t("Histórico, manutenções e anexos vêm juntos.")),
-    el("div", { class: "sm-achados" }, ...achados.map((a) => el("label", { class: "sm-achado" },
-      el("input", { type: "checkbox", checked: true, onchange: (e) => { if (e.target.checked) escolhidos.add(a.id); else escolhidos.delete(a.id); contar(); } }),
-      el("span", {}, el("b", {}, [a.codigo, a.nome || a.aparelho].filter(Boolean).join(" · ")), el("small", {}, a.nome ? a.aparelho || "" : "")),
-      el("span", { class: "ac-et" }, nomeDoTipo(a.tipo))))),
+    el("p", { class: "muted" }, achados.length ? plural(achados.length, "O Nexus achou {n} equipamento de infraestrutura em Computadores.", "O Nexus achou {n} equipamentos de infraestrutura em Computadores.")
+      : t("O Nexus não reconheceu nenhum equipamento de infraestrutura pelo nome. Procure abaixo e escolha o tipo."), " ", t("Histórico, manutenções e anexos vêm juntos.")),
+    lista, campo(t("Falta algum? Procure em Computadores"), busca), resultado,
     el("p", { class: "muted" }, t("O patrimônio e a etiqueta não mudam. Servidor com o Agente instalado continua em Computadores."))) });
   cancelar.onclick = modal.close;
   confirmar.onclick = async () => {
     confirmar.disabled = true;
     try {
-      const { quantidade } = await api.request("POST", "/infraestrutura/trazer", { body: { ids: [...escolhidos] }, enfileirar: false });
+      const { quantidade } = await api.request("POST", "/infraestrutura/trazer", { body: { ids: [...escolhidos], tipos: Object.fromEntries(Object.entries(tipos).filter(([id]) => escolhidos.has(Number(id)))) }, enfileirar: false });
       modal.close();
       toast(plural(quantidade, "{n} equipamento veio de Computadores", "{n} equipamentos vieram de Computadores"));
       aoConcluir();

@@ -486,22 +486,36 @@ def tipo_infra(categoria: str | None, modelo: str | None, marca: str | None) -> 
     return _DO_TEXTO.get(achado)
 
 
-def candidatos(db: Session, planta_id: int | None) -> list[tuple[Ativo, str]]:
-    """O que é de infraestrutura e ainda está em Computadores, com o tipo de cada um."""
+def _em_computadores(planta_id: int | None) -> Any:
     consulta = (select(Ativo).outerjoin(AtivoTI, AtivoTI.ativo_id == Ativo.id)
                 .where(Ativo.deleted_at.is_(None), Ativo.dominio == Dominio.TI, Ativo.status != StatusAtivo.DESCARTADO,
                        # Com o Agente instalado, a ficha é atualizada por ele em Computadores.
                        AtivoTI.inventario_em.is_(None))
                 .options(selectinload(Ativo.categoria), selectinload(Ativo.ti)).order_by(Ativo.patrimonio, Ativo.id))
-    if planta_id is not None:
-        consulta = consulta.where(Ativo.planta_id == planta_id)
-    return [(a, tipo) for a in db.scalars(consulta)
-            if (tipo := tipo_infra(a.categoria.nome if a.categoria else None, a.modelo, a.marca))]
+    return consulta if planta_id is None else consulta.where(Ativo.planta_id == planta_id)
 
 
-def trazer(db: Session, ids: list[int], planta_id: int | None, user: Usuario, ip: str | None) -> int:
+def _tipo_reconhecido(ativo: Ativo) -> str | None:
+    return tipo_infra(ativo.categoria.nome if ativo.categoria else None, ativo.modelo, ativo.marca)
+
+
+def candidatos(db: Session, planta_id: int | None) -> list[tuple[Ativo, str]]:
+    """O que é de infraestrutura e ainda está em Computadores, com o tipo de cada um."""
+    return [(a, tipo) for a in db.scalars(_em_computadores(planta_id)) if (tipo := _tipo_reconhecido(a))]
+
+
+def procurar_em_computadores(db: Session, planta_id: int | None, busca: str) -> list[tuple[Ativo, str | None]]:
+    """Qualquer equipamento de Computadores, para quem não foi reconhecido pelo nome."""
+    campos = (Ativo.patrimonio, Ativo.numero_serie, Ativo.modelo, Ativo.marca, AtivoTI.hostname)
+    consulta = _em_computadores(planta_id).where(or_(*(c.icontains(busca, autoescape=True) for c in campos))).limit(20)
+    return [(a, _tipo_reconhecido(a)) for a in db.scalars(consulta)]
+
+
+def trazer(db: Session, ids: list[int], planta_id: int | None, user: Usuario, ip: str | None, tipos: dict[int, str] | None = None) -> int:
     """Muda de inventário. O registro é o mesmo: histórico, manutenções e anexos continuam."""
-    escolhidos = [(a, tipo) for a, tipo in candidatos(db, planta_id) if a.id in set(ids)]
+    na_mao = tipos or {}
+    escolhidos = [(a, tipo) for a in db.scalars(_em_computadores(planta_id).where(Ativo.id.in_(ids)))
+                  if (tipo := na_mao.get(a.id) or _tipo_reconhecido(a))]
     if len(escolhidos) != len(set(ids)):
         raise HTTPException(409, "A lista mudou. Abra de novo e confira os equipamentos.")
     categorias = {a.categoria for a, _ in escolhidos if a.categoria is not None}

@@ -185,19 +185,22 @@ class Trazer(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     ids: list[int] = Field(min_length=1, max_length=2000)
+    # O tipo dos que a pessoa escolheu na mão; os demais seguem o reconhecido.
+    tipos: dict[int, Literal[tuple(infra.TIPOS)]] = {}
 
 
 @router.get("/em-computadores")
 def em_computadores(db: Session = Depends(get_db), _: Usuario = Depends(_dois_inventarios),
-                    planta_id: int | None = Depends(planta_ativa_obrigatoria)) -> list[dict]:
+                    busca: str = Query(default="", max_length=80), planta_id: int | None = Depends(planta_ativa_obrigatoria)) -> list[dict]:
+    achados = infra.procurar_em_computadores(db, planta_id, busca.strip()) if busca.strip() else infra.candidatos(db, planta_id)
     return [{"id": a.id, "tipo": tipo, "codigo": a.patrimonio or a.numero_serie, "aparelho": " ".join(filter(None, [a.marca, a.modelo])) or None,
-             "nome": a.ti.hostname if a.ti else None} for a, tipo in infra.candidatos(db, planta_id)]
+             "nome": a.ti.hostname if a.ti else None} for a, tipo in achados]
 
 
 @router.post("/trazer")
 def trazer(body: Trazer, request: Request, db: Session = Depends(get_db), user: Usuario = Depends(_dois_inventarios),
            planta_id: int | None = Depends(planta_ativa_obrigatoria)) -> dict:
-    quantidade = infra.trazer(db, body.ids, planta_id, user, _ip(request))
+    quantidade = infra.trazer(db, body.ids, planta_id, user, _ip(request), body.tipos)
     db.commit()
     return {"quantidade": quantidade}
 

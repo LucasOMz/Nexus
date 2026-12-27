@@ -1,7 +1,7 @@
 """Inventário de Infraestrutura: cadastro, rack, portas, mapa, permissão e descoberta automática."""
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import select
@@ -350,3 +350,20 @@ def test_consulta_pelo_tipo_conta_so_a_infraestrutura(client, criar):
 def test_access_point_anunciado_pelo_cdp():
     assert infra_descoberta._papel_cdp(b"\x00\x00\x00\x02") == "access_point"
     assert infra_descoberta._papel_cdp(b"\x00\x00\x00\x0a") == "rede"
+
+
+def test_traz_de_computadores_o_que_foi_escolhido_na_mao(client, auth_headers):
+    with TestingSession.begin() as db:
+        db.add(Ativo(id=920, planta_id=1, dominio="ti", numero_serie="CX-1", modelo="Caixa 100%", status="em_uso", qr_payload="q920"))
+        db.add(Ativo(id=921, planta_id=1, dominio="ti", numero_serie="CX-2", modelo="Com agente", status="em_uso", qr_payload="q921"))
+        db.flush()
+        db.add(AtivoTI(ativo_id=921, inventario_em=datetime(2026, 1, 1, tzinfo=timezone.utc)))
+    url = f"{API}/infraestrutura/em-computadores"
+    assert client.get(url, headers=auth_headers).json() == []
+    assert [(a["id"], a["tipo"]) for a in client.get(url, params={"busca": "100%"}, headers=auth_headers).json()] == [(920, None)]
+    assert client.get(url, params={"busca": "agente"}, headers=auth_headers).json() == []
+    trazer = lambda **corpo: client.post(f"{API}/infraestrutura/trazer", json=corpo, headers=auth_headers).status_code  # noqa: E731
+    assert trazer(ids=[920]) == 409 and trazer(ids=[920], tipos={"920": "inventado"}) == 422
+    assert trazer(ids=[921], tipos={"921": "switch"}) == 409
+    assert trazer(ids=[920], tipos={"920": "switch"}) == 200
+    assert client.get(f"{API}/ativos/920", headers=auth_headers).json()["infra"]["tipo"] == "switch"

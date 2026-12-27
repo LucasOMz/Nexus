@@ -8,7 +8,8 @@ import { state } from "../state.js";
 import { ctx } from "../context.js";
 import { topo, trilha } from "../devolucao.js";
 import { confirmSheet, dialog, el, emptyState, fmtDate, icon, mostrarErro, skeleton, statusBadge, toast } from "../ui.js";
-import { campo, escolha, iconeDoTipo, lugarNoRack, nomeDoPrazo, nomeDoTipo, quandoVence, texto, vagasDoRack } from "./infraestrutura.js";
+import { importarAtivos } from "./importar_ativos.js";
+import { botaoTrazerInfra, campo, escolha, iconeDoTipo, lugarNoRack, nomeDoPrazo, nomeDoTipo, quandoVence, texto, vagasDoRack } from "./infraestrutura.js";
 import { plural, t, tServidor } from "../idioma.js";
 
 const parametros = () => new URLSearchParams(location.hash.split("?")[1] || "");
@@ -42,6 +43,8 @@ export async function renderPanorama(root) {
   const soma = (tipos, quais) => quais.reduce((n, k) => n + (tipos[k] || 0), 0);
   const cabecalho = topo(t("Infraestrutura"), plural(r.total, "{n} equipamento cadastrado", "{n} equipamentos cadastrados"),
     state.isAdmin || descoberta?.ligada ? el("a", { class: "btn text", href: "#/inventario?descoberta=1", html: icon("sliders", 18) + " " + t("Descoberta automática") }) : null,
+    botaoTrazerInfra(() => renderPanorama(root)),
+    state.isAdmin ? el("button", { type: "button", class: "btn outline", html: icon("upload", 18) + " " + t("Importar"), onclick: () => importarAtivos(() => renderPanorama(root)) }) : null,
     podeEditar() ? el("a", { class: "btn filled", href: "#/ativos?cadastro=1", html: icon("add", 18) + " " + t("Novo equipamento") }) : null);
   if (!r.total) {
     root.replaceChildren(cabecalho, el("section", { class: "card if-comeco" }, el("span", { class: "if-comeco-ic", html: icon("server", 34) }), el("h2", {}, t("Comece pelo que não pode parar")),

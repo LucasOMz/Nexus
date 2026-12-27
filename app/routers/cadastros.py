@@ -102,6 +102,8 @@ def create_departamento(
     # Carimba a planta ativa: o cadastro criado aqui não aparece nas
     # outras. O administrador sem planta escolhida grava nulo.
     _conferir_gestor(db, body.gestor_id)
+    # O departamento excluído com este nome não prende o nome.
+    unicidade.liberar(db, Departamento, "nome", body.nome, limite=120)
     obj = Departamento(**body.model_dump(), planta_id=planta_id)
     db.add(obj)
     db.flush()
@@ -123,6 +125,8 @@ def update_departamento(
     # gestor nem o centro de custo.
     dados = body.model_dump(exclude_unset=True)
     _conferir_gestor(db, dados.get("gestor_id"))
+    if dados.get("nome") not in (None, obj.nome):
+        unicidade.liberar(db, Departamento, "nome", dados["nome"], limite=120)
     for k, v in dados.items():
         setattr(obj, k, v)
     audit(db, user, "update", "departamento", obj.id, ip=_ip(request), diff=dados)
