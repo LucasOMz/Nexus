@@ -63,6 +63,22 @@ def modulos_da_rota(rota: str, caminho: str = "") -> tuple[str, ...]:
     return next((modulos for padrao, modulos in _MODULOS_DA_ROTA if padrao.match(rota)), ())
 
 
+def aplicar_fora_da_requisicao(db: Session, user: Usuario, planta_id: int | None) -> bool:
+    """As permissões da pessoa numa planta, sem o pedido dela. `False`: ela não tem mais esse acesso."""
+    if user.papel == "admin":
+        return True
+    linhas = carregar(db, user.id)
+    if not linhas:
+        user._permissoes_acesso = permissoes_antigas(user)
+        return not user._permissoes_acesso.get("dados_basicos") and (user.planta_id is None or user.planta_id == planta_id)
+    linha = next((x for x in linhas if x.planta_id in (None, planta_id)), None)
+    if linha is None:
+        return False
+    user._permissoes_acesso = efetivas_da_linha(linha)
+    user._planta_acesso = planta_id
+    return not user._permissoes_acesso["dados_basicos"]
+
+
 def chat_permitido(user: Usuario) -> bool:
     return user.chat_ia_ativo and (user.papel == "admin" or permissoes_efetivas(user)["assistente"])
 

@@ -200,6 +200,7 @@ ROTULO_ENTIDADE = {
     "token_agente": "Acesso do agente",
     "transferencia": "Transferência",
     "desligamento": "Desligamento",
+    "link_tv": "Link de convidado da TV",
 }
 
 

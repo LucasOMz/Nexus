@@ -2,6 +2,7 @@ import { api } from "../api.js";
 import { atualizarPrazoSessao } from "../sessao.js";
 import { el, skeleton, toast } from "../ui.js";
 import { t } from "../idioma.js";
+import { linksDeTodos } from "./tv_links.js";
 
 export async function renderSessao(root) {
   root.replaceChildren(skeleton(2));
@@ -41,4 +42,7 @@ export async function renderSessao(root) {
     el("span", { class: "hint", id: "sessao-minutos-dica" },
       t("De 1 a 1440 minutos. O Nexus pede novo login após esse tempo sem interação. O padrão é 10 minutos."))),
   recado, salvar));
+  const links = el("div");
+  root.append(links);
+  await linksDeTodos(links);
 }

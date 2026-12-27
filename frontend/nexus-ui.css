@@ -4281,6 +4281,7 @@ body:has(> .tv-cheia) > :not(.tv-cheia) { display: none !important; }
 .tv-espera { display: grid; place-items: center; margin: 0; font-size: 1.2rem; color: #d7e2dc; }
 .tm-quadro > .tv-espera { min-height: 200px; }
 .tv-controles { position: absolute; left: 50%; bottom: 26px; display: flex; gap: 6px; padding: 8px; border-radius: 18px; background: rgb(15 24 20 / .9); box-shadow: 0 12px 40px rgb(0 0 0 / .45); transform: translate(-50%, 90px); opacity: 0; transition: transform .25s, opacity .25s; }
+.tv-controles[hidden] { display: none; }
 .mexendo > .tv-controles { transform: translate(-50%, 0); opacity: 1; }
 .tv-botao { display: grid; place-items: center; width: 52px; height: 52px; border: 0; border-radius: 13px; background: none; color: #fff; cursor: pointer; }
 .tv-botao.com-nome { display: flex; align-items: center; gap: 8px; width: auto; padding: 0 14px; font: inherit; font-weight: 600; white-space: nowrap; }
@@ -4377,3 +4378,16 @@ body:has(> .tv-cheia) > :not(.tv-cheia) { display: none !important; }
 .pz-guardado { position: relative; display: grid; }
 .pz-guardado > .pz-controle { position: absolute; top: 9px; right: 9px; }
 .pz-item:disabled { opacity: .55; cursor: default; }
+
+/* Links de convidado do modo TV */
+.tl-explica, .tl .muted, .tl-aviso { margin: 0; }
+.tl-aviso { padding: 11px 14px; border-radius: 12px; background: color-mix(in srgb, var(--md-sys-color-tertiary, #8a5200) 12%, transparent); font-size: .92rem; }
+.tl-lista { display: grid; margin: 0; padding: 0; list-style: none; }
+.tl-lista > li { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--md-sys-color-outline-variant); }
+.tl-lista > li > div:first-child { display: grid; gap: 2px; min-width: 0; margin-right: auto; overflow-wrap: anywhere; }
+.tl-lista small { color: var(--md-sys-color-on-surface-variant); font-size: .85rem; }
+.tl-lista .vencido b { opacity: .6; }
+.tl-acoes { display: flex; flex: none; align-items: center; justify-content: flex-end; gap: 6px; }
+.card.tl { display: grid; gap: 14px; margin-top: 16px; }
+.card.tl h2 { margin: 0; }
+.tl-chave { display: flex; align-items: center; gap: 10px; font-weight: 600; }

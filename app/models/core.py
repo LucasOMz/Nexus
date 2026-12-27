@@ -944,6 +944,8 @@ class ConfiguracaoSistema(BaseModel, Base):
     smartphones_liberados: Mapped[bool | None] = mapped_column(Boolean)
     # Endereços de outros sistemas que o modo TV pode mostrar (lista em JSON).
     tv_enderecos: Mapped[str | None] = mapped_column(Text)
+    # O modo TV pode ter link de convidado, sem login? Vazio = pode.
+    tv_links: Mapped[bool | None] = mapped_column(Boolean)
     ia_provedor_externo: Mapped[str | None] = mapped_column(String(20))
     ia_externa_ativa: Mapped[bool | None] = mapped_column(Boolean)
     ia_modelo_externo: Mapped[str | None] = mapped_column(String(250))

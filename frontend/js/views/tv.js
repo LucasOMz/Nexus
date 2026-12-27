@@ -5,12 +5,12 @@
  * @module views/tv
  */
 import { api } from "../api.js";
-import { t } from "../idioma.js";
+import { t, tServidor } from "../idioma.js";
 import { sairDaTV } from "../sessao.js";
 import { PADRAO_DA_TV, acertarRelogio, ajustarConteudo, blocosDaTV, desenharTela, partesDaTela, telaNova, temAlerta, textoDoEvento } from "../tv.js";
 import { el, icon } from "../ui.js";
 import { animarEntrada, animarSaida, camadaDePaginas } from "../tv_paginas.js";
-import { ROTA, disponivel, nomeDaTela, telasGuardadas } from "./telas.js";
+import { ROTA, conferirPagina, disponivel, nomeDaTela, quadroDaPagina, telasGuardadas } from "./telas.js";
 
 const ATUALIZAR_MS = 60000, PASSO_MS = 250, EVENTO_MS = 9000, ESCONDER_MS = 3000;
 const EVENTOS = { id: "tveventos", tipo: "atividade", largura: 6, altura: 4, opcoes: {} };
@@ -23,18 +23,33 @@ export function configDaTV({ telas, tv }) {
 
 export const pedirDados = (blocos, config) => api.request("POST", `${ROTA}/dados`, { body: { blocos, esconder_pessoas: !config.pessoas }, enfileirar: false });
 
+/** De onde a TV tira o que mostra. Esta é a da conta que entrou; a do link de convidado está em `tv_convidado.js`. */
+const DA_CONTA = {
+  telas: () => telasGuardadas(true),
+  blocos: blocosDaTV,
+  dados: (tela, blocos, config) => (blocos.length ? pedirDados(blocos, config) : { blocos: {} }),
+  eventos: async (config) => (disponivel("atividade") ? (await pedirDados([EVENTOS], config)).blocos[EVENTOS.id].itens : []),
+  sair: () => { location.hash = "#/tv/montar"; },
+};
+/** Os dois pedidos juntos: o quadro onde a página abre, e se o site deixa. */
+const paginaDaConta = async ({ url }) => {
+  const [quadro, r] = await Promise.all([quadroDaPagina(url), conferirPagina(url).catch(() => null)]);
+  return { quadro, situacao: r?.situacao };
+};
+export const paginasDaConta = () => camadaDePaginas(paginaDaConta);
+
 /** Abre a TV por cima de tudo. Devolve a função que desmonta. */
-export function abrirTV() {
+export function abrirTV(fonte = DA_CONTA) {
   document.title = t("Modo TV — Nexus");
   const palco = el("div", { class: "tv-palco" });
   const botao = (icone, rotulo, acao) => el("button", { type: "button", class: "tv-botao", title: rotulo, "aria-label": rotulo, onclick: acao, html: icon(icone, 24) });
-  const paginas = camadaDePaginas();
+  const paginas = fonte.pagina ? camadaDePaginas(fonte.pagina) : paginasDaConta();
   const botaoMexer = el("button", { type: "button", class: "tv-botao com-nome", onclick: () => mexerNaPagina(true), html: icon("cursor", 22) + " " + t("Mexer na página") });
   const pronto = el("button", { type: "button", class: "tv-pronto", onclick: () => mexerNaPagina(false), html: icon("play", 18) + " " + t("Pronto, continuar passando") });
   const botaoPausa = botao("pause", t("Pausar"), () => pausar());
   const controles = el("div", { class: "tv-controles", role: "toolbar", "aria-label": t("Controles da TV") },
     botao("chevL", t("Tela anterior"), () => mudar(-1)), botaoPausa, botao("chevR", t("Próxima tela"), () => mudar(1)),
-    botaoMexer, botao("tela", t("Tela cheia"), telaCheia), botao("close", t("Sair do modo TV"), sair));
+    botaoMexer, botao("tela", t("Tela cheia"), telaCheia), fonte.sair ? botao("close", t("Sair do modo TV"), sair) : null);
   const raiz = el("div", { class: "tv-cheia" }, palco, paginas.no, pronto, controles);
   document.body.append(raiz);
 
@@ -45,28 +60,39 @@ export function abrirTV() {
   /** Traz de novo as telas e os números. O que mudou no computador aparece aqui sozinho. */
   async function atualizar() {
     try {
-      const guardado = await telasGuardadas(true);
+      const guardado = await fonte.telas();
       const nova = JSON.stringify([guardado.telas, guardado.tv]);
       const novaConfig = configDaTV(guardado);
       const lista = nova === assinatura ? telas : novaConfig.telas.map(item => {
         if (item.pagina) return { item, nome: item.pagina.nome, blocos: [], dados: null };
         const tela = guardado.telas.find(x => x.id === item.id);
-        return { item, nome: nomeDaTela(tela), blocos: blocosDaTV(tela), dados: null };
+        return { item, nome: nomeDaTela(tela), tela, blocos: fonte.blocos(tela), dados: null };
       });
-      const pedidos = lista.map(x => (x.blocos.length ? pedirDados(x.blocos, novaConfig) : { blocos: {} }));
-      if (novaConfig.rodape && disponivel("atividade")) pedidos.push(pedirDados([EVENTOS], novaConfig));
+      const pedidos = lista.map(x => (x.tela ? fonte.dados(x.tela, x.blocos, novaConfig) : { blocos: {} }));
+      if (novaConfig.rodape) pedidos.push(fonte.eventos(novaConfig));
       const respostas = await Promise.all(pedidos);
       if (fim) return;
       lista.forEach((x, i) => { x.dados = respostas[i]; x.alerta = novaConfig.parar && temAlerta(x.blocos, x.dados); });
-      eventos = respostas[lista.length]?.blocos[EVENTOS.id].itens || [];
+      eventos = respostas[lista.length] || [];
       if (nova !== assinatura) { const atual = telas[vez]?.item.id; [config, telas, assinatura] = [novaConfig, lista, nova]; vez = Math.max(0, telas.findIndex(x => x.item.id === atual)); encaixarTudo(); void paginas.usar(telas.map(x => x.item)); }
       else paginas.tentarDeNovo(telas.length === 1);
       parada = null;
+      controles.hidden = false;
       desenhar();
-    } catch {
+    } catch (e) {
+      if (fim) return;
+      // O link venceu ou foi cancelado: nada do que estava na tela continua.
+      if (e.fechado) {
+        [telas, assinatura, parada] = [[], "", null];
+        mexerNaPagina(false);
+        controles.hidden = true;
+        void paginas.usar([]);
+        palco.replaceChildren(el("p", { class: "tv-espera" }, tServidor(e.message)));
+        return;
+      }
       // A última informação continua na tela, com o aviso de desde quando está parada.
       parada ||= new Date();
-      if (!telas.length && !fim) palco.replaceChildren(el("p", { class: "tv-espera" }, t("Sem conexão com o servidor. Tentando de novo…")));
+      if (!telas.length) palco.replaceChildren(el("p", { class: "tv-espera" }, t("Sem conexão com o servidor. Tentando de novo…")));
     }
   }
 
@@ -77,6 +103,7 @@ export function abrirTV() {
   }
 
   function desenhar(sentido = 0) {
+    if (!telas.length) return;
     const x = telas[vez], anterior = palco.lastElementChild;
     const rolagem = sentido ? [] : [...palco.querySelectorAll(".pz-corpo")].map(n => n.scrollTop);
     const no = desenharTela({ nome: x.nome, parte, partes: x.partes, item: x.item, config, dados: x.dados, L: window.innerWidth, A: window.innerHeight, nomes: telas.map(y => [y.nome, y === x]) });
@@ -176,7 +203,7 @@ export function abrirTV() {
   function sair() {
     estavaCheia = false;
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
-    location.hash = "#/tv/montar";
+    fonte.sair?.();
   }
   const parar = new AbortController(), escuta = { signal: parar.signal };
   document.addEventListener("keydown", (e) => {

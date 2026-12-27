@@ -6,7 +6,6 @@
  */
 import { t } from "./idioma.js";
 import { el } from "./ui.js";
-import { conferirPagina, quadroDaPagina } from "./views/telas.js";
 
 const TEMPO = { suave: 700, deslizar: 600 };
 const opcoes = (efeito) => ({ duration: TEMPO[efeito], easing: "ease-in-out" });
@@ -15,7 +14,8 @@ export const animarSaida = (no, efeito, sentido) => no.animate(efeito === "suave
 
 const passouDaHora = (p) => p.recarregar > 0 && Date.now() - p.desde > p.recarregar * 60000;
 
-export function camadaDePaginas() {
+/** `pedir`: recebe `{ id, url }` e devolve `{ quadro, situacao }`. */
+export function camadaDePaginas(pedir) {
   const no = el("div", { class: "tv-paginas" });
   const abertas = new Map(); // id → { no, url, desde, falhou }
   let atual = null;
@@ -24,10 +24,10 @@ export function camadaDePaginas() {
     p.desde = Date.now();
     p.falhou = false;
     try {
-      const [quadro, r] = await Promise.all([quadroDaPagina(p.url), conferirPagina(p.url).catch(() => null)]);
+      const { quadro, situacao } = await pedir(p);
       if (abertas.get(p.id) !== p) return;
       // Sem isto apareceria o quadro cinza de erro do navegador. Quando o site liberar, abre sozinha.
-      if (r?.situacao === "recusa") { p.falhou = true; p.no.replaceChildren(el("p", { class: "tv-espera" }, t("Este site não deixa ser aberto dentro do Nexus."))); return; }
+      if (situacao === "recusa") { p.falhou = true; p.no.replaceChildren(el("p", { class: "tv-espera" }, t("Este site não deixa ser aberto dentro do Nexus."))); return; }
       // Um quadro novo a cada vez, para a volta do navegador não passar por ele.
       p.no.replaceChildren(el("iframe", { src: quadro, title: p.nome, allow: "autoplay" }));
     } catch (e) {

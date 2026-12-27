@@ -72,6 +72,7 @@ from app.routers import (
     kanban,
     lgpd,
     linhas,
+    links_tv,
     manutencao_admin,
     manutencoes,
     mapa,
@@ -381,6 +382,7 @@ app.include_router(dashboard.router, prefix=API)
 app.include_router(inicio.router, prefix=API)
 app.include_router(tela_inicial.router, prefix=API)
 app.include_router(paginas_tv.router, prefix=API)
+app.include_router(links_tv.router, prefix=API)
 app.include_router(painel_gestor.router, prefix=API)
 app.include_router(produtos.router, prefix=API, dependencies=[Depends(require_module("produtos"))])
 # Importação ANTES do router de ativos: `/ativos/importar/...` precisa
