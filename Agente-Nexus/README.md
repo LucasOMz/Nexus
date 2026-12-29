@@ -4,22 +4,22 @@ Agente Windows que coleta o inventário da máquina e envia ao Nexus.
 
 ## Instalar e conectar por linha de comando
 
-Baixe `NexusAgente-Setup-1.2.0.exe` nos [assets da release](https://github.com/LucasOMz/Nexus/releases/tag/agente-v1.2.0).
+Baixe `NexusAgente-Setup-1.0.0.exe` nos [assets da release](https://github.com/LucasOMz/Nexus/releases/latest).
 Com dois cliques, abre a tela de instalação. Para instalar em silêncio, rode em
 um terminal administrativo:
 
 ```powershell
-.\NexusAgente-Setup-1.2.0.exe --quiet --servidor http://nexus.empresa.local:4545 --codigo SEU-CODIGO-DE-INSTALACAO
+.\NexusAgente-Setup-1.0.0.exe --quiet --servidor http://nexus.empresa.local:4545 --codigo SEU-CODIGO-DE-INSTALACAO
 ```
 
 `--servidor` é o endereço base do Nexus. `--codigo` é **opcional**: sem ele, a
 máquina entra na fila de aprovação do Nexus (ou é aprovada sozinha, se a política
 permitir); com um código de instalação
 válido, é aprovada direto **se a regra do código estiver ligada** no Nexus. Veja
-[Vínculo com o Nexus](#vínculo-com-o-nexus-12). O serviço faz a inscrição e o
+[Vínculo com o Nexus](#vínculo-com-o-nexus). O serviço faz a inscrição e o
 primeiro envio automaticamente. Para atualizar um
-agente já vinculado, rode só `.\NexusAgente-Setup-1.2.0.exe --quiet`.
-Para remover: `.\NexusAgente-Setup-1.2.0.exe --uninstall --quiet`.
+agente já vinculado, rode só `.\NexusAgente-Setup-1.0.0.exe --quiet`.
+Para remover: `.\NexusAgente-Setup-1.0.0.exe --uninstall --quiet`.
 
 Para Linux, consulte a [instalação e configuração pelo terminal](linux/README.md).
 
@@ -70,7 +70,7 @@ interpolação de string, sem membros de expressão.
 .\bin\agente.exe enviar
 ```
 
-**Onde ficam os dados**: veja [Vínculo com o Nexus](#vínculo-com-o-nexus-12).
+**Onde ficam os dados**: veja [Vínculo com o Nexus](#vínculo-com-o-nexus).
 
 ---
 
@@ -153,7 +153,7 @@ sessão passam abertos pela rede. Mesmo assim:
 
 ---
 
-## Vínculo com o Nexus (1.2)
+## Vínculo com o Nexus
 
 A partir da 1.2 **não existe mais token fixo** gravado na máquina:
 
@@ -186,7 +186,7 @@ inscreve de novo. Se o hardware já existe no Nexus (mesmo serial e placa), é
 tratado como reinstalação; senão é uma máquina nova. Não há comando a rodar
 antes de capturar a imagem.
 
-**Migração do 1.1:** ao atualizar, o agente apresenta o token antigo uma única
+**Vindo de uma versão de teste (1.1):** ao atualizar, o agente apresenta o token antigo uma única
 vez, o Nexus confere que o serial é o mesmo do vínculo e converte para a chave
 (sem passar pela fila). O token antigo deixa de valer.
 
@@ -204,7 +204,7 @@ quem instala vê a tela do Nexus, e o Windows Installer continua cuidando do
 serviço, da atualização e da remoção. Instalação silenciosa, já vinculada:
 
 ```powershell
-.\NexusAgente-Setup-1.2.0.exe --quiet --servidor https://nexus.empresa.local --codigo AAAA-BBBB-CCCC
+.\NexusAgente-Setup-1.0.0.exe --quiet --servidor https://nexus.empresa.local --codigo AAAA-BBBB-CCCC
 ```
 
 Detalhes, atualização e remoção em [docs/instalacao-silenciosa.md](docs/instalacao-silenciosa.md).
@@ -259,7 +259,7 @@ Veja [docs/antivirus-e-assinatura.md](docs/antivirus-e-assinatura.md).
 
 ### Desinstalar
 
-Por **Aplicativos instalados** ou `NexusAgente-Setup-1.2.0.exe --uninstall --quiet`. **Não remove o ativo no servidor** —
+Por **Aplicativos instalados** ou `NexusAgente-Setup-1.0.0.exe --uninstall --quiet`. **Não remove o ativo no servidor** —
 apagar o histórico de um equipamento por causa de uma desinstalação seria
 errado. Para impedir novos envios, revogue a máquina em Administração → Agente Nexus → Máquinas.
 

@@ -1,29 +1,31 @@
-## Agente Nexus 1.2.0
+## Agente Nexus 1.0.0
 
 ### Downloads
 
 | Arquivo | Para quê |
 |---|---|
-| `NexusAgente-Setup-1.2.0.exe` | Windows. Dois cliques abrem a tela de instalação; `--quiet` instala em silêncio (GPO, SCCM, Intune). |
-| `nexus-agente_1.2.0_all.deb` | Linux Debian/Ubuntu. |
+| `NexusAgente-Setup-1.0.0.exe` | Windows. Dois cliques abrem a tela de instalação; `--quiet` instala em silêncio (GPO, SCCM, Intune). |
+| `nexus-agente_1.0.0_all.deb` | Linux Debian/Ubuntu. |
 | `SHA256SUMS.txt` | Hashes para conferir os downloads. |
 
 ### Instalação silenciosa
 
 ```powershell
-# Instalar (terminal administrativo). --codigo é opcional na 1.2
-.\NexusAgente-Setup-1.2.0.exe --quiet --servidor http://SEU-NEXUS
+# Instalar (terminal administrativo). --codigo é opcional
+.\NexusAgente-Setup-1.0.0.exe --quiet --servidor http://SEU-NEXUS
 
-# Atualizar um agente já vinculado (1.0 ou 1.1): o vínculo é mantido
-.\NexusAgente-Setup-1.2.0.exe --quiet
+# Atualizar um agente já vinculado, inclusive das versões de teste 1.1 e 1.2
+.\NexusAgente-Setup-1.0.0.exe --quiet
 
 # Remover
-.\NexusAgente-Setup-1.2.0.exe --uninstall --quiet
+.\NexusAgente-Setup-1.0.0.exe --uninstall --quiet
 ```
 
 ```bash
 # Linux
-sudo apt install ./nexus-agente_1.2.0_all.deb
+sudo apt install ./nexus-agente_1.0.0_all.deb
+# Vindo das versões de teste 1.1 ou 1.2
+sudo apt install --allow-downgrades ./nexus-agente_1.0.0_all.deb
 sudo apt remove nexus-agente
 ```
 
@@ -34,7 +36,7 @@ sudo apt remove nexus-agente
 - **Começa a reportar sozinho:** assim que a TI aprova, o agente percebe e envia o inventário, sem precisar abrir nada na máquina.
 - **Imagens WDS/sysprep:** uma imagem com o agente instalado funciona em outros computadores. Cada cópia detecta que está em outro hardware, gera a própria chave e se inscreve; se o computador já está no Nexus, volta para o mesmo ativo.
 - **Tela de aguardando aprovação** no visual de vidro do agente (Windows e Linux), com o código de conferência e as etapas.
-- **Migração automática da 1.1:** ao atualizar, a máquina com token fixo passa para a chave do dispositivo sem passar pela fila.
+- **Migração automática da versão de teste 1.1:** ao atualizar, a máquina com token fixo passa para a chave do dispositivo sem passar pela fila.
 
 ### Requisitos
 

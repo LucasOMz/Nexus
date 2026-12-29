@@ -9,6 +9,8 @@ import subprocess
 from datetime import datetime, timezone
 from urllib import error, parse, request
 
+from . import VERSION
+
 
 def now():
     return datetime.now(timezone.utc).isoformat()
@@ -65,7 +67,7 @@ def collect():
                        'modelo': read('/sys/class/dmi/id/product_name') or None,
                        'cpu': cpu, 'ram_gb': round(mem / 1048576, 2),
                        'so': osinfo.get('PRETTY_NAME', 'Linux')},
-            'detalhes': {'agente': 'nexus-linux/1.2.0', 'kernel': platform.release(),
+            'detalhes': {'agente': 'nexus-linux/' + VERSION, 'kernel': platform.release(),
                          'arquitetura': platform.machine(), 'rede': rede,
                          'usuarios_sessoes': command(['who']).splitlines()}}
 
@@ -97,7 +99,7 @@ class NoRedirect(request.HTTPRedirectHandler):
 
 
 def api(server, route, payload=None, token=None):
-    headers = {'Accept': 'application/json', 'User-Agent': 'NexusLinux/1.2.0'}
+    headers = {'Accept': 'application/json', 'User-Agent': 'NexusLinux/' + VERSION}
     if token:
         headers['Authorization'] = 'Bearer ' + token
     body = None

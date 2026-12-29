@@ -53,7 +53,7 @@ using System.Web.Script.Serialization;
 [assembly: System.Reflection.AssemblyProduct("Agente Nexus")]
 [assembly: System.Reflection.AssemblyCopyright("Nexus")]
 [assembly: System.Reflection.AssemblyVersion("1.0.0.0")]
-[assembly: System.Reflection.AssemblyFileVersion("1.2.0.0")]
+[assembly: System.Reflection.AssemblyFileVersion("1.0.0.0")]
 [assembly: System.Runtime.InteropServices.ComVisible(false)]
 
 namespace AgenteNexus

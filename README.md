@@ -145,14 +145,14 @@ Seus dados continuam no lugar. **Nunca use `docker compose down -v`:** esse coma
 
 O agente lê o hardware e os programas de cada computador e envia ao Nexus. É opcional.
 
-1. Baixe o instalador na [versão 1.2.0](https://github.com/LucasOMz/Nexus/releases/tag/agente-v1.2.0): `.exe` para Windows ou `.deb` para Linux.
+1. Baixe o instalador na [versão 1.0.0](https://github.com/LucasOMz/Nexus/releases/latest): `.exe` para Windows ou `.deb` para Linux.
 2. No Windows, execute como administrador e informe o endereço do Nexus.
 3. Se a máquina não aparecer nos Ativos, aprove-a em **Administração → Agente Nexus → Fila de aprovação**.
 
 Para instalar em vários computadores sem abrir janela, use o PowerShell como administrador:
 
 ```powershell
-.\NexusAgente-Setup-1.2.0.exe --quiet --servidor https://nexus.suaempresa.com
+.\NexusAgente-Setup-1.0.0.exe --quiet --servidor https://nexus.suaempresa.com
 ```
 
 O código de instalação é opcional. Veja [quem é aprovado sozinho](docs/agente.md#quem-é-aprovado-sozinho).

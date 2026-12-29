@@ -2,17 +2,17 @@
 
 Como instalar, configurar e remover o agente em massa, sem interação.
 
-## Pacote atual: NexusAgente-Setup-1.2.0.exe
+## Pacote atual: NexusAgente-Setup-1.0.0.exe
 
 Um único `.exe`: com dois cliques, abre a tela de instalação; com `--quiet`, instala sem interface. Execute em uma sessão elevada ou pela conta SYSTEM. Para instalar e conectar automaticamente:
 
 ```cmd
-NexusAgente-Setup-1.2.0.exe --quiet --servidor http://nexus.empresa.local:4545 --codigo SEU-CODIGO-DE-INSTALACAO
+NexusAgente-Setup-1.0.0.exe --quiet --servidor http://nexus.empresa.local:4545 --codigo SEU-CODIGO-DE-INSTALACAO
 ```
 
-`--servidor` é o endereço base do Nexus, sem `/#/home`. `--codigo` é **opcional** (1.2): com um código de instalação válido, gerado em **Administração → Agente Nexus**, a máquina é aprovada direto **se a regra "Aprovar quem instalou com código de instalação válido" estiver ligada** na aba Configurações (vem desligada); sem ele, entra na fila de aprovação do Nexus, ou é aprovada sozinha se estiver no domínio permitido e a política permitir.
+`--servidor` é o endereço base do Nexus, sem `/#/home`. `--codigo` é **opcional**: com um código de instalação válido, gerado em **Administração → Agente Nexus**, a máquina é aprovada direto **se a regra "Aprovar quem instalou com código de instalação válido" estiver ligada** na aba Configurações (vem desligada); sem ele, entra na fila de aprovação do Nexus, ou é aprovada sozinha se estiver no domínio permitido e a política permitir.
 
-Para atualizar um agente já vinculado, execute só `NexusAgente-Setup-1.2.0.exe --quiet`. O serviço faz o vínculo e o primeiro envio em segundo plano.
+Para atualizar um agente já vinculado, execute só `NexusAgente-Setup-1.0.0.exe --quiet`. O serviço faz o vínculo e o primeiro envio em segundo plano.
 
 > O MSI continua existindo, mas **dentro** do `.exe`: o Setup o extrai para uma pasta temporária, executa `msiexec /qn` e apaga a cópia. Serviço, atualização e remoção seguem a cargo do Windows Installer.
 
@@ -22,7 +22,7 @@ Para atualizar um agente já vinculado, execute só `NexusAgente-Setup-1.2.0.exe
 
 | Item | |
 |---|---|
-| **Pacote** | `NexusAgente-Setup-1.2.0.exe` (assets da release) |
+| **Pacote** | `NexusAgente-Setup-1.0.0.exe` (assets da release) |
 | **Requisitos** | Windows 10 ou 11, .NET Framework 4.0+, administrador |
 | **Servidor** | Nexus com o intervalo de coleta em Administração → Agente Nexus |
 
@@ -35,7 +35,7 @@ Execute o instalador com uma conta administradora ou por SYSTEM. A bandeja abre 
 ### Comando básico
 
 ```cmd
-NexusAgente-Setup-1.2.0.exe --quiet --servidor http://nexus.empresa.local:4545 --codigo SEU-CODIGO-DE-INSTALACAO
+NexusAgente-Setup-1.0.0.exe --quiet --servidor http://nexus.empresa.local:4545 --codigo SEU-CODIGO-DE-INSTALACAO
 ```
 
 ### Log
@@ -78,7 +78,7 @@ E criado:
 ## 2. Vincular na instalação
 
 ```cmd
-NexusAgente-Setup-1.2.0.exe --quiet --servidor https://nexus.empresa.local --codigo AAAA-BBBB-CCCC
+NexusAgente-Setup-1.0.0.exe --quiet --servidor https://nexus.empresa.local --codigo AAAA-BBBB-CCCC
 ```
 
 Gere o código em **Administração → Agente Nexus**. Você pode usar um código de implantação para o lote e distribuir o mesmo comando. O serviço tenta vincular a máquina ao iniciar e envia o inventário assim que o vínculo é concluído. Se o Nexus estiver inacessível, o serviço tenta novamente.
@@ -136,11 +136,11 @@ servidor estiver acessível ou quando a TI aprovar.
 A instalação de software da GPO só aceita `.msi`; com o `.exe`, a GPO usa um
 **script de inicialização** (roda como SYSTEM, antes do logon).
 
-**1.** Copie o `NexusAgente-Setup-1.2.0.exe` para um compartilhamento de rede acessível
+**1.** Copie o `NexusAgente-Setup-1.0.0.exe` para um compartilhamento de rede acessível
 por **SYSTEM** nas estações (permissão de leitura para "Computadores do domínio"):
 
 ```
-\\servidor\deploy$\NexusAgente-Setup-1.2.0.exe
+\\servidor\deploy$\NexusAgente-Setup-1.0.0.exe
 ```
 
 **2.** No GPMC, crie uma GPO e vincule à OU das estações.
@@ -158,12 +158,12 @@ Conteúdo do `.bat`:
 @echo off
 setlocal
 
-set SETUP=\\servidor\deploy$\NexusAgente-Setup-1.2.0.exe
+set SETUP=\\servidor\deploy$\NexusAgente-Setup-1.0.0.exe
 set SERVIDOR=http://nexus.empresa.local:4545
 set CODIGO=AAAA-BBBB-CCCC
 
 rem Já tem esta versão? Não faz nada.
-for /f "tokens=3" %%v in ('reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NexusAgente" /v DisplayVersion 2^>nul') do if "%%v"=="1.2.0" exit /b 0
+for /f "tokens=3" %%v in ('reg query "HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NexusAgente" /v DisplayVersion 2^>nul') do if "%%v"=="1.0.0" exit /b 0
 
 rem Já vinculada? Só atualiza, sem gastar uso do código.
 set VINCULADA=
@@ -201,8 +201,8 @@ compartilhamento pode registrá-lo em outras máquinas.
 | Campo | Valor |
 |---|---|
 | **Tipo** | Script Installer |
-| **Programa** | `NexusAgente-Setup-1.2.0.exe --quiet --servidor https://nexus.empresa.local --codigo AAAA-BBBB-CCCC` |
-| **Desinstalação** | `NexusAgente-Setup-1.2.0.exe --uninstall --quiet` |
+| **Programa** | `NexusAgente-Setup-1.0.0.exe --quiet --servidor https://nexus.empresa.local --codigo AAAA-BBBB-CCCC` |
+| **Desinstalação** | `NexusAgente-Setup-1.0.0.exe --uninstall --quiet` |
 | **Detecção** | Chave de registro `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\NexusAgente` |
 | **Contexto** | Sistema (não usuário) |
 | **Códigos de retorno** | `0` sucesso, `3010` reinício suave |
@@ -214,8 +214,8 @@ compartilhamento pode registrá-lo em outras máquinas.
 Empacote como **Win32 app** usando o [IntuneWinAppUtil], com:
 
 ```cmd
-Instalação:       NexusAgente-Setup-1.2.0.exe --quiet --servidor https://nexus.empresa.local --codigo AAAA-BBBB-CCCC
-Desinstalação:    NexusAgente-Setup-1.2.0.exe --uninstall --quiet
+Instalação:       NexusAgente-Setup-1.0.0.exe --quiet --servidor https://nexus.empresa.local --codigo AAAA-BBBB-CCCC
+Desinstalação:    NexusAgente-Setup-1.0.0.exe --uninstall --quiet
 Detecção:         chave de registro acima
 ```
 
@@ -250,7 +250,7 @@ Test-Path "C:\ProgramData\NexusAgente.Dados\agente.json"
 ### Comando
 
 ```cmd
-NexusAgente-Setup-1.2.0.exe --uninstall --quiet
+NexusAgente-Setup-1.0.0.exe --uninstall --quiet
 ```
 
 Remove a versão instalada, qualquer que seja. Também funciona por
@@ -376,4 +376,4 @@ chave e usa o código uma vez.**
 
 ---
 
-*Última atualização: versão 1.2.0 do agente.*
+*Última atualização: versão 1.0.0 do agente.*
