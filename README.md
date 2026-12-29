@@ -4,7 +4,13 @@
 
 **Inventário e gestão de patrimônio de TI.** Saiba quais equipamentos a empresa tem, onde estão, com quem estão e quanto custam.
 
-[Telas](#telas) · [O que ele faz](#o-que-ele-faz) · [Instalar](#instalar) · [Primeiro acesso](#primeiro-acesso) · [Atualizar](#atualizar) · [Agente](#agente) · [Documentação](#documentação)
+[Vídeo](#vídeo) · [Telas](#telas) · [O que ele faz](#o-que-ele-faz) · [Instalar](#instalar) · [Primeiro acesso](#primeiro-acesso) · [Atualizar](#atualizar) · [Agente](#agente) · [Documentação](#documentação)
+
+## Vídeo
+
+Conheça o Nexus em 10 minutos. Clique na imagem para assistir.
+
+[![Trechos do vídeo de apresentação do Nexus](docs/imagens/video-previa.webp)](https://youtu.be/u9k2r_BCTiw)
 
 ## Telas
 
