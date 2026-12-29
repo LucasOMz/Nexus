@@ -10,7 +10,7 @@
 import { api } from "../api.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, mostrarErro } from "../ui.js";
 import { ROTULO_INVENTARIO } from "../state.js";
-import { loadLookups, optionsOf } from "../lookups.js";
+import { loadLookups } from "../lookups.js";
 import { plural, t } from "../idioma.js";
 
 let cache = null;
@@ -89,7 +89,7 @@ async function abrirForm(item, root) {
   const ajuda = el("input", { value: e.ajuda || "", placeholder: t("Texto de apoio (opcional)") });
   const ordem = el("input", { type: "number", value: e.ordem ?? 0 });
   const categoria = el("select", {}, el("option", { value: "" }, t("Vale para todos")),
-    ...optionsOf(cache.categorias));
+    ...cache.categorias.map((x) => el("option", { value: x.id }, x.nome)));
   categoria.value = e.categoria_id ?? "";
   const dominio = el("select", {},
     el("option", { value: "" }, t("Todos os inventários")),

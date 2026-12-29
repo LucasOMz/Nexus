@@ -262,7 +262,7 @@ export function abrirLeitura(contagem) {
 
   const video = el("video", { class: "leitura-video", playsinline: true, muted: true });
   const camera = el("div", { class: "leitura-camera oculto" }, video);
-  const dataUpload = el("div", { class: "leitura-data" });
+  const dataUpload = el("div", { class: "leitura-data" }, entrada);
 
   overlay.append(
     el("header", { class: "tela-cheia-topo" },
