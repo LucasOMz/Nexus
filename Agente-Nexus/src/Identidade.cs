@@ -225,7 +225,7 @@ namespace AgenteNexus
                 var v = new Version(System.Diagnostics.FileVersionInfo.GetVersionInfo(typeof(Vinculo).Assembly.Location).FileVersion);
                 return v.ToString(3);
             }
-            catch (Exception) { return "1.2.0"; }
+            catch (Exception) { return "1.0.0"; }
         }
 
         private static Dictionary<string, object> Ler(string json)

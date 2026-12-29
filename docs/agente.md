@@ -23,7 +23,7 @@ comunicação e informar a situação do serviço.
 
 ## Instalar a primeira máquina
 
-1. Baixe o instalador na [versão 1.2.0](https://github.com/LucasOMz/Nexus/releases/tag/agente-v1.2.0).
+1. Baixe o instalador na [versão 1.0.0](https://github.com/LucasOMz/Nexus/releases/latest).
 2. Execute como administrador e informe o endereço do Nexus.
 3. No Nexus, abra **Administração → Agente Nexus → Fila de aprovação**.
 4. Confira se o código mostrado na janela do agente é o mesmo da fila e clique em **Aprovar**.

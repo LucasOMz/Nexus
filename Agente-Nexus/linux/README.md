@@ -1,4 +1,4 @@
-# Agente Nexus para Linux 1.2.0
+# Agente Nexus para Linux 1.0.0
 
 Serviço systemd de inventário, com aplicativo GTK para acompanhar a conexão.
 O pacote é destinado a Ubuntu 22.04 ou superior e Debian 12 ou superior, com
@@ -10,8 +10,10 @@ estão disponíveis. A validação local foi realizada no Ubuntu 26.04 via WSL2.
 Baixe o pacote em `dist` e instale pelo terminal
 
 ```sh
-sudo apt install ./nexus-agente_1.2.0_all.deb
+sudo apt install ./nexus-agente_1.0.0_all.deb
 ```
+
+Vindo das versões de teste 1.1 ou 1.2, acrescente `--allow-downgrades`. O vínculo é mantido.
 
 O pacote instala as dependências disponíveis nos repositórios da distribuição,
 cria e habilita o serviço `nexus-agente` e inicia a execução. O daemon sobe no

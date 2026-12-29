@@ -39,7 +39,7 @@
   <Product Id="*"
            Name="Nexus Agente"
            Language="1046"
-           Version="1.2.0"
+           Version="1.0.0"
            Manufacturer="Nexus"
            UpgradeCode="8F3A2C41-7B6E-4D92-A1F5-3C8E9D2B6A47">
 
@@ -53,10 +53,10 @@
          `AllowSameVersionUpgrades` permite reinstalar por cima sem erro. -->
     <Upgrade Id="8F3A2C41-7B6E-4D92-A1F5-3C8E9D2B6A47">
       <?if $(var.AgentVersion) = 1.0.0 ?>
-      <!-- Migração única do versionamento Windows anterior à unificação. -->
-      <UpgradeVersion Minimum="0.0.0" IncludeMinimum="yes" Maximum="1.0.10"
+      <!-- Lançamento: a 1.0.0 substitui também as versões de teste 1.1 e 1.2. -->
+      <UpgradeVersion Minimum="0.0.0" IncludeMinimum="yes" Maximum="1.2.99"
                       IncludeMaximum="yes" Property="WIX_UPGRADE_DETECTED" />
-      <UpgradeVersion Minimum="1.0.10" IncludeMinimum="no" OnlyDetect="yes" Property="NEXUS_NEWER_VERSION" />
+      <UpgradeVersion Minimum="1.2.99" IncludeMinimum="no" OnlyDetect="yes" Property="NEXUS_NEWER_VERSION" />
       <?else?>
       <UpgradeVersion Minimum="0.0.0" IncludeMinimum="yes" Maximum="$(var.AgentVersion)"
                       IncludeMaximum="yes" Property="WIX_UPGRADE_DETECTED" />
