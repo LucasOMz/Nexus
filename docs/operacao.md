@@ -337,6 +337,9 @@ A coleta automática **começa desligada**. No **Monitor de impressoras**, abra 
 configuração, ligue uma planta para testar e depois as outras. **Coletar agora**
 lê na hora.
 
+A previsão de troca usa a queda do nível nos últimos dias. Ela só aparece depois
+de pelo menos três dias de coleta e recomeça quando o toner é trocado.
+
 ## Segurança
 
 | Proteção | Como funciona |

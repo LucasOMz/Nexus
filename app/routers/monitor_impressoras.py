@@ -394,16 +394,14 @@ def leituras_monitor(
         saida[i] = {**monitor.leitura(estado, (ip or "").strip() or (host or "").strip() or None, politica),
                     "ultima_leitura_em": monitor.utc(contador_em) if contador_em else None,
                     "limite_alerta": politica.percentual}
-        if saida[i]["alertas"]:
-            # "8%" não diz quando acaba; o ritmo de impressão diz. Só para as
-            # que têm alerta: as demais não precisam da conta a cada 15 s.
-            ultima_leitura, anterior = _leituras_recentes(db, i)
-            dias = ((ultima_leitura.data_leitura - anterior.data_leitura).days
-                    if ultima_leitura and anterior else None)
-            for alerta in saida[i]["alertas"]:
-                alerta["estimativa"] = snmp_service.estimar_duracao(
-                    alerta.get("percentual"), ultima_leitura.contador if ultima_leitura else None,
-                    anterior.contador if anterior else None, dias)
+    # "8%" não diz quando acaba; o ritmo da queda diz. Só para as que têm
+    # alerta: as demais não precisam da conta a cada 15 s.
+    com_alerta = [i for i, leitura in saida.items() if leitura["alertas"]]
+    amostras = monitor.historico_de_niveis(db, com_alerta)
+    for i in com_alerta:
+        vistos = {s.get("indice"): s.get("observado_em") for s in saida[i]["suprimentos"]}
+        for alerta in saida[i]["alertas"]:
+            alerta["estimativa"] = monitor.estimar(alerta, amostras.get(i, []), vistos.get(alerta["indice"]))
     return saida
 
 
@@ -597,8 +595,7 @@ def alertas_de_suprimento(
     """Nível de tonner e estimativa de quanto ainda dura.
 
     Traz os **suprimentos todos** (uma colorida tem um por cor) e a projeção
-    pelo ritmo real de impressão — porque 20% não diz quando acaba, e 20% a
-    5.000 páginas por dia dura horas.
+    pela queda do nível nos últimos dias — porque 20% não diz quando acaba.
     """
     q = db.query(Ativo).filter(
         Ativo.id == ativo_id, Ativo.deleted_at.is_(None), Ativo.dominio == Dominio.IMPRESSORA,
@@ -611,24 +608,19 @@ def alertas_de_suprimento(
     if not endereco:
         raise HTTPException(400, "Sem IP ou hostname cadastrado para esta impressora.")
 
-    linha = _linha(ativo, ficha, _leituras_recentes(db, ativo.id))
+    amostras = monitor.historico_de_niveis(db, [ativo.id]).get(ativo.id, [])
     politica = _politica_da_planta(db, ativo.planta_id)
     db.rollback()
     # Varredura completa: sem isso só o primeiro cartucho seria lido.
     suprimentos = _varrer_suprimentos(endereco, comunidade)
-    _estimar_suprimentos(suprimentos, linha)
+    _estimar_suprimentos(suprimentos, amostras)
     return {"ativo_id": ativo_id, "endereco": endereco, "suprimentos": suprimentos,
             "alertas": snmp_service.alertas_de_suprimento(suprimentos, politica.percentual, politica.alertar_pecas)}
 
 
-def _estimar_suprimentos(suprimentos: list[dict], linha: dict) -> None:
-    ultima = linha["ultima_leitura"]
-    consumo = linha["consumo_desde_a_anterior"]
-    anterior = ultima - consumo if ultima is not None and consumo is not None else None
+def _estimar_suprimentos(suprimentos: list[dict], amostras: list) -> None:
     for s in suprimentos:
-        s["estimativa"] = snmp_service.estimar_duracao(
-            s.get("percentual"), ultima, anterior, linha["dias_entre_leituras"],
-        )
+        s["estimativa"] = monitor.estimar(s, amostras, s.get("observado_em"))
 
 
 @router.get("/{ativo_id}/situacao", response_model=dict)
@@ -652,10 +644,11 @@ def situacao_da_impressora(
     linha = _linha(ativo, ficha, _leituras_recentes(db, ativo.id))
     endereco = linha["endereco"]
     politica = _politica_da_planta(db, ativo.planta_id)
+    amostras = monitor.historico_de_niveis(db, [ativo_id]).get(ativo_id, [])
     if armazenada:
         estado = db.get(EstadoMonitorImpressora, ativo_id)
         situacao = monitor.leitura(estado, endereco, politica)
-        _estimar_suprimentos(situacao["suprimentos"], linha)
+        _estimar_suprimentos(situacao["suprimentos"], amostras)
         eventos = db.scalars(
             db.query(EventoMonitorImpressora)
             .filter_by(ativo_id=ativo_id, planta_id=ativo.planta_id)
@@ -678,7 +671,7 @@ def situacao_da_impressora(
             comunicacao = "falha_na_consulta"
         else:
             comunicacao = "online" if respondeu else "sem_resposta"
-    _estimar_suprimentos(suprimentos, linha)
+    _estimar_suprimentos(suprimentos, amostras)
     return {**linha, "comunicacao": comunicacao, "verificado_em": snmp_service.carimbo(),
             "suprimentos": suprimentos,
             "alertas": snmp_service.alertas_de_suprimento(suprimentos, politica.percentual, politica.alertar_pecas)}

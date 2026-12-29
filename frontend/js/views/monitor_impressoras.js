@@ -755,7 +755,7 @@ function mostrarMonitoramento(corpo, p) {
     (alerta.categoria === "peca" ? alertasPecas : alertasSuprimentos).push([alerta.descricao, tServidor(alerta.mensagem)]);
   }
   const linha = s => el("div", {}, barraSuprimento(s), s.estimativa?.aplicavel
-    ? el("small", { class: "muted" }, "≈ " + plural(s.estimativa.dias_restantes, "{n} dia a {paginas} págs/dia", "{n} dias a {paginas} págs/dia", { paginas: inteiro(s.estimativa.paginas_por_dia) }))
+    ? el("small", { class: "muted" }, "≈ " + plural(s.estimativa.dias_restantes, "{n} dia", "{n} dias"))
     : null);
   corpo.append(el("div", { class: "mon-secao" },
     el("h3", { class: "mon-secao-titulo" }, t("Suprimentos")),

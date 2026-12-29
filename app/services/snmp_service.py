@@ -263,46 +263,43 @@ def alertas_de_suprimento(
     return sorted(alertas, key=lambda a: ordem[a["situacao"]])
 
 
-def estimar_duracao(
-    percentual: float | None,
-    contador_atual: int | None,
-    contador_anterior: int | None,
-    dias_entre_leituras: int | None,
-) -> dict[str, Any]:
-    """Quanto tempo o suprimento ainda dura, pelo ritmo real de impressão.
+# Quanto de histórico a previsão precisa para não chutar.
+DIAS_MINIMOS_PREVISAO = 3
+QUEDA_MINIMA_PREVISAO = 3
+# Subir mais que isto entre duas amostras é troca do suprimento, não oscilação do sensor.
+SUBIDA_DE_TROCA = 5
 
-    Isto é o que evita ficar sem tonner: a **porcentagem sozinha não diz
-    quando acaba**. 20% numa impressora de 50 páginas/dia dura semanas; numa
-    de 5.000 páginas/dia dura horas.
+
+def estimar_duracao(
+    percentual: float | None, historico: list[tuple[datetime, float]], agora: datetime,
+) -> dict[str, Any]:
+    """Quantos dias o suprimento ainda dura, pela queda real do nível.
+
+    `historico` são os níveis já observados, do mais antigo ao mais novo. Só
+    conta o que veio depois da última troca: o toner anterior não diz nada
+    sobre o ritmo deste.
+
+    O contador de páginas não entra na conta. Ele diz quanto foi impresso, mas
+    não quanto do suprimento aquelas páginas gastaram.
     """
     if percentual is None or percentual <= 0:
         return {"aplicavel": False, "motivo": "sem percentual utilizável"}
-    # is None e nao truthiness: contador 0 e legitimo - impressora nova
-    # comeca em zero, e descartar isso perderia justamente as novas.
-    if contador_atual is None or contador_anterior is None or not dias_entre_leituras:
-        return {"aplicavel": False, "motivo": "sem histórico de contador"}
-    if contador_atual <= contador_anterior or dias_entre_leituras <= 0:
+    pontos = [*historico, (agora, percentual)]
+    inicio = 0
+    for i in range(1, len(pontos)):
+        if pontos[i][1] - pontos[i - 1][1] >= SUBIDA_DE_TROCA:
+            inicio = i
+    desde, nivel_inicial = pontos[inicio]
+    dias = (agora - desde).total_seconds() / 86400
+    queda = nivel_inicial - percentual
+    if dias < DIAS_MINIMOS_PREVISAO:
+        return {"aplicavel": False, "motivo": "sem histórico de níveis"}
+    if queda < QUEDA_MINIMA_PREVISAO:
         return {"aplicavel": False, "motivo": "sem consumo no período"}
 
-    paginas = contador_atual - contador_anterior
-    por_dia = paginas / dias_entre_leituras
-    if por_dia <= 0:
-        return {"aplicavel": False, "motivo": "sem consumo no período"}
-
-    # Quanto do suprimento aquele consumo gastou, e o que resta.
-    dias_restantes = (percentual / 100) * dias_entre_leituras * (100 / max(0.01, 100 - percentual)) \
-        if percentual < 100 else 0
-    # Cálculo direto, mais legível: se consumiu X páginas para cair para P%,
-    # então cada 1% dura (páginas / (100 - P)) dias por ponto.
-    consumido_pct = max(0.01, 100 - percentual)
-    paginas_por_ponto = paginas / consumido_pct
-    paginas_restantes = paginas_por_ponto * percentual
-    dias_restantes = paginas_restantes / por_dia
-
+    dias_restantes = percentual * dias / queda
     return {
         "aplicavel": True,
-        "paginas_por_dia": round(por_dia, 1),
-        "paginas_restantes_estimadas": int(paginas_restantes),
         "dias_restantes": int(dias_restantes),
         "situacao": (
             "urgente" if dias_restantes <= 7

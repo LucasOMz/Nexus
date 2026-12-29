@@ -11,7 +11,12 @@ from app.core.security import create_access_token
 from app.models.contrato import Contrato
 from app.models.core import Ativo, Usuario
 from app.models.enums import FormaAquisicao, TipoContrato
-from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora, LeituraContador
+from app.models.impressora import (
+    AtivoImpressora,
+    EstadoMonitorImpressora,
+    EventoMonitorImpressora,
+    LeituraContador,
+)
 from tests.conftest import TestingSession, engine
 
 API = "/api/v1/monitor/impressoras"
@@ -109,21 +114,32 @@ def test_variacao_compara_com_o_mesmo_trecho_do_mes_anterior(client, auth_header
 
 
 def test_alerta_de_toner_traz_previsao_de_troca(client, auth_headers):
+    agora = datetime.now(timezone.utc)
+    toner = lambda pct: {"indice": 1, "descricao": "Black Toner", "tipo": 3, "percentual": pct}  # noqa: E731
     with TestingSession() as db:
-        impressora = _impressora(db, "IMP-A")
-        _leituras(db, impressora.id, (10 * 24, 1000), (1, 3000))
-        db.add(EstadoMonitorImpressora(
-            ativo_id=impressora.id, endereco="imp-a", comunicacao="online",
-            tentativa_em=datetime.now(timezone.utc), sucesso_em=datetime.now(timezone.utc),
-            suprimentos=[{"indice": 1, "descricao": "Black Toner", "tipo": 3, "percentual": 8}],
-            alertas_abertos={}))
+        com, sem = _impressora(db, "IMP-A"), _impressora(db, "IMP-B")
+        for impressora in (com, sem):
+            # Contador lido há pouco: era o que fazia todo alerta dizer "acaba hoje".
+            _leituras(db, impressora.id, (24, 1000), (1, 3000))
+            db.add(EstadoMonitorImpressora(
+                ativo_id=impressora.id, endereco=impressora.patrimonio.lower(), comunicacao="online",
+                tentativa_em=agora, sucesso_em=agora, suprimentos=[toner(20)], alertas_abertos={}))
+        for dias in range(10, 0, -1):
+            db.add(EventoMonitorImpressora(ativo_id=com.id, planta_id=com.planta_id, tipo="amostra",
+                                           momento=agora - timedelta(days=dias), dados={"suprimentos": [toner(20 + dias)]}))
         db.commit()
+        com, sem = com.id, sem.id
 
-    leitura = client.get(API + "/leituras", headers=auth_headers).json()[str(impressora.id)]
-    assert leitura["limite_alerta"] == 25
-    [alerta] = leitura["alertas"]
+    leituras = client.get(API + "/leituras", headers=auth_headers).json()
+    assert leituras[str(com)]["limite_alerta"] == 25
+    [alerta] = leituras[str(com)]["alertas"]
     assert alerta["estimativa"]["aplicavel"] is True
-    assert alerta["estimativa"]["dias_restantes"] >= 0
+    assert alerta["estimativa"]["dias_restantes"] in (19, 20)
+    [alerta] = leituras[str(sem)]["alertas"]
+    assert alerta["estimativa"]["aplicavel"] is False
+
+    ficha = client.get(f"{API}/{com}/situacao?armazenada=true", headers=auth_headers).json()
+    assert ficha["suprimentos"][0]["estimativa"]["dias_restantes"] in (19, 20)
 
 
 def test_ultima_e_penultima_leitura_sem_uma_consulta_por_impressora(client, auth_headers):
