@@ -212,6 +212,33 @@ def registrar(
     estado.alertas_abertos = ativos
 
 
+# Só o ritmo recente interessa: férias ou mudança de setor mudam o consumo.
+JANELA_PREVISAO = timedelta(days=30)
+
+
+def historico_de_niveis(db: Session, ativo_ids: list[int]) -> dict[int, list[tuple[datetime, list[dict]]]]:
+    """Amostras recentes dos suprimentos de cada impressora, da mais antiga à mais nova."""
+    if not ativo_ids:
+        return {}
+    E = EventoMonitorImpressora
+    consulta = (select(E.ativo_id, E.momento, E.dados)
+                .where(E.ativo_id.in_(ativo_ids), E.tipo == "amostra", E.momento >= agora_utc() - JANELA_PREVISAO)
+                .order_by(E.momento, E.id))
+    saida: dict[int, list[tuple[datetime, list[dict]]]] = {}
+    for ativo_id, momento, dados in db.execute(consulta):
+        saida.setdefault(ativo_id, []).append((utc(momento), dados.get("suprimentos") or []))
+    return saida
+
+
+def estimar(item: dict, amostras: list[tuple[datetime, list[dict]]], observado_em: str | None = None) -> dict:
+    """Previsão de um suprimento (ou do alerta dele) pelas amostras da impressora."""
+    quando = utc(datetime.fromisoformat(observado_em)) if observado_em else agora_utc()
+    indice = str(item.get("indice"))
+    niveis = [(momento, s["percentual"]) for momento, suprimentos in amostras for s in suprimentos
+              if momento < quando and str(s.get("indice")) == indice and s.get("percentual") is not None]
+    return snmp_service.estimar_duracao(item.get("percentual"), niveis, quando)
+
+
 def buscar_impressoras():
     return (
         select(Ativo.id, Ativo.planta_id, AtivoImpressora.ip, AtivoImpressora.hostname, EstadoMonitorImpressora)

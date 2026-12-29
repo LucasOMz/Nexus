@@ -992,8 +992,6 @@ export default {
   "Sem IP ou hostname cadastrado": "Sin IP ni hostname registrado",
   "SNMP indisponível no servidor": "SNMP no disponible en el servidor",
   "Falha ao consultar por SNMP": "Falla al consultar por SNMP",
-  "{n} dia a {paginas} págs/dia": "{n} día a {paginas} págs./día",
-  "{n} dias a {paginas} págs/dia": "{n} días a {paginas} págs./día",
   "Alertas de suprimentos": "Alertas de suministros",
   "A impressora não informou os níveis de suprimentos.": "La impresora no informó los niveles de suministros.",
   "Níveis indisponíveis nesta consulta.": "Niveles no disponibles en esta consulta.",

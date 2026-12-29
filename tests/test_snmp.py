@@ -6,6 +6,8 @@ códigos especiais da MIB, o índice dos suprimentos, a estimativa de duração.
 """
 from __future__ import annotations
 
+from datetime import datetime, timedelta, timezone
+
 import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
@@ -334,35 +336,49 @@ class TestAlertas:
 class TestEstimativaDeDuracao:
     """A porcentagem sozinha não diz QUANDO acaba."""
 
-    def test_estima_pelo_ritmo_real(self):
-        # Caiu de 100% para 50% imprimindo 5.000 páginas em 10 dias.
-        # Restam 50% => 5.000 páginas => a 500/dia, 10 dias.
-        r = estimar_duracao(50.0, contador_atual=5000, contador_anterior=0,
-                            dias_entre_leituras=10)
+    AGORA = datetime(2026, 6, 30, 12, tzinfo=timezone.utc)
+
+    def _estimar(self, percentual, *pontos):
+        return estimar_duracao(percentual, [(self.AGORA - timedelta(days=d), p) for d, p in pontos], self.AGORA)
+
+    def test_estima_pela_queda_do_nivel(self):
+        r = self._estimar(20.0, (10, 40.0), (5, 30.0))
         assert r["aplicavel"]
-        assert r["paginas_por_dia"] == 500.0
         assert r["dias_restantes"] == 10
+        assert r["situacao"] == "atencao"
+
+    def test_leitura_diaria_nao_vira_acaba_hoje(self):
+        """1% por dia com 22% restantes dura 22 dias, não horas."""
+        r = self._estimar(22.0, *((d, 22.0 + d) for d in range(20, 0, -1)))
+        assert r["dias_restantes"] == 22
+
+    def test_a_frequencia_das_amostras_nao_muda_a_previsao(self):
+        diaria = self._estimar(20.0, *((d, 20.0 + 2 * d) for d in range(12, 0, -1)))
+        esparsa = self._estimar(20.0, (12, 44.0), (6, 32.0))
+        assert diaria["dias_restantes"] == esparsa["dias_restantes"] == 10
+
+    def test_conta_so_depois_da_troca(self):
+        """O toner anterior caiu devagar; o atual cai 4% por dia."""
+        r = self._estimar(60.0, (25, 12.0), (15, 8.0), (10, 100.0), (5, 80.0))
+        assert r["dias_restantes"] == 15
+
+    def test_oscilacao_do_sensor_nao_parece_troca(self):
+        assert self._estimar(20.0, (10, 40.0), (5, 29.0), (4, 31.0))["dias_restantes"] == 10
 
     def test_urgente_quando_acaba_na_semana(self):
-        r = estimar_duracao(5.0, contador_atual=10000, contador_anterior=0,
-                            dias_entre_leituras=10)
-        assert r["situacao"] == "urgente"
-
-    def test_tranquilo_com_pouco_uso(self):
-        r = estimar_duracao(80.0, contador_atual=100, contador_anterior=0,
-                            dias_entre_leituras=30)
-        assert r["situacao"] == "tranquilo"
+        assert self._estimar(5.0, (10, 45.0))["situacao"] == "urgente"
 
     def test_sem_historico_nao_estima(self):
-        assert not estimar_duracao(50.0, None, None, None)["aplicavel"]
+        assert not self._estimar(50.0)["aplicavel"]
+        assert not self._estimar(50.0, (1, 60.0))["aplicavel"]
+
+    def test_recem_trocado_nao_estima(self):
+        assert not self._estimar(99.0, (10, 20.0), (1, 100.0))["aplicavel"]
 
     def test_sem_consumo_nao_estima(self):
         """Impressora parada: ritmo zero não permite projetar."""
-        assert not estimar_duracao(50.0, 100, 100, 10)["aplicavel"]
+        assert not self._estimar(50.0, (20, 50.0), (10, 50.0))["aplicavel"]
 
     def test_suprimento_vazio_nao_estima(self):
-        assert not estimar_duracao(0.0, 200, 100, 10)["aplicavel"]
-
-    def test_contador_menor_que_o_anterior_nao_estima(self):
-        """Troca de impressora ou reset do contador: não dá para projetar."""
-        assert not estimar_duracao(50.0, 50, 500, 10)["aplicavel"]
+        assert not self._estimar(0.0, (10, 40.0))["aplicavel"]
+        assert not self._estimar(None, (10, 40.0))["aplicavel"]

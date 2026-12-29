@@ -8,7 +8,7 @@ from app.models.contagem import Contagem, ContagemItem
 from app.models.contrato import Contrato
 from app.models.core import Ativo, Departamento, Fornecedor, LogAuditoria, Manutencao, Movimentacao, Planta, Produto, Transferencia, Usuario
 from app.models.emprestimo import Emprestimo
-from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora, LeituraContador
+from app.models.impressora import AtivoImpressora, EstadoMonitorImpressora, EventoMonitorImpressora, LeituraContador
 from app.models.smartphone import LinhaMovel
 from app.models.software import Licenca, Software
 from app.services import blocos_inicio
@@ -54,6 +54,8 @@ def parque(client):
                                        alertas_abertos={}, suprimentos=[
             {"indice": 1, "descricao": "Black Toner", "percentual": 12, "tipo": 3},
             {"indice": 2, "descricao": "Waste Toner Box", "percentual": 80, "tipo": 4}]))
+        db.add(EventoMonitorImpressora(ativo_id=p1.id, planta_id=1, tipo="amostra", momento=agora - timedelta(days=10),
+                                       dados={"suprimentos": [{"indice": 1, "percentual": 32}]}))
         db.add_all([LeituraContador(ativo_id=p1.id, contador=n, data_leitura=agora - timedelta(days=d)) for n, d in ((1000, 10), (1500, 0))])
         db.add_all([
             Manutencao(ativo_id=n2.id, descricao="Bateria", data_abertura=agora - timedelta(days=30)),
@@ -209,7 +211,7 @@ def test_impressoras_escolhidas_ou_so_com_alerta(client, auth_headers, parque):
     assert (todas["total"], todas["vigiadas"], todas["online"]) == (2, 1, 1)
     p1 = next(i for i in todas["itens"] if i["nome"] == "P1")
     assert [(s["nome"], s["percentual"]) for s in p1["toner"]] == [("Black Toner", 12)], "o coletor de resíduos não é toner"
-    assert p1["toner"][0]["dias"] is not None and p1["modelo"] == "HP M428"
+    assert p1["toner"][0]["dias"] in (5, 6) and p1["modelo"] == "HP M428"
     assert next(i for i in todas["itens"] if i["nome"] == "P2")["comunicacao"] == "sem_endereco"
 
     def nomes(**op):
