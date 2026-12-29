@@ -14,7 +14,7 @@ import { api } from "../api.js";
 import { ROTULO_INVENTARIO, state } from "../state.js";
 import { ctx } from "../context.js";
 import { el, icon, toast, dialog, confirmSheet, emptyState, skeleton, fmtDate, fmtMoneyCurto, mostrarErro } from "../ui.js";
-import { loadLookups, optionsOf } from "../lookups.js";
+import { loadLookups } from "../lookups.js";
 import { abrirLeitura, nomeDaContagem, NOME_DA_PLANTA, NOME_DA_SALA } from "./contagem_leitura.js";
 import { abrirNovoAtivo } from "./ativos.js";
 import { IDIOMA, LOCALE, LOCALE_NUMEROS, plural, t, tServidor } from "../idioma.js";
@@ -411,7 +411,7 @@ async function abrirNova(root, { sala = null, agendar = false } = {}) {
   if (!lookupsCache) lookupsCache = await loadLookups(["categorias", "localizacoes"]);
 
   const localizacao = el("select", {}, el("option", { value: "" }, t("Toda a planta")),
-    ...optionsOf(lookupsCache.localizacoes));
+    ...lookupsCache.localizacoes.map((x) => el("option", { value: x.id }, x.nome)));
   if (sala) localizacao.value = String(sala);
   const nome = el("input", { placeholder: t("Ex.: contagem mensal (opcional)") });
   const dominio = el("select", {},
@@ -420,7 +420,7 @@ async function abrirNova(root, { sala = null, agendar = false } = {}) {
   );
   dominio.value = state.dominio;
   const categoria = el("select", {}, el("option", { value: "" }, t("Todas as categorias")),
-    ...optionsOf(lookupsCache.categorias));
+    ...lookupsCache.categorias.map((x) => el("option", { value: x.id }, x.nome)));
   const data = el("input", { type: "date", min: new Date().toISOString().slice(0, 10) });
   if (agendar) {
     const amanha = new Date(Date.now() + 86400000);
